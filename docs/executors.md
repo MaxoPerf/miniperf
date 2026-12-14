@@ -535,9 +535,9 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `pytest` | `junit.xml` | `junit-xml` | Cases or enclosing suites need timestamps with a time zone. |
 | `remote-jmeter` | `kpi.jtl` | `jmeter-csv`, `jmeter-xml` | Save a copy before bridge cleanup. Select by content. |
 | `remote-junit` | `TEST-junit-jupiter.xml` | `junit-xml` | The live bridge selects Jupiter only. |
-| `remote-playwright` | `report.json` | `playwright-json` | Step filtering can differ from live runs. The bridge cases.ndjson stream has no direct reader. |
-| `remote-pytest` | `report.xml` | `junit-xml` | Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader. |
-| `remote-selenium` | `report.xml` | `junit-xml` | Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader. |
+| `remote-playwright` | `report.json`, `cases.ndjson` | `playwright-json`, `remote-playwright` | Choose the final JSON alone or the paired journal with the original step reporting options. |
+| `remote-pytest` | `report.xml`, `cases.ndjson` | `junit-xml`, `remote-pytest` | Choose the XML alone or the paired journal and report. Only remote-pytest records peak concurrency. |
+| `remote-selenium` | `report.xml`, `cases.ndjson` | `junit-xml`, `remote-selenium` | Choose the XML alone or the paired journal and report. Only remote-pytest records peak concurrency. |
 | `robot` | `output.xml`, `iteration-N.xml` | `robot-xml` | Set TZ for unzoned times. Reused output paths can retain only the last iteration. |
 | `sdk` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |
 | `selenium` | `transactions.ldjson`, `junit.xml`, `testng-results.tsv` | `selenium-ldjson`, `junit-xml`, `testng-tsv` | Choose the generated journey, Python or TestNG report respectively. |
@@ -549,6 +549,27 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `xunit` | `results.trx`, `case-events.ndjson` | `trx`, `dotnet-ndjson` | Use flat TRX or native host events. Framework-specific XML is unsupported. |
 
 <!-- end report inventory -->
+
+### Replay completed remote cases
+
+Choose the paired reader when you saved the worker's `cases.ndjson` journal and its final report together. Set `dataFile` to the journal. Use `dataFormat: remote-pytest` or `remote-selenium` for a sibling `report.xml`, or `remote-playwright` for `report.json`. With Playwright, repeat the original `reportGranularity` and `reportExcludePrefix` settings. If you have only the final report, choose its standalone format in the table above.
+
+The loader checks both regular files for changes and rejects links. Each newline-terminated journal record represents one attempt. MiniPerf matches repeated occurrences individually, keeps the journal clock and adds cases present only in the final report. Unzoned pytest suite times can confirm journal entries but cannot supply a missing clock. A mismatch fails the whole import before any sample reaches the aggregator. Only remote pytest journals with recorded concurrency contribute worker peaks.
+
+Use the package root for programmatic replay. Both inputs are Buffers, copied before the reader yields. The pair is limited to 16 MiB, each journal line to 1 MiB and the result to 100,000 events. The reader runs offline.
+
+```js
+import { readFile } from 'node:fs/promises';
+import { readRemoteCases } from '@maxoperf/miniperf';
+
+const events = await readRemoteCases(
+  'remote-pytest',
+  await readFile('native/cases.ndjson'),
+  await readFile('native/report.xml'),
+  { scenarioId: 'shop', signal: AbortSignal.timeout(5000) },
+);
+console.log(events.filter(event => event.kind === 'functional-case').length);
+```
 
 ### How snapshot replay works
 

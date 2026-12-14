@@ -72,8 +72,8 @@ function unchanged(original:BigIntStats, current:BigIntStats) {
     throw Error('Shard input changed during import');
 }
 
-/** Read one complete report set before any worker can publish observations. */
-export async function readShards(project:string,file:string,signal:AbortSignal,formats?:readonly string[]):Promise<Shard[]> {
+// Pin each descriptor and recheck all paths together before publishing a file set.
+export function reportFiles(signal:AbortSignal){
   signal.throwIfAborted();
   const paths=new Map<string,BigIntStats>();
   const identities=new Set<string>();
@@ -103,6 +103,21 @@ export async function readShards(project:string,file:string,signal:AbortSignal,f
     } finally {await fd.close();}
   }
 
+  async function verify(){
+    // Earlier files, including the manifest, may have been replaced while reading later workers.
+    for(const [path,stat] of paths){
+      signal.throwIfAborted();
+      if(await realpath(path)!==path)throw Error('Shard input path changed during import');
+      unchanged(stat,await lstat(path,{bigint:true}));
+    }
+    signal.throwIfAborted();
+  }
+  return {snapshot,verify};
+}
+
+/** Read one complete report set before any worker can publish observations. */
+export async function readShards(project:string,file:string,signal:AbortSignal,formats?:readonly string[]):Promise<Shard[]> {
+  const {snapshot,verify}=reportFiles(signal);
   try {
     const manifest=localPath(project,file);
     const raw=await snapshot(manifest,maxManifestBytes);
@@ -168,13 +183,7 @@ export async function readShards(project:string,file:string,signal:AbortSignal,f
       if(current.length!==files.length || current.some((name,i)=>name!==files[i]))
         throw Error('Shard pattern matches changed during import');
     }
-    // Earlier files, including the manifest, may have been replaced while reading later workers.
-    for(const [path,stat] of paths){
-      signal.throwIfAborted();
-      if(await realpath(path)!==path)throw Error('Shard input path changed during import');
-      unchanged(stat,await lstat(path,{bigint:true}));
-    }
-    signal.throwIfAborted();
+    await verify();
     return result;
   } catch(error) {
     signal.throwIfAborted();

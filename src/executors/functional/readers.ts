@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../../journey/strict-json.js';
 import {playwrightMeasurements,type PlaywrightOptions} from './playwright-options.js';
 import {z} from 'zod';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
@@ -20,7 +21,7 @@ function observedTime(value:unknown){
   if(!Number.isFinite(time)||time<0)throw new MissingReportTime();
   return time;
 }
-export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts, external=false): FunctionalCase[] {
+export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts, external=false, matchLocalSuites=false): FunctionalCase[] {
   if(external && /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(text))throw Error('Unsupported JUnit declarations');
   if (XMLValidator.validate(text) !== true) throw new Error('Invalid JUnit XML');
   const root = new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',parseAttributeValue:false,parseTagValue:!external}).parse(text);
@@ -28,12 +29,20 @@ export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts, extern
   const cases: FunctionalCase[] = [];
   if(external&&(Array.isArray(root.testsuites)||Array.isArray(root.testsuite)||(root.testsuites&&root.testsuite)))
     throw Error('Multiple JUnit roots');
-  const visit = (suite: any, inherited: number, depth=0) => {
+  const visit = (suite: any, inherited: number|undefined, depth=0) => {
     const first=cases.length;
     if(external&&depth>64)throw Error('JUnit nesting limit exceeded');
     const value=suite['@_timestamp'];
-    const parsed = external && value!==undefined ? observedTime(value) : Date.parse(value ?? '');
-    const timestamp = Number.isFinite(parsed) ? parsed : inherited;
+    let timestamp = inherited;
+    if (external && value!==undefined) {
+      // Older pytest writes a local suite clock. In journal reconciliation only,
+      // mark it for matching without ever guessing a time zone.
+      timestamp = matchLocalSuites && typeof value==='string' && reportTime.safeParse(value+'Z').success
+        ? NaN : observedTime(value);
+    } else if (!external) {
+      const parsed = Date.parse(value ?? '');
+      if (Number.isFinite(parsed)) timestamp = parsed;
+    }
     for (const item of array(suite.testcase)) {
       const status = item.error !== undefined ? 'broken' : item.failure !== undefined ? 'failed' : item.skipped !== undefined ? 'skipped' : 'passed';
       const detail = item.error ?? item.failure ?? item.skipped;
@@ -47,11 +56,11 @@ export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts, extern
       const trace=typeof detail==='string' ? detail : detail?.['#text'];
       const assertion = wdioAttempts ? ['AssertionError','JestAssertionError'].includes(detail?.['@_type']) :
         /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail));
-      const row: FunctionalCase = { caseName, ...(typeof trace==='string' && trace && status!=='skipped' && {stacktrace:trace}), label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: assertion ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) };
+      const row: FunctionalCase = { caseName, ...(typeof trace==='string' && trace && status!=='skipped' && {stacktrace:trace}), label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp ?? NaN, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: assertion ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) };
       if(external){
         row.timestampSource=item['@_timestamp']===undefined?'suite':'case';
         if(row.timestampSource==='case')row.timestampMs=observedTime(item['@_timestamp']);
-        if(!Number.isFinite(row.timestampMs))throw new MissingReportTime();
+        else if(timestamp===undefined)throw new MissingReportTime();
       }
       if (wdioAttempts) applyWdioAttempt(array(item.properties?.property),row,wdioAttempts);
       cases.push(row);
@@ -67,12 +76,12 @@ export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts, extern
         throw Error('Missing JUnit failures');
     }
   };
-  if(external)visit(root.testsuites??root.testsuite,NaN);
+  if(external)visit(root.testsuites??root.testsuite,undefined);
   else for (const suite of array(root.testsuites?.testsuite ?? root.testsuite)) visit(suite,Date.now());
   return cases;
 }
-export function readPlaywrightCases(text: string,options?:PlaywrightOptions,external=false) {
-  const report = JSON.parse(text), cases: FunctionalCase[] = [], traces: {path:string;label:string}[] = [];
+export function readPlaywrightCases(text: string,options?:PlaywrightOptions,external=false,strictJournal=false) {
+  const report = strictJournal ? parseStrictJson(text) : JSON.parse(text), cases: FunctionalCase[] = [], traces: {path:string;label:string}[] = [];
   if (!Array.isArray(report.suites)) throw new Error('Invalid Playwright result report');
   let attempts=0, failed=false, complete=!report.errors?.length;
   if(external&&report.errors!==undefined&&(!Array.isArray(report.errors)||report.errors.length))
@@ -90,6 +99,19 @@ export function readPlaywrightCases(text: string,options?:PlaywrightOptions,exte
       throw Error('Invalid Playwright suite');
     for (const spec of node.specs ?? []) for (const test of tests(spec)) {
       if(external&&(!Array.isArray(test.results)||!test.results.length))throw Error('Missing Playwright attempts');
+      // A completed journal must not hide invalid clocks in earlier retries or
+      // ambiguous JSON inside base64-encoded MiniPerf measurements.
+      if (strictJournal) for (const attempt of test.results) {
+        observedTime(attempt.startTime);
+        if (!validDuration(attempt.duration)) throw Error('Invalid Playwright duration');
+        for (const attachment of attempt.attachments ?? []) {
+          if (attachment.name!==networkAttachment && attachment.name!=='miniperf-user-steps') continue;
+          if (typeof attachment.body!=='string') throw Error('Missing Playwright measurement');
+          const bytes=Buffer.from(attachment.body,'base64');
+          if (bytes.toString('base64')!==attachment.body) throw Error('Invalid Playwright measurement');
+          parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        }
+      }
       const results=options?.explicit ? test.results : [test.results?.at(-1)];
       if(!Array.isArray(results)||!results.length)throw Error('Missing Playwright attempts');
       for(const last of results){

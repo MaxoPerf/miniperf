@@ -145,6 +145,8 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | ApacheBench timing TSV | Detected | The native `-g` header and timing rows. Per-request outcomes are unavailable. |
 | MiniPerf aggregate LDJSON | Detected | Saved KPI and error records. Preserve the matching `miniperf-untimed.ldjson` beside the KPI file if it contains untimed markers. |
 | Functional case LDJSON | `functional-ldjson` required | Each case includes `test_suite`, `test_case`, `status`, `start_time` (epoch seconds) and `duration` (seconds). Choose `settings.aggregator: functional-consolidator` to retain skipped cases. |
+| Remote pytest or Selenium case journal | `remote-pytest` or `remote-selenium` required | Keep the matching `report.xml` beside `cases.ndjson`. Remote Selenium uses the pytest runner. |
+| Remote Playwright case journal | `remote-playwright` required | Keep the matching `report.json` beside `cases.ndjson`. |
 | MiniPerf Locust master `samples.jsonl` | `locust-workers` required | Completed worker reports only. Inspect request counts and averages. Percentiles are unavailable. |
 | Phantom phout | `phantom-phout` required | Completed 12-column tab-separated snapshot only, up to 100,000 samples and 16 MiB. Use `phantomFullLog` for matching HTTP evidence. |
 
@@ -198,6 +200,53 @@ miniperf inspect locust-results --tier=request --plain
 ```
 
 Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the master reader below.
+
+## Replay remote test cases
+
+Use `external-results-loader` to replay completed remote artifacts offline. Set `dataFile` to the saved `cases.ndjson`. MiniPerf also reads the final report from the same directory. Use `report.xml` for `remote-pytest` and `remote-selenium`, or `report.json` for `remote-playwright`. Use regular files from the same run. Avoid symbolic links and hard links.
+
+Try this synthetic pytest pair in a fresh directory. The journal records one completed case. The final report includes that case and one more. Both clocks use explicit UTC timestamps.
+
+```bash
+mkdir native
+cat > native/cases.ndjson <<'DATA'
+{"xml":"<testsuite timestamp='2026-01-01T10:00:00.100Z'><testcase classname='shop' name='browse' time='0.025'/></testsuite>","concurrency":1}
+DATA
+cat > native/report.xml <<'DATA'
+<testsuite timestamp="2026-01-01T10:00:00.200Z">
+  <testcase classname="shop" name="browse" time="0.025"/>
+  <testcase classname="shop" name="checkout" time="0.045"/>
+</testsuite>
+DATA
+cat > replay.yaml <<'YAML'
+execution:
+  - executor: external-results-loader
+    scenario: shop
+scenarios:
+  shop:
+    dataFormat: remote-pytest
+    dataFile: native/cases.ndjson  # MiniPerf also reads native/report.xml.
+YAML
+miniperf -n -q -o settings.artifactsDir=case-results replay.yaml &&
+miniperf inspect case-results --tier=transaction --plain
+```
+
+Expect **two passed transactions**. MiniPerf keeps the journal time for `browse` and takes `checkout` from the final report. Each journal occurrence matches one final occurrence, so repeated invocations still count separately. A missing or conflicting report stops the import. Importing the final report again as a separate execution would count the cases twice.
+
+If any Playwright test allows retries, the worker disables journal writes for the suite. To import the last attempt of each test, use `dataFormat: playwright-json` with `dataFile: native/report.json`.
+
+For a Playwright run with a journal, keep the original reporting settings in the scenario. For example, use the following scenario for a run that recorded leaf steps and excluded setup work.
+
+```yaml
+scenarios:
+  shop:
+    dataFormat: remote-playwright
+    dataFile: native/cases.ndjson  # Requires native/report.json.
+    reportGranularity: step-leaf
+    reportExcludePrefix: 'setup:'
+```
+
+Keep each journal record on one newline-terminated line of at most 1 MiB. Use ISO 8601 timestamps with a time zone. The pair must fit within 16 MiB and produce at most 100,000 events. Omit `tail`, file patterns and additional sidecars. Keep these pairs out of `manifest-v1`.
 
 ## Replay Locust master reports
 

@@ -166,6 +166,14 @@ For a completed MiniPerf Locust master `samples.jsonl`, set `dataFormat: locust-
 
 Inspect the request tier. Counts use worker-reported epoch seconds without clock correction. Response time and byte totals are apportioned by count across those seconds. Individual timings and percentiles are unavailable. See [Replay Locust master reports](guide-import-results.html#replay-locust-master-reports).
 
+For completed remote runs, set the scenario’s `dataFile` to `cases.ndjson`. Keep the final report beside it. Both files together may contain up to 16 MiB, with up to 1 MiB per journal line and 100,000 emitted events. Each journal occurrence must match the final report. Omit `tail`, file patterns and `manifest-v1`. See [Replay remote test cases](guide-import-results.html#replay-remote-test-cases).
+
+| Scenario `dataFormat` | Required sibling | Reporting options |
+| --- | --- | --- |
+| `remote-pytest` | `report.xml` | Retains recorded pytest concurrency when present. |
+| `remote-selenium` | `report.xml` | Uses the pytest delegate’s report. |
+| `remote-playwright` | `report.json` | Match the original scenario’s optional `reportGranularity` (`auto`, `test`, `step`, `step-leaf`) and `reportExcludePrefix` (string). Step selection requires recorded step metadata. |
+
 ## Replay completed worker reports
 
 Set `dataFormat: manifest-v1` and `dataFile` to a project-relative JSON index. Use `version: 1` and a `shards` array of 1–64 unique workers. Each entry requires a `worker` ID. Set `format` on each entry or provide a default on the index. Optional `offsetMs` adds an integer clock correction of up to one day in either direction.

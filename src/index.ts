@@ -64,3 +64,4 @@ export {materializeApiIntent,previewApiIntent} from './journey/api-intent.js';
 export {expandNativeApi} from './journey/api-native-flows.js';
 
 export {readLocustWorkers} from './executors/import-locust-workers.js';
+export {readRemoteCases,type RemoteFormat} from './executors/import-remote.js';

@@ -1,3 +1,7 @@
+import {stripVTControlCharacters} from 'node:util';
+import {parseStrictJson} from '../../journey/strict-json.js';
+import {redactEvidenceText} from '../../evidence.js';
+import {redactResultText} from '../../ldjson.js';
 import {randomUUID} from 'node:crypto';
 import { attachPlaywrightSteps, type PlaywrightOptions } from '../functional/playwright-options.js';
 import { StringDecoder } from 'node:string_decoder';
@@ -77,43 +81,75 @@ module.exports = class {
 };
 `;
 
+// Compare the original case identities before redacting any fields for output.
+function externalCase(item: FunctionalCase): FunctionalCase {
+  if (!Number.isFinite(item.timestampMs) || item.timestampMs < 0)
+    throw Error('Unmatched remote case requires a timestamp with a time zone');
+  function safe(text:string) {
+    if (typeof text!=='string') throw Error('Invalid remote case text');
+    return redactResultText(redactEvidenceText(stripVTControlCharacters(text)))
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,' ');
+  }
+  const label = safe(item.label);
+  if (!label.trim()) throw Error('Invalid remote case label');
+  return {...item, label,
+    caseName:item.caseName===undefined?undefined:safe(item.caseName),
+    stacktrace:item.stacktrace===undefined?undefined:safe(item.stacktrace),
+    message:item.message===undefined?undefined:safe(item.message),
+    steps:item.steps?.map(step=>({...step,label:safe(step.label)}))};
+}
+
 export class CaseJournal {
   private readonly partitionId=randomUUID();
   private text = '';
-  private decoder = new StringDecoder('utf8');
+  private decoder: StringDecoder | TextDecoder;
   private reported = new Map<string, number>();
   constructor(
     private format: 'junit-xml' | 'playwright-json',
     private identity: FunctionalIdentity,
     private reporting?: PlaywrightOptions,
-  ) {}
-  private read(text: string) {
-    if (this.format === 'playwright-json') return readPlaywrightCases(text, this.reporting);
-    const cases = readJUnitCases(text);
-    return { cases, attempts: cases.length, completed: false };
+    private external = false,
+  ) {
+    this.decoder = external ? new TextDecoder('utf-8',{fatal:true}) : new StringDecoder('utf8');
+  }
+  private read(text: string, final=false) {
+    try {
+      if (this.format === 'playwright-json') {
+        return readPlaywrightCases(text, this.reporting, this.external, this.external);
+      }
+      const cases = readJUnitCases(text, undefined, this.external, this.external && final);
+      return { cases, attempts: cases.length, completed: false };
+    } catch (error) {
+      if (!this.external) throw error;
+      throw Error('Invalid remote case report or timestamp');
+    }
+  }
+  private events(cases:FunctionalCase[]) {
+    return caseEvents(this.external ? cases.map(externalCase) : cases, this.identity);
   }
   private key(item: FunctionalCase) {
     // Explicit Playwright measurements carry the native timestamp in both reports.
-    if (this.reporting) return JSON.stringify(item);
+    if (this.reporting || (this.external && this.format === 'playwright-json')) return JSON.stringify(item);
     const { timestampMs, ...fields } = item;
     return JSON.stringify(fields);
   }
   async append(chunk: Buffer, ctx: LifecycleContext) {
-    this.text += this.decoder.write(chunk);
+    this.text += this.decoder instanceof StringDecoder ? this.decoder.write(chunk) : this.decoder.decode(chunk,{stream:true});
     let at;
     while ((at = this.text.indexOf('\n')) >= 0) {
       if (Buffer.byteLength(this.text.slice(0, at)) > 1024 * 1024)
         throw new Error('Remote completed-case record exceeds limit');
-      const value = JSON.parse(this.text.slice(0, at));
+      const line = this.text.slice(0, at);
+      const value = this.external ? (this.format==='junit-xml' ? parseStrictJson(line) : undefined) : JSON.parse(line);
       this.text = this.text.slice(at + 1);
       // Older workers send a bare XML string. Keep its missing concurrency unknown.
       const tracked=this.format==='junit-xml' && typeof value!=='string';
       if(tracked && (typeof value?.xml!=='string'||!Number.isSafeInteger(value.concurrency)||value.concurrency<0))
         throw Error('Invalid remote pytest case metrics');
-      const { cases, attempts } = this.read(this.format === 'junit-xml' ? (tracked ? value.xml : value) : JSON.stringify(value));
+      const { cases, attempts } = this.read(this.format === 'junit-xml' ? (tracked ? value.xml : value) : this.external ? line : JSON.stringify(value));
       // A single attempt can yield no rows after filtering, repeated labels or a failure marker.
       if (attempts !== 1) throw new Error('Invalid remote completed-case record');
-      for (const event of caseEvents(cases, this.identity)) {
+      for (const event of this.events(cases)) {
         const measured=tracked && this.identity.executor==='remote-pytest' && event.kind!=='functional-case';
         await ctx.emit(measured?{...event,partitionId:this.partitionId,concurrency:value.concurrency||1}:event);
       }
@@ -125,8 +161,10 @@ export class CaseJournal {
     if (Buffer.byteLength(this.text) > 1024 * 1024) throw new Error('Remote completed-case record exceeds limit');
   }
   async finish(report: Buffer, ctx: LifecycleContext) {
-    if ((this.text + this.decoder.end()).trim()) throw new Error('Incomplete remote completed-case record');
-    const { cases: final, attempts, completed } = this.read(report.toString('utf8')),
+    const tail = this.text + (this.decoder instanceof StringDecoder ? this.decoder.end() : this.decoder.decode());
+    if (this.external ? tail : tail.trim()) throw new Error('Incomplete remote completed-case record');
+    const text = this.external ? new TextDecoder('utf-8',{fatal:true}).decode(report) : report.toString('utf8');
+    const { cases: final, attempts, completed } = this.read(text, true),
       remaining = [];
     for (const item of final) {
       const key = this.key(item),
@@ -136,7 +174,7 @@ export class CaseJournal {
       else remaining.push(item);
     }
     if (this.reported.size) throw new Error('Remote completed cases conflict with final native report');
-    for (const event of caseEvents(remaining, this.identity)) await ctx.emit(event);
+    for (const event of this.events(remaining)) await ctx.emit(event);
     return { attempts, completed, measurements: final.length };
   }
 }

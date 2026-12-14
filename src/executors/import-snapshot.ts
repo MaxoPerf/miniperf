@@ -1,3 +1,4 @@
+import {remoteReports,isRemoteFormat,remoteSnapshot,type RemoteFormat} from './import-remote.js';
 import {readLocustWorkers,workerLimits} from './import-locust-workers.js';
 import {reportInventory} from './report-inventory.js';
 import {importTestng} from './import-testng.js';
@@ -66,7 +67,8 @@ export function replayFormats(){
     producers:reportInventory(),
     manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
     workerStatistics:{format:'locust-workers',...workerLimits},
-    explicit:['locust-workers','manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
+    remoteCases:{journal:'cases.ndjson',reports:{...remoteReports},maxBytes,maxEvents,maxLineBytes:1024*1024},
+    explicit:[...Object.keys(remoteReports),'locust-workers','manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
   };
 }
@@ -154,7 +156,7 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
 }
 
 type Config=Record<string,unknown>;
-export function createNativeImport(format:NativeReportFormat|'manifest-v1'|'locust-workers',config:Config,scenario:Config,readCompleted:CompletedReader){
+export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manifest-v1'|'locust-workers',config:Config,scenario:Config,readCompleted:CompletedReader){
   const option=(key:string)=>config[key]??scenario[key];
   const file=option('data-file');
   if(typeof file!=='string'||!file.trim()||option('data-file-pattern')!==undefined||
@@ -167,6 +169,7 @@ export function createNativeImport(format:NativeReportFormat|'manifest-v1'|'locu
   let rows:Iterator<SampleEvent>|undefined,paused=false,pace=0;
   const load=async(ctx:LifecycleContext)=>{
     if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx,readCompleted);
+    if(isRemoteFormat(format))return remoteSnapshot(format,resolve(project,file),id,ref,scenario,ctx.signal);
     if(format==='locust-workers'){
       const input=await snapshot(resolve(project,file),ctx.signal,workerLimits.maxBytes);
       return (await readLocustWorkers(input,id,ref,ctx.signal)).values();

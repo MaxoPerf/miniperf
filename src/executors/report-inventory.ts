@@ -33,8 +33,8 @@ export function reportInventory():Record<string,Producer>{
     add(id,['results.trx','case-events.ndjson'],['trx','dotnet-ndjson'],'Use flat TRX or native host events. Framework-specific XML is unsupported.');
   add('remote-jmeter',['kpi.jtl'],['jmeter-csv','jmeter-xml'],'Save a copy before bridge cleanup. Select by content.');
   for(const id of ['remote-pytest','remote-selenium'])
-    add(id,['report.xml'],['junit-xml'],'Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader.');
-  add('remote-playwright',['report.json'],['playwright-json'],'Step filtering can differ from live runs. The bridge cases.ndjson stream has no direct reader.');
+    add(id,['report.xml','cases.ndjson'],['junit-xml',id],'Choose the XML alone or the paired journal and report. Only remote-pytest records peak concurrency.');
+  add('remote-playwright',['report.json','cases.ndjson'],['playwright-json','remote-playwright'],'Choose the final JSON alone or the paired journal with the original step reporting options.');
   add('remote-junit',['TEST-junit-jupiter.xml'],['junit-xml'],'The live bridge selects Jupiter only.');
   add('external',['stdout.log','stderr.log'],[],'Use a report in a known format. Exit status cannot establish per-request outcomes.');
   add('external-results-loader',['manifest JSON','functional LDJSON'],['manifest-v1','functional-ldjson'],'Input formats. A manifest combines completed worker reports.');

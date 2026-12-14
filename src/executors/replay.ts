@@ -1,3 +1,4 @@
+import {isRemoteFormat} from './import-remote.js';
 import {createNativeImport,detectedReaders,nativeReportFormats} from './import-snapshot.js';
 import {functionalReplay} from './functional/replay.js';
 import {JtlLabelOrder,jtlDelivery,omittedReplayConnect} from './jtl-label-order.js';
@@ -397,7 +398,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
     if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
     const format=settings['data-format']??scenario['data-format'];
-    const native=format==='manifest-v1'||format==='locust-workers'?format:nativeReportFormats.find(name=>name===format);
+    const native=isRemoteFormat(format)||format==='manifest-v1'||format==='locust-workers'?format:nativeReportFormats.find(name=>name===format);
     if(native)return createNativeImport(native,settings,scenario,(name,data,ctx)=>
       createReplayReader({scenarioId:scope.scenarioId,scenarioName:scope.scenarioRef,scenario:{},'data-file':mainFile,'data-format':name,
         functionalMode:settings.functionalMode===true},true).completed(data,ctx));

@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { copyFile, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { uploadResources } from '../dist/executors/remote/resources.js';
 import { Bridge, FileCursor } from '../dist/executors/remote/bridge.js';
-import { CaseJournal, playwrightReporter } from '../dist/executors/remote/cases.js';
+import { CaseJournal, playwrightReporter, pytestReporter } from '../dist/executors/remote/cases.js';
 import { ResultWatermarks, resultPartition } from '../dist/result-watermarks.js';
 import { resultSources } from '../dist/session.js';
 
@@ -49,7 +49,7 @@ async function fixture(t, xdist = false) {
     const modules = join(worker, 'node_modules');
     await mkdir(join(modules, '@playwright'), { recursive: true });
     await mkdir(join(modules, '.bin'));
-    await symlink(dirname(playwright), join(modules, '@playwright', 'test'));
+    await symlink(dirname(await realpath(playwright)), join(modules, '@playwright', 'test'));
     await symlink(playwright, join(modules, '.bin', 'playwright'));
     await writeFile(join(worker, 'package.json'), '{}');
   }
@@ -242,6 +242,31 @@ test('remote Playwright journal preserves duplicate user steps and attaches meta
   assert.deepEqual(await readFile(join(dir, 'cases.ndjson')), live);
 });
 
+// Read only the bridge's saved pair after the process has exited. The live
+// writer already aggregated repeated measurements within a reporting second.
+async function compareSavedJournal(f,format,options={}){
+  const {readRemoteCases}=await import('@maxoperf/miniperf');
+  const dirs=(await readdir(f.worker)).filter(dir=>dir.startsWith('miniperf-'));
+  assert.equal(dirs.length,1);
+  const bytes=name=>readFile(join(f.worker,dirs[0],name));
+  const events=await readRemoteCases(format,await bytes('cases.ndjson'),
+    await bytes(format==='remote-playwright'?'report.json':'report.xml'),{scenarioId:'suite',...options});
+  const actual=new Map(), expected=new Map();
+  const add=(map,second,label,count,fail)=>{
+    const key=JSON.stringify([second,label]);
+    const old=map.get(key)??[0,0];
+    map.set(key,[old[0]+count,old[1]+fail]);
+  };
+  for(const event of events)
+    if(event.kind==='observation' && event.sampleKind==='transaction')
+      add(actual,Math.floor(event.timestampMs/1000),event.label,1,Number(event.outcome!=='passed'));
+  for(const row of await f.rows())
+    if(row.sample_kind==='transaction' && row.outcome==='all' && row.label!=='COMBINED')
+      add(expected,row.timestamp,row.label,row.count,row.fail);
+  assert.ok(expected.size);
+  assert.deepEqual(actual,expected);
+}
+
 test('remote Playwright reconciles repeated leaf measurements and out-of-step failures', {
   skip: !playwright, timeout: 100000,
 }, async (t) => {
@@ -271,13 +296,15 @@ test('remote Playwright reconciles repeated leaf measurements and out-of-step fa
     counts[row.label] = (counts[row.label] ?? 0) + row.count;
   }
   assert.deepEqual(counts, {item: 4, __untracked_failure__: 2});
+  await compareSavedJournal(f,'remote-playwright',{reportGranularity:'step-leaf',reportExcludePrefix:'setup:'});
 });
 
-for (const mode of ['pytest', 'criterion', 'playwright'])
+for (const mode of ['pytest', 'criterion', 'selenium', 'playwright'])
   test(
     'live native bridge ' + mode + ' publishes stable results while a later case is held',
     {
-      skip: mode === 'playwright' ? !playwright : !python,
+      skip: mode === 'playwright' ? !playwright : !python ||
+        (mode === 'selenium' && !(process.env.MINIPERF_TEST_CHROME && process.env.MINIPERF_TEST_CHROMEDRIVER)),
       timeout: 100000,
     },
     async (t) => {
@@ -288,7 +315,7 @@ for (const mode of ['pytest', 'criterion', 'playwright'])
       await mkdir(join(f.project, 'shared'));
       await writeFile(join(f.project, 'shared', 'extra.txt'), 'extra');
       const id =
-        mode === 'playwright' ? 'remote-playwright' : mode === 'criterion' ? 'remote-selenium' : 'remote-pytest';
+        mode === 'playwright' ? 'remote-playwright' : mode !== 'pytest' ? 'remote-selenium' : 'remote-pytest';
       if (mode === 'playwright') {
         await writeFile(join(f.project, 'suite', 'playwright.config.js'), 'module.exports={workers:1,timeout:90000};');
         await writeFile(
@@ -306,7 +333,7 @@ import os, time
 def test_first():
     time.sleep(3.2)
     ${
-      mode === 'criterion' && process.env.MINIPERF_TEST_CHROME && process.env.MINIPERF_TEST_CHROMEDRIVER
+      id === 'remote-selenium' && process.env.MINIPERF_TEST_CHROME && process.env.MINIPERF_TEST_CHROMEDRIVER
         ? `from selenium import webdriver
     from selenium.webdriver.chrome.service import Service
     options = webdriver.ChromeOptions()
@@ -333,7 +360,7 @@ ${mode === 'pytest' ? "def test_filtered_out(): raise AssertionError('selection 
         id,
         {
           script: 'suite',
-          ...(mode === 'criterion'
+          ...(id === 'remote-selenium'
             ? { runner: 'pytest' }
             : mode === 'pytest'
               ? { 'additional-args': '-k "first or progress or second"' }
@@ -359,6 +386,7 @@ ${mode === 'pytest' ? "def test_filtered_out(): raise AssertionError('selection 
         JSON.stringify(rows),
       );
       assert.ok(f.retried(), 'range read after disconnect');
+      if(mode!=='criterion')await compareSavedJournal(f,id);
       if (mode === 'pytest')
         assert.ok((await f.rows()).some((r) => r.label.includes('second') && r.outcome === 'failed_assertion'));
       if (mode === 'playwright')
@@ -376,7 +404,7 @@ ${mode === 'pytest' ? "def test_filtered_out(): raise AssertionError('selection 
             canceled_before_release: mode === 'criterion',
             retried_same_offset: f.retried(),
             native_browser:
-              mode === 'criterion' &&
+              id === 'remote-selenium' &&
               Boolean(process.env.MINIPERF_TEST_CHROME && process.env.MINIPERF_TEST_CHROMEDRIVER),
             final_transactions: rows.map((r) => ({ label: r.label, count: r.count })),
             worker_alive_after_exit: f.alive(),
@@ -651,5 +679,107 @@ test('remote pytest case metrics default zero to one and never double-count fina
   for(const concurrency of [-1,1.5,'4']){
     const journal=new CaseJournal('junit-xml',{scenarioId:'suite',executor:'remote-pytest'});
     await assert.rejects(journal.append(Buffer.from(JSON.stringify({xml,concurrency})+'\n'),{}),/case metrics/);
+  }
+});
+
+function externalJournal(format = 'junit-xml') {
+  const events = [];
+  const executor = format === 'junit-xml' ? 'remote-pytest' : 'remote-playwright';
+  const journal = new CaseJournal(format, {scenarioId:'suite', executor}, undefined, true);
+  const ctx = {emit: async item => events.push(item)};
+  return {events, append: data => journal.append(Buffer.from(data),ctx), finish: data => journal.finish(Buffer.from(data),ctx)};
+}
+
+const suite = (zone = 'Z', name = 'first') =>
+  '<testsuite timestamp="2025-01-02T03:04:05.123456'+zone+'"><testcase name="'+name+'" time="0.5"/></testsuite>';
+const line = xml => JSON.stringify({xml,concurrency:2})+'\n';
+
+test('external pytest reconciles a local suite clock only against real journal timestamps', async () => {
+  const journal = externalJournal();
+  const raw = Buffer.from(line(suite('+00:00','café')));
+  const cut = raw.indexOf(0xc3)+1;
+  await journal.append(raw.subarray(0,cut));
+  await journal.append(raw.subarray(cut));
+  await journal.finish('<testsuites>'+suite('','café')+suite('Z','other')+'</testsuites>');
+  const rows = journal.events.filter(e=>e.kind==='observation');
+  assert.deepEqual(rows.map(e=>[e.label,e.timestampMs,e.concurrency]),[
+    ['café',Date.parse('2025-01-02T03:04:05.123Z'),2],
+    ['other',Date.parse('2025-01-02T03:04:05.123Z'),undefined],
+  ]);
+  for(const final of [
+    '<testsuites>'+suite('')+suite('','unreported')+'</testsuites>',
+    suite('').replace('2025-01-02','2025-02-31'),
+    suite('').replace(' timestamp="2025-01-02T03:04:05.123456"',''),
+    suite('').replace('<testsuite ','<testsuite tests="2" '),
+    '<!DOCTYPE testsuite>'+suite(''),
+  ]){
+    const j=externalJournal();
+    await j.append(line(suite()));
+    await assert.rejects(j.finish(final));
+    assert.equal(j.events.length,2);
+  }
+  await assert.rejects(externalJournal().finish(suite('')));
+  await assert.rejects(externalJournal().append(line(suite(''))));
+});
+
+test('external journals reject broken encoding, duplicate keys and truncated records without payload diagnostics',async()=>{
+  const data = line(suite('Z','private-value'));
+  const corrupt = text => Buffer.from(text.replace('private-value','\xFF'),'latin1');
+  for(const raw of [corrupt(data),data.replace('{','{"concurren\\u0063y":1,'),'{"private-value":broken}\n']){
+    const j=externalJournal();
+    await assert.rejects(j.append(raw),e=>!e.message.includes('private-value'));
+    assert.equal(j.events.length,0);
+  }
+  await assert.rejects(externalJournal().finish(corrupt(suite('Z','private-value'))));
+  const j=externalJournal();
+  await j.append(data.trimEnd());
+  await assert.rejects(j.finish(suite('Z','private-value')),/Incomplete/);
+  assert.equal(j.events.length,0);
+});
+
+test('external Playwright requires an explicit clock, a matching instant and unique JSON keys',async()=>{
+  const make = () => externalJournal('playwright-json');
+  const valid=JSON.stringify({suites:[{specs:[{title:'token=private-value',tests:[{results:[
+    {startTime:'2025-01-02T03:04:05Z',duration:2,status:'failed',error:{message:'AssertionError password=private-value'}}
+  ]}]}]}]});
+  for(const bad of [valid.replace('05Z','05'),valid.replace('05Z','05bad'),
+    valid.replace('"duration":2','"duration":2,"duration":2'),valid.replace('duration":2','duration":-2')]){
+    await assert.rejects(make().append(bad+'\n'),e=>!e.message.includes('private-value'));
+    await assert.rejects(make().finish(bad),e=>!e.message.includes('private-value'));
+  }
+  const j=make();
+  await j.append(valid+'\n');
+  await assert.rejects(j.finish(valid.replace('05Z','06Z')),/conflict/);
+  assert.doesNotMatch(JSON.stringify(j.events),/private-value/);
+});
+
+test('external pytest imports real reporter records once even with zone-less final suite times',
+  {skip:!python,timeout:15000},async t=>{
+    const cwd=await mkdtemp(join(tmpdir(),'pytest-journal-'));
+    t.after(()=>rm(cwd,{recursive:true,force:true}));
+    await writeFile(join(cwd,'conftest.py'),pytestReporter);
+    await writeFile(join(cwd,'test_case.py'),'def test_ok(): pass\n');
+    await promisify(execFile)(python,['-m','pytest','-q','--junitxml=final.xml'],{
+      cwd,env:{...process.env,PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'},timeout:10000,
+    });
+    const data=await readFile(join(cwd,'cases.ndjson'));
+    const xml=(await readFile(join(cwd,'final.xml'),'utf8')).replace(/(?:Z|[+-]\d\d:\d\d)"/g,'"');
+    const j=externalJournal();
+    await j.append(data);
+    await j.finish(xml);
+    const rows=j.events.filter(e=>e.kind==='observation');
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].timestampMs,Date.parse(/timestamp="([^"]+)"/.exec(JSON.parse(data.toString()).xml)[1]));
+  });
+
+test('external Playwright rejects malformed embedded measurements and keeps error details private',async()=>{
+  for (const body of [Buffer.from('{"bytes":42,"bytes":64}'),Buffer.from('{"name":"\xff"}','latin1')]){
+    const raw=JSON.stringify({suites:[{specs:[{title:'secret=private-value',tests:[{results:[
+      {startTime:'2025-01-02T03:04:05Z',duration:2,status:'passed',attachments:[
+        {name:'miniperf-navigation-metrics',body:body.toString('base64')}
+      ]}
+    ]}]}]}]});
+    await assert.rejects(externalJournal('playwright-json').append(raw+'\n'),e=>!e.message.includes('private-value'));
+    await assert.rejects(externalJournal('playwright-json').finish(raw),e=>!e.message.includes('private-value'));
   }
 });
