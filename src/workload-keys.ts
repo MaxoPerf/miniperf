@@ -13,9 +13,26 @@ type Rule = {
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
 // request payloads, environment variables and plugin options are literal.
 const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
-const transaction:Rule={keys:['force-parent-sample','include-timers']};
+const transaction={keys:['force-parent-sample','include-timers']};
 const controller:Rule={...transaction};
 const requestList:Rule={items:controller};
+// The terminal protocol owns these keys only in its sampler tree. Field
+// labels, variable maps and extractor result names are authored data.
+const rteConfig:Rule={keys:['terminal-type','connection-timeout']};
+const extractor=['match-no','from-variable'];
+const extractors:Rule={values:{keys:extractor}};
+const rteRequest:Rule={
+  keys:[...transaction.keys,'include-scenario','set-variables','rte-action','attention-key','wait-for',
+    'extract-cursor-position','extract-field-position','think-time','follow-redirects',
+    'extract-regexp','extract-jsonpath','extract-css-jquery','extract-xpath'],
+  fields:{
+    'wait-for':{fields:{silent:{keys:['stable-time']},text:{keys:['search-area']}}},
+    'extract-field-position':{keys:['base-position','field-offset']},
+    'extract-regexp':extractors,'extract-jsonpath':extractors,'extract-css-jquery':extractors,
+    'extract-xpath':{values:{keys:[...extractor,'validate-xml','ignore-whitespace','use-namespaces','use-tolerant-parser']}},
+  },
+};
+const rteRequests:Rule={items:rteRequest};
 const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
   ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
@@ -108,33 +125,51 @@ function grammar(config:Row, previous?:Row):Rule {
     reporting:{items:{byModule:extend(reporter.byModule)}}}};
 }
 
-function field(rule:Rule,name:string) {
+function field(rule:Rule,name:string,owner:unknown) {
   const modifier = /^[~^$]/.test(name) ? name[0] : '';
   const key=name.slice(modifier.length);
   const canonical=rule===settings && (key==='masterPublishUrl' || key==='master-publish-url')
     ? 'master_publish_url' : rule.keys?.find(candidate=>aliasFor(candidate)===key) ?? key;
-  // Only controller do lists recurse. Keep the public grammar snapshot acyclic.
+  // Check the owning mapping for file keys and dotted overrides alike.
+  if(rule===scenario && (owner as Row | undefined)?.protocol==='rte'){
+    if(canonical==='rte-config')return {name:modifier+canonical,next:rteConfig};
+    if(canonical==='requests')return {name:modifier+canonical,next:rteRequests};
+  }
+  if(rule===rteRequest && owner && typeof owner==='object'){
+    const branch=(key==='then'||key==='else')&&Object.hasOwn(owner,'if');
+    const loop=key==='do'&&['transaction','loop','while','foreach'].some(k=>Object.hasOwn(owner,k));
+    if(branch||loop)return {name,next:rteRequests};
+  }
+  // Keep the public grammar snapshot acyclic.
   const next=rule===controller && key==='do' ? requestList : rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
   return {name:modifier+canonical,next};
 }
 
-function normalize(input:unknown,rule?:Rule,depth=0):unknown {
+function normalize(input:unknown,rule?:Rule,depth=0,base?:unknown):unknown {
   if (!rule || !input || typeof input!=='object') return input;
+  if(rule===rteRequest && ++depth>=64)throw Error('Recursive or deeply nested RTE request');
   if(rule===controller){
     if(!Object.hasOwn(input,'transaction'))return input;
     if(++depth>=64)throw Error('Recursive or deeply nested transaction');
   }
-  if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items,depth)) : input;
+  if (Array.isArray(input)) return rule.items ? input.map((item,i)=>normalize(item,rule.items,depth,Array.isArray(base)?base[i]:undefined)) : input;
   const options=moduleOptions(rule,input);
   if(options)return normalize(input,options);
+  // A fragment may inherit its protocol from a preceding document.
+  // Normalize before merge so an alternate spelling replaces the same key.
+  const owner=(rule===scenario || rule===rteRequest) && base && typeof base==='object'
+    ? {...base,...input} : input;
   const names=new Map<string,string>();
   return Object.fromEntries(Object.entries(input).map(([key,value])=>{
-    const {name,next}=field(rule,key);
+    const {name,next}=field(rule,key,owner);
     if (name!==key && Object.hasOwn(input,name)) throw new YamlKeyConflict(name,key);
     const previous=names.get(name);
     if (previous!==undefined) throw new YamlKeyConflict(previous,key);
     names.set(name,key);
-    return [name,normalize(value,next,depth)];
+    // Only $ lists merge by index. Ordinary lists append and ~ replaces.
+    const prior=base && !name.startsWith('~') && (!Array.isArray(value)||name.startsWith('$'))
+      ? (base as Row)[name.replace(/^\$/,'')] : undefined;
+    return [name,normalize(value,next,depth,prior)];
   }));
 }
 
@@ -152,7 +187,7 @@ export function workloadReporter<T extends {module:string}>(input:T):T {
 // and arbitrary nested payloads may use the same keys as literal data.
 export function workloadTransaction(input:Row):Row {return normalize(input,transaction) as Row;}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
-export function workloadKeys(input:Row,previous?:Row):Row {return normalize(input,grammar(input,previous)) as Row;}
+export function workloadKeys(input:Row,previous?:Row):Row {return normalize(input,grammar(input,previous),0,previous) as Row;}
 
 // Resolve dotted overrides before mutating the merged document, including a
 // complete mapping supplied as the value. A later override replaces the same
@@ -169,7 +204,7 @@ export function workloadOverride(path:string[],config:Row) {
       if(rule.byModule && i+1<path.length && Array.isArray(items))
         rule=moduleOptions(rule,items[Number(path[i])])??rule;
     } else {
-      const match=field(rule,path[i]);
+      const match=field(rule,path[i],current);
       path[i]=match.name;
       rule=match.next;
     }

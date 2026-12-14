@@ -744,13 +744,23 @@ A command supplies one transaction and its native elapsed time. The plugin can r
 
 ### JMeter terminal sessions
 
-Register the RTE handler under the JMeter module. The generated plan stages the bzm-rte 3.3.1 sampler and its four dependencies, with SHA-256 verification. The following example expects a VT420 endpoint on loopback that displays `READY`.
+Use the installed MiniPerf CLI and Java to run a local RTE session. MiniPerf stages the SHA-256 verified bzm-rte 3.3.1 sampler and its four dependencies. Register the RTE handler explicitly even when the plugin is cached.
+
+For a synthetic VT420 session, start this loopback server in one terminal. It displays `READY` and answers ENTER with `ACCEPTED`.
+
+```sh
+node -e "require('node:net').createServer(s => {
+  s.write('READY\r\n')
+  s.on('data', b => { if (b.includes(13)) s.write('ACCEPTED\r\n') })
+}).listen(2323, '127.0.0.1')"
+```
+
+Save this as `terminal.yaml`.
 
 ```yaml
 modules:
   jmeter:
-    protocol-handlers:
-      rte: rte
+    protocolHandlers: {rte: rte} # Required for generated terminal requests.
 execution:
   - executor: jmeter
     scenario: terminal
@@ -758,19 +768,51 @@ execution:
 scenarios:
   terminal:
     protocol: rte
-    rte-server: 127.0.0.1:2323
-    rte-protocol: VT420
-    rte-config: {ssl: NONE, terminal-type: VT420-7, connection-timeout: 4s}
+    rteServer: 127.0.0.1:2323
+    rteProtocol: VT420
+    rteConfig:
+      ssl: NONE # Explicit plaintext for this loopback fixture only.
+      terminalType: VT420-7
+      connectionTimeout: 4s
     requests:
-      - {label: Open, rte-action: CONNECT, wait-for: {text: {regex: READY, timeout: 2s}}}
-      - {label: Enter, rte-action: SEND_INPUT, attention-key: ENTER, fields: [], wait-for: {}}
-      - {label: Close, rte-action: DISCONNECT}
+      - label: Open
+        rteAction: CONNECT
+        waitFor: {text: {regex: READY, timeout: 2s}}
+      - label: Enter
+        rteAction: SEND_INPUT
+        attentionKey: ENTER # Omit fields when sending only ENTER.
+        waitFor: {text: {regex: ACCEPTED, timeout: 2s}}
+      - {label: Close, rteAction: DISCONNECT}
 ```
 
-For an offline installation check, set `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service. It verifies all five cached files.
+Run in a second terminal and check for three successful samples, one per action.
 
-Set the transport explicitly. `NONE` selects plaintext for this local fixture. Include `fields: []` when sending an attention key alone. With these properties omitted, the native sampler can log an error and emit no sample for the operation. Native loopback checks cover connect, attention-key input, a successful and a timed-out text wait, and disconnect. Coordinate, label and tab fields, cursor and field extractors, and cursor, sync and silent waits have JMX generation coverage. TN3270 and TN5250 session behavior remains unverified.
+```sh
+miniperf -n -o settings.artifactsDir=terminal-out terminal.yaml
+miniperf inspect terminal-out --plain
+```
 
+To test a timeout, change `ACCEPTED` to `ABSENT` in the YAML and use a new output directory. Look for a failed Enter sample. Stop the server with Ctrl+C.
+
+For TN3270 and TN5250, use a matching local emulator. The simple server above handles VT420 only. These are the synthetic profiles in the MiniPerf source checkout.
+
+| `rteProtocol` | `rteConfig.terminalType` | Fixture under `test/fixtures/` |
+| --- | --- | --- |
+| `VT420` | `VT420-7` | `jmeter-rte.mjs` |
+| `TN3270` | `IBM-3278-M2` | `tn3270.mjs` |
+| `TN5250` | `IBM-3179-2` | `tn5250.mjs` |
+
+From the checkout root, start one fixture in place of the simple server. For TN5250, change the filename to `tn5250.mjs`.
+
+```sh
+node --input-type=module -e "import {terminalFixture} from './test/fixtures/tn3270.mjs'
+const server = await terminalFixture()
+console.log('127.0.0.1:' + server.port)"
+```
+
+Copy the printed address to `rteServer`, set both profile values from the table and rerun with a fresh output directory. Both fixtures support the same `READY` and `ACCEPTED` checks. Stop each fixture with Ctrl+C. These checks cover synthetic screens on loopback. For another endpoint, verify its transport and terminal model and adapt the waits to its actual screens. Always specify `ssl`. Keep credentials out of terminal logs.
+
+The equivalent kebab-case keys such as `rte-config`, `terminal-type` and `attention-key` remain valid. Pick one spelling per key. Existing `fields: []` works for ENTER. For an offline installation check, set `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service to verify all five cached files.
 
 ### Selenium flow markers
 

@@ -12,6 +12,19 @@ function scalar(value: unknown): string {
   throw new Error('RTE properties must be strings or numbers');
 }
 
+// Invalid native enum values can abort a sampler without a result. Resolve
+// expressions in JMeter, but reject invalid literals before opening a socket.
+function choice(key:string,value:unknown,choices:string[]):string {
+  if(typeof value==='string' && (choices.includes(value)||value.includes('${')))return value;
+  throw Error('RTE '+key+' requires '+choices.join(', ')+' or a JMeter variable');
+}
+
+const models=new Map([
+  ['VT420',['VT420-7']],
+  ['TN5250',['IBM-3179-2','IBM-3477-FC']],
+  ['TN3270',[2,3,4,5].flatMap(n=>['IBM-3278-M'+n,'IBM-3278-M'+n+'-E'])],
+]);
+
 function milliseconds(value: unknown): string | number {
   const input = scalar(value);
   // Protocol handlers retain JMeter variable expressions for evaluation by the native sampler.
@@ -26,11 +39,12 @@ export function rteServer(scenario: Obj): string {
     properties += prop(connection+'server',host!);
     if (port !== undefined) properties += prop(connection+'port',port);
   }
-  if ('rte-protocol' in scenario) properties += prop(connection+'protocol',scalar(scenario['rte-protocol']));
+  const protocol=choice('rte-protocol',scenario['rte-protocol'],[...models.keys()]);
+  properties += prop(connection+'protocol',protocol);
   const config = mapping(scenario['rte-config'],'rte-config');
-  for (const [key,name] of [['ssl','sslType'],['terminal-type','terminalType']] as const) {
-    if (key in config) properties += prop(connection+name,scalar(config[key]));
-  }
+  properties += prop(connection+'sslType',choice('rte-config.ssl',config.ssl,['NONE','TLS','SSLV3']));
+  const terminals=models.get(protocol)??[...models.values()].flat();
+  properties += prop(connection+'terminalType',choice('rte-config.terminal-type',config['terminal-type'],terminals));
   if ('connection-timeout' in config) properties += prop(connection+'connectTimeout',milliseconds(config['connection-timeout']));
   return element('ConfigTestElement',samplerPackage+'gui.RTEConfigGui','Server Config',properties);
 }
@@ -67,25 +81,35 @@ function waits(value: unknown): string {
   return properties;
 }
 
+function fieldIndex(value:unknown){
+  const literal=scalar(value);
+  if(!literal.includes('${')&&(!/^\d+$/.test(literal)||Number(literal)>2147483647))
+    throw Error('RTE field coordinates and tabs must be nonnegative integers');
+  return literal;
+}
+
 function field(value: unknown): string {
   const cfg = mapping(value,'RTE field');
   let {row,column,label,text,tabs} = cfg;
+  let addresses=Number(row!==undefined||column!==undefined)+Number(label!==undefined)+Number(tabs!==undefined);
   for (const [key,value] of Object.entries(cfg)) {
-    const position = /^\((\d+),(\d+)\)/.exec(key);
-    const named = /^\((.+?)\)/.exec(key);
+    const position = /^\((\d+),(\d+)\)$/.exec(key);
+    const named = /^\((.+?)\)$/.exec(key);
+    if(named)addresses++;
     if (position) { [,row,column] = position; text = value; }
     else if (named) { label = named[1]; text = value; }
   }
   let type, properties;
-  if (row && column) {
+  if(addresses!==1)throw Error('RTE field requires exactly one address using coordinates, a label or tabs');
+  if (row!==undefined && column!==undefined) {
     type = 'CoordInputRowGUI';
-    properties = prop(type+'.row',scalar(row)) + prop(type+'.column',scalar(column));
+    properties = prop(type+'.row',fieldIndex(row)) + prop(type+'.column',fieldIndex(column));
   } else if (label) {
     type = 'LabelInputRowGUI';
     properties = prop(type+'.label',scalar(label));
   } else if (tabs != null) {
     type = 'TabulatorInputRowGui';
-    properties = prop('TabulatorInputOffsetGUI.column',scalar(tabs));
+    properties = prop('TabulatorInputOffsetGUI.column',fieldIndex(tabs));
   } else throw new Error('RTE field requires coordinates, a label, or tabs');
   return `<elementProp name="elementProp" elementType="${samplerPackage}${type}">${properties}${prop('Input.input',scalar(text))}</elementProp>`;
 }
@@ -100,11 +124,13 @@ function extractor(value: unknown, cursor: boolean): string {
 
 export function rteSampler(request: Obj, children: string): string {
   const name = scalar(request.label ?? request.url ?? 'None');
-  let properties = prop(action+'action',scalar(request['rte-action']));
+  const operation=choice('rte-action',request['rte-action'],['CONNECT','SEND_INPUT','DISCONNECT']);
+  let properties = prop(action+'action',operation);
   if ('wait-for' in request) properties += waits(request['wait-for']);
-  if ('fields' in request) {
-    if (!Array.isArray(request.fields)) throw new Error('RTE fields must be a list');
-    properties += `<elementProp name="Inputs.inputs" elementType="${samplerPackage}Inputs"><collectionProp name="Inputs.inputs">${request.fields.map(field).join('')}</collectionProp></elementProp>`;
+  if ('fields' in request || operation==='SEND_INPUT' || operation.includes('${')) {
+    const inputs='fields' in request ? request.fields : [];
+    if (!Array.isArray(inputs)) throw new Error('RTE fields must be a list');
+    properties += `<elementProp name="Inputs.inputs" elementType="${samplerPackage}Inputs"><collectionProp name="Inputs.inputs">${inputs.map(field).join('')}</collectionProp></elementProp>`;
   }
   if ('attention-key' in request) properties += prop(action+'attentionKey',scalar(request['attention-key']));
   let extracts = '';

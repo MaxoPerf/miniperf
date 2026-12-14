@@ -22,7 +22,7 @@ const lanes = [
   {file:'test/jmeter-baseline.test.mjs',min:3},
   {file:'test/jmeter-throughput.test.mjs',min:2},
   {file:'test/jmeter-distributed.test.mjs',min:3},
-  {file:'test/jmeter-rte.test.mjs',pattern:'^native JMeter RTE',min:1},
+  {file:'test/jmeter-rte.test.mjs',pattern:'^native JMeter RTE',min:3},
   {file:'test/jmeter-grpc.test.mjs',pattern:'^native JMeter gRPC',min:2},
   {file:'test/jmeter-class-alias.test.mjs',min:5},
   {file:'test/replay-jmeter-evidence.test.mjs',min:7},

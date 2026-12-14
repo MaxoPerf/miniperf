@@ -48,6 +48,8 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
 
 For local generated JMeter requests, use decimal `throughput` with whole-second `rampUp` and `holdFor`. Generated Gatling truncates numeric rates and rejects fractional text. For k6 scripts, configure rates in the script.
 
+For [local JMeter terminal sessions](../docs/executors.md#jmeter-terminal-sessions), register `modules.jmeter.protocolHandlers: {rte: rte}` and set scenario `protocol: rte`. Match `rteServer`, `rteProtocol` (VT420, TN3270 or TN5250) and `rteConfig.terminalType` to the authorized emulator. Require explicit `rteConfig.ssl`. Reserve `NONE` for plaintext fixtures. Use `rteAction: SEND_INPUT` with `attentionKey: ENTER` and omit `fields` for ENTER alone. Run `miniperf -n terminal.yaml` and check Open, Enter and Close individually, including screen waits. Synthetic sessions establish local behavior only.
+
 For distributed JMeter, check the authorized registry list, TLS and target load before launch.
 Each server runs the entire plan. Verify per-worker traffic and stop on connection failure.
 See [distributed execution](../docs/executors.md#run-a-plan-on-jmeter-servers).

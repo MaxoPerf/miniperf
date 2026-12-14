@@ -300,6 +300,22 @@ For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`,
 
 For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
 
+## JMeter terminal requests
+
+Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `executor: jmeter`. Set `protocol: rte` on the scenario. The [loopback walkthrough](docs-executors.html#jmeter-terminal-sessions) uses the installed CLI with synthetic screens.
+
+| Location | Field | Usage |
+| --- | --- | --- |
+| Scenario | `rteServer` | Host and port, for example `127.0.0.1:2323`. |
+| Scenario | `rteProtocol`, `rteConfig.terminalType` | Both required. Local fixture pairs are `VT420` with `VT420-7`, `TN3270` with `IBM-3278-M2` and `TN5250` with `IBM-3179-2`. |
+| Scenario | `rteConfig.ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
+| Scenario | `rteConfig.connectionTimeout` | Connection deadline, for example `4s`. |
+| Request | `rteAction`, `label` | Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample label. |
+| Request | `attentionKey`, `fields` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
+| Request | `waitFor` | Example screen check `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
+
+Use camelCase or kebab-case once per key. For example, `rteAction` and `rte-action` select the same action. Advanced JMX generation supports label and tab input, cursor, sync and silent waits, and the `extractCursorPosition` and `extractFieldPosition` extractors. The loopback sessions exercise ENTER and text waits.
+
 ## CSV input for generated request lists
 
 For k6 or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` beside `requests`. Each worker selects a zero-based row index using `(offset + i) % rowCount`. The two engines count `i` differently.
