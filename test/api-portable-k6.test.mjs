@@ -50,7 +50,7 @@ test('portable k6 exports only the wrapper and its standalone script, with a mat
   assert.deepEqual(steps, []);
   assert.deepEqual(Object.keys(files), summary.files);
   assert.doesNotMatch(files['main.js'], /from ['"]\.|MINIPERF_RUNTIME|runtimeThresholds/);
-  assert.match(files['load.yaml'], /shared/i);
+  assert.match(files['load.yaml'], /iterations per user on each worker/i);
   const wrapper = parse(files['load.yaml']);
   assert.deepEqual(wrapper, {
     execution: [{ executor: 'k6', scenario, concurrency: 3, iterations: 2, loadSource: 'yaml' }],
@@ -103,6 +103,9 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
       }
       if (mode === 'indexed-object') return res.writeHead(201).end(JSON.stringify({ orders: { 0: { id } } }));
       if (mode === 'ok') pending.add(id);
+      // Force one slow VU. A shared budget lets another VU consume its second iteration.
+      if (seen.length === 1 && mode === 'ok')
+        return setTimeout(() => res.writeHead(201).end(JSON.stringify({order:{id}})), 150);
       return res.writeHead(201).end(JSON.stringify({ order: { id: mode === 'ok' ? id : null } }));
     }
     const url = new URL(req.url, 'http://localhost');
@@ -118,13 +121,22 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
   const cwd = await save(t, files);
   const run = async (args, code, env = {}) => {
     const result = await promisify(execFile)(binary, ['run', '--quiet', '--no-summary', '--address', '',
-      '--no-usage-report', '--out', 'json=metrics.json', '--out', 'csv=metrics.csv', ...args, 'main.js'], { cwd, env: { HOME: cwd, PATH: process.env.PATH, ...env }, signal: t.signal })
+      '--no-usage-report', '--system-tags', 'scenario,method,name,status,expected_response,vu', '--out', 'json=metrics.json', '--out', 'csv=metrics.csv', ...args, 'main.js'], { cwd, env: { HOME: cwd, PATH: process.env.PATH, ...env }, signal: t.signal })
       .then(out => ({ ...out, code: 0 }), err => err);
     assert.equal(result.code, code, result.stderr);
     if (code === 108) return;
     const points = (await readFile(join(cwd, 'metrics.json'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     const [header, ...csv] = (await readFile(join(cwd, 'metrics.csv'), 'utf8')).trim().split('\n').map(line => line.split(','));
-    const expected = args.length ? Number(args[args.indexOf('--iterations')+1]) : 6;
+    const expected = Number(env.MINIPERF_K6_SHARD_USERS ?? 3)*2;
+    const counts=new Map();
+    for(const {metric,type,data} of points){
+      if(type==='Point'&&metric==='http_req_duration'&&data.tags.name==='issue'){
+        const vu=data.tags.vu??data.metadata?.vu;
+        assert.ok(vu, JSON.stringify(data));
+        counts.set(vu,(counts.get(vu)??0)+1);
+      }
+    }
+    assert.deepEqual([...counts.values()],Array(expected/2).fill(2));
     assert.equal(points.filter(p => p.type === 'Point' && p.metric === 'iterations').length, expected);
     assert.ok(!points.some(p => p.metric === 'miniperf_budget_accounted'));
     for (const format of ['json', 'csv']) {
@@ -149,6 +161,7 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
   });
   await run(['--vus', '1', '--iterations', '1'], 108);
   await run(flags(4), 108);
+  await run(k6NativeShortcuts(files['main.js'],{'load-source':'yaml',concurrency:3,iterations:3}),108);
   await run(flags(1), 108);
   await run(flags(1), 108, { MINIPERF_K6_SHARD_USERS: '1' });
   await run(flags(1), 108, { K6_NO_THRESHOLDS: 'true' });

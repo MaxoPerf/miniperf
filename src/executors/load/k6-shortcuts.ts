@@ -1,3 +1,4 @@
+import {perUserK6Header} from './k6-results.js';
 import {wholeRate} from '../whole-rate.js';
 import { durationMs, isObject } from '../../plan.js';
 
@@ -43,9 +44,15 @@ export function k6GeneratedIterations(execution:Record<string,unknown>, env:Node
 
 /** Map local execution settings to native shortcuts. An entry script declaring
  * external control owns its scenarios, even when managed YAML carries a profile. */
-export function k6NativeShortcuts(script: string, execution: Record<string, unknown>, warn?: (message:string)=>void): string[] {
+export function k6NativeShortcuts(script: string, execution: Record<string, unknown>, warn?: (message:string)=>void, env:NodeJS.ProcessEnv={}): string[] {
   const source=execution['load-source'];
   if (source!==undefined && source!=='script' && source!=='yaml') throw Error('Native k6 load-source must be script or yaml');
+  if (script.startsWith(perUserK6Header+'\n')) {
+    // Native --vus/--iterations would replace the generated per-VU scenario
+    // with shared iterations. Pass the wrapper budget for verification only.
+    k6GeneratedIterations(execution,env);
+    return ['--env','MINIPERF_K6_SCHEDULE='+execution.concurrency+':'+execution.iterations];
+  }
   if (source!==undefined) checkLoadFlags(execution,source);
   if (source==='script') {
     const conflicting=['concurrency','iterations','hold-for','ramp-up','throughput','steps','live-control']

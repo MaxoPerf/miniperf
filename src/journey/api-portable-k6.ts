@@ -1,6 +1,6 @@
 import { redactEvidenceText } from '../evidence.js';
 import { redactResultText } from '../ldjson.js';
-import { portableK6Header } from '../executors/load/k6-results.js';
+import { perUserK6Header } from '../executors/load/k6-results.js';
 import { k6RequestSource } from '../executors/load/k6-api-export.js';
 import { k6CorrelationPlugin } from '../executors/load/k6-correlation-plugin.js';
 import { apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
@@ -14,7 +14,7 @@ function standalone({scenario, users, iterations, steps}: ApiNativePlan): string
 import exec from 'k6/execution';
 import { check, fail } from 'k6';
 `;
-  return `${portableK6Header}
+  return `${perUserK6Header}
 // Run through MiniPerf with load.yaml or directly with k6 run main.js.
 ${correlate ? "import { Rate } from 'k6/metrics';\nconst extraction = new Rate('miniperf_extract');" : ''}
 ${prelude}
@@ -25,8 +25,9 @@ const users = assigned === undefined ? ${users} : Number(assigned);
 const budget = users * ${iterations};
 
 export const options = {
-  vus: users,
-  iterations: budget,
+  scenarios: {
+    default: { executor: 'per-vu-iterations', vus: users, iterations: ${iterations} },
+  },
   thresholds: {
     checks: ['rate==1'],
     iterations: ['count==' + budget],
@@ -39,8 +40,9 @@ function verifySchedule() {
   if ((assigned !== undefined && (!__ENV.MAXOPERF_RUN_ID || !__ENV.MAXOPERF_RUNNER_ID ||
       !__ENV.MAXOPERF_SCENARIO_MANIFEST || !/^[1-9][0-9]{0,4}$/.test(assigned))) ||
       !shard || Object.keys(settings.scenarios).length !== 1 ||
-      shard.executor !== 'shared-iterations' || shard.vus !== users || users > ${users} ||
-      shard.iterations !== budget || settings.executionSegment ||
+      (__ENV.MINIPERF_K6_SCHEDULE !== undefined && __ENV.MINIPERF_K6_SCHEDULE !== users + ':${iterations}') ||
+      shard.executor !== 'per-vu-iterations' || shard.vus !== users || users > ${users} ||
+      shard.iterations !== ${iterations} || settings.executionSegment ||
       settings.executionSegmentSequence || settings.httpDebug || settings.hosts ||
       /^(1|t|true)$/i.test(__ENV.K6_NO_THRESHOLDS))
     exec.test.abort('Expected the portable MiniPerf YAML schedule and thresholds');
@@ -98,8 +100,7 @@ export function compilePortableK6(yaml: string) {
   }
   const name = JSON.stringify(scenario);
   const wrapper = `# Run this project with MiniPerf. Keep main.js beside this file.
-# k6 shares concurrency × iterations across users on each worker.
-# The shared schedule does not guarantee equal iterations per user.
+# Run ${iterations} iterations per user on each worker. Recompile to change the schedule.
 execution:
   - executor: k6
     scenario: ${name}

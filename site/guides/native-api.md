@@ -200,7 +200,7 @@ cat load/load.yaml
 cat load/main.js
 ```
 
-Use a target you control before running `miniperf load/load.yaml`. The shared k6 schedule distributes the total iterations across users on each worker. Individual users can finish different numbers of iterations. This export rejects runtime AI checks. Use the native runtime bridge above for those tests. Creating the files does not upload them or launch a MaxoPerf run.
+Use a target you control before running `miniperf load/load.yaml`. Each user runs the configured number of iterations. With three users and two iterations, a two-worker deployment assigns four iterations to one worker and two to the other. A slow user keeps its own two iterations. Change the source and recompile to adjust this schedule. Older portable v1 scripts retain their shared budget until recompiled. This export rejects runtime AI checks. Use the native runtime bridge above for those tests. Creating the files does not upload them or launch a MaxoPerf run.
 
 ## Verify request headers and bodies on loopback
 

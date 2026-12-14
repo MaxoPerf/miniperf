@@ -79,7 +79,7 @@ test('only managed portable k6 assignments may run a smaller schedule, reporting
   await writeFile(manifest, JSON.stringify({version:1,scenarios:[
     {scenarioId,scenarioRef:'cart',executionIndex:0,artifactStem:'00-scn-0000000001',executor:'k6'},
   ]}));
-  for (const phase of ['status', 'extraction', 'success', 'unassigned', 'override']) {
+  for (const phase of ['status', 'extraction', 'success', 'unassigned', 'override', 'schedule', 'iterations']) {
     hits = 0;
     const {files} = compilePortableK6(`version: 1
 execution:
@@ -94,7 +94,8 @@ scenarios:
           ${phase==='extraction' ? 'extract: {ticket: $.order.id}' : ''}
 `);
     await writeFile(join(cwd,'main.js'), files['main.js']);
-    const entry = files['load.yaml'].replace('concurrency: 3','concurrency: 1');
+    const entry = files['load.yaml'].replace('concurrency: 3','concurrency: 1')
+      .replace('iterations: 2',phase==='iterations'?'iterations: 3':'iterations: 2');
     await writeFile(join(cwd, 'load.yaml'), entry + '\nsettings:\n  artifactsDir: '+phase+'\n');
     const messages = [];
     const child = fork(resolve('dist/cli.js'), ['-n','-q','load.yaml'], {
@@ -103,6 +104,7 @@ scenarios:
         MAXOPERF_SCENARIO_MANIFEST:manifest,MAXOPERF_K6_EXIT_IPC:'1',
         ...(phase !== 'unassigned' && {MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'runner-1'}),
         ...(phase === 'override' && {MINIPERF_K6_SHARD_USERS:'1'}),
+        ...(phase === 'schedule' && {MINIPERF_K6_SCHEDULE:'1:2'}),
       },
     });
     let logs='';
@@ -110,7 +112,7 @@ scenarios:
     child.on('message',message=>messages.push(message));
     const [exit] = await once(child,'close');
     assert.equal(exit,phase==='success'?0:1,phase+' '+logs);
-    assert.equal(hits,['unassigned','override'].includes(phase)?0:2,phase+' '+logs);
+    assert.equal(hits,['unassigned','override','schedule','iterations'].includes(phase)?0:2,phase+' '+logs);
     if (phase === 'status' || phase === 'extraction')
       assert.deepEqual(messages,[{type:'miniperf.k6.exit.v1',scenarioId,code:99,portableFailure:true}], logs);
     else assert.ok(messages.every(m => !('portableFailure' in m)),logs);

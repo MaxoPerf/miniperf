@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {isObject} from '../../plan.js';
 
 export const portableK6Header = '// MiniPerf portable k6 v1';
+export const perUserK6Header = '// MiniPerf portable k6 v2';
 
 type Tags = Record<string,string>;
 type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null; extractionFailed?:boolean};

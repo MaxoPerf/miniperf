@@ -185,3 +185,14 @@ test('k6 validates fractional throughput before warning about unsupported pacing
   k6NativeShortcuts('',{throughput:1.75},message=>warnings.push(message));
   assert.match(warnings.join(' '),/ignores YAML throughput/);
 });
+
+test('portable v2 verifies YAML budgets without replacing the scenario, v1 keeps the original shortcuts',()=>{
+  const yaml={'load-source':'yaml',concurrency:3,iterations:2};
+  const source='// MiniPerf portable k6 v2\n';
+  assert.deepEqual(k6NativeShortcuts(source,yaml),['--env','MINIPERF_K6_SCHEDULE=3:2']);
+  assert.deepEqual(k6NativeShortcuts('// MiniPerf portable k6 v1\n',yaml),['--vus','3','--iterations','6']);
+  for(const settings of [{'load-source':'script'},{'hold-for':'1m'}, {iterations:0},
+    {moduleSettings:{cmdline:'--config settings.json'}},{moduleSettings:{cmdline:'--vus 1'}}])
+    assert.throws(()=>k6NativeShortcuts(source,{...yaml,...settings}));
+  assert.throws(()=>k6NativeShortcuts(source,yaml,undefined,{K6_ITERATIONS:'99'}),/K6_ITERATIONS/);
+});

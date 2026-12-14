@@ -370,6 +370,12 @@ With either explicit load source, remove native schedule flags such as `--vus`, 
 
 For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
 
+### Preserve per-user API repetitions
+
+Use `miniperf compile reviewed.yaml --executor k6 --portable --output load` for a deterministic HTTP journey. Keep `main.js` with `load.yaml`. The generated v2 script uses k6's `per-vu-iterations` executor. A fast user cannot consume another user's remaining iterations. A managed worker receives only its assigned users. For example, two workers sharing three users with two iterations each execute four and two iterations respectively.
+
+Change the reviewed source and compile again to adjust concurrency or iterations. Conflicting schedule flags or environment variables stop the run. The older portable v1 script retains its original shared iteration budget. This change applies only to exports from HTTP journeys. Ordinary k6 scripts and YAML request lists retain their own scheduling rules.
+
 ### Include CSV input with a portable k6 script
 
 The [book lookup](../examples/load-lab/k6.yaml) puts `files: [items.csv]` on its k6 execution alongside `iterations`. Keep the script and CSV beside the YAML. The [script](../examples/load-lab/k6.js) uses `open('./items.csv')` to read the declared file. Each virtual user starts its own row sequence and each worker has the entire dataset. Plan for duplicate rows across users and workers.
