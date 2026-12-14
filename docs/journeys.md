@@ -1775,7 +1775,7 @@ A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and boo
 
 ## Package a timed native k6 script
 
-Use a native `.js` file for a time-based load. The [timed book lookup](../site/guides/k6.md#run-a-timed-native-k6-script) reuses the script and CSV above. Copy [k6.yaml](../examples/load-lab/k6.yaml) to `examples/load-lab/timed.yaml` and replace its execution list with this one.
+Use a native `.js` file for a time-based load. This timed book lookup reuses the script and CSV above. Copy [k6.yaml](../examples/load-lab/k6.yaml) to `examples/load-lab/timed.yaml` and replace its execution list with this one.
 
 ```yaml
 execution:

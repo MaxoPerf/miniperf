@@ -422,7 +422,7 @@ The [book lookup](../examples/load-lab/k6.yaml) puts `files: [items.csv]` on its
 For a portable native script, set positive integer `concurrency`. Choose one schedule.
 
 - **Counted.** Set positive integer `iterations`. Use `loadSource: yaml` or omit the key.
-- **Timed.** Set `loadSource: yaml`, remove `iterations` and provide `holdFor`. An optional `rampUp` uses part of that time. In the [timed book lookup](../site/guides/k6.md#run-a-timed-native-k6-script), four users with a 6s hold and a 2s ramp produce `--stage 2s:4 --stage 4s:4`.
+- **Timed.** Set `loadSource: yaml`, remove `iterations` and provide `holdFor`. An optional `rampUp` uses part of that time. In the [timed book lookup](journeys.md#package-a-timed-native-k6-script), four users with a 6s hold and a 2s ramp produce `--stage 2s:4 --stage 4s:4`.
 
 Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](journeys.md#package-csv-inputs-for-k6-and-jmeter).
 
