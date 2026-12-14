@@ -38,7 +38,7 @@ export type ManagedRuntimePolicy=z.infer<typeof runtimePolicy>;
 function runtimeSummary(policy?:ManagedRuntimePolicy){
   if(!policy)return [];
   return ['Runtime AI · '+policy.modes.join(', ')+' · up to '+policy.maxDecisions+' decisions',
-    'Share redacted browser evidence for '+policy.origins.join(', ')];
+    'Share redacted browser evidence or masked HTTP responses for '+policy.origins.join(', ')];
 }
 function readRuntime(v:Options,workers:number,seconds:number){
   if(!v['runtime-origin']&&!v['runtime-mode']&&v['max-decisions']===undefined&&!v['share-evidence'])return;
@@ -108,7 +108,7 @@ const test=z.strictObject({
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||r.runtime.modes.every(mode=>mode==='assert'))))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
   .refine(r=>validResource(r,r.count))
   .refine(r=>!r.resourceReads||(

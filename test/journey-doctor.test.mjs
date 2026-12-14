@@ -167,3 +167,22 @@ test('doctor checks total fixed iteration demand before workers start',async t=>
   await put('shop.yaml',project);
   assert.equal((await run('doctor','shop.yaml','--json')).code,0);
 });
+
+test('HTTP runtime checks require a model without requiring any browser installation',async t=>{
+  const {put,run}=await fixture(t);
+  await put('api.yaml',{
+    execution:[{scenario:'stock',executor:'http'}],
+    scenarios:{stock:{steps:[
+      {request:{url:'https://example.invalid/books'}},
+      {mode:'runtime',ai:'Is this book available today?'}
+    ]}}
+  });
+  const missing=await run('doctor','api.yaml','--json');
+  assert.equal(missing.code,1);
+  assert.deepEqual(JSON.parse(missing.stdout).checks.filter(c=>c.status==='error').map(c=>c.name),['provider']);
+  const ready=await run('doctor','api.yaml','--provider','local','--model','local','--endpoint','http://127.0.0.1:8080/v1','--json');
+  assert.equal(ready.code,0,ready.stdout);
+  const plan=await run('plan','api.yaml','--explain');
+  assert.match(plan.stdout,/HTTP journey/);
+  assert.match(plan.stdout,/1 decision at peak demand/);
+});

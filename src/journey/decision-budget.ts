@@ -41,7 +41,8 @@ export function estimateRuntime(plan:Project['plans'][number]){
   }
   const perIteration=count(plan.steps);
   const initialDecisions=multiply(multiply(perIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
-  return {perIteration,initialDecisions,decisionsPerStep,peakDemand:multiply(initialDecisions,decisionsPerStep)};
+  const limit=plan.executor==='http'?1:decisionsPerStep;
+  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand:multiply(initialDecisions,limit)};
 }
 
 export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){

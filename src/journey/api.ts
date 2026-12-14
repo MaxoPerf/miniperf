@@ -2,7 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
 import {prepareDatasets} from './variables.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
-import type {LiveReceipt} from './runtime-step.js';
+import type {LiveReceipt,Evaluator} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
 import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
@@ -21,9 +21,9 @@ import {coordination,fields,explainProject,readProject,summarizeProject,type Pro
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
-type Provider=Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
+type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Runtime['provider'];freeRuntime?:FreeRuntimeOptions;
+type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean};
@@ -65,7 +65,12 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       plan.runtimeNodes=nodes;
       plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
         ...snapshots[index],
-        onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode)),
+        onRuntimeStep:(step,path,mode)=>{
+          const node=runtimeNode(plan.name,path,mode);
+          // Keep the existing path hash, but bind broker permissions to the evidence type.
+          if(plan.executor==='http')node.stepId='mp-api-'+node.stepId.slice(3);
+          nodes.set(step,node);
+        },
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
@@ -110,6 +115,8 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{
     workers:1,trustTools:true,evaluator:true,inspectToolStep:review.visit
   });
+  if(plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size&&browserUsers.has(plan)))
+    throw Error('Managed HTTP assertions require a scenario without browser actions or cookie transfer.');
   const mcpResources=review.inspect(project,permissions);
   prepareDatasets(project,bundle.root,plans);
   // The broker receives reviewed instructions only. Type values and read
@@ -170,6 +177,8 @@ export async function compileJourney(path:string,options:CompileSettings) {
   }
   if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function')throw Error('Evaluator must implement decide');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&plan.resolution.some(row=>row.mode==='runtime')))
+    throw Error('Use miniperf run for HTTP response assertions. Live compilation evaluates browser steps.');
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
   if(options.tunnels&&!options.live&&(options.preview||options.frozen||!options.trustTools||!(options.compileProvider??options.provider)))
@@ -231,10 +240,20 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     freeOrigin(options.freeRuntime.origin);
   }
   const evaluator=runtimeProvider??provider;
-  if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
-  function checkEvaluator(){
-    if(!assignment?.broker&&!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
-    if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
+  if(runtimeProvider&&typeof runtimeProvider.decide!=='function'&&typeof runtimeProvider.decideApi!=='function')
+    throw Error('Evaluator must implement decide or decideApi');
+  function checkEvaluator(prepared=false){
+    if(assignment?.broker||options.freeRuntime)return;
+    for(const plan of bundle.plans){
+      if(prepared?!plan.runtimeNodes?.size:!plan.resolution.some(step=>step.mode==='runtime'))continue;
+      if(plan.executor==='http'){
+        if(typeof evaluator?.decideApi!=='function')
+          throw Error('HTTP assertions require a --runtime-provider with decideApi');
+      }else{
+        if(typeof evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+        if(evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+      }
+    }
   }
   if(runtime)checkEvaluator();
   const generated=await prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
@@ -248,7 +267,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // before creating any browser, tunnel or evaluator session.
   if(bundle.plans.some(plan=>plan.runtimeNodes?.size)){
     checkRuntimeAccess(true);
-    checkEvaluator();
+    checkEvaluator(true);
+    if(bundle.plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size))
+      checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
   }
   const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);
   if(revision!==undefined){

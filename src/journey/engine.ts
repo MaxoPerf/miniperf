@@ -3,7 +3,9 @@ import {runtimeTools} from './runtime-tools.js';
 import {scriptAccess} from './script-vars.js';
 import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
-import {brokerStep} from './broker.js';
+import {brokerApiStep,brokerStep} from './broker.js';
+import {evaluateApiRuntime,type ApiRuntimeProvider} from './api-runtime.js';
+import {AssertionError} from 'node:assert';
 import type {RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
@@ -22,9 +24,9 @@ import {isObject} from '../plan.js';
 import {sharedFields,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
-import {checkedRequest} from './http.js';
+import {checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
-import {checkRuntimeStep,runRuntimeStep,type Evaluator} from './runtime-step.js';
+import {checkRuntimeStep,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
 interface RunOptions {
   debug?:{
@@ -44,7 +46,7 @@ interface RunOptions {
   secrets?:Record<string,string>;
   env?:Record<string,string>;
   trustTools?:boolean;
-  provider?:Evaluator;
+  provider?:Partial<Evaluator & ApiRuntimeProvider>;
   onRuntimeReceipt?:(receipt:import('./runtime-step.js').ReplayReceipt)=>void;
   /** Once per execution after run setup and before dispatching scenario workers. */
   onExecutionStart?:()=>void;
@@ -87,13 +89,14 @@ function checkShared(action:string,spec:Fields) {
 // Shared by the executor and the offline package inspector. Only examine
 // compiled actions here. Never resolve credentials, import tools or launch a driver.
 export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
-  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean;resourceReads?:boolean;inspectToolStep?:(step:Fields)=>void}) {
+  options:{trustTools?:boolean;evaluator:boolean;apiEvaluator?:boolean;workers:number;coordinated?:boolean;resourceReads?:boolean;inspectToolStep?:(step:Fields)=>void}) {
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
   const permissions=new Set<string>();
   const browserUsers=new Set<Journey>();
+  const apiUsers=new Set<Journey>();
   function requireTrust(kind:string,message:string){
     permissions.add(kind);
     if(!options.trustTools&&!(kind==='tools'&&options.resourceReads)) throw Error(message);
@@ -110,6 +113,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
       requireTrust('browser-options','Review browser paths and connections before enabling --trust-tools');
     if(!plan.steps.length) throw Error(plan.name+' has no steps');
     function check(steps:unknown[]) {
+      let precedingRequest=false;
       for(const value of steps) {
         const s=fields(value,'step');
         if(['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
@@ -117,7 +121,9 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         scriptAccess(s);
         if(s.hooks) permissions.add('hooks');
         if(s.ai!==undefined||s.call!==undefined)options.inspectToolStep?.(s);
-        if(requiresBrowser(s)) browserUsers.add(plan);
+        const httpAssertion=plan.executor==='http'&&s.ai!==undefined;
+        if(!httpAssertion&&requiresBrowser(s)) browserUsers.add(plan);
+        if(!httpAssertion)precedingRequest=s.request!==undefined;
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':
           s.repeat!==undefined||s['for-each']!==undefined?'loop':s.if!==undefined?'branch':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
@@ -152,9 +158,21 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           sharedSteps.set(s,sharedAction);
         } else if(s.ai!==undefined) {
           const ai=fields(s.ai,'runtime action');
-          checkRuntimeStep(ai,options.trustTools);
-          if(Array.isArray(ai.tools)&&ai.tools.length) permissions.add('tools');
-          if(!options.evaluator) throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+          if(httpAssertion){
+            if(ai.action!=='assert'||ai.input!==undefined)throw Error('HTTP runtime AI supports only assertions');
+            if(ai.tools!==undefined&&(!Array.isArray(ai.tools)||ai.tools.length))
+              throw Error('HTTP runtime AI does not support tools');
+            if(!precedingRequest)throw Error('HTTP runtime AI requires a preceding request in the same step list');
+            const instruction=runtimeInstruction(ai);
+            if(!instruction.trim()||instruction.length>2000)
+              throw Error('HTTP runtime AI requires 1–2000 characters including inherited instructions');
+            if(!(options.apiEvaluator??options.evaluator))throw Error('HTTP runtime AI requires a provider with decideApi');
+            apiUsers.add(plan);
+          }else{
+            checkRuntimeStep(ai,options.trustTools);
+            if(Array.isArray(ai.tools)&&ai.tools.length) permissions.add('tools');
+            if(!options.evaluator) throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+          }
         } else if(s.call!==undefined) {
           requireTrust('tools','Tool execution requires --trust-tools');
         }
@@ -164,7 +182,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   }
   if(options.coordinated&&(permissions.has('hooks')||permissions.has('tools')))
     throw Error('Shared coordinator requires a project without hooks or tools');
-  return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers};
+  return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers};
 }
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
@@ -182,9 +200,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
-  const {predicates,sharedSteps,total,permissions}=checkProject({project,plans},{
+  const {predicates,sharedSteps,total,permissions,apiUsers}=checkProject({project,plans},{
     resourceReads:!!grant,inspectToolStep:review?.visit,
-    trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count,coordinated:!!assignment?.shared
+    trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',
+    apiEvaluator:!!assignment?.broker||typeof provider?.decideApi==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
   if(grant){
     const checked=review?.inspect(project,permissions);
@@ -208,6 +227,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       Object.assign(vars.shared.values,snapshot);
     }
     const cookies=new Map<string,string>();
+    // A later response can echo an earlier request. Keep the masks per user
+    // across iterations, but never carry the response across step lists.
+    const masks=apiUsers.has(plan)?new Set(sensitive.filter(Boolean)):undefined;
+    let unsafe=false;
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
     const tools=options.trustTools||grant?createTools(project,root,signal,options.tunnel):undefined;
     let scope:Fields={};
@@ -255,11 +278,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     // A branch or loop starts a new list. Preserve its structural position so
     // unrelated steps never merge merely because each was first in its list.
     async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='') {
+      let evidence:HttpRuntimeEvidence|undefined;
       for(const [index,raw] of steps.entries()) {
         signal.throwIfAborted();
         if(coordinator)await refresh();
         scope.step={};
         const s=fields(raw,'step');
+        if(s.ai===undefined)evidence=undefined;
         const position=prefix+(index+1);
         if(s.transaction!==undefined) {
           const label=String(s.transaction);
@@ -291,11 +316,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             }else if(s.request!==undefined) {
               const spec=fields(resolve(s.request),'request');
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
+              const capture=masks&&!unsafe?(data:HttpRuntimeEvidence)=>{
+                for(const value of data.secrets){
+                  if(value)masks.add(value);
+                  if(masks.size>128)return;
+                }
+                evidence=data;
+              }:undefined;
               const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
                 const step=fields(scope.step,'step');
                 return checkedRequest(spec,{headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
-                  signal,cookies,trace,maxResponseBytes:options.maxResponseBytes},context,step);
+                  signal,cookies,trace,maxResponseBytes:options.maxResponseBytes},context,step,capture);
               })) as Awaited<ReturnType<typeof checkedRequest>>;
+              if(capture&&!evidence)unsafe=true;
               for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
               result=response;
             } else if(typeof s.call==='string' && tools) {
@@ -304,22 +337,41 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               const node=plan.runtimeNodes?.get(s);
               if(!node)throw Error('Missing compiled runtime identity');
               const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
-              const active=await session();
-              await active.setHeaders(mergeHeaders(...headers.map(resolve)));
-              await active.settle();
-              const access=Array.isArray(ai.tools)&&ai.tools.length
-                ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
-                :undefined;
               const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
-                const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:browserName,...receipt};
+                const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
                 receipts.push(JSON.stringify({...row,step:label}));
                 options.onRuntimeReceipt?.(row);
               };
-              const execute=(evaluator:Evaluator,managed?:RuntimeOptions)=>
-                runRuntimeStep(ai,resolve(ai.input),active,evaluator,signal,access,{budget,onReceipt:record,...managed});
-              result=await hooks.phase('Decision',()=>assignment?.broker
-                ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,signal,record,execute)
-                :execute(provider!));
+              if(plan.executor==='http'){
+                const source=evidence;
+                await hooks.phase('Decision',async()=>{
+                  if(!source||unsafe||!masks){
+                    record({invocationId:randomUUID(),outcome:'operational_failure',reasonCode:'RUNTIME_AI_EVIDENCE_UNAVAILABLE',
+                      decisions:0,aiMs:0,actionMs:0});
+                    throw Error('RUNTIME_AI_EVIDENCE_UNAVAILABLE');
+                  }
+                  const execute=(evaluator:ApiRuntimeProvider)=>evaluateApiRuntime(runtimeInstruction(ai),source.response,
+                    {provider:evaluator,signal,allowRuntime:true,budget,secrets:[...masks]});
+                  if(assignment?.broker)return brokerApiStep(assignment.broker,assignment.runId,assignment.runnerId,
+                    node,source.origin,signal,record,execute);
+                  const {observationId,...receipt}=await execute(provider as ApiRuntimeProvider);
+                  record({...receipt,invocationId:observationId,actionMs:0});
+                  if(receipt.outcome==='assertion_failed')throw new AssertionError({message:receipt.reasonCode});
+                  if(receipt.outcome!=='passed')throw Error(receipt.reasonCode);
+                });
+              }else{
+                const active=await session();
+                await active.setHeaders(mergeHeaders(...headers.map(resolve)));
+                await active.settle();
+                const access=Array.isArray(ai.tools)&&ai.tools.length
+                  ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
+                  :undefined;
+                const execute=(evaluator:Evaluator,managed?:RuntimeOptions)=>
+                  runRuntimeStep(ai,resolve(ai.input),active,evaluator,signal,access,{budget,onReceipt:record,...managed});
+                result=await hooks.phase('Decision',()=>assignment?.broker
+                  ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,signal,record,execute)
+                  :execute(provider as Evaluator));
+              }
             } else if(sharedSteps.has(s)) {
               const action=sharedSteps.get(s)!;
               const spec=fields(resolve(s[action]),action);

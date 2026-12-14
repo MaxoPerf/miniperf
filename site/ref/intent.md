@@ -178,7 +178,7 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 | Freshness | The driver compares observations, pixels, targets, and destinations before acting or accepting a verdict. A stale target fails the step. Verify the application state before retrying an uncertain click or fill. |
 | Receipts | `--progress` reports decisions on stderr. Run artifacts include `<runId>.ai.ldjson` when receipts exist, with step identity, outcome, reason, decision count, and timing. |
 
-`plan --explain` estimates initial decisions across users, iterations, and browsers. Peak demand assumes three decisions per visit. Dynamic loops may produce unknown estimates. Plan again after compilation to include deferred visual assertions.
+`plan --explain` estimates initial decisions across users, iterations, and browsers. Peak demand counts one decision per HTTP assertion and up to three per visual step. Dynamic loops may produce unknown estimates. Plan again after compilation to include deferred visual assertions.
 
 ## CLI commands and permissions
 
@@ -304,6 +304,10 @@ Save as `books.yaml`. Run `miniperf plan books.yaml --executor k6 --json` or cal
 | `runtimeCalls` | 6 | Up to six decisions across the responses. |
 
 To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the expected YAML and the compile call count. For provider verification, use `materializeApiIntent` with an approved provider, then review the resulting HTTP steps. The [native API guide](guide-native-api.html) covers all four executors, shared flows and runtime budgets.
+
+## HTTP journey assertions
+
+With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. Only assertions are supported. The SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
 
 ## Free runtime for native API assertions
 

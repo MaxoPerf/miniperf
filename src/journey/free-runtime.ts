@@ -26,9 +26,17 @@ export function freeOrigin(origin='https://app.maxoperf.com'){
   return url.origin+'/v1/miniperf/runtime/';
 }
 
+const apiMode='api-assert';
+function apiInstructionHash(text:unknown){
+  if(typeof text!=='string'||!text.trim()||text.length>2000||text.includes('${')||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text))
+    throw Error('Invalid runtime instruction');
+  aiJson(text,new Set(),65536);
+  return hash([apiMode,text.trim()]);
+}
+
 function manifest(project:Project){
   const steps=new Set<string>();
-  function visit(rows:unknown[]){
+  function visit(rows:unknown[],api:boolean){
     for(const entry of rows){
       const row=fields(entry,'step');
       if(row.ai!==undefined){
@@ -38,14 +46,17 @@ function manifest(project:Project){
         const instruction=[...list(ai.directives??[],'directives'),ai.instruction].join('\n').trim();
         if(!instruction||instruction.length>2000||!['act','assert','type','read'].includes(String(ai.action)))
           throw Error('Invalid runtime instruction');
-        steps.add(hash([ai.action,instruction]));
+        if(api){
+          if(ai.action!=='assert'||ai.input!==undefined)throw Error('Free HTTP runtime requires an assertion');
+          steps.add(apiInstructionHash(instruction));
+        }else steps.add(hash([ai.action,instruction]));
       }
-      if(row.if!==undefined){visit(list(row.then,'then'));visit(list(row.else??[],'else'));}
+      if(row.if!==undefined){visit(list(row.then,'then'),api);visit(list(row.else??[],'else'),api);}
       else if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined)
-        visit(list(row.steps??row.do,'steps'));
+        visit(list(row.steps??row.do,'steps'),api);
     }
   }
-  for(const plan of project.plans) visit(plan.steps);
+  for(const plan of project.plans) visit(plan.steps,plan.executor==='http');
   if(steps.size>256) throw Error('Free runtime permits up to 256 distinct steps');
   return {nonce:randomUUID(),steps:[...steps]};
 }
@@ -125,11 +136,16 @@ async function permit(base:string,run:ReturnType<typeof manifest>,settings:FreeR
   }
   const close=()=>closing??=cancel();
   let remaining=parsed.data.remaining,freeRemaining=parsed.data.freeRemaining;
+  // Reserve synchronously across browser and API decisions. Concurrent calls
+  // must not both spend the final decision before usage replies arrive.
+  let callsLeft=required??Math.min(remaining,freeRemaining);
   const notify=(value:z.infer<typeof allowance>)=>{
     remaining=Math.min(remaining,value.remaining);
     freeRemaining=Math.min(freeRemaining,value.freeRemaining);
+    callsLeft=Math.min(callsLeft,remaining,freeRemaining);
     settings.onUsage?.({remaining,freeRemaining,resetAt:value.resetAt});
   };
+  const attempted=new Set<string>();
   const expires=Date.parse(parsed.data.expiresAt);
   try{
     signal.throwIfAborted();
@@ -142,11 +158,18 @@ async function permit(base:string,run:ReturnType<typeof manifest>,settings:FreeR
   }catch(error){await close().catch(()=>{});throw error;}
   return {
     close,
-    async evaluate(mode:unknown,instruction:string,observation:unknown,stepSignal?:AbortSignal){
+    async evaluate(mode:string,instruction:string,observation:unknown,stepSignal?:AbortSignal,apiObservationId?:string){
       const step={mode,instruction:instruction.trim()};
       if(!run.steps.includes(hash([mode,step.instruction]))) throw Error('Unapproved runtime instruction');
       if(closing || (required!==undefined && expires<=Date.now()))throw unavailable();
       const active=stepSignal?AbortSignal.any([signal,stepSignal]):signal;
+      active.throwIfAborted();
+      if(callsLeft<1)throw exhausted(parsed.data.resetAt);
+      if(apiObservationId){
+        if(attempted.has(apiObservationId))throw unavailable();
+        attempted.add(apiObservationId);
+      }
+      callsLeft--;
       const response=await post(base+'evaluate',{run,step,observation},active,auth);
       const decoded=result.safeParse(response);
       if(!decoded.success||closing) throw unavailable();
@@ -163,9 +186,10 @@ export async function admitFreeRuntime(project:Project,settings:FreeRuntimeOptio
   const session=await permit(base,run,settings,signal);
   return {
     close:session.close,
+    ...apiProvider(session),
     async decide(instruction:string,evidence:unknown,stepSignal?:AbortSignal){
       const {mode,...observation}=fields(evidence,'evidence');
-      if(Object.hasOwn(observation,'response'))throw unavailable();
+      if(typeof mode!=='string'||mode===apiMode||Object.hasOwn(observation,'response'))throw unavailable();
       return session.evaluate(mode,instruction,observation,stepSignal);
     },
   };
@@ -182,31 +206,22 @@ export async function admitFreeApiRuntime(steps:readonly {instruction:string}[],
     settings:FreeRuntimeOptions,signal:AbortSignal):Promise<{close():Promise<void>;provider:ApiRuntimeProvider}>{
   if(!Number.isSafeInteger(calls)||calls<1||calls>30||!Array.isArray(steps)||!steps.length||steps.length>calls)
     throw Error('Free API runtime requires 1 to 30 calls covering all assertions. Choose another runtime provider for larger runs.');
-  const mode='api-assert';
-  const approved=new Set<string>();
-  for(const entry of steps){
-    const text=entry?.instruction;
-    if(typeof text!=='string'||!text.trim()||text.length>2000||text.includes('${')||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text))
-      throw Error('Invalid runtime instruction');
-    aiJson(text,new Set(),65536);
-    approved.add(hash([mode,text.trim()]));
-  }
+  const approved=new Set(Array.from(steps,entry=>apiInstructionHash(entry?.instruction)));
   const run={nonce:randomUUID(),steps:[...approved]};
   const session=await permit(freeOrigin(settings.origin),run,settings,signal,calls);
-  const attempted=new Set<string>();
-  const provider:ApiRuntimeProvider={
+  return {close:session.close,provider:apiProvider(session)};
+}
+
+function apiProvider(session:Awaited<ReturnType<typeof permit>>):ApiRuntimeProvider{
+  return {
     async decideApi(instruction,evidence,stepSignal){
       stepSignal.throwIfAborted();
-      if(!approved.has(hash([mode,instruction.trim()])))throw Error('Unapproved runtime instruction');
       const parsed=apiEvidence.safeParse(JSON.parse(aiJson(evidence,new Set(),65536)));
       if(!parsed.success)throw unavailable();
       const observation=parsed.data;
-      if(attempted.size>=calls||attempted.has(observation.observationId))throw unavailable();
-      attempted.add(observation.observationId);
-      const answer=await session.evaluate(mode,instruction,observation,stepSignal);
+      const answer=await session.evaluate(apiMode,instruction,observation,stepSignal,observation.observationId);
       if(answer.kind!=='assertion'||answer.observationId!==observation.observationId)throw unavailable();
       return answer;
     },
   };
-  return {close:session.close,provider};
 }

@@ -71,7 +71,22 @@ miniperf run api.yaml --executor k6 --allow-generated --runtime-budget 6 \
 
 The same command works with `jmeter`, `locust` and `gatling` in place of `k6`. Use a POSIX host. For k6, JMeter and Locust, install the executable on your PATH or supply its absolute path through `MINIPERF_K6_PATH`, `MINIPERF_JMETER_PATH` or `MINIPERF_LOCUST_PATH`. Gatling needs a JDK and a prepared offline bundle. Set `MINIPERF_GATLING_PROJECT` to the project containing `mvnw` and `.m2/repository`, or specify `MINIPERF_GATLING_PATH` and `MINIPERF_GATLING_MAVEN_REPOSITORY` as absolute paths. Use `MINIPERF_GATLING_JAVA_HOME` to select the JDK.
 
-Keep `--executor` on both plan and run to select the same engine. A plain journey plan uses the journey runtime, which budgets follow-up decisions. Native exports check direct responses once per assertion. The CLI launches a fresh export and cleans up its temporary files. Export separately to inspect and extend the source.
+Keep `--executor` on both plan and run to select the same engine. Each HTTP assertion uses at most one decision in both the built-in runner and native engines. The CLI launches a fresh export and cleans up its temporary files. Export separately to inspect and extend the source.
+
+## Run the same YAML without an external engine
+
+Leave the bookstore running. With the local model server above, use the built-in HTTP runner to check the same `api.yaml`. The first two commands work offline. The last sends requests to the bookstore and masked responses to your model.
+
+```sh
+miniperf plan api.yaml --explain
+miniperf compile api.yaml
+miniperf run api.yaml --frozen --runtime-provider local \
+  --runtime-model local --runtime-endpoint http://127.0.0.1:8080/v1
+```
+
+Look for **six initial decisions and six at peak demand**. The lock pins the steps. Each run checks fresh responses. No browser opens. To use an accountless evaluator instead, run `miniperf plan api.yaml --check-free` first. If capacity and data sharing are acceptable, run `miniperf run api.yaml --frozen --runtime-provider maxoperf`.
+
+Place each assertion directly after the request or another assertion about that response. Keep both in the same loop, branch or transaction. This prevents a check from reading an earlier iteration’s response. HTTP checks accept plain text or JSON. Use a separate browser scenario for screenshots, actions and visual checks.
 
 ## Check a response without an account
 

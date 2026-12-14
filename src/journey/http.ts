@@ -1,3 +1,6 @@
+import {requestEchoes} from './api-request-echoes.js';
+import {privateField} from './api-native-payload.js';
+import {parseStrictJson} from './strict-json.js';
 import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {AssertionError} from 'node:assert';
@@ -239,7 +242,95 @@ export function expectsStatus(spec:Record<string,unknown>):boolean {
     (row.subject === 'http-code' && /^\d{3}$/.test(String(row.contains)))));
 }
 
-export async function request(input:Record<string,unknown>, ctx:Context, browser?:BrowserContext) {
+export type HttpRuntimeEvidence = {
+  origin:string;
+  response:{status:number;body:string;headers:Record<string,string>};
+  secrets:string[];
+};
+
+type Capture = {origin:string; secrets?:Set<string>};
+
+// Inspect effective wire values on every hop. Redirects can echo values from
+// before credential stripping and a retry can receive a different trace ID.
+function collectEchoes(secrets:Set<string>, url:URL, outgoing:Headers, response:Headers, spec?:Spec) {
+  function add(text:string) {
+    if(text)secrets.add(text);
+    if(text.length>32768||secrets.size>128)throw Error('API echo protection limit exceeded');
+  }
+  function parameters(encoded:string) {
+    // Servers can echo either the original wire spelling or parsed fields.
+    for(const pair of encoded.split('&')){
+      const eq=pair.indexOf('=');
+      if(eq<0)continue;
+      const raw=pair.slice(eq+1);
+      const key=decodeURIComponent(pair.slice(0,eq).replaceAll('+',' '));
+      const decoded=decodeURIComponent(raw.replaceAll('+',' '));
+      if(privateField.test(key)||decoded.trim().length>=12){
+        add(raw);
+        add(decoded.trim());
+      }
+    }
+  }
+  function cookie(pair:string) {
+    const eq=pair.indexOf('=');
+    if(eq<0)return;
+    const value=pair.slice(eq+1).trim().replace(/^"(.*)"$/,'$1');
+    add(value);
+    if(value.includes('%'))add(decodeURIComponent(value));
+  }
+  for(const [key,value] of outgoing){
+    // Hook and project headers need protection even for short opaque values.
+    if(key!=='accept'&&key!=='content-type')add(value);
+    if(key==='cookie')for(const pair of value.split(';'))cookie(pair);
+    if(key==='authorization'||key==='proxy-authorization'){
+      const token=value.replace(/^\S+\s+/,'');
+      add(token);
+      if(/^basic\s/i.test(value)){
+        const plain=Buffer.from(token,'base64').toString('utf8');
+        const colon=plain.indexOf(':');
+        if(colon>=0){add(plain.slice(0,colon));add(plain.slice(colon+1));}
+      }
+    }
+  }
+  for(const line of response.getSetCookie())cookie(line.split(';',1)[0]);
+  if(url.search)parameters(url.search.slice(1));
+  const body=spec?.json!==undefined?JSON.stringify(spec.json):spec?.body;
+  for(const secret of requestEchoes([{headers:Object.fromEntries(outgoing),body}],128))add(secret);
+  if(!spec)return;
+
+  // Native echo protection keeps short public literals. Also mask short
+  // private fields in dynamic journey payloads and encoded form submissions.
+  function credentials(value:unknown, sensitive=false) {
+    if(value&&typeof value==='object'){
+      for(const [key,item] of Object.entries(value))credentials(item,sensitive||privateField.test(key));
+    }else if(sensitive&&value!=null)add(String(value));
+  }
+  if(spec.json!==undefined)credentials(spec.json);
+  else if(body&&/^\s*[[{"]/.test(body))credentials(parseStrictJson(body));
+  else if(body&&body.includes('='))parameters(body);
+  if(spec.form){
+    const params=new URLSearchParams();
+    for(const [key,value] of Object.entries(spec.form))params.append(key,String(value));
+    parameters(params.toString());
+  }
+  for(const [key,value] of Object.entries(spec.multipart??{})){
+    if(typeof value!=='object'){
+      const text=String(value).trim();
+      if(privateField.test(key)||text.length>=12)add(text);
+    }
+    else{
+      add(value.filename);
+      add(value.content);
+      if(value.encoding==='base64')add(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.from(value.content,'base64')));
+    }
+  }
+}
+
+export function request(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext){
+  return performRequest(input,ctx,browser);
+}
+
+async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
   ctx.signal.throwIfAborted();
   validateRetry(input);
   const result = schema.safeParse(input);
@@ -323,6 +414,14 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     }
     const response = await fetch(url,{headers:outgoing,method,body,redirect:'manual',signal});
     span?.received();
+    if(capture?.secrets){
+      capture.origin=url.origin;
+      try{collectEchoes(capture.secrets,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);}
+      catch{
+        // Fail closed for AI without changing the outcome of an ordinary HTTP request.
+        capture.secrets=undefined;
+      }
+    }
     const {status} = response;
     const policy=spec.retry;
     if(policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
@@ -391,11 +490,18 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
 }
 
 /** Shared status policy for live compilation and measured requests. */
-export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,step?:Record<string,unknown>){
-  const response=await request(input,ctx,browser);
+export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,
+  step?:Record<string,unknown>,onEvidence?:(data:HttpRuntimeEvidence)=>void){
+  const capture:Capture|undefined=onEvidence?{origin:'',secrets:new Set()}:undefined;
+  const response=await performRequest(input,ctx,browser,capture);
   const summary={status:response.status,...(response.attempts!==undefined&&{attempts:response.attempts})};
   if(step) step.response=summary;
   if(response.status>=400&&!expectsStatus(input))
     throw Object.assign(Error('HTTP '+response.status),summary);
+  // Never attach these inputs to a saved response, hook summary or error.
+  if(capture?.secrets)onEvidence?.({
+    origin:capture.origin,secrets:[...capture.secrets],
+    response:{status:response.status,body:response.body,headers:{...response.headers}},
+  });
   return response;
 }

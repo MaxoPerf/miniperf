@@ -1022,7 +1022,14 @@ test('one approval binds public values and runtime AI through registration, repl
   if(tunnelRefs)changed.push({tunnelRefs:undefined},
     {tunnelRefs:{...tunnelRefs,api:{...tunnelRefs.api,origin:'https://other.example'}}},
     {runtime:{...runtime,origins:[publicEnv.SITE,tunnelRefs.api.origin]}});
-  for(override of [...changed,{browsers:[]}]){
+  // HTTP-only runtime approvals get an empty browser list. A browser action
+  // can never run on an HTTP-only assignment.
+  override={browsers:[]};
+  const httpReview=await sdk.register(registration);
+  assert.deepEqual(httpReview.test.browsers,[]);
+  assert.deepEqual(httpReview.test.runtime,runtime);
+  await assert.rejects(sdk.register({...registration,runtime:{...runtime,modes:['act']}}),/receipt/i);
+  for(override of [...changed,{browsers:['unknown']}]){
     await assert.rejects(sdk.register(registration),/receipt/i);
   }
   override={};
@@ -1035,7 +1042,7 @@ test('one approval binds public values and runtime AI through registration, repl
   const summary=await human(...run);
   if(tunnelRefs){
     assert.ok(summary.includes(tunnelRefs.api.origin));
-    assert.equal(summary.split('\n').find(line=>line.startsWith('Share redacted')), 'Share redacted browser evidence for '+publicEnv.SITE);
+    assert.equal(summary.split('\n').find(line=>line.startsWith('Share redacted')), 'Share redacted browser evidence or masked HTTP responses for '+publicEnv.SITE);
   }
   for(const item of ['plaintext','REGION','eu','evidence',publicEnv.SITE,'2 decisions',confirm])assert.ok(summary.includes(item),item);
   const approval={key,confirm,authorizeLoad:true};

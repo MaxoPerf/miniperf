@@ -172,7 +172,7 @@ In a directory containing `miniperf.yaml`, use `miniperf plan --json` to inspect
 miniperf compile --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL
 ```
 
-A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
+A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time. HTTP assertions send the status and masked body. Visual checks send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
 This development path supports local iteration and duration plans. Distributed control, full live-page compiler coverage, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
 
@@ -2437,7 +2437,7 @@ scenarios:
 
 Compile with `miniperf compile library-ai.yaml`, then [upload the project](#exchange-projects-with-maxoperf). Use the [workspace tunnel file](#register-workspace-tunnels) at `../library.tunnels.json` with the ID and exact HTTPS origin of the active library tunnel. Save `{"READER":"demo"}` in `../reader.public.json`. This label appears in plaintext. Never put a credential there.
 
-**A tunnel grants no AI permission.** Check the page and its final origin after redirects. Only include an origin in `--runtime-origin` if you approve sharing masked browser evidence from that origin. The origin list limits runtime AI observations and actions. Ordinary browser navigation and HTTP requests can still reach other origins.
+**A tunnel grants no AI permission.** Check the page and its final origin after redirects. Only include an origin in `--runtime-origin` if you approve sharing masked responses or browser evidence from that origin. The origin list limits runtime AI observations and actions. Ordinary browser navigation and HTTP requests can still reach other origins.
 
 Replace `https://library.example` with the independently approved browser origin. Use the uploaded `REVISION` and the same Bash `target` array as for upload.
 
@@ -3133,13 +3133,27 @@ From the checkout root, run `miniperf plan examples/journey/providers.yaml --exp
 | --- | --- |
 | `perIteration` | Runtime steps for one user on one browser, taking the larger branch at each condition |
 | `initialDecisions` | One decision per such step across users, browsers and configured iterations |
-| `decisionsPerStep` | The runtime limit, currently three observations including any follow-up after waiting or scrolling |
+| `decisionsPerStep` | One decision per HTTP assertion or up to three observations per browser step including follow-ups |
 | `peakDemand` | Initial decisions multiplied by that limit, before applying the shared run limit |
 | `runBudget` | One budget shared by every selected execution. Read it once. Its status compares combined demand with the limit and `maxDecisions` bounds actual decisions. |
 
 For example, five runtime steps × 100 users × ten iterations × two browsers would require 10,000 initial decisions and up to 30,000 including follow-ups. The engine allows **30 decisions total per run**, so this plan exceeds the limit. Reduce the workload or use reviewed compiled actions for repeated checks. The next runtime evaluation after exhaustion fails with `RUNTIME_AI_BUDGET_EXCEEDED`. Shared flows and literal loops count each invocation. Shorter branches, deadlines and early failures can reduce actual usage. A duration without an iteration count, a data-dependent loop or an unsafe integer can make an estimate unknown (`null`). An empty loop contributes zero.
 
 Count decisions separately from compiler requests, tool calls, provider round trips and charges. The estimate does not reserve capacity or check a hosted allowance.
+
+## Evaluate HTTP responses in a journey
+
+Start with the [bookstore and its commented YAML](../site/guides/native-api.md). Set `executor: http` on the execution. A request followed by `mode: runtime` and `ai: Is this book available for immediate delivery?` evaluates the HTTP status and masked response body. Omit `--executor` to use the built-in runner. Choose an external engine only for native script export or execution.
+
+```sh
+miniperf plan api.yaml --explain --json
+miniperf compile api.yaml
+miniperf run api.yaml --frozen --runtime-provider maxoperf
+```
+
+The example spends at most six decisions across two users and three iterations. Each assertion uses one fresh observation ID. Consecutive assertions can inspect the same response. Another step or a new iteration clears it. Keep each request and its assertions together in one step list. Use plain text or JSON of at most 32 KiB. Hosted evaluation also limits the combined prompt to 20 KiB. Remove private data before testing. Headers stay local and masking cannot guarantee removal of every private value.
+
+For [managed execution](#register-and-launch-a-managed-revision), replace loopback with an approved worker-accessible endpoint, compile again and [upload the project](#exchange-projects-with-maxoperf). On a deployment supporting HTTP assertions, register the frozen journey with `--runtime-origin https://books.example --runtime-mode assert --max-decisions 6 --share-evidence`. Replace the origin with the final response origin. Review the saved policy and revision before authorizing traffic. Keep guidance static and omit tools and secret bindings. A tunnel needs separate approval. This path runs the built-in HTTP journey. Portable load exports still require deterministic steps.
 
 ## Use MaxoPerf runtime AI without an account
 

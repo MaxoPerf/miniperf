@@ -71,16 +71,19 @@ async function browserInstalled(name:string,headless=true) {
   } catch {return false;}
 }
 
-function requirements(steps:unknown[]) {
+function requirements(steps:unknown[],http:boolean) {
   let browser=false, runtime=false;
   function walk(items:unknown[]) {
     for (const item of items) {
       const row=fields(item,'step');
+      let apiAssertion=false;
       if (row.ai!==undefined) {
         const ai=typeof row.ai==='string'?{}:fields(row.ai,'ai');
-        runtime ||= (ai.mode??row.mode)==='runtime';
+        const live=(ai.mode??row.mode)==='runtime';
+        runtime ||= live;
+        apiAssertion=http&&live;
       }
-      browser ||= requiresBrowser(row);
+      if(!apiAssertion)browser ||= requiresBrowser(row);
       for (const body of [row.steps,row.then,row.else,row.do]) if (Array.isArray(body)) walk(body);
     }
   }
@@ -117,7 +120,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
   }
   const inputs={secret:bind('secret'),env:bind('env')};
   const file=resolve(positionals[0]??'miniperf.yaml');
-  let needsVisual=false;
+  let needsVisual=false,needsRuntime=false;
   if (positionals.length>1) check('project','error','Specify a single YAML project.');
   else if (!positionals.length && !existsSync(file)) check('project','warning','Pass a project path or create miniperf.yaml for project checks.');
   else try {
@@ -144,8 +147,9 @@ export async function doctorCommand(args:string[]):Promise<number> {
         'Check --profile, bindings, dataset paths and variable definitions.');
     }
     for (const plan of plans) {
-      const needs=requirements(plan.steps);
-      needsVisual ||= needs.runtime;
+      const needs=requirements(plan.steps,plan.executor==='http');
+      needsRuntime ||= needs.runtime;
+      needsVisual ||= needs.runtime&&plan.executor!=='http';
       const config=browserConfiguration(project,plan.scenario).options;
       if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har','recording'].some(k=>k in config)) {
         check('trust','warning','Review project tools and browser settings before running with --trust-tools.');
@@ -173,7 +177,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
   const key=v['api-key-env'];
   if (key!==undefined && (!/^[a-zA-Z_]\w*$/.test(key)||!process.env[key])) check('provider','error','Set the environment variable named by --api-key-env.');
   if (!selected) {
-    if (v.provider!==undefined||needsVisual||key||v.model||v.endpoint) check('provider','error','Select --provider NAME from miniperf ai discover.');
+    if (v.provider!==undefined||needsRuntime||key||v.model||v.endpoint) check('provider','error','Select --provider NAME from miniperf ai discover.');
   } else {
     if (selected.installed===false) check('provider','error',selected.detail);
     else if (needsVisual&&requiresAcp(selected.name)) check('provider','warning',acpRequirement);
