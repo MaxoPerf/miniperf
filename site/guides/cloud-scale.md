@@ -103,6 +103,8 @@ miniperf "${save[@]}" --apply
 
 **For a weighted load**, use `--regions` in place of `--region` and `--workers`. Match the group order in [the frozen preview](k6.md#compare-weighted-worker-groups-offline). For example, an 11-user workload can use `--regions '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'` to allocate four, three and four users. Check every region, worker count and weight. A matching deployment must support all selected AWS regions. See [registration and SDK examples](../../docs/journeys.md#register-load-across-aws-regions).
 
+If MaxoPerf exported a private placement file, use `--regions @regions.json` in the registration preview from the export directory. The file must contain the same JSON array, in order. Use a regular UTF-8 file up to 64 KiB with no symlinks or duplicate keys. Review the placement again if the file changes. Registration requires `--apply` and launch requires separate approval.
+
 The MaxoPerf CLI can independently check the stored revision. Set `TEST_ID` to the registered test ID. Configure `MAXOPERF_API_KEY` for that CLI and use the same account and project.
 
 ```bash

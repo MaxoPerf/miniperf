@@ -134,7 +134,7 @@ Before sharing a portable load project, inspect `miniperf project pack FILE.yaml
 
 Use MCP `project_inspect` for [read-only load inspection](../docs/assistants.md#review-a-frozen-load-without-starting-it). Pass a workspace-relative bundle `path`, the reviewed `revision` and either `workers` or `workerGroups`. Check the execution order, group indices and per-worker budgets. Keep source and private placement identifiers out of messages.
 
-For [offline group planning](../docs/journeys.md#preview-weighted-worker-groups), use `miniperf project inspect BUNDLE --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json`. Omit `--workers` for this preview. Check `groupIndex` and each execution's user and iteration totals. Eleven users split into groups of seven and four, then workers of four, three and four. For a version 2 load plan, explicitly map the same ordered counts and weights to approved AWS regions with [`cloud register --regions JSON`](../docs/journeys.md#register-load-across-aws-regions). Omit `--region` and `--workers` in that case. Verify every row in `test.placement.regions` before launch. Never treat a preview as launch approval.
+For [offline group planning](../docs/journeys.md#preview-weighted-worker-groups), use `miniperf project inspect BUNDLE --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json`. Omit `--workers` for this preview. Check `groupIndex` and each execution's user and iteration totals. Eleven users split into groups of seven and four, then workers of four, three and four. For a version 2 load plan, explicitly map the same ordered counts and weights to approved AWS regions with [`cloud register --regions JSON`](../docs/journeys.md#register-load-across-aws-regions). For a reviewed placement file, use `--regions @regions.json`. Omit `--region` and `--workers` in either case. Never infer registration consent from an export. Verify every row in `test.placement.regions` before launch. Never treat a preview as launch approval.
 
 For CSV input in generated k6, Gatling with `loadSource: yaml` or Locust `requests`, set scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` and use `?q=${csv.title}` as a whole query value. Require one adjacent public CSV with unique ASCII identifier headers. Keep values raw for URL encoding. Reject private columns and error body capture. Omit the optional local scenario `dataOffset` when packing. Each worker shares a cyclic cursor across users. Managed offsets follow the worker budgets.
 
@@ -438,6 +438,8 @@ plan. Check names, versions, tunnel aliases, static worker call sites and zero A
 reads. If only the digest is available, inspect that exact frozen revision before approval.
 The summary omits values, resource IDs, full origins and the launch proof. Recover the private
 review with `miniperf cloud review` before launch. Never infer approval from a saved review.
+
+For a weighted migration, compare the anonymous `workerGroups` with local MCP `project_inspect` and check every worker against `workerUsers`. The equivalent CLI command is `miniperf project inspect BUNDLE --revision REVISION --frozen --regions @regions.json --json`. Keep the private region file outside the bundle. Registration needs separate destination approval.
 
 For an authorized CLI launch, register the uploaded revision with `miniperf cloud register`.
 Preview `miniperf cloud run` with its review file, destination and fresh request key.

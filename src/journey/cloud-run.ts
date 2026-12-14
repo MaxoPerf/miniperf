@@ -1,11 +1,10 @@
 import {cloudRegions} from '../schemas/cloud-regions.js';
-import {parseStrictJson} from './strict-json.js';
+import {readCloudRegions} from './cloud-regions.js';
+import {readJson} from './cloud-json.js';
 import {cloudCompile} from './cloud-compile.js';
 import {cloudSources} from './cloud-sources.js';
 import {managedReceipt,captureStatus,cloudCompileSelection,resourceReads} from '../schemas/mcp-cloud.js';
 import {createHash} from 'node:crypto';
-import {constants} from 'node:fs';
-import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {cloudTarget,type CloudScope} from './cloud.js';
@@ -314,32 +313,17 @@ function placementFor(region:string,workers:number,seconds:number,regions?:Regio
     ...(regions&&{regions})};
 }
 
-function registrationTarget(v:Options) {
+async function registrationTarget(v:Options) {
   if(v.regions===undefined){
-    if(!v.region||!region.safeParse(v.region).success)throw Error('Supply --region and --workers or --regions JSON.');
+    if(!v.region||!region.safeParse(v.region).success)throw Error('Supply --region and --workers or --regions JSON|@FILE.');
     return {region:v.region,workers:number(v.workers,10000,'workers')};
   }
   if(v.region!==undefined||v.workers!==undefined)
     throw Error('Use --regions instead of --region and --workers.');
-  try {
-    const regions=cloudRegions.parse(parseStrictJson(v.regions));
-    return {region:regions[0]!.region,workers:regions.reduce((sum,row)=>sum+row.count,0),regions};
-  } catch {
-    throw Error('Supply --regions as 2–100 unique AWS regions in a JSON array with positive integer count and positive weight up to 1000000. Use at most 10000 workers in total.');
-  }
+  const regions=await readCloudRegions(v.regions);
+  return {region:regions[0]!.region,workers:regions.reduce((sum,row)=>sum+row.count,0),regions};
 }
 
-async function readJson(path:string):Promise<unknown> {
-  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-  try {
-    const info=await fd.stat();
-    if(!info.isFile()||info.size>65536)throw Error();
-    const bytes=Buffer.alloc(info.size+1);
-    const {bytesRead}=await fd.read(bytes,0,bytes.length,0);
-    if(bytesRead!==info.size)throw Error();
-    return parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,bytesRead)));
-  } finally {await fd.close();}
-}
 export async function loadManagedReview(path:string) {
   try {return file.parse(await readJson(path));}
   catch {throw Error('Missing or invalid MiniPerf review file. Register the revision first.');}
@@ -386,8 +370,8 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
   requestKey(key);
   if(action==='register'){
     if(path!==undefined||!v.revision||!hash.safeParse(v.revision).success||!v.output?.trim())
-      throw Error('Supply --revision SHA256, --region and --workers or --regions JSON, --seconds and --output REVIEW.json.');
-    const target=registrationTarget(v);
+      throw Error('Supply --revision SHA256, --region and --workers or --regions JSON|@FILE, --seconds and --output REVIEW.json.');
+    const target=await registrationTarget(v);
     const {workers}=target,seconds=number(v.seconds,86400,'seconds');
     const requested=placementFor(target.region,workers,seconds,target.regions);
     const runtime=readRuntime(v,workers,seconds);

@@ -194,7 +194,7 @@ miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --m
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project freeze [project.yaml] [--output NEW_DIRECTORY --revision SHA256] [--json]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
-miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N | --worker-groups JSON]]
+miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N | --worker-groups JSON | --regions JSON|@FILE]]
   Group example: --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]'
 miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
 miniperf project report RESULTS_DIRECTORY [--output FILE]
@@ -215,7 +215,7 @@ export async function exchangeCommand(args:string[]){
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
   const {positionals:[action,path,local,...extra],values,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
-    workers:{type:'string'},'worker-groups':{type:'string'},workerGroups:{type:'string'},
+    regions:{type:'string'},workers:{type:'string'},'worker-groups':{type:'string'},workerGroups:{type:'string'},
     backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
@@ -226,9 +226,9 @@ export async function exchangeCommand(args:string[]){
   if(values.frozen&&action!=='inspect') throw Error(help);
   if(values.workers!==undefined&&(!values.frozen||!path||output||!/^[1-9]\d*$/.test(values.workers)))throw Error(help);
   const groups=values['worker-groups']??values.workerGroups;
-  if(groups!==undefined&&(!values.frozen||!path||output||values.workers!==undefined||
-    tokens.filter(t=>t.kind==='option'&&(t.name==='worker-groups'||t.name==='workerGroups')).length!==1))
-    throw Error('Use --worker-groups once with project inspect --frozen, without --workers.');
+  const placement=tokens.filter(t=>t.kind==='option'&&['workers','worker-groups','workerGroups','regions'].includes(t.name));
+  if(placement.length&&(!values.frozen||!path||output||placement.length!==1))
+    throw Error('Use exactly one of --workers, --worker-groups or --regions with project inspect --frozen.');
   if(action==='activate'){
     const {apply,backup,scenario}=values;
     if(!path||output||values.element!==undefined||values.only!==undefined||values.restore!==undefined||
@@ -281,7 +281,11 @@ export async function exchangeCommand(args:string[]){
   }
   if(values.frozen&&path&&!output){
     let selection:number|readonly WorkerGroup[]|undefined;
-    if(groups!==undefined){
+    if(values.regions!==undefined){
+      const {readCloudRegions}=await import('./cloud-regions.js');
+      // Keep region names out of the portable manifest and offline report.
+      selection=(await readCloudRegions(values.regions)).map(({count,weight})=>({count,weight}));
+    }else if(groups!==undefined){
       let parsed:unknown;
       try{parsed=parseStrictJson(groups);}catch{throw Error('Supply --worker-groups as a JSON array with unique keys.');}
       if(!Array.isArray(parsed))throw Error('Supply --worker-groups as a JSON array of count and weight objects.');

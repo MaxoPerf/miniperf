@@ -1924,6 +1924,12 @@ miniperf project inspect weighted.json --revision REVISION --frozen --workers 3 
 miniperf project inspect weighted.json --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json
 ```
 
+If you already have the [registration file](#register-load-across-aws-regions), use the same file for this comparison. MiniPerf validates the rows locally, uses their order, counts and weights, and omits the region names from the worker summary. The bundle stays unchanged.
+
+```sh
+miniperf project inspect weighted.json --revision REVISION --frozen --regions @regions.json --json
+```
+
 The flat preview assigns `[4, 4, 3]` users. With weights of 2 and 1 the groups receive seven and four users. The first group divides seven users across two workers. The second keeps four on one worker. That gives `[4, 3, 4]` users and `[12, 9, 12]` iterations. A group's `count` changes how many workers share its allocation. Its `weight` applies once to the whole group.
 
 Use the same groups with the SDK. Set the `REVISION` environment variable to the reviewed hash first.
@@ -2243,6 +2249,15 @@ save=(cloud register "${target[@]}" --revision "$REVISION" --regions "$regions"
 miniperf "${save[@]}" --json
 miniperf "${save[@]}" --apply
 ```
+
+If `maxoperf miniperf export-batch` produced a private `regions.json`, review the array and pass it directly. From the exported directory, preview the placement for the uploaded revision with the same destination flags.
+
+```bash
+miniperf cloud register "${target[@]}" --revision "$REVISION" --regions @regions.json \
+  --seconds 600 --key save-weighted-002 --output weighted.review.json --json
+```
+
+The path after `@` resolves from the working directory. Use a regular UTF-8 file up to 64 KiB without symlinks or duplicate JSON keys. Keep the file private. The CLI reads it again on each invocation, so preview any change before repeating the command with `--apply`. Only the validated placement enters the registration. Export and upload never register a test or launch traffic.
 
 Supply 2–100 unique AWS region entries. Each count is a positive integer and the total is at most 10,000. Each weight is a positive number up to 1,000,000. Decimal weights work. Omit `--region` and `--workers`. The CLI derives the first region and total worker count and requests a 30-second synchronized start window.
 

@@ -231,7 +231,7 @@ For local live control of generated JMeter or k6, use a positive hold, no iterat
 
 ## Weighted worker inspection
 
-Choose one option when inspecting a frozen load bundle. Use `--workers N` to divide each execution evenly across workers or `--worker-groups` to divide users between groups first.
+Choose one option when inspecting a frozen load bundle. Use `--workers N` to divide each execution evenly across workers or `--worker-groups` to divide users between groups first. If you have a [private placement file](guide-k6.html#reuse-a-private-placement-file), use `--regions @regions.json` instead. It accepts 2–100 ordered rows with a distinct AWS region, count and weight. Inspection uses the counts and weights locally. The summary omits destinations.
 
 ```sh
 miniperf project inspect weighted.json --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json

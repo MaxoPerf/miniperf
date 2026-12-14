@@ -18,6 +18,7 @@ scenarios:
   books: {requests: ['https://shop.invalid/catalog']}
 `);
   await writeFile(join(cwd, 'cart.js'), 'throw Error("do not execute")');
+  await writeFile(join(cwd, 'regions.json'), regional);
   const cli = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,
     [resolve('dist/cli.js'), 'project', ...args, '--json'], { cwd, signal: t.signal, timeout: 10000 })).stdout);
   const {revision} = await cli('pack', 'load.yaml');
@@ -27,6 +28,25 @@ scenarios:
 
 const groups = [{count:2,weight:2},{count:1,weight:1}];
 const json = JSON.stringify(groups);
+const regional = JSON.stringify(groups.map((group,i)=>({...group,region:i?'eu-west-1':'us-east-1'})));
+
+test('inspects the same ordered placement used for registration without printing private regions', async t => {
+  const inspect = await fixture(t);
+  const expected = await inspect('--frozen','--worker-groups',json);
+  for (const arg of ['@regions.json',regional]) {
+    const actual = await inspect('--frozen','-regions',arg);
+    assert.deepEqual(actual,expected);
+    assert.doesNotMatch(JSON.stringify(actual),/us-east-1|eu-west-1/);
+  }
+  for(const args of [
+    ['--regions','@regions.json'],
+    ['--frozen','--regions','@regions.json','--workers','3'],
+    ['--frozen','--regions',regional,'-workerGroups',json],
+    ['--frozen','--regions',regional,'-regions',regional],
+    ['--frozen','--regions','@unknown.json'],
+    ['--frozen','--regions',json],
+  ]) await assert.rejects(inspect(...args),error=>error.code===1&&!error.stdout&&!/us-east-1|eu-west-1/.test(error.stderr));
+});
 
 test('frozen CLI and SDK preview each weighted group in order, preserving times and iteration budgets', async t => {
   const inspect = await fixture(t);

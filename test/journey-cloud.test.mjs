@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,readFile,writeFile,rm,stat} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile,rm,stat,symlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -1278,6 +1278,8 @@ test('cloud register, review, launch and receipt bind ordered weighted AWS regio
   const draft=await cli(...save,...flag);
   assert.deepEqual(draft.placement,placement);
   assert.equal(draft.startsTest,false);
+  await writeFile(join(root,'regions.json'),JSON.stringify(regions,null,2)+'\n');
+  assert.deepEqual(await cli(...save,'--regions','@regions.json'),draft);
   assert.match(await human(...save,'-regions',flag[1]),/us-east-1.*0\.5[\s\S]*eu-west-1.*0\.25/);
   assert.equal(state.calls.length,0);
   const registration={key:'save-001',revision,region:'us-east-1',workers:3,seconds:600,regions};
@@ -1286,7 +1288,7 @@ test('cloud register, review, launch and receipt bind ordered weighted AWS regio
     await assert.rejects(sdk.register(registration),/receipt/);
   }
   response=saved;
-  const applied=await cli(...save,...flag,'--apply');
+  const applied=await cli(...save,'--regions','@regions.json','--apply');
   assert.deepEqual(applied.test,saved);
   assert.deepEqual(state.calls.at(-1).body,source);
   const review=JSON.parse(await readFile(join(root,'review.json'),'utf8'));
@@ -1314,7 +1316,7 @@ test('cloud register, review, launch and receipt bind ordered weighted AWS regio
 });
 
 test('rejects invalid AWS groups and incompatible registration settings offline',async t=>{
-  const {origin,state,target}=await fixture(t);
+  const {root,origin,state,target}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
   const {cloudCommand}=await import('../dist/journey/cloud.js');
   const previous=process.env.CLOUD_TOKEN;
@@ -1334,6 +1336,27 @@ test('rejects invalid AWS groups and incompatible registration settings offline'
   }
   const raw=JSON.stringify(input.regions);
   await assert.rejects(register('--regions',raw.replace('"weight":1','"weight":2,"weight":1')),/regions/i);
+  const path=join(root,'private-placement.json');
+  const rejectFile=file=>assert.rejects(register('--regions','@'+file,'--apply'),error=>{
+    assert.match(error.message,/--regions/);
+    assert.doesNotMatch(error.message,/private-placement|private-response|\.cloud-|us-east-1/);
+    return true;
+  });
+  for(const file of ['',root,path])await rejectFile(file);
+  for(const data of [
+    raw.padEnd(65537),Buffer.concat([Buffer.from(raw),Buffer.from([0xff])]),
+    raw.replace('"weight":1','"we\\u0069ght":2,"weight":1'),
+    JSON.stringify([first,first]),JSON.stringify([first,{...last,extra:'private-response'}]),
+  ]){
+    await writeFile(path,data);
+    await rejectFile(path);
+  }
+  await writeFile(path,raw);
+  await symlink(path,path+'.link');
+  await rejectFile(path+'.link');
+  await symlink(root,join(root,'alias'),'dir');
+  await rejectFile(join(root,'alias','private-placement.json'));
+  await assert.rejects(register('--regions','@'+path,'--regions',raw,'--apply'),/duplicate/);
   for(const flags of [['--region',first.region],['--workers','3'],['--regions',raw],['--secret-refs','missing.json'],
     ['--public-env','missing.json'],['--runtime-mode','act'],['--tunnel-refs','missing.json']])
     await assert.rejects(register('--regions',raw,...flags));

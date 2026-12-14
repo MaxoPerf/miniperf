@@ -16,9 +16,10 @@ miniperf cloud compile-status --revision SHA256 --test ID --output NEW_NAME --ma
   Preview offline. Applying can send instructions to AI and saves a separate project without starting a test.
   Use 0 to 100 compiler calls. Check an uncertain result with compile-status and the same inputs.
 
-miniperf cloud register --revision SHA256 (--region REGION --workers N | --regions JSON) --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
+miniperf cloud register --revision SHA256 (--region REGION --workers N | --regions JSON|@FILE) --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
   --regions accepts ordered AWS groups for load plans only, e.g.
     '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'
+  Use --regions @regions.json for the same array in a regular UTF-8 file (up to 64 KiB, no symlinks).
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
   [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels
