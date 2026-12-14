@@ -1951,7 +1951,7 @@ Both previews run offline. They leave the package unchanged. For a managed load,
 
 For JMeter, Locust or Gatling, choose an explicit executor and replace `iterations` with `holdFor`. Keep `concurrency`. Only Gatling in this group needs `loadSource: yaml`. Use whole seconds, for example `rampUp: 1s` and `holdFor: 3s`. Each worker runs the full four seconds. Check for `rampMs: 1000`, `durationMs: 4000` and `totalIterations: null` in the worker inspection.
 
-Timed workers each cycle through their own copy of the CSV from row one. Use fixed iterations for predictable offsets. Gatling waits for the current request to finish at the deadline. Locust can cancel an active request per user. Budget extra time for setup and shutdown in the managed run limit. See the [two-worker walkthrough](../site/guides/cloud-scale.md#time-a-locust-or-gatling-request-list).
+Timed workers each cycle through their own copy of the CSV from row one. Use fixed iterations for predictable offsets. Gatling waits for the current request to finish at the deadline. Locust can cancel an active request per user. Budget extra time for setup and shutdown in the managed run limit. Use the [Gatling example](gatling-generated.md#run-a-portable-request-list) to compare both schedules.
 
 ## Package generated Gatling requests
 

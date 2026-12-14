@@ -92,6 +92,6 @@ miniperf project inspect lookup.json --revision REVISION --frozen --workers 2 --
 
 Verify `plan.gatlingCsv: true`. One worker handles four iterations. With two workers, each runs two iterations. The first starts at row 1 and the second at row 3. Inspection sends no traffic. For a local run starting with Atlas, set `dataOffset: 1` beside `dataSources`. Remove it before packaging.
 
-For a [timed request list](cloud-scale.md#time-a-locust-or-gatling-request-list), keep `loadSource: yaml` and replace `iterations: 2` with `rampUp: 1s` and `holdFor: 3s`. Each worker runs for four seconds and cycles from the first CSV row. Both requests still use the same title in each iteration. Expect a variable request count.
+For a [timed request list](../../docs/journeys.md#time-a-portable-http-request-list), keep `loadSource: yaml` and replace `iterations: 2` with `rampUp: 1s` and `holdFor: 3s`. Each worker runs for four seconds and cycles from the first CSV row. Both requests still use the same title in each iteration. Expect a variable request count.
 
 For [managed execution](../../docs/journeys.md#register-and-launch-a-managed-revision), replace the loopback address with an authorized reachable origin, test again and review the new revision. Confirm the deployment supports generated Gatling and CSV inputs. Keep failed-exchange capture off. Local packaging alone cannot confirm cloud availability.
