@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
+import {createServer,ServerResponse} from 'node:http';
 import {once} from 'node:events';
 import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
@@ -10,7 +10,7 @@ import {join,resolve} from 'node:path';
 import {stringify} from 'yaml';
 import {runNativeApi} from '@maxoperf/miniperf';
 
-const source=url=>stringify({version:1,execution:[{executor:'http',scenario:'books',concurrency:2,iterations:2}],
+const source=(url,users=2,iterations=2)=>stringify({version:1,execution:[{executor:'http',scenario:'books',concurrency:users,iterations}],
   scenarios:{books:{steps:[{id:'lookup',request:{url,status:200}},
     {id:'checked',ai:{mode:'runtime',action:'assert',instruction:'Was delivery scheduled?'}}]}}});
 
@@ -60,5 +60,41 @@ for(const [engine,binary] of Object.entries({k6:'K6_PATH',jmeter:'JMETER_PATH',g
     assert.equal(result.ok,true);
     assert.deepEqual([hits,decisions],[4,4]);
     assert.deepEqual(await readdir(cwd),['api.yaml']);
+  });
+
+  test(engine+' rejects a passing verdict addressed to another attempt',
+    {skip:!process.env['MINIPERF_'+binary],timeout:90000},async t=>{
+    const server=createServer((req,res)=>res.end('scheduled'));
+    server.listen(0,'127.0.0.1');await once(server,'listening');
+    t.after(()=>{server.closeAllConnections();server.close();});
+    // Change only the echo on the wire. The host still records a passing verdict.
+    let changed=0;
+    const writeHead=ServerResponse.prototype.writeHead;
+    t.mock.method(ServerResponse.prototype,'writeHead',function(status,headers,...rest){
+      const attempt=headers?.['X-MiniPerf-Attempt'];
+      if(status===200&&attempt){
+        changed++;
+        headers={...headers,'X-MiniPerf-Attempt':(attempt[0]==='0'?'1':'0')+attempt.slice(1)};
+      }
+      return writeHead.call(this,status,headers,...rest);
+    });
+    const receipts=[];
+    const yaml=source('http://127.0.0.1:'+server.address().port+'/book',1,1);
+    const run=runNativeApi(yaml,engine,{allowGenerated:true,signal:t.signal,timeoutMs:80000,
+      runtime:{allowRuntime:true,maxCalls:1,onReceipt:r=>receipts.push(r.outcome),provider:{
+        async decideApi(_, {observationId}){return {kind:'assertion',schemaVersion:2,observationId,outcome:'pass'};}
+      }}
+    });
+    // k6 aborts and Gatling discards the incomplete report. JMeter and Locust
+    // preserve a failed sample. In every case the passing receipt is insufficient.
+    if(engine==='k6')await assert.rejects(run,{message:'k6 exited 108'});
+    else if(engine==='gatling')await assert.rejects(run,{message:'Gatling result validation failed'});
+    else{
+      const result=await run;
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.observed,{requests:1,failed:1});
+    }
+    assert.equal(changed,1);
+    assert.deepEqual(receipts,['passed']);
   });
 }
