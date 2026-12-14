@@ -99,6 +99,10 @@ test('scoped variable escapes are not interpreted as parameters and Use does not
 
 test('rejects invalid pin, excessive depth and dynamic filesystem paths', t => {
   const root=project(t,Object.fromEntries(['a','b','c','d','e','f'].map((name,i)=>['flows/'+name+'.yaml','steps: [{use: '+String.fromCharCode(98+i)+'}]'])));
+  writeFileSync(join(root,'flows/g.yaml'),'steps: [{ai: "Read the book title"}]');
+  const boundary=resolveFlows([{use:'b'}],root);
+  assert.deepEqual(boundary.steps,[{ai:'Read the book title'}]);
+  assert.equal(boundary.sources['steps[0]'].calls.length,6);
   assert.throws(()=>expandFlows([{use:'a',sha256:'bad'}],root),/digest/);
   assert.throws(()=>expandFlows([{use:'a'}],root),/nesting/);
   assert.throws(()=>expandFlows([{use:'${secret.DYNAMIC}'}],root),/Invalid flow/);

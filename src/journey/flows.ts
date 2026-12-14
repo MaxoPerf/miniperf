@@ -458,7 +458,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if (step.sha256!==undefined && step.sha256!==pins[key].sha256) throw Error(`Flow digest mismatch for ${key}`);
           const calls=[...stack,key];
           if (stack.includes(key)) throw Error('Flow cycle: '+calls.join(' -> '));
-          if (calls.length>5) throw Error('Flow nesting exceeds 5: '+calls.join(' -> '));
+          if (stack.length > 5) throw Error('Flow nesting exceeds 5 calls below the root: '+calls.join(' -> '));
           const flow=document(key,'flow');
           if (!Array.isArray(flow.steps) || !flow.steps.length) throw Error(`Empty steps in ${key}`);
           let args:Fields;

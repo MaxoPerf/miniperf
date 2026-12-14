@@ -281,7 +281,7 @@ steps:
 | Call `sha256` | Exact lowercase SHA-256 digest of the referenced file. A mismatch stops expansion. |
 | Flow or call `mode`, `directives`, `instructions` | Flow guidance precedes call guidance. Call mode overrides flow mode. Each more specific explicit step or AI mode takes precedence. |
 
-Named shorthand such as `Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER` accepts quoted strings and unquoted `var:NAME` or `secret:NAME` references. Prefer explicit mappings for typed literals. Dependencies stay inside the project, without symlinks. Cycles fail. A call chain can include five flows. Flow, page and instruction dependencies share a limit of 128 files, 1 MiB per file and 8 MiB total per resolution.
+Named shorthand such as `Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER` accepts quoted strings and unquoted `var:NAME` or `secret:NAME` references. Prefer explicit mappings for typed literals. Dependencies stay inside the project, without symlinks. Cycles fail. A root flow can make up to five nested calls. For example, A → B → C → D → E → F is valid. A further call from F exceeds the limit. Flow, page and instruction dependencies share a limit of 128 files, 1 MiB per file and 8 MiB total per resolution.
 
 Preview a snapshot with `miniperf project pin-flows books.yaml --scenario browse --json` after adding a flow call. Apply with `--apply --revision REVISION` using the reviewed revision. Keep snapshots, source and regenerated lock together. Use `--only PATH` for a single-file refresh or `--restore SNAPSHOT` to recover a prior snapshot, reviewing the matching preview each time.
 
