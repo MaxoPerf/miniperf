@@ -24,8 +24,8 @@ export function reportInventory():Record<string,Producer>{
   add('wdio',['*.xml'],['junit-xml'],'Replay each JUnit reporter file separately. Cross-file assertion attempts are unavailable.');
   add('pytest',['junit.xml'],['junit-xml'],'Cases or enclosing suites need timestamps with a time zone.');
   add('apiritif',['iterations.ldjson','junit.xml'],['apiritif-ldjson','junit-xml'],'Use the iteration stream for generated tests. Wrapper XML loses iteration detail.');
-  add('mocha',['native.json'],['mocha-json','mocha-isolated-json'],'Select suite or isolated case output. The schemas differ.');
-  add('robot',['output.xml','iteration-N.xml'],['robot-xml'],'Set TZ for unzoned times. Reused output paths can retain only the last iteration.');
+  add('mocha',['native.json'],['mocha-json','mocha-isolated-json'],'Use suite or isolated case JSON for single runs. Scheduled passes publish case events without a retained native JSON file.');
+  add('robot',['output.xml'],['robot-xml'],'Set TZ for unzoned times. Reused output paths can retain only the last iteration.');
   add('newman',['native.json'],['newman-json'],'Stock reports use the run epoch when per-request receipts are absent.');
   add('junit',['*.xml'],['junit-xml'],'Use a nonempty engine report with zoned timestamps.');
   add('testng',['testng/junitreports/*.xml','testng-results.tsv'],['junit-xml','testng-tsv'],'The MiniPerf listener writes eight tab-separated fields and a final complete marker.');

@@ -95,10 +95,24 @@ test('native Mocha CLI preserves repeated test failures and only fails the run o
     await writeFile(join(dir,'config.json'),JSON.stringify({
       settings:{'artifacts-dir':artifacts,'check-interval':'25ms'},modules:{mocha:{command}},
       execution:[{executor:'mocha',scenario:'shop',iterations:2}],scenarios:{shop:{script:'cases'}},
-      reporting:gate?[{module:'passfail',criteria:['fail>0']}]:[],
+      reporting:gate?[
+        {module:'final-stats',dumpCsv:'stats.csv'},
+        {module:'passfail',criteria:['fail>0']},
+        {module:'junit-xml',filename:'cases.xml'},
+        {module:'junit-xml',filename:'gates.xml',dataSource:'pass-fail'},
+      ]:[],
     }));
     const result=exec(process.execPath,[cli,'-n','config.json'],{cwd:dir,signal:t.signal,timeout:14000});
-    if(gate)await assert.rejects(result,{code:3});
+    if(gate) {
+      await assert.rejects(result,{code:3});
+      const cases=await readFile(join(dir,'cases.xml'),'utf8');
+      assert.match(cases,/tests="6" errors="0" failures="2" skipped="2"/);
+      assert.equal(cases.match(/name="later"><skipped\/>/g)?.length,2);
+      const gates=await readFile(join(dir,'gates.xml'),'utf8');
+      assert.match(gates,/name="fail&gt;0"><error /);
+      assert.doesNotMatch(gates,/sold out/);
+      assert.match(await readFile(join(dir,'stats.csv'),'utf8'),/sold out/);
+    }
     else {
       const {stdout,stderr}=await result;
       assert.match(stdout+stderr,/Total:6 Passed:2 Failed:2/);

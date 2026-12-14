@@ -177,12 +177,22 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
     const source=spec['data-source'] ?? 'sample-labels';
     if (source !== 'sample-labels' && source !== 'pass-fail') throw new Error(`Unsupported JUnit data source: ${String(source)}`);
     if (spec.filename !== undefined && typeof spec.filename !== 'string') throw new TypeError('JUnit filename must be a path');
-    type Functional = {suite:string; label:string; status:'passed'|'failed'|'broken'|'skipped'; timestamp:number; elapsed:number; message:string};
+    type Functional = {suite:string; label:string; status:'passed'|'failed'|'broken'|'skipped'; timestamp:number; elapsed:number|null; message:string};
     const functional:Functional[]=[];
     return {onSample(event) {
-      if (event.kind !== 'functional-case') return;
-      if (typeof event.label !== 'string' || typeof event.timestamp !== 'number' || typeof event.elapsedMs !== 'number' || !Number.isFinite(event.elapsedMs) || event.elapsedMs < 0 || !['passed','failed','broken','skipped'].includes(String(event.status))) throw new Error('Invalid functional case');
-      functional.push({suite:typeof event.scenarioRef==='string' ? event.scenarioRef : 'functional',label:event.label,status:event.status as Functional['status'],timestamp:event.timestamp,elapsed:event.elapsedMs,message:typeof event.message==='string' ? event.message : ''});
+      // A criteria report consumes the completed gate results at flush time.
+      if (source==='pass-fail' || event.kind !== 'functional-case') return;
+      const elapsed=event.elapsedMs;
+      if (typeof event.label !== 'string' || typeof event.timestamp !== 'number' || !Number.isFinite(event.timestamp) ||
+          (elapsed !== null && (typeof elapsed !== 'number' || !Number.isFinite(elapsed) || elapsed < 0)) ||
+          !['passed','failed','broken','skipped','unknown'].includes(String(event.status))) throw new Error('Invalid functional case');
+      const unknown=event.status==='unknown';
+      functional.push({
+        suite:typeof event.scenarioRef==='string' ? event.scenarioRef : 'functional',
+        label:event.label, status:unknown ? 'broken' : event.status as Functional['status'],
+        timestamp:event.timestamp, elapsed,
+        message:typeof event.message==='string' && event.message ? event.message : unknown ? 'Unknown test outcome' : '',
+      });
     }, async flush() {
       if (options.terminationSignal?.aborted) return;
       let suites:string;
@@ -190,11 +200,17 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
         const names=[...new Set(functional.map(x=>x.suite))];
         suites=names.map(name=>{
           const cases=functional.filter(item=>item.suite===name);
-          const start=Math.min(...cases.map(item=>item.timestamp));
+          const start=cases.reduce((min,item)=>Math.min(min,item.timestamp),Infinity);
           const last=cases.reduce((a,b)=>a.timestamp>b.timestamp ? a:b);
-          const elapsed=(last.timestamp+last.elapsed-start)/1000;
-          const body=cases.map(item=>{const tag=item.status==='failed'?'failure':item.status==='broken'?'error':item.status==='skipped'?'skipped':'';const child=tag ? `<${tag}${tag==='skipped'?'':` message="${xml(item.message)}"`}/>`:'';return `<testcase classname="${xml(name)}" name="${xml(item.label)}" time="${item.elapsed/1000}">${child}</testcase>`;}).join('');
-          return `<testsuite name="${xml(name)}" tests="${cases.length}" errors="${cases.filter(x=>x.status==='broken').length}" failures="${cases.filter(x=>x.status==='failed').length}" skipped="${cases.filter(x=>x.status==='skipped').length}" time="${elapsed}">${body}</testsuite>`;
+          // A missing duration is distinct from a measured zero, including on skipped cases.
+          const suiteTime=cases.some(item=>item.elapsed===null) ? '' : ` time="${(last.timestamp+last.elapsed!-start)/1000}"`;
+          const body=cases.map(item=>{
+            const tag=item.status==='failed'?'failure':item.status==='broken'?'error':item.status==='skipped'?'skipped':'';
+            const child=tag ? `<${tag}${tag==='skipped'?'':` message="${xml(item.message)}"`}/>`:'';
+            const time=item.elapsed===null ? '' : ` time="${item.elapsed/1000}"`;
+            return `<testcase classname="${xml(name)}" name="${xml(item.label)}"${time}>${child}</testcase>`;
+          }).join('');
+          return `<testsuite name="${xml(name)}" tests="${cases.length}" errors="${cases.filter(x=>x.status==='broken').length}" failures="${cases.filter(x=>x.status==='failed').length}" skipped="${cases.filter(x=>x.status==='skipped').length}"${suiteTime}>${body}</testsuite>`;
         }).join('');
       } else if (source==='pass-fail') {
         if (!options.criteriaResults) throw new Error('Pass/fail results are unavailable');

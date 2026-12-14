@@ -186,3 +186,35 @@ test('JVM selectors normalize both spellings without renaming Java properties',a
   assert.deepEqual(result.modules.testng,{'autodetect-xml':false,'compile-target-java':'11','additional-classpath':['testng.jar']});
   await assert.rejects(config({execution:[{executor:'junit',runItems:[],'run-items':[]}]}),/run-items.*runItems/);
 });
+
+test('JUnit and both final summary names resolve camelCase options without changing plugin data',async()=>{
+  const {workloadReporter}=await import('../dist/workload-keys.js');
+  const spec={dataSource:'pass-fail'};
+  assert.deepEqual(workloadReporter({module:'junit-xml',...spec}),{module:'junit-xml','data-source':'pass-fail'});
+  assert.deepEqual(workloadReporter({module:'acme:stats',...spec}),{module:'acme:stats',...spec});
+  for(const module of ['final-stats','final_stats']){
+    const keys=['summary-labels','test-duration','failed-labels','dump-csv','dump-xml','report-tests','print-stacktrace'];
+    for(const key of keys){
+      const alternate=key.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());
+      assert.deepEqual(workloadReporter({module,[alternate]:'v'}),{module,[key]:'v'});
+      assert.throws(()=>workloadReporter({module,[alternate]:'v',[key]:'other'}));
+    }
+  }
+});
+
+test('local provider keeps a compound ramp and hold before the native whole-second conversion',async()=>{
+  const {compilePlan,durationMs}=await import('../dist/plan.js');
+  const {locustPlan}=await import('../dist/executors/load/locust.js');
+  for(const timing of [{rampUp:'1s500ms',holdFor:'2s'},{'ramp-up':'1s500ms','hold-for':'2s'}]){
+    const {config:merged}=await config({provisioning:'local',
+      execution:[{executor:'locust',scenario:'shop',concurrency:{local:4,cloud:50},...timing}],
+      scenarios:{shop:{script:'shop.py'}}});
+    const {settings,scenario}=compilePlan(merged).executions[0];
+    assert.equal(settings.concurrency,4);
+    assert.equal(durationMs(settings['ramp-up'])+durationMs(settings['hold-for']),3500);
+    const plan=await locustPlan(settings,scenario,'.');
+    assert.equal(plan.limit,0);
+    assert.deepEqual(plan.args.slice(2,8),['--users','4','--spawn-rate',String(4/1.5),'--run-time','3s']);
+    assert.deepEqual(merged.execution[0].concurrency,{local:4,cloud:50});
+  }
+});

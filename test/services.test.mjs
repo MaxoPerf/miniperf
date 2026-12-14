@@ -195,3 +195,30 @@ test('final stats explicitly reports historical unknown verdicts',async t=>{
   assert.match(output.join('\n'),/0 known failures, 1 verdict unavailable/);
   assert.doesNotMatch(output.join('\n'),/0\.00% failures/);
 });
+
+test('JUnit keeps untimed results and distinguishes unknown verdicts from passes',async t=>{
+  const {dir,options}=await setup(t);
+  const report=createBuiltinReporter('junit-xml',{},options);
+  for(const [label,status,elapsedMs] of [['pending','skipped',null],['missing','unknown',null],['fast','passed',0]]) {
+    await report.onSample({kind:'functional-case',timestamp:1000,label,status,elapsedMs},ctx);
+  }
+  await report.flush(ctx);
+  const xml=await readFile(join(dir,'xunit.xml'),'utf8');
+  assert.match(xml,/tests="3" errors="1" failures="0" skipped="1">/);
+  assert.match(xml,/name="pending"><skipped\/><\/testcase>/);
+  assert.match(xml,/name="missing"><error message="Unknown test outcome"/);
+  assert.match(xml,/name="fast" time="0">/);
+  assert.doesNotMatch(xml,/NaN|null/);
+});
+
+test('JUnit criteria reports cannot be replaced by functional samples',async t=>{
+  const {dir,options}=await setup(t,{criteriaResults:()=>[
+    {name:'fail>0',triggered:true,fail:true,unavailable:false,message:'threshold failed'},
+  ]});
+  const report=createBuiltinReporter('junit-xml',{'data-source':'pass-fail'},options);
+  await report.onSample({kind:'functional-case',timestamp:0,label:'unrelated',status:'passed',elapsedMs:1},ctx);
+  await report.flush(ctx);
+  const xml=await readFile(join(dir,'xunit.xml'),'utf8');
+  assert.match(xml,/name="fail&gt;0"><error message="threshold failed"/);
+  assert.doesNotMatch(xml,/unrelated/);
+});

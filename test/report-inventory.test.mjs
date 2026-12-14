@@ -15,6 +15,8 @@ test('installed report inventory covers every registered adapter, class alias an
     assert.deepEqual(p.classes,Object.keys(builtinClasses).filter(key=>builtinClasses[key]===id));
     assert.ok(p.files.length && p.note.length,id);
   }
+  assert.deepEqual(producers.robot.files,['output.xml']);
+  assert.match(producers.mocha.note,/Scheduled passes/);
   assert.deepEqual(producers.external.formats,[]);
   assert.deepEqual(producers.monitoring.formats,[]);
   assert.ok(producers.selenium.formats.includes('testng-tsv'));

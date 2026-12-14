@@ -75,8 +75,10 @@ function placed(names:string[],specific:Record<string,Rule>):Rule {
 }
 const service=placed([...singleInstanceModules.services,'unpacker','pip-install','android-emulator',
   'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder,monitoring});
+const finalStats={keys:['summary-labels','test-duration','failed-labels','dump-csv','dump-xml','report-tests','print-stacktrace']};
 const reporter=placed([...singleInstanceModules.reporting,'passfail','final-stats','final_stats',
-  'junit-xml','maxoperf_aggregate_ldjson'],{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}});
+  'junit-xml','maxoperf_aggregate_ldjson'],{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']},
+  'junit-xml':{keys:['data-source']},'final-stats':finalStats,final_stats:finalStats});
 function moduleOptions(rule:Rule,input:unknown){
   const module=(input as Row | undefined)?.module;
   return rule.byModule && typeof module==='string' && Object.hasOwn(rule.byModule,module)

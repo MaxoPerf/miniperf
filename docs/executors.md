@@ -683,7 +683,7 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `junit` | `*.xml` | `junit-xml` | Use a nonempty engine report with zoned timestamps. |
 | `k6` | `samples.jsonl`, `<worker>.jsonl`, `k6 CSV` | `k6-json`, `k6-csv` | Use one worker per point stream. CSV needs the native header and Unix seconds. |
 | `locust` | `samples.jsonl` | `locust-requests`, `locust-workers` | Choose request records or completed master deltas. Master statistics have no individual latency distribution. |
-| `mocha` | `native.json` | `mocha-json`, `mocha-isolated-json` | Select suite or isolated case output. The schemas differ. |
+| `mocha` | `native.json` | `mocha-json`, `mocha-isolated-json` | Use suite or isolated case JSON for single runs. Scheduled passes publish case events without a retained native JSON file. |
 | `molotov` | `samples.jsonl` | `molotov-json` | Request and transaction records. Exchange evidence stays local. |
 | `monitoring` | `monitor signals` | No direct reader | Monitoring observations are separate from request samples. |
 | `newman` | `native.json` | `newman-json` | Stock reports use the run epoch when per-request receipts are absent. |

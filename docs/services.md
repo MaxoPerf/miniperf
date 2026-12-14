@@ -58,6 +58,25 @@ With `settings.aggregator: functional-consolidator`, FinalStatus counts function
 
 An attached `cloud` run reads named label summaries and the `ALL` row from the completed provider aggregate report. An unavailable failure count or timing stays unavailable. XML includes the master report URL. The provider aggregate lacks the observed first and last interval timestamps, so the cloud XML omits that span. A cloud `dump-csv` uses the selected master’s table export, sends the output filename stem and writes the returned tables under the requested local path. Shared artifact redaction applies to exported text and sensitive CSV columns. A detached run has no final report to export.
 
+## Separate test cases from CI criteria
+
+Add this reporting section to a functional workload, such as the [repeated Mocha suite](executors.md#repeat-a-mocha-suite). The two XML files answer different questions. Open `cases.xml` to see which tests failed or skipped. Open `gates.xml` to see which criteria failed CI.
+
+```yaml
+reporting:
+  - module: final-stats
+    dumpCsv: stats.csv # Summarize measured transactions.
+  - module: passfail
+    criteria: [fail>0] # Exit with code 3 for a failed assertion.
+  - module: junit-xml
+    filename: cases.xml # One row per functional case.
+  - module: junit-xml
+    filename: gates.xml
+    dataSource: pass-fail # Only CI criteria go in this file.
+```
+
+With two passes over one success, one failed assertion and one pending test, expect six cases, four measured transactions and one triggered criterion. A triggered criterion appears as a JUnit error. A case with an unknown verdict also produces an error. When a case has no measured duration, MiniPerf omits its `time` attribute and the suite duration. A measured zero still appears as zero.
+
 ## Send transaction metrics to InfluxDB
 
 This example replays a local JMeter CSV named `data.jtl` into an existing InfluxDB 1.x database. Replace the host, port and database with your own settings. Run `miniperf run.yaml`.

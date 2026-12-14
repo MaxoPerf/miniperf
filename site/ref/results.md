@@ -160,7 +160,7 @@ The local store keeps first, last and up to five recent samples per runner, scen
 | --- | --- |
 | `console`, `final-stats` | Standard load reporting defaults. `-n` skips the standard configuration layers. Configure reporters explicitly when required. |
 | `final-stats` | Set `dump-csv` or `dump-xml` to a project-relative or absolute path for aggregate exports. |
-| `junit-xml` | Defaults to `xunit.xml` in the artifact directory, adding a numeric suffix on collision. Set `filename` to override. `data-source` accepts `sample-labels` (default, transaction labels) or `pass-fail` (criteria). Functional case events take precedence and preserve skipped and broken cases. |
+| `junit-xml` | Defaults to `xunit.xml` in the artifact directory, adding a numeric suffix on collision. Set `filename` to override. `data-source` accepts `sample-labels` (default, transaction labels) or `pass-fail` (criteria). The default uses individual functional cases when available. `dataSource: pass-fail` always selects criteria. Cases without a duration omit `time`. An unknown verdict produces an error. |
 | `influxdb-reporter` | Sends configured time-series points to InfluxDB. Retain the local files for inspection. |
 
 ## Exit codes and verdicts
