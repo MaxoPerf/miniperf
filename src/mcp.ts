@@ -219,7 +219,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       inputSchema:debugInput
     },async ({path},extra)=>debug(path,extra.signal));
     if(httpAi)server.registerTool('journey_http_ai_debug',{
-      description:'Review local GET targets, instructions and decision budget before sending response status and masked bodies to a separate local model. Requires confirmation. Returns counts and pass status only.',
+      description:'Review the optional generated native driver, local GET targets, instructions and decision budget before sending response status and masked bodies to a separate local model. Requires confirmation. Returns counts and pass status only.',
       inputSchema:z.strictObject(debugInput)
     },async ({path},extra)=>debug(path,extra.signal,httpAi));
     server.server.onclose=()=>{session.abort();void close().catch(()=>{process.exitCode=1;});};

@@ -76,6 +76,7 @@ test('Gatling telemetry validates the entire log and publishes only measured req
     const run=async(_binary,args)=>{
       if(args.includes('dependency:build-classpath'))await writeFile(join(host.cwd,'classpath.txt'),join(host.cwd,'fixture.jar'));
       if(args.includes('io.gatling.app.Gatling')){
+        assert.ok(args.includes('-Djava.io.tmpdir='+host.cwd));
         const folder=join(host.cwd,'results','only');
         await mkdir(folder);
         await writeFile(join(folder,'simulation.log'),log);

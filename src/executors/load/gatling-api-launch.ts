@@ -93,7 +93,7 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
       '-d',classes,...sources],{env})!==0)throw Error();
     phase='simulation';
     signal.throwIfAborted();
-    const exit=await host.run(java('java'),['-Dgatling.data.enableAnalytics=false',
+    const exit=await host.run(java('java'),['-Djava.io.tmpdir='+cwd,'-Dgatling.data.enableAnalytics=false',
       ...(quiet?['-Dlogback.configurationFile=logback.xml']:[]),
       '--add-opens=java.base/java.lang=ALL-UNNAMED','-cp',classes+delimiter+dependencies,
       'io.gatling.app.Gatling','-s','MiniPerfSimulation','-nr','-rf',results],{env,grant:live});

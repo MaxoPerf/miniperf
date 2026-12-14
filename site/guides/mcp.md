@@ -153,6 +153,8 @@ A successful check returns `passed: true`, `requests: 1`, `decisions: 1` and `fa
 
 Use one `http` execution with 1–10 literal GETs and 1–10 runtime assertions directly following their requests. Use JSON or plain text responses up to 32 KiB. Leave out query strings, headers, variables, cookies, retries and redirects. This tool returns a summary in one call. The ordinary `journey_debug` tool runs without AI.
 
+To try the same check in a local load engine, add `driver: k6` beside `executor: http` in `reader.yaml`. You can also use `jmeter`, `locust` or `gatling`. Install the selected engine where the MCP server runs. Repeat the tool call and verify that the approval names the engine and asks to launch generated code. A change to the driver after approval stops the call. Inspect the new plan before approving again.
+
 ## Step through the browser
 
 Install Google Chrome. For this read-only debugging session, replace the server arguments and reconnect.

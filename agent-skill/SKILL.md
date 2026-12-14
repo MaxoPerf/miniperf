@@ -303,6 +303,8 @@ Review every target and action in the start form.
   `ai: Does the response identify the reader as Sam?` on the same assertion step.
   Call `journey_http_ai_debug` with `{"schemaVersion":"1.0.0","path":"reader.yaml"}`.
   Require approval of the GETs, questions, evaluator and masked evidence sharing.
+  If `driver` is set, also require explicit approval to generate and launch that engine.
+  A changed driver requires a fresh review. Never fall back to another engine.
   Report `passed`, `requests`, `decisions` and `failedAssertions`. Stop after the result.
   If unavailable, explain the missing grant. Never substitute a different evaluator.
 - **Local journey execution** — For a user operating `miniperf run`, press

@@ -5,7 +5,7 @@ import {isScalar,parseDocument,visit} from 'yaml';
 import {z} from 'zod';
 import {publicText} from '../journey/api-correlation.js';
 import {executeProject} from '../journey/engine.js';
-import {parseProject} from '../journey/project.js';
+import {nativeApiEngines,parseProject} from '../journey/project.js';
 import {createProvider} from '../journey/provider.js';
 import {runtimeNode} from '../journey/runtime-step.js';
 import {normalizeProjectKeys} from '../journey/yaml-keys.js';
@@ -31,7 +31,7 @@ const name=z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const source=z.strictObject({
   version:z.literal(1).optional(),name:z.string().optional(),
   execution:z.tuple([z.strictObject({
-    scenario:name,executor:z.literal('http'),concurrency:z.literal(1).optional(),iterations:z.literal(1).optional()
+    scenario:name,executor:z.literal('http'),driver:z.enum(nativeApiEngines()).optional(),concurrency:z.literal(1).optional(),iterations:z.literal(1).optional()
   })]),
   scenarios:z.record(name,z.strictObject({steps:z.array(step).min(2).max(20)}))
 });
@@ -46,7 +46,7 @@ export function httpAiPlan(file:{path:string;text:string},allowedOrigin:string){
       if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error();
     }});
     const project=source.parse(normalizeProjectKeys(doc.toJS({maxAliasCount:0})));
-    const [{scenario}]=project.execution;
+    const [{scenario,driver}]=project.execution;
     if(Object.keys(project.scenarios).length!==1||!Object.hasOwn(project.scenarios,scenario))throw Error();
     const targets:{url:string;status?:number;maxDecisions:number}[]=[];
     const instructions:string[]=[];
@@ -60,7 +60,7 @@ export function httpAiPlan(file:{path:string;text:string},allowedOrigin:string){
         if(!/^\/[a-zA-Z0-9_./-]*$/.test(new URL(url).pathname))throw Error();
         const target={url:checked.url,status};
         targets.push({...target,maxDecisions:0});
-        return {request:{...target,followRedirects:false,cookies:false}};
+        return {request:{...target,followRedirects:false,...(!driver&&{cookies:false})}};
       }
       if(!targets.length)throw Error();
       const text=typeof s.ai==='string'?s.ai:s.ai.instruction;
@@ -73,7 +73,7 @@ export function httpAiPlan(file:{path:string;text:string},allowedOrigin:string){
     // Rebuild solely from the reviewed fields. Preserve positions for the
     // same assertion IDs as frozen replay, without loading or writing a lock.
     const bundle=parseProject(JSON.stringify({
-      execution:[{scenario,executor:'http',concurrency:1,iterations:1}],scenarios:{[scenario]:{steps}}
+      execution:[{scenario,driver,executor:'http',concurrency:1,iterations:1}],scenarios:{[scenario]:{steps}}
     }),file.path);
     const [plan]=bundle.plans;
     plan.runtimeNodes=new Map();
@@ -82,7 +82,7 @@ export function httpAiPlan(file:{path:string;text:string},allowedOrigin:string){
       const node=runtimeNode(scenario,'steps['+index+']','assert',plan.executor);
       plan.runtimeNodes.set(plan.steps[index] as object,node);
     }
-    return {bundle,targets,maxRequests:targets.length,instructions};
+    return {bundle,driver,targets,maxRequests:targets.length,instructions};
   }catch{
     throw Error('HTTP AI debug requires one HTTP scenario, 1–10 literal loopback GETs and 1–10 adjacent public runtime assertions.');
   }

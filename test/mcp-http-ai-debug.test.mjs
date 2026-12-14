@@ -62,7 +62,9 @@ async function fixture(t){
       command:process.execPath,cwd:workspace,stderr:'pipe',
       args:[resolve('dist/cli.js'),'mcp','--workspace',workspace,'--allow-local-run',target,
         ...(ai?['--allow-http-ai',provider,model]:[])],
-      env:{PATH:process.env.PATH,HOME:workspace,OPENAI_API_KEY:'private-api-key',MAXOPERF_TOKEN:'private-token',
+      env:{PATH:process.env.PATH,HOME:workspace,
+        ...Object.fromEntries(Object.entries(process.env).filter(([key])=>
+          /^MINIPERF_(K6_PATH|LOCUST_PATH|JMETER_PATH|GATLING_(PROJECT|PATH|JAVA_HOME|MAVEN_REPOSITORY))$|^JAVA_HOME$/.test(key))),OPENAI_API_KEY:'private-api-key',MAXOPERF_TOKEN:'private-token',
         MAXOPERF_ACCOUNT_ID:'private-account'}
     });
     let logs='';
@@ -191,3 +193,33 @@ test('HTTP AI debug distinguishes rejected assertions from failed GETs and never
   assert.deepEqual(await report(),{schemaVersion,passed:false,requests:1,decisions:1,failedAssertions:0});
   assert.equal(evaluations.length,2);
 });
+
+test('native HTTP AI debug binds approval to the driver and cannot switch after approval',posix,async t=>{
+  const {connect,state,reviews,requests,evaluations,get,project,save}=await fixture(t);
+  const doc=project(get(),check(first));
+  doc.execution[0].driver='k6';
+  await save(doc);
+  const {denied}=await connect();
+  state.approve=async()=>{doc.execution[0].driver='jmeter';await save(doc);return true;};
+  await denied();
+  assert.match(reviews[0],/Launch generated k6 code/);
+  assert.deepEqual([requests,evaluations],[[],[]]);
+});
+
+for(const driver of ['k6','jmeter','locust','gatling']){
+  const available=process.env['MINIPERF_'+driver.toUpperCase()+'_PATH']||
+    (driver==='gatling'&&process.env.MINIPERF_GATLING_PROJECT);
+  test('MCP runs reviewed local HTTP AI assertions on '+driver,
+    {skip:posix.skip||!available,timeout:90000},async t=>{
+      const {connect,reviews,requests,evaluations,get,project,save}=await fixture(t);
+      const doc=project(get(),check(first),check(second));
+      doc.execution[0].driver=driver;
+      await save(doc);
+      const {report}=await connect();
+      assert.deepEqual(await report(),{schemaVersion,passed:true,requests:1,decisions:2,failedAssertions:0});
+      assert.ok(reviews[0].includes('Launch generated '+driver+' code'));
+      assert.equal(requests.length,1);
+      assert.equal(evaluations.length,2);
+      assert.doesNotMatch(JSON.stringify({requests,evaluations,reviews}),privateData);
+    });
+}

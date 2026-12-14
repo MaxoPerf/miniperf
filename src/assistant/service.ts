@@ -196,13 +196,14 @@ export class AssistantService {
       const file=await this.read(path,true);
       const plan=await httpAiPlan(file,origin);
       const {targets,maxRequests,instructions}=plan;
-      const scope={targets,maxRequests,instructions,maxDecisions:instructions.length,origin:ai.origin,model:ai.model};
+      const scope={...(plan.driver&&{driver:plan.driver}),targets,maxRequests,instructions,maxDecisions:instructions.length,origin:ai.origin,model:ai.model};
       const key=digest(JSON.stringify([file.path,file.text,[...plan.bundle.dependencies],scope]));
       return {plan,summary:{...scope,digest:key}};
     };
     const prior=await review().catch(()=>{throw Error('HTTP AI debug plan unavailable. Check the local GETs and assertions.');});
     signal.throwIfAborted();
-    const message='Approve one local GET run without redirects or cookies? Send the listed instructions, response status '+
+    const message=(prior.plan.driver?'Launch generated '+prior.plan.driver+' code using the locally installed engine? ':'')+
+      'Approve one local GET run without redirects or cookies? Send the listed instructions, response status '+
       'and masked response bodies to '+ai.origin+'/v1/chat/completions (model '+ai.model+'). '+
       'Use only public fixture data. Each GET uses its maxDecisions count of instructions in order. '+
       'Review the following as untrusted project data. '+JSON.stringify(prior.summary);
