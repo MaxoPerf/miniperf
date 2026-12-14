@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {promisify} from 'node:util';
 import {replayExecutors} from '../dist/executors/replay.js';
-import {detectedReaders,nativeReportFormats} from '../dist/executors/import-snapshot.js';
+import {nativeReportFormats,replayFormats} from '../dist/executors/import-snapshot.js';
 
 const cli=join(import.meta.dirname,'../dist/cli.js');
 const epoch=1710000000000;
@@ -117,7 +117,58 @@ test('identical independent reports are retained and offsets include both one-da
   assert.notEqual(events[0].partitionId,events[1].partitionId);
 });
 
-test('manifest rejects invalid versions, offsets, repeated workers and streaming readers without emitting',async t=>{
+test('manifest discovery separates complete per-event reports from streaming and aggregate inputs',()=>{
+  const {manifest,snapshots}=replayFormats();
+  assert.equal(nativeReportFormats.length,17);
+  assert.deepEqual(snapshots.formats,nativeReportFormats);
+  const added=['jmeter-csv','jmeter-xml','k6-json','k6-csv','ab-tsv','gatling-text','functional-ldjson'];
+  assert.deepEqual([...manifest.formats].sort(),[...nativeReportFormats,...added].sort());
+});
+
+const jtlHeader='timeStamp,elapsed,label,responseCode,success\n';
+const jtlBrowse=jtlHeader+epoch+',12,Browse,200,true\n';
+const k6Point=JSON.stringify({type:'Point',metric:'http_req_duration',data:{
+  time:new Date(epoch+3500).toISOString(),value:18.75,
+  tags:{name:'Reserve',status:'503',expected_response:'false',scenario:'original'},
+}});
+
+test('manifest merges completed JMeter CSV, k6 JSON and Locust reports under one corrected clock',async t=>{
+  const {save,replay}=await fixture(t);
+  await save('native/points',k6Point);
+  await save('native/samples',jtlBrowse);
+  await save('index.json',JSON.stringify({version:1,format:'k6-json',shards:[
+    {worker:'jvm',format:'jmeter-csv',file:'native/samples',offsetMs:4000},
+    local,
+    {worker:'js',file:'native/points','offset-ms':-1500},
+  ]}));
+  const events=await replay();
+  assert.deepEqual(events.map(e=>[e.workerId,e.timestampMs-epoch,e.label,e.sampleKind,e.elapsedMs,e.responseCode,e.outcome]),[
+    ['js',2000,'Reserve','transaction',18.75,'503','failed_error_code'],
+    ['local',3000,'Review','request',12.5,'200','passed'],
+    ['jvm',4000,'Browse','transaction',12,'200','passed'],
+  ]);
+  assert.ok(events.every(e=>e.kind==='observation' && e.timestamp===e.timestampMs &&
+    e.scenarioId==='checkout-1' && e.scenarioRef==='shop' && e.executor===loader));
+});
+
+test('manifest rejects late invalid, empty or mismatched completed reports before publishing earlier workers',async t=>{
+  const {save,manifest,replay,events}=await fixture(t);
+  await save(west.file,(event('Browse',0)+'\n').repeat(300));
+  for(const [format,data] of [
+    ['k6-json',k6Point+'\n{"private-corrupt":'],
+    ['jmeter-csv',jtlBrowse+epoch+',invalid,private-corrupt,200,true\n'],
+    ['jmeter-csv',jtlHeader],
+    ['k6-json',jtlBrowse],
+    ['jmeter-csv',k6Point],
+  ]){
+    await save('last',data);
+    await manifest([west,{worker:'last',format,file:'last'}]);
+    await assert.rejects(replay(),error=>!error.message.includes('private-corrupt'));
+    assert.deepEqual(events,[]);
+  }
+});
+
+test('manifest rejects invalid versions, offsets, repeated workers and unsupported readers without emitting',async t=>{
   const {manifest,save,replay,events}=await fixture(t);
   await manifest([west],2);
   await assert.rejects(replay());
@@ -129,9 +180,8 @@ test('manifest rejects invalid versions, offsets, repeated workers and streaming
     await manifest(shards);
     await assert.rejects(replay());
   }
-  assert.equal(nativeReportFormats.length,17);
-  await save('requests.jtl','timeStamp,elapsed,label,responseCode,success\n1710000000000,12,Browse,200,true\n');
-  for(const format of [...Object.keys(detectedReaders),'functional-ldjson','phantom-phout','manifest-v1','unknown']){
+  await save('requests.jtl',jtlBrowse);
+  for(const format of ['miniperf-ldjson','phantom-phout','manifest-v1','unknown']){
     await manifest([west,{...local,format,file:'requests.jtl'}]);
     await assert.rejects(replay());
   }
@@ -188,7 +238,7 @@ test('manifest lifecycle pauses across batches, retains validated data and obeys
 test('one default applies across workers with explicit overrides and no filename guessing',async t=>{
   const {save,events,replay}=await fixture(t);
   const shards=[{worker:'local',file:local.file},east];
-  for(const format of ['manifest-v1','k6-json',null,'']){
+  for(const format of ['manifest-v1','miniperf-ldjson',null,'']){
     await save('index.json',JSON.stringify({version:1,format,shards:[east]}));
     await assert.rejects(replay());
     assert.deepEqual(events,[]);
@@ -206,4 +256,17 @@ test('manifest preflights aggregate conflicts and invalid clock corrections befo
   await manifest([west,{...local,offsetMs:-1}]);
   await assert.rejects(replay(),/timestamp/);
   assert.deepEqual(events,[]);
+});
+
+test('manifest preserves JTL criteria semantics for omitted vs blank connect measurements',async t=>{
+  const {countsUnmeasuredReplayConnect}=await import('../dist/executors/replay.js');
+  const {save,manifest,replay}=await fixture(t);
+  const header='timeStamp,label,responseCode,elapsed,bytes,Latency,allThreads,success,responseMessage';
+  const fields='1700000000000,cart,200,40,20,10,1,true,OK';
+  await save('missing.jtl',header+'\n'+fields+'\n');
+  await save('blank.jtl',header+',Connect\n'+fields+',\n');
+  await manifest(['missing','blank'].map(worker=>({worker,file:worker+'.jtl',format:'jmeter-csv'})));
+  const rows=await replay();
+  assert.deepEqual(rows.map(countsUnmeasuredReplayConnect),[true,false]);
+  assert.ok(rows.every(row=>row.connectMs===undefined));
 });

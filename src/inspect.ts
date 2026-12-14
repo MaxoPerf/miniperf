@@ -192,12 +192,16 @@ export async function runInspect(args:string[]):Promise<number> {
       return lines.join('\n');
     };
     const completed=new Set<string>(formats.snapshots.formats);
+    const member=(name:string)=>formats.manifest.formats.includes(name);
+    const explicit=formats.explicit.filter(name=>!completed.has(name)&&name!==formats.manifest.format);
     console.log(plain?[
       'external-results-loader · dataFormat',
-      section('Detected automatically',formats.detected),
-      section('Specify explicitly',formats.explicit.filter(name=>!completed.has(name)&&name!==formats.manifest.format)),
-      'manifest-v1 · up to '+formats.manifest.maxWorkers+' workers · limits shared across completed files',
-      section('Specify explicitly · completed files only · 16 MiB · 100,000 events',formats.snapshots.formats),
+      'manifest-v1 · up to '+formats.manifest.maxWorkers+' workers · '+formats.manifest.formats.length+' formats · declare each worker format',
+      section('Detected automatically for a single file · also valid in a manifest',formats.detected.filter(member)),
+      section('Specify explicitly · also valid in a manifest',explicit.filter(member)),
+      section('Completed snapshots · also valid in a manifest · 16 MiB · 100,000 events',formats.snapshots.formats),
+      section('Single file only · detected automatically',formats.detected.filter(name=>!member(name))),
+      section('Single file only · specify explicitly',explicit.filter(name=>!member(name))),
     ].join('\n\n'):JSON.stringify(formats));
     return 0;
   }

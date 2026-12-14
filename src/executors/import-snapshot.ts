@@ -52,10 +52,14 @@ export const detectedReaders=Object.freeze({
   'jmeter-csv':'csv','jmeter-xml':'xml','k6-json':'k6-json','k6-csv':'k6-csv',
   'ab-tsv':'ab','gatling-text':'gatling','miniperf-ldjson':'ldjson',
 } as const);
+// Aggregated KPI/error streams can depend on untimed sidecars and cannot
+// be re-bucketed as individual observations after applying a clock offset.
+const manifestFormats=[...nativeReportFormats,...Object.keys(detectedReaders).filter(name=>name!=='miniperf-ldjson'),'functional-ldjson'];
+type CompletedReader=(format:string,data:Buffer,ctx:LifecycleContext)=>Promise<void>;
 export function replayFormats(){
   return {
     detected:Object.keys(detectedReaders),
-    manifest:{format:'manifest-v1',maxWorkers,maxManifestBytes,maxBytes,maxEvents,formats:[...nativeReportFormats]},
+    manifest:{format:'manifest-v1',maxWorkers,maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
     explicit:['manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
   };
@@ -88,14 +92,14 @@ async function snapshot(path:string,signal:AbortSignal){
   }finally{await fd.close();}
 }
 
-async function mergedSnapshots(project:string,file:string,id:string,ref:string|undefined,signal:AbortSignal){
-  const shards=await readShards(project,file,signal,nativeReportFormats);
+async function mergedSnapshots(project:string,file:string,id:string,ref:string|undefined,ctx:LifecycleContext,readCompleted:CompletedReader){
+  const {signal}=ctx;
+  const shards=await readShards(project,file,signal,manifestFormats);
   const rows:SampleEvent[]=[];
   // Validate every worker before publishing. Retain the original order at ties.
   for(const {worker,format,data,offsetMs} of shards){
     signal.throwIfAborted();
     const reader=nativeReportFormats.find(name=>name===format);
-    if(!reader)throw Error('manifest-v1 requires a completed snapshot format for each worker');
     function adjust(time:number){
       const adjusted=time+offsetMs;
       if(!Number.isFinite(adjusted)||adjusted<0||adjusted>8640000000000000)
@@ -103,11 +107,14 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
       return adjusted;
     }
     const start=rows.length;
-    for(const row of readNativeReport(reader,data,id,ref)){
+    async function collect(row:SampleEvent){
       if(rows.length>=maxEvents)throw Error('Manifest exceeds 100,000 events');
       const timestamp=adjust(row.timestamp);
-      const event:SampleEvent={...row,timestamp,timestampMs:timestamp,workerId:worker};
+      // Stream readers attach criteria metadata to the original event by
+      // identity (for example an omitted JTL Connect column). Keep it intact.
+      const event=reader?{...row}:row;
       if(row.workerId!==undefined)event.nativeWorkerId=row.workerId;
+      Object.assign(event,{timestamp,timestampMs:timestamp,workerId:worker});
       for(const field of ['workerAdmittedAtMs','startTimeMs']){
         if(typeof row[field]==='number')event[field]=adjust(row[field]);
       }
@@ -115,6 +122,11 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
         typeof step.timestampMs==='number'?{...step,timestampMs:adjust(step.timestampMs)}:step);
       rows.push(event);
       if(rows.length%256===0)await tick(undefined,{signal});
+    }
+    if(reader){
+      for(const row of readNativeReport(reader,data,id,ref))await collect(row);
+    }else{
+      await readCompleted(format,data,{...ctx,signal,emit:collect});
     }
     if(start===rows.length)throw Error('Worker report contains no measurements');
   }
@@ -136,7 +148,7 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
 }
 
 type Config=Record<string,unknown>;
-export function createNativeImport(format:NativeReportFormat|'manifest-v1',config:Config,scenario:Config){
+export function createNativeImport(format:NativeReportFormat|'manifest-v1',config:Config,scenario:Config,readCompleted:CompletedReader){
   const option=(key:string)=>config[key]??scenario[key];
   const file=option('data-file');
   if(typeof file!=='string'||!file.trim()||option('data-file-pattern')!==undefined||
@@ -148,7 +160,7 @@ export function createNativeImport(format:NativeReportFormat|'manifest-v1',confi
   const project=String(config.projectDir??process.cwd());
   let rows:Iterator<SampleEvent>|undefined,paused=false,pace=0;
   const load=async(ctx:LifecycleContext)=>{
-    if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx.signal);
+    if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx,readCompleted);
     const data=await snapshot(resolve(project,file),ctx.signal);
     const read=()=>readNativeReport(format,data,id,ref);
     // Preflight the same immutable bytes before publishing any partial success.
@@ -177,7 +189,8 @@ export function createNativeImport(format:NativeReportFormat|'manifest-v1',confi
         if(paused)break;
         const next=rows.next();
         if(next.done)return true;
-        await ctx.emit({...next.value,executor:'external-results-loader'});
+        const event=next.value;
+        await ctx.emit(event.executor==='external-results-loader'?event:{...event,executor:'external-results-loader'});
       }
       return false;
     },

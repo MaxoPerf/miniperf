@@ -272,6 +272,22 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     get seen(){return functional ? functionalRows : seen || Number(k6.pendingRequests || pendingK6Point());},
     get lastChange(){return lastChange;},get paused(){return paused;},
     pause(){paused=true;}, resume(){paused=false;lastChange=Date.now();}, setPace(ms:number){if(!Number.isFinite(ms)||ms<0)throw new RangeError('Replay pace must be nonnegative');paceMs=ms;},
+    // The manifest loader has already verified the file identity and limits.
+    // Parse those exact bytes once, without re-opening paths or reading sidecars.
+    async completed(data:Buffer,ctx:LifecycleContext){
+      ctx.signal.throwIfAborted();
+      // Live JMeter polling tolerates an unfinished root. A declared
+      // complete shard must instead contain the writer's closing tag.
+      if(expected==='xml')xml=new JmeterXmlReader(false,false);
+      const utf8=new TextDecoder('utf-8',{fatal:true});
+      for(let pos=0;pos<data.length;pos+=65536){
+        ctx.signal.throwIfAborted();
+        const final=pos+65536>=data.length;
+        pending+=utf8.decode(data.subarray(pos,pos+65536),{stream:!final});
+        await drain(ctx,final,final);
+      }
+      if(needsSidecar)throw Error('Manifest replay does not support sidecars');
+    },
     async poll(ctx:LifecycleContext,final=false,firstChunkOnly=false):Promise<void> {
       if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
       if(paused)return;
@@ -372,7 +388,9 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
     const format=settings['data-format']??scenario['data-format'];
     const native=format==='manifest-v1'?format:nativeReportFormats.find(name=>name===format);
-    if(native)return createNativeImport(native,settings,scenario);
+    if(native)return createNativeImport(native,settings,scenario,(name,data,ctx)=>
+      createReplayReader({scenarioId:scope.scenarioId,scenarioName:scope.scenarioRef,scenario:{},'data-file':mainFile,'data-format':name,
+        functionalMode:settings.functionalMode===true},true).completed(data,ctx));
     const paired=new PairedJmeterEvidence();
     const record=(source:'main'|'side'):ExchangeConsumer=>async(ctx,sample,data)=>{
       const other=source==='main' ? side : reader;

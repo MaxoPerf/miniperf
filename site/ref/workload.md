@@ -156,9 +156,17 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `distributed` | JMeter server selection for a distributed plan. |
 | `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
 | `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
-| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Use `manifest-v1` with a JSON index for up to 64 completed worker reports. Additional reader options include `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. |
+| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Single-file readers may support `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. For completed worker files, use `manifest-v1` as described below. |
 
 Executions can overlap. Set `modules.local.sequential: true` for one active execution or `modules.local.capacity` for a positive whole-number limit. Zero or omitted capacity leaves the count uncapped. Capacity limits executions, while concurrency controls work inside each execution.
+
+## Replay completed worker reports
+
+Set `dataFormat: manifest-v1` and `dataFile` to a project-relative JSON index. Use `version: 1` and a `shards` array of 1–64 unique workers. Each entry supplies `worker`, a `file` relative to the index directory and a `format` unless inherited from the index. Optional `offsetMs` adds an integer clock correction of up to one day in either direction.
+
+Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include all 17 native snapshot formats plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-import-results.html#combine-jmeter-csv-and-k6-json).
+
+Use individual timestamped samples. Omit `tail`, `dataFilePattern`, sidecars and nested manifests. MiniPerf aggregate LDJSON and Phantom reports require separate imports. The index limit is 256 KiB. Worker files share limits of 16 MiB and 100,000 events.
 
 ## Load profiles by engine
 

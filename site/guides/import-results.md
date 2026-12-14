@@ -239,10 +239,52 @@ miniperf inspect merged-results --tier=request --plain
 
 Expect two requests and zero failures. MiniPerf adds each clock offset before sorting events by timestamp. West comes first at `1710000000100`, then east at `1710000000200`. Durations stay unchanged. Both events share a scenario and carry their worker name in `event.workerId`.
 
-- List 1–64 unique workers. The top-level `format` supplies the default. For mixed reports, set `format` on each shard that differs. Use only the 17 explicit snapshot formats in the preceding table. Streaming formats and nested manifests are unsupported.
+- List 1–64 unique workers. Each shard needs a `format`, either its own or the top-level default. MiniPerf never guesses a shard’s format.
+- Choose one of the 17 snapshot formats above, `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
+- Use finished files with individual timestamped samples. Import MiniPerf aggregate LDJSON and Phantom files separately. Omit nested manifests, patterns, sidecars and `tail`.
 - Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
 - Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files.
-- Keep the manifest within 256 KiB and all inputs together within 16 MiB and 100,000 events.
+- Keep the manifest within 256 KiB. All worker files together must fit within 16 MiB and 100,000 events.
+
+## Combine JMeter CSV and k6 JSON
+
+In a fresh directory, create two completed reports for the same checkout scenario. The first worker uses the manifest default. The second overrides it with `k6-json`.
+
+```bash
+# One JMeter transaction at 16:00 UTC, timed in milliseconds.
+cat > checkout.jtl <<'DATA'
+timeStamp,elapsed,label,responseCode,success
+1710000000000,40,Checkout,200,true
+DATA
+# One independent k6 transaction in the same second.
+cat > points.json <<'DATA'
+{"metric":"http_req_duration","type":"Point","data":{"time":"2024-03-09T16:00:00.100Z","value":60,"tags":{"name":"Checkout","status":"200","expected_response":"true"}}}
+DATA
+cat > workers.json <<'DATA'
+{"version":1,"format":"jmeter-csv","shards":[
+  {"worker":"east","file":"checkout.jtl"},
+  {"worker":"west","file":"points.json","format":"k6-json"}
+]}
+DATA
+```
+
+Save this as `mixed.yaml` alongside the three files.
+
+```yaml
+settings:
+  artifactsDir: mixed-results  # Keep the original files untouched.
+execution:
+  - executor: external-results-loader
+    dataFormat: manifest-v1
+    dataFile: workers.json  # Both workers contribute to one scenario.
+```
+
+```bash
+miniperf -n -q mixed.yaml &&
+miniperf inspect mixed-results --tier=transaction --plain
+```
+
+Expect two transactions, zero failures and p95 of 60 ms. Both readers put these measurements on the transaction tier. If either worker file is malformed, fix the source before retrying. MiniPerf validates all workers before publishing any samples.
 
 ## Share results with MaxoPerf
 

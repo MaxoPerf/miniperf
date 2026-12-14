@@ -492,11 +492,15 @@ For these snapshot readers, specify `dataFormat` and one nonempty regular `dataF
 
 Replay uses the same bytes even if the file is replaced. Each check emits at most 256 events under `external-results-loader` with the configured scenario identity. Pause and resume preserve the position. Pacing delays each event and cancellation can interrupt the wait. Shutdown releases the iterator.
 
-### Review before sharing
+### Merge completed worker reports
 
-For [completed worker reports](../site/guides/import-results.md#replay-two-worker-snapshots-together), set `dataFormat: manifest-v1` and point `dataFile` at a version 1 JSON index. Choose `format` from `replayFormats().manifest.formats`. Each item in `shards` names a unique `worker` and a relative `file`. An explicit shard format overrides the default. The 16 MiB and 100,000 event limits apply to the entire set of up to 64 files.
+Set `dataFormat: manifest-v1` and point `dataFile` at a project-relative version 1 JSON index of at most 256 KiB. Each item in `shards` names a unique `worker` and a `file` under the index directory. Set `format` on each shard or inherit the index default. The 16 MiB and 100,000 event limits apply to the entire set of 1–64 worker files.
+
+Choose `format` from `replayFormats().manifest.formats`. All 17 snapshot formats above work alongside `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See [how to combine JMeter and k6](../site/guides/import-results.md#combine-jmeter-csv-and-k6-json). Use only completed files with individual timestamped samples. Omit patterns, sidecars, `tail` and nested manifests. Import MiniPerf aggregate LDJSON and Phantom files separately.
 
 MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Ties follow manifest order and then file order. Each event carries `workerId` and retains any original reader ID as `nativeWorkerId`. Saved totals combine workers by scenario, label and sample tier. Inspect requests and transactions separately when mixing formats. Only include disjoint measurements. A copied file under a different worker counts again.
+
+### Review before sharing
 
 The readers redact recognized sensitive patterns, but labels, URL paths, failure text and stack traces can still reveal private data. Review the source and local artifacts before sharing. Replay cannot recover HTTP evidence from these snapshots. It ignores Locust exchange bodies and Vegeta headers and bodies, and never opens Playwright attachment paths.
 
