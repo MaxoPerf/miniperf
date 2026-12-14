@@ -211,11 +211,13 @@ scenarios:
           method: POST
           url: http://127.0.0.1:8787/reserve
           status: 201
-          extract: {order: '$.orders[0].id'}  # First order in this response
+          extract:
+            order: '$.orders[0].id'  # First order in this response
       - id: lookup
         request:
           url: http://127.0.0.1:8787/lookup
-          query: {ref: '${order}'}           # Same origin, same visit
+          query:
+            ref: '${order}'  # Same origin, same visit
           status: 200
 ```
 
@@ -225,7 +227,7 @@ cat load-jmeter/load.yaml
 miniperf project pack load-jmeter/load.yaml --json
 ```
 
-Review the schedule, destinations and extraction rule. Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
+Review the schedule, destinations and extraction rule. For existing `extract-jsonpath`, `extractJsonpath` or `params` mappings, see the [correlation rules](#correlation). Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
 
 ```sh
 node --input-type=module <<'JS'

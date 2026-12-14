@@ -63,15 +63,22 @@ export function apiCorrelationVariable(value:string):boolean {
   catch {return false;}
 }
 
-function entries(value:unknown,where:string) {
-  const pairs=Object.entries(fields(value,where));
-  if(!pairs.length)throw Error(where+' must be a non-empty mapping');
-  return pairs;
+// Match HTTP journey ordering. Keep duplicate entries until validation so a
+// second spelling can never overwrite an approved binding.
+function bindings(spec:Fields,where:string,...keys:string[]) {
+  return keys.flatMap(key=>{
+    if(spec[key]===undefined)return [];
+    const pairs=Object.entries(fields(spec[key],where+'.'+key));
+    if(!pairs.length)throw Error(where+'.'+key+' must be a non-empty mapping');
+    return pairs;
+  });
 }
 
 function correlation(spec:Fields,url:string,where:string,origins:Map<string,string>){
   const result:Pick<ApiNativePlan['steps'][number],'extract'|'query'>={};
-  if(spec.query===undefined&&spec.extract===undefined)return result;
+  const query=bindings(spec,where,'params','query');
+  const extract=bindings(spec,where,'extract-jsonpath','extract');
+  if(!query.length&&!extract.length)return result;
   const target=new URL(url);
   // Different engines can resolve shorthand IPv4, escaped hosts or Unicode
   // differently. Compare canonical HTTP origins only for correlated requests.
@@ -91,8 +98,8 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
 
   // A request can both read a prior result and produce the next one. Bind its
   // inputs first so neither a self-reference nor a previous iteration can win.
-  if(spec.query!==undefined){
-    result.query=Object.fromEntries(entries(spec.query,where+'.query').map(([key,value])=>{
+  if(query.length){
+    result.query=Object.fromEntries(query.map(([key,value])=>{
       if(!apiCorrelationKey(key))throw Error(where+'.query requires public identifier keys');
       if(used.has(key.toLowerCase()))throw Error(where+'.query has a duplicate URL parameter');
       used.add(key.toLowerCase());
@@ -104,8 +111,8 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
       return [key,name];
     }));
   }
-  if(spec.extract!==undefined){
-    result.extract=Object.fromEntries(entries(spec.extract,where+'.extract').map(([name,value])=>{
+  if(extract.length){
+    result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
       const path=apiCorrelationPath(value);
@@ -120,7 +127,7 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
 
 function request(value:unknown,where:string,origins:Map<string,string>,...defaults:unknown[]) {
   const spec=fields(value,where);
-  only(spec,['method','url','status','followRedirects','extract','query','headers','body','json'],where);
+  only(spec,['method','url','status','followRedirects','extract-jsonpath','extract','params','query','headers','body','json'],where);
   if(spec.followRedirects!==undefined&&spec.followRedirects!==false)
     throw Error(where+'.followRedirects must be false. Native API exports check the direct response.');
   const {method='GET',url,status}=spec;

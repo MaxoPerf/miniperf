@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {compileNativeApi,compilePortableApi} from '../dist/journey/api-native-export.js';
 import {apiNativePlan} from '../dist/journey/api-native-plan.js';
 import {parseProject} from '../dist/journey/project.js';
 
@@ -209,4 +210,67 @@ test('correlation respects canonical default ports and rejects ambiguous origins
 test('native extract preserves the distinction between array positions and object fields',()=>{
   const yaml=project([correlated({extract:{item:'$.orders[0].id',sku:'$[1][65535].sku',first:'$[0]'}})]);
   assert.deepEqual(apiNativePlan(yaml).steps[0].extract,{item:['orders',0,'id'],sku:[1,65535,'sku'],first:[0]});
+});
+
+test('native and portable compilers merge params and JSONPath aliases in legacy-first order',async()=>{
+  const yaml=(source,target)=>project([correlated(source),correlated(target)],{concurrency:2,iterations:3});
+  const extract={order:'$.orders[0].id',skuId:'$.SKU.id'};
+  const query={orderId:'${order}',sku:'${skuId}'};
+  const canonical=yaml({extract},{query});
+  const expected=apiNativePlan(canonical);
+  for(const key of ['extract-jsonpath','extractJsonpath']){
+    // Reverse the source field order to prove that aliases are merged by
+    // the same rule as the HTTP journey executor, regardless of YAML order.
+    const mixed=yaml(
+      {extract:{skuId:extract.skuId},[key]:{order:extract.order}},
+      {query:{sku:query.sku},params:{orderId:query.orderId}},
+    );
+    const legacy=yaml({[key]:extract},{params:query});
+    for(const text of [legacy,mixed]){
+      const plan=apiNativePlan(text);
+      assert.deepEqual(plan,expected);
+      assert.deepEqual(Object.keys(plan.steps[0].extract),['order','skuId']);
+      assert.deepEqual(Object.keys(plan.steps[1].query),['orderId','sku']);
+      for(const engine of ['k6','jmeter','locust','gatling']){
+        assert.deepEqual(compileNativeApi(text,engine),compileNativeApi(canonical,engine));
+        assert.deepEqual(await compilePortableApi(text,engine),await compilePortableApi(canonical,engine));
+      }
+    }
+  }
+});
+
+test('legacy correlation aliases enforce public selectors, whole references and earlier same-origin producers',()=>{
+  for(const key of ['extract-jsonpath','extractJsonpath']){
+    const legacy=correlated({[key]:{order:'$.orders[0].id'}});
+    for(const value of [null,{},[],true,'$.id',{order:{jsonpath:'$.id'}},{order:'$.orders[*].id'},
+      {order:'$.orders[65536]'},{order:'$.token'},{env:'$.id'},{order:'$'+'.a'.repeat(17)}]){
+      assert.throws(()=>apiNativePlan(project([correlated({[key]:value})])));
+    }
+    for(const params of [null,{},[],true,'order',{key:'${order}'},{id:1},{id:'${order}/detail'},
+      {id:'${env.order}'},{id:'${Order}'},{id:'${missing}'}]){
+      assert.throws(()=>apiNativePlan(project([legacy,correlated({params})])));
+    }
+    assert.throws(()=>apiNativePlan(project([correlated({[key]:{order:'$.id'},params:consume})])));
+    assert.throws(()=>apiNativePlan(project([legacy,correlated({url:'https://example.org/',params:consume})])));
+    assert.throws(()=>apiNativePlan(project([legacy,producer])));
+    assert.throws(()=>apiNativePlan(project([producer,legacy])));
+  }
+});
+
+test('all native and portable engines reject collisions across correlation spellings',async()=>{
+  const order={order:'$.order.id'};
+  for(const steps of [
+    [correlated({extract:order,'extract-jsonpath':order})],
+    [correlated({extract:order,extractJsonpath:{order:'$.other'}})],
+    [correlated({'extract-jsonpath':order,extractJsonpath:{next:'$.id'}})],
+    [producer,correlated({params:consume,query:consume})],
+    [producer,correlated({params:consume,query:{ORDERID:'${order}'}})],
+    [producer,correlated({params:consume,url:url+'&%6FrderId=duplicate'})],
+  ]){
+    const text=project(steps);
+    for(const engine of ['k6','jmeter','locust','gatling']){
+      assert.throws(()=>compileNativeApi(text,engine));
+      await assert.rejects(compilePortableApi(text,engine));
+    }
+  }
 });
