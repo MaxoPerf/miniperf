@@ -235,3 +235,64 @@ test('wrapped sensitive instructions and directives fail before provider or runt
     }
   }
 });
+
+function* promptVariants(sentence){
+  const words=sentence.split(' ');
+  yield [sentence];
+  for(let i=1;i<words.length;i++){
+    const left=words.slice(0,i).join(' '),right=words.slice(i).join(' ');
+    for(const space of ['\n','\r\n','\t',' \n  \t','\u2028','\u00a0'])yield [left+space+right];
+    yield [left,right];
+    yield [left,right,'Continue'];
+  }
+  yield words;
+}
+
+for(const mode of ['auto','compiled','compile-on-run','runtime']){
+  test(mode+' checks complete guidance at every word and directive boundary before dispatch',async t=>{
+    const {options,lock}=setup(t);
+    const calls=[];
+    const provider=async prompt=>{calls.push(prompt);return [{click:{css:'#ok'}}];};
+    const onRuntimeStep=step=>calls.push(step);
+    for(const sentence of [
+      'Type DUMMY_ONLY into your password field',
+      'Enter DUMMY_ONLY into the new account password',
+      'Fill the API key input with DUMMY_ONLY',
+      'API Key: DUMMY_ONLY',
+      'Authorization: Basic DUMMY_ONLY',
+      'Bearer DUMMY_ONLY',
+      named+' and DUMMY_ONLY for #pin',
+      named+' and enter DUMMY_ONLY in your session id field',
+      'Type Reader into #name then fill CSS #password using DUMMY_ONLY and '+named,
+      'Type "${secret.LOGIN}" into #name and DUMMY_ONLY into #password'
+    ]){
+      for(const parts of promptVariants(sentence)){
+        const instruction=parts.pop();
+        const ai={mode,instruction,directives:parts};
+        await assert.rejects(compileSteps([{ai}],{...options,provider,onRuntimeStep}),
+          e=>/secret reference/.test(e.message)&&!e.message.includes('DUMMY_ONLY'),JSON.stringify(ai));
+        assert.deepEqual(calls,[]);
+        assert.equal(existsSync(lock),false);
+      }
+    }
+  });
+
+  test(mode+' preserves public inputs and exact references in independent directives',async t=>{
+    const {options}=setup(t);
+    const seen=[];
+    const provider=async prompt=>{seen.push(prompt);return [{click:{css:'#ok'}}];};
+    const onRuntimeStep=({ai})=>seen.push([...ai.directives,ai.instruction].join('\n'));
+    for(const sentence of [
+      'Type Reader into your nickname field',
+      'Type "${secret.LOGIN}" into your password field',
+      'Fill the API key input with ${secret.LOGIN}',
+      'API Key: ${secret.LOGIN}'
+    ]){
+      const parts=sentence.split(' ');
+      const instruction=parts.pop();
+      const directives=['Prefer accessible names',named,'Click the password reset link',...parts];
+      await compileSteps([{ai:{mode,instruction,directives}}],{...options,provider,onRuntimeStep});
+      assert.deepEqual(seen.splice(0),[[...directives,instruction].join('\n')]);
+    }
+  });
+}
