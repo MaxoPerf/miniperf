@@ -1,0 +1,21 @@
+[
+  {
+    "id": "inspect-summary",
+    "version": "1.1.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "filter": "failed_assertion",
+      "summary": {
+        "count": 2,
+        "timingAvailable": true,
+        "p95Ms": 533,
+        "p99Ms": 533
+      },
+      "evidence_retained": true,
+      "evidence": [
+        {"role": "first", "evidence_match": "error_group"},
+        {"role": "last", "evidence_match": "related_sample"}
+      ]
+    }
+  }
+]

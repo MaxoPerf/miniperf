@@ -1,0 +1,10 @@
+# Follow an asynchronous profile update
+# The interactive page from debug-fixture.mjs loads profile.js. Clicking the button
+# fetches /user.json, replaces Waiting in the paragraph and disables the button.
+version: 1
+scenarios:
+  profile:
+    steps:
+      - go: http://127.0.0.1:8080/interactive.html
+      - click: {css: button}
+      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: Sam}

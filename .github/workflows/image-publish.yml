@@ -1,0 +1,146 @@
+name: Publish the standalone MiniPerf image
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact package version from the reviewed main commit
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the independently reviewed scoped tarball
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency: publish-miniperf-image
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Require the reviewed version
+        run: test "$VERSION" = "$(node -p 'require("./package.json").version')"
+      - run: test "$(npm --version)" = 10.9.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run pack:cli
+      - run: docker build --tag miniperf-release .
+      - name: Qualify the image against the reviewed package
+        env:
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/qualify-standalone.py miniperf-release > release/standalone.json
+          test "$(jq -r .identity.archiveSha256 release/standalone.json)" = "$EXPECTED_SHA256"
+          docker save miniperf-release --output release/image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-image
+          path: |
+            release/image.tar
+            release/standalone.json
+          if-no-files-found: error
+  publish:
+    needs: qualify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/maxoperf/miniperf
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualified-image
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push the qualified image under its candidate tag
+        id: push
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker load --input image.tar
+          if [ "$(docker image inspect --format '{{.Id}}' miniperf-release)" != "$(jq -r .identity.imageId standalone.json)" ]; then
+            echo "Loaded image differs from the qualified image" >&2; exit 1
+          fi
+          tag="$IMAGE:candidate-$VERSION"
+          if state=$(docker manifest inspect "$tag" 2>&1); then
+            # A re-run after a failed signature or receipt step finds its own push. Sign that one.
+            docker pull "$tag"
+            if [ "$(docker image inspect --format '{{.Id}}' "$tag")" != "$(jq -r .identity.imageId standalone.json)" ]; then
+              echo "$tag already exists with a different image. Published tags are never replaced." >&2; exit 1
+            fi
+          elif grep -qiE 'manifest unknown|no such manifest|name unknown' <<<"$state"; then
+            docker tag miniperf-release "$tag"
+            docker push "$tag"
+          else
+            echo "Cannot check $tag: $state" >&2; exit 1
+          fi
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+          digest=${digest##*@}
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq --arg image "$IMAGE" --arg digest "$digest" --arg version "$VERSION" \
+            '{image: $image, digest: $digest, version: $version, identity: .identity}' standalone.json > image-receipt.json
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Sign the image digest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Sign the receipt that binds the digest to the packages
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: image-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-receipt
+          path: image-receipt.json
+          if-no-files-found: error
+  launch:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    env:
+      IMAGE: ghcr.io/maxoperf/miniperf
+      VERSION: ${{ inputs.version }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Pull the pushed digest and launch it
+        id: launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$IMAGE@$DIGEST"
+          options=(run --rm --network none --cap-drop ALL --tmpfs /tmp:rw,nosuid,nodev)
+          test "$(docker "${options[@]}" "$IMAGE@$DIGEST" --version)" = "miniperf $VERSION"
+          # The shipped checkout recording breaches its failure criterion on purpose, which is exit code 3.
+          code=0
+          docker "${options[@]}" "$IMAGE@$DIGEST" -n -o settings.artifacts-dir=/tmp/results /opt/miniperf/examples/checkout/run.yml || code=$?
+          if [ "$code" != 3 ]; then
+            echo "The pulled image exited $code on the checkout example, expected 3" >&2; exit 1
+          fi

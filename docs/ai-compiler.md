@@ -1,0 +1,53 @@
+# AI compiler: scope, modes, versions and diagnostics
+
+The compiler turns plain-language lines into frozen, reviewable actions and records them in the project lock (`<project>.lock.yaml`, public schema `schemas/journey-lock-v1.schema.json`). The same lock is read by local runs and by managed runs of the same project revision.
+
+## Choose what to compile
+
+| Goal | Command |
+| --- | --- |
+| Everything | `miniperf compile project.yaml` |
+| One scenario by name | `miniperf compile project.yaml --scenario checkout` |
+| Only lines whose inputs changed | `miniperf compile project.yaml --changed` |
+| Up to a line, or one line | `miniperf compile project.yaml --scenario checkout --until 3` or `--step 3` |
+| Replay without any provider call | `miniperf compile project.yaml --frozen` |
+
+A repeat compile of an unchanged scope makes no provider call. A scenario name that does not exist is rejected with `No matching execution` and nothing is written. `--step` and `--until` need one scenario.
+
+## Choose how a line runs
+
+The mode is resolved from the most specific level: line, then call (`use:` with `mode:`), then flow, then scenario, then project, then the default `auto`. `miniperf plan project.yaml --explain` prints the winning mode and its source for every line. A compile that fails never becomes runtime spend: the run stops with the compile error and the runtime provider is not called.
+
+A lock does not depend on the engine that replays it. `test/journey-compile-engines.test.mjs` replays one compiled lock with its indicator waits in Chromium, Firefox and WebKit, and checks that a wait which never completes fails the run before the next click. Choose the engine with `browser.name`.
+
+A live compile never guesses between identical controls: it fails and writes no lock. A lost or rejected provider behaves the same way. A draft compiled with `--until` cannot run with `--frozen`.
+
+## Compare, activate and roll back
+
+Review is available to agents as `compilation_compare` and `compilation_activate`, and to code as `compareJourneyCompilation` and `activateJourneyCompilation`. Compare lists the changed steps without revealing provider replies. Activation needs the revision from the comparison, writes a backup of the current project to a new `.json` file first, then replaces the lock. Compare against that backup and activate it again to roll back; the earlier lock bytes are restored.
+
+## Developer example
+
+```js
+import {compileJourney,compareJourneyCompilation,activateJourneyCompilation} from '@maxoperf/miniperf';
+await compileJourney('shop.yaml',{scenario:'checkout',compileProvider});
+const review=await compareJourneyCompilation('shop.yaml','saved.json');
+await activateJourneyCompilation('shop.yaml','saved.json',{revision:review.revision,backup:'before.json'});
+```
+
+Runnable proof: `node --test test/journey-compile-scope.test.mjs`.
+
+## Diagnostics
+
+| Message | Meaning | Fix |
+| --- | --- | --- |
+| `Invalid compilation lock or unsafe action` | The lock was edited or holds an action the safety check refuses | Restore a reviewed version or remove the lock and recompile |
+| `frozen compilation lock missing` or `dependency drift` | `--frozen` found no lock, or a source, flow or data input changed | Recompile the project |
+| `Partial selectors cannot be used with frozen compilation` | `--step` or `--until` with `--frozen` | Compile first, then replay the whole scenario |
+| `Incompatible compilation lock version` | The lock was written by another compiler version | Recompile |
+| `No matching execution` | The scenario name is not in the project | Check `miniperf plan project.yaml` |
+| `Activation revision mismatch` | The project changed after the comparison | Compare again |
+| `Dependencies changed during compilation` | A source file changed while compiling | Review and recompile |
+| `compile provider failed (unauthorized)` | The provider rejected the credential | Check the API key |
+| `compile provider failed (unreachable)` | No connection to the provider | Check the endpoint and the network |
+| `compile provider failed (rate_limited)` or `(unavailable)` | The provider refused or failed the request | Compile again later |

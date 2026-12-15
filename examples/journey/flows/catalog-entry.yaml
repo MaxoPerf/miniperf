@@ -1,0 +1,12 @@
+# Extract a book ID and response format
+# The request takes its origin from project config. extractJsonpath reads the first
+# book ID and extract reads Content-Type. The outputs list exposes id and format.
+outputs: [id, format]
+steps:
+  - request:
+      url: ${config.origin}/api/books
+      status: 200
+      extractJsonpath:
+        id: $.books[0].id
+      extract:
+        format: {header: Content-Type}

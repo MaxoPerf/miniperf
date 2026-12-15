@@ -1,0 +1,19 @@
+# Start server.mjs, then compile this file once and run it frozen with a runtime provider.
+execution:
+  - executor: http
+    scenario: shop
+scenarios:
+  shop:
+    steps:
+      # A literal request compiles offline into shop.lock.yaml.
+      - ai:
+          instruction: GET http://127.0.0.1:8787/orders and expect 200
+          allow: {origins: ["http://127.0.0.1:8787"]}
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Open the newest order
+          allow: {origins: ["http://127.0.0.1:8787"], methods: [GET], calls: 1}
+      - ai: {mode: runtime, action: read, instruction: the order id}
+        save: orderId
+      - ai: {mode: runtime, instruction: The order is paid}

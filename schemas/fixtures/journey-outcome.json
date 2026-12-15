@@ -1,0 +1,16 @@
+[
+  {
+    "id": "journey-outcome",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "timestampMs": 1760000000000,
+      "execution": 0,
+      "userId": 2,
+      "iteration": 1,
+      "position": "1.then.2",
+      "sampleKind": "request",
+      "outcome": "skipped"
+    }
+  }
+]

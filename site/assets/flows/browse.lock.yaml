@@ -1,0 +1,41 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  browse:
+    sourceHash: sha256:460c09de5374a3ef6674c318218585c07b4531323c2a991881f029422d95bfbe
+    steps:
+      - id: steps[1]
+        sourceHash: sha256:c92d0df0814e7711e693037eb5ce28d62a99dc90fa2f64e0089b447ebb7edbc8
+        outputHash: sha256:10ba048afe64f5b0bd1fbad32288cdc1358c69e62dca94e7df0fb650354e16fe
+        provider: codex
+        actions:
+          - click:
+              role: button
+              name: Books (26)
+      - id: steps[2]
+        sourceHash: sha256:1d6eb42de24074fd8253b12c4dd971880bcad8bd72ba8a2800faa2b64dbd4db5
+        outputHash: sha256:4c592f9269c251acd2d3ab5ff2868e221e3137265fba9c75bdc2940cc1572ca0
+        provider: codex
+        actions:
+          - assertText:
+              css: h1
+              expected: Books
+      - id: steps[4]
+        sourceHash: sha256:9c115ab11af24e30f075c8bc46ffc733b8eb2d1804e73b9c4f4c24fcbf199527
+        outputHash: sha256:4109b3bf581bff3c973525a75a0bb0dc5eb101c46f5742764a0ec951712c55cb
+        provider: codex
+        actions:
+          - click:
+              css: '[data-testid^="product-card-"]:first-child a:not([aria-hidden])'
+      - id: steps[5]
+        sourceHash: sha256:84952af288e9e67e5619cd7249ef1a2ce749957c8fb25f7a0e532a0174ca7a2e
+        outputHash: sha256:86756cb4b1698764925e72fec23f5fe84a84c73b1f42992861f8a482b6bd2a73
+        provider: codex
+        actions:
+          - assertText:
+              locators:
+                - by: css
+                  value: h1
+              expected: Advanced Novel
+    dependencyHashes:
+      maxomart-shop.md: 2ee43f1a3edaf68e89ae0acd74edabc598185f24855e066128f82ba33449eacf

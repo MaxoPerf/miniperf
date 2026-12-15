@@ -1,0 +1,19 @@
+[
+  {
+    "id": "plugin-manifest",
+    "version": "1.1.0",
+    "value": {
+      "id": "example",
+      "packageVersion": "1.0.0",
+      "sdkVersion": "0.1.0",
+      "configSchema": {},
+      "hooks": [],
+      "sampleKinds": [],
+      "controls": [],
+      "capabilities": [],
+      "optionalCapabilities": [
+        "reporter:lifecycle"
+      ]
+    }
+  }
+]

@@ -1,0 +1,171 @@
+# Compile and evaluate tests with your own agent
+
+Use one agent to turn “Reserve book” into a click you can review. Then ask an image-capable agent to check the book cover each time you run the test. The click stays fixed on frozen replay. The visual verdict depends on the current screen.
+
+MiniPerf starts the installed CLI on your machine. The CLI may send instructions, page details, and screenshots to a remote model. Use synthetic data and check your provider’s permissions, usage limits, and billing before you send a request. To have your agent operate MiniPerf instead, [connect the local MCP server](mcp.md).
+
+## Choose a signed-in CLI or an API key
+
+Install the [MiniPerf CLI](#install), Node.js 22.12 or later, and Google Chrome. Install one of the following agent CLIs under the same OS account that runs MiniPerf. Start with the CLI’s default model.
+
+| MiniPerf provider | Sign in interactively | Key accepted by the adapter | How MiniPerf sends a screenshot |
+| --- | --- | --- | --- |
+| `claude` | `claude auth login` | `ANTHROPIC_API_KEY` | Claude Code receives an image block over JSON streams |
+| `codex` | `codex login` | `CODEX_API_KEY` | Codex receives a temporary PNG through `exec --image` |
+| `agy` | Run `agy` and complete sign-in | Saved CLI login only | Antigravity receives a PNG through `agy acp` |
+| `cursor` | `cursor-agent login` | `CURSOR_API_KEY` | Cursor receives a PNG through `cursor-agent acp` |
+
+For account access, select your eligible plan during login. Check which account the CLI uses. A cached login might already use API billing. A subscription does not supply an API key for direct HTTP requests. See [Claude Code login and print modes](https://code.claude.com/docs/en/cli-reference), [Codex noninteractive authentication](https://developers.openai.com/codex/noninteractive/), and [Antigravity session authentication](https://antigravity.google/docs/ide/extensions/acp/).
+
+Check your installation from the terminal where you’ll run the test.
+
+```sh
+miniperf --version
+miniperf doctor --json
+miniperf ai discover --json
+```
+
+Discovery looks for executables. You still need a working login and a model that supports the selected operation. For Cursor, check `cursor-agent --help` and `cursor-agent acp --help`. MiniPerf looks for the exact executable `cursor-agent`. An editor installation or a shell alias alone won’t satisfy that check.
+
+## How the CLI passes parameters
+
+Use MiniPerf’s provider and model flags. MiniPerf builds the provider command, sends the task on standard input and validates the reply. Do not put an entire shell command in a provider name. The adapter limits tool access and does not forward arbitrary shell flags.
+
+| Selected CLI | Text request made by MiniPerf | Model selection |
+| --- | --- | --- |
+| Claude Code | `claude --print` (the long form of `-p`) with restricted tools and no persistent session | `--compile-model sonnet` passes `--model sonnet` |
+| Codex | `codex exec` with ephemeral, read-only execution and input from stdin | `--compile-model "$MODEL"` |
+| Antigravity | `agy` in sandboxed plan mode using JSON streams | `--compile-model "$MODEL"` |
+| Cursor | `cursor-agent --print` in sandboxed ask mode | `--compile-model "$MODEL"` |
+
+These are adapter details. To test signed-in access directly with Claude Code, run `claude -p "Reply with READY"` in an empty directory after checking the account. This sends a prompt and may incur charges. It does not test the structured MiniPerf response. Use the probes below to check that contract. For screenshot evaluation, use `--runtime-model` with a vision-capable model. The adapter uses the image transports in the first table.
+
+## Probe the selected account and model
+
+In a fresh shell, unset inherited agent key variables if you intend to use saved logins. Set `AGENT` to `claude`, `codex`, `agy`, or `cursor`. Use the same terminal for the remaining commands.
+
+```sh
+unset ANTHROPIC_API_KEY CODEX_API_KEY CURSOR_API_KEY
+AGENT=codex
+miniperf ai probe --provider "$AGENT" --check compile --json
+miniperf ai probe --provider "$AGENT" --check vision --json
+```
+
+Expect `status: preview`. Only add `--send` when you agree to provider usage. The compile probe sends a synthetic selector. The vision probe asks the model to distinguish two generated colors. Neither needs your project.
+
+```sh
+miniperf ai probe --provider "$AGENT" --check compile --json --send
+miniperf ai probe --provider "$AGENT" --check vision --json --send
+```
+
+Look for `"status":"passed"` for each job you plan to use. To pin a model, pass `--model "$MODEL"` to the probe and the same ID with `--compile-model` or `--runtime-model` below. Antigravity and Cursor must advertise image prompts over Agent Client Protocol (ACP). An explicit vision model must appear in that session’s model list.
+
+## Compile the reservation
+
+[Download the examples](assets/miniperf-examples.zip) and unpack them. In another terminal, start the fixture from the directory containing `examples` and leave it running.
+
+```sh
+node examples/journey/server.mjs
+```
+
+From that same directory in your agent terminal, inspect the combined test offline. The first plan shows two automatic instructions. The compile command sends unresolved instructions to the selected CLI. The second plan uses the new lock.
+
+```sh
+TEST=examples/journey/forest-agent.yaml
+miniperf plan "$TEST" --explain
+miniperf compile "$TEST" --compile-provider "$AGENT"
+miniperf plan "$TEST" --explain
+```
+
+Read `examples/journey/forest-agent.lock.yaml` before running. Verify that the click selects **Reserve book**, the YAML checks for **Reserved**, and the final visual instruction resolves to `runtime: assert`. Look for `runtime (lock)` in the plan. A matching lock can save a provider call. To compare compilers from scratch, use separate fresh copies of the example.
+
+If the compiler produced a text check for the artwork, stop and inspect the instruction. Use the explicit runtime form from `examples/journey/forest.yaml` for the cover step and recompile.
+
+```yaml
+# Use an explicit live check if the compiler chooses a text assertion.
+- ai:
+    mode: runtime
+    instruction: Ensure page shows a picture of a book with a forest cover
+```
+
+## Replay with a live evaluator
+
+```sh
+miniperf run "$TEST" --frozen --runtime-provider "$AGENT" --json
+```
+
+Check for zero failures and a visual decision. The evaluator receives masked screenshot data and page metadata. Masking has limits. Keep private information off the page. To test vision alone, run the standalone example.
+
+```sh
+miniperf run examples/journey/forest.yaml --runtime-provider "$AGENT" --json
+```
+
+To exercise the failure case, temporarily move `examples/journey/forest.svg` out of the fixture directory and rerun the standalone example. The cover should fail even though the book title stays visible. Restore the file. Stop the fixture with Ctrl+C when finished.
+
+## Separate credentials and providers
+
+Use phase-specific options to choose different agents. Supply secrets through your environment or a secret manager. Pass the variable **name** to MiniPerf. In a fresh example directory, compile with Claude Code, inspect the lock, then evaluate with Codex.
+
+```sh
+miniperf compile examples/journey/forest-agent.yaml \
+  --compile-provider claude --compile-model sonnet \
+  --compile-api-key-env ANTHROPIC_API_KEY
+miniperf plan examples/journey/forest-agent.yaml --explain
+```
+
+```sh
+miniperf run examples/journey/forest-agent.yaml --frozen \
+  --runtime-provider codex --runtime-api-key-env CODEX_API_KEY --json
+```
+
+MiniPerf starts Claude Code with `--bare` when passing a key. To compile with an Antigravity login and evaluate with a Cursor key, use the same review process in a fresh copy. Antigravity always uses the CLI login.
+
+```sh
+miniperf compile examples/journey/forest-agent.yaml --compile-provider agy
+miniperf plan examples/journey/forest-agent.yaml --explain
+```
+
+```sh
+miniperf run examples/journey/forest-agent.yaml --frozen \
+  --runtime-provider cursor --runtime-api-key-env CURSOR_API_KEY --json
+```
+
+Phase-specific options require an explicit key binding to pass an API key. A shared `--provider` and `ai probe` can inherit the corresponding CLI key from the environment. Probe a custom key binding with `--api-key-env NAME`. Use either shared flags or phase-specific flags in a command. Mixing them fails validation.
+
+## Call an inference API directly
+
+For an OpenAI-compatible service, set `BASE_URL` to your HTTPS API base including any version prefix. Supply your service’s model IDs in `TEXT_MODEL` and `VISION_MODEL` and load `INFERENCE_KEY` securely. The following example skips installed agent CLIs.
+
+```sh
+miniperf ai probe --provider byo --endpoint "$BASE_URL" \
+  --model "$VISION_MODEL" --api-key-env INFERENCE_KEY --check vision --json
+```
+
+Repeat with `--send` to test vision. Probe the compiler with `--model "$TEXT_MODEL" --check compile` in place of the vision settings. When both probes pass, the next command sends instructions to your endpoint.
+
+```sh
+miniperf compile examples/journey/forest-agent.yaml \
+  --compile-provider byo --compile-endpoint "$BASE_URL" \
+  --compile-model "$TEXT_MODEL" --compile-api-key-env INFERENCE_KEY
+```
+
+Review the compilation lock, then run the test.
+
+```sh
+miniperf run examples/journey/forest-agent.yaml --frozen \
+  --runtime-provider byo --runtime-endpoint "$BASE_URL" \
+  --runtime-model "$VISION_MODEL" --runtime-api-key-env INFERENCE_KEY --json
+```
+
+MiniPerf appends `/chat/completions` if needed. The service must accept JSON responses and PNG image inputs for vision. For OpenAI, use `openai`, omit the endpoint, and bind your API key explicitly. For a loopback server, use `local` with an endpoint such as `http://127.0.0.1:8080/v1`. Omit the key binding if your local server requires none. The local adapter requests JSON Schema output. Endpoint and streaming flags apply only to HTTP providers.
+
+## Resolve a failed probe
+
+| Result | Check next |
+| --- | --- |
+| `unavailable` | Verify executable names, CLI login, compatible CLI flags, and endpoint availability. MiniPerf runs the CLI in a temporary directory with a limited environment. |
+| `unsupported_operation` | Check image support, the ACP model list, and whether you supplied an endpoint or streaming flag to a CLI. |
+| `invalid_response` | Check that the selected model returns the requested JSON and can distinguish the test colors. |
+| `rate_limited` or `timeout` | Check provider limits and start with one user. MiniPerf permits four concurrent installed agent calls per process. |
+
+A successful compile probe covers text generation only. If vision fails, choose another evaluator and run its vision probe before replay.

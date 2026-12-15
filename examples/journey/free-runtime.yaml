@@ -1,0 +1,15 @@
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the library page visibly confirms the reservation with Reserved.

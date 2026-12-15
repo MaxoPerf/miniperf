@@ -1,0 +1,438 @@
+{
+ "rows": [
+  {
+   "format": "ab-tsv",
+   "file": "ab-tsv.tsv",
+   "expect": {
+    "samples": 0,
+    "failed": 0,
+    "unclassified": 2,
+    "labels": []
+   },
+   "produce": "ab -g samples.tsv -n 100 http://target/",
+   "unavailable": "HTTP status and failures: timings are reported unclassified; labels; bytes"
+  },
+  {
+   "format": "apiritif-ldjson",
+   "file": "apiritif-ldjson.ndjson",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "test_generated::test_requests"
+    ]
+   },
+   "produce": "Generated Apiritif test writes iterations.ldjson",
+   "unavailable": "HTTP status, bytes, connect time"
+  },
+  {
+   "format": "dotnet-ndjson",
+   "file": "dotnet-ndjson.ndjson",
+   "expect": {
+    "samples": 3,
+    "failed": 2,
+    "unclassified": 2,
+    "labels": [
+     "Fixture::Failure",
+     "Fixture::Witness",
+     "Suite::Suite.Check"
+    ]
+   },
+   "produce": "MiniPerf NUnit/xUnit host writes case-events.ndjson",
+   "unavailable": "HTTP metrics; failures without an assertion kind stay unclassified"
+  },
+  {
+   "format": "functional-ldjson",
+   "file": "functional-ldjson.ldjson",
+   "expect": {
+    "samples": 3,
+    "failed": 2,
+    "unclassified": 0,
+    "labels": [
+     "checkout",
+     "open_cart",
+     "receipt"
+    ]
+   },
+   "produce": "MiniPerf functional executors write case LDJSON",
+   "unavailable": "HTTP metrics for plain cases"
+  },
+  {
+   "format": "gatling-binary",
+   "file": "gatling-binary.log",
+   "expect": {
+    "samples": 4,
+    "failed": 2,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Fail?password: ********"
+    ]
+   },
+   "produce": "gatling.sh writes results/<run>/simulation.log (3.13-3.14)",
+   "unavailable": "Response codes, bytes, connect time"
+  },
+  {
+   "format": "gatling-text",
+   "file": "gatling-text.log",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Pay"
+    ]
+   },
+   "produce": "gatling.sh writes results/<run>/simulation.log (3.3-3.12)",
+   "unavailable": "Response codes, bytes; connect time in 3.10"
+  },
+  {
+   "format": "grinder-log",
+   "file": "grinder-log.log",
+   "expect": {
+    "samples": 3,
+    "failed": 1,
+    "unclassified": 1,
+    "labels": [
+     "Test 1",
+     "Test 3"
+    ]
+   },
+   "produce": "grinder writes <worker>-data.log",
+   "unavailable": "Test labels without sibling logs; bytes"
+  },
+  {
+   "format": "jmeter-csv",
+   "file": "jmeter-csv.jtl",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Pay"
+    ]
+   },
+   "produce": "jmeter -n -t plan.jmx -l samples.jtl",
+   "unavailable": "Columns not enabled in jmeter.save.saveservice settings"
+  },
+  {
+   "format": "jmeter-xml",
+   "file": "jmeter-xml.jtl",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Pay"
+    ]
+   },
+   "produce": "jmeter -n -t plan.jmx -l samples.jtl -Jjmeter.save.saveservice.output_format=xml",
+   "unavailable": "Attributes not enabled in saveservice settings"
+  },
+  {
+   "format": "junit-xml",
+   "file": "junit-xml.xml",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Shop::Browse",
+     "Shop::Pay"
+    ]
+   },
+   "produce": "mvn test / pytest --junitxml=junit.xml",
+   "unavailable": "HTTP metrics; cases need zoned timestamps"
+  },
+  {
+   "format": "k6-csv",
+   "file": "k6-csv.csv",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Pay"
+    ]
+   },
+   "produce": "k6 run --out csv=samples.csv script.js",
+   "unavailable": "Response bodies; metrics filtered by --out settings"
+  },
+  {
+   "format": "k6-json",
+   "file": "k6-json.jsonl",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Browse",
+     "Pay"
+    ]
+   },
+   "produce": "k6 run --out json=samples.jsonl script.js",
+   "unavailable": "Response bodies"
+  },
+  {
+   "format": "locust-requests",
+   "file": "locust-requests.jsonl",
+   "expect": {
+    "samples": 3,
+    "failed": 2,
+    "unclassified": 0,
+    "labels": [
+     "Browse"
+    ]
+   },
+   "produce": "MiniPerf Locust bridge writes samples.jsonl",
+   "unavailable": "Response bytes when not recorded"
+  },
+  {
+   "format": "miniperf-capture",
+   "file": "miniperf-capture.ndjson",
+   "expect": {
+    "samples": 4,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "checkout"
+    ]
+   },
+   "produce": "A journey, SDK producer or external command writes capture.ndjson",
+   "unavailable": "Anything the producer did not record"
+  },
+  {
+   "format": "miniperf-report",
+   "file": "miniperf-report.json",
+   "expect": {
+    "samples": 4,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "9efdc2fe14d7"
+    ]
+   },
+   "produce": "miniperf import <file> --format <name> --report report.json",
+   "unavailable": "Individual samples and labels (stored as digests); host aggregates only"
+  },
+  {
+   "format": "mocha-isolated-json",
+   "file": "mocha-isolated-json.json",
+   "expect": {
+    "samples": 1,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "password: ********"
+    ]
+   },
+   "produce": "mocha --reporter json (one selected case)",
+   "unavailable": "Per-case start time, HTTP metrics"
+  },
+  {
+   "format": "mocha-json",
+   "file": "mocha-json.json",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 1,
+    "labels": [
+     "checkout fail",
+     "checkout pass"
+    ]
+   },
+   "produce": "mocha --reporter json --reporter-option output=native.json",
+   "unavailable": "Per-case start time (suite clock used); unclassified failures"
+  },
+  {
+   "format": "molotov-json",
+   "file": "molotov-json.jsonl",
+   "expect": {
+    "samples": 3,
+    "failed": 2,
+    "unclassified": 0,
+    "labels": [
+     "http://127.0.0.1:43347/********",
+     "journey"
+    ]
+   },
+   "produce": "MiniPerf Molotov bridge writes samples.jsonl",
+   "unavailable": "Exchange evidence (kept local)"
+  },
+  {
+   "format": "newman-json",
+   "file": "newman-json.json",
+   "expect": {
+    "samples": 3,
+    "failed": 1,
+    "unclassified": 3,
+    "labels": [
+     "assertion",
+     "noassert",
+     "pass"
+    ]
+   },
+   "produce": "newman run collection.json -r json --reporter-json-export native.json",
+   "unavailable": "Per-request start time; script errors stay unclassified"
+  },
+  {
+   "format": "nunit-xml",
+   "file": "nunit-xml.xml",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Shop.Fails",
+     "Shop.Pays"
+    ]
+   },
+   "produce": "dotnet test / nunit3-console --result=TestResult.xml",
+   "unavailable": "HTTP metrics"
+  },
+  {
+   "format": "playwright-json",
+   "file": "playwright-json.json",
+   "expect": {
+    "samples": 3,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "first",
+     "second"
+    ]
+   },
+   "produce": "npx playwright test --reporter=json > playwright.json",
+   "unavailable": "Earlier retry attempts, attachment content"
+  },
+  {
+   "format": "robot-xml",
+   "file": "robot-xml.xml",
+   "expect": {
+    "samples": 1,
+    "failed": 0,
+    "unclassified": 0,
+    "labels": [
+     "Books::Browse"
+    ]
+   },
+   "produce": "robot --outputdir out suite.robot",
+   "unavailable": "HTTP metrics; zone unless TZ is set"
+  },
+  {
+   "format": "selenium-ldjson",
+   "file": "selenium-ldjson.ldjson",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 1,
+    "labels": [
+     "Browse"
+    ]
+   },
+   "produce": "MiniPerf Selenium journey writes transactions.ldjson",
+   "unavailable": "HTTP status and bytes"
+  },
+  {
+   "format": "siege-csv",
+   "file": "siege-csv.log",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "http://127.0.0.1:33035/bad",
+     "http://127.0.0.1:33035/ok"
+    ]
+   },
+   "produce": "siege -v --csv --timestamp URL > stdout.log",
+   "unavailable": "Active users, bytes per connect phase"
+  },
+  {
+   "format": "testng-tsv",
+   "file": "testng-tsv.tsv",
+   "expect": {
+    "samples": 2,
+    "failed": 0,
+    "unclassified": 1,
+    "labels": [
+     "r\u00e9serve"
+    ]
+   },
+   "produce": "MiniPerf TestNG listener writes testng-results.tsv",
+   "unavailable": "Exception messages and traces"
+  },
+  {
+   "format": "trx",
+   "file": "trx.trx",
+   "expect": {
+    "samples": 1,
+    "failed": 0,
+    "unclassified": 1,
+    "labels": [
+     "Tests::Pass"
+    ]
+   },
+   "produce": "dotnet test --logger trx",
+   "unavailable": "HTTP metrics; failures without an assertion kind stay unclassified"
+  },
+  {
+   "format": "tsung-log",
+   "file": "tsung-log.dump",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "127.0.0.1/bad",
+     "127.0.0.1/ok"
+    ]
+   },
+   "produce": "tsung with dumptraffic=\"protocol\" writes *.dump",
+   "unavailable": "Response bodies, assertions"
+  },
+  {
+   "format": "vegeta-json",
+   "file": "vegeta-json.jsonl",
+   "expect": {
+    "samples": 5,
+    "failed": 3,
+    "unclassified": 0,
+    "labels": [
+     "https://demo.test/cart"
+    ]
+   },
+   "produce": "vegeta encode -to=json < results.gob",
+   "unavailable": "Request labels beyond URL"
+  },
+  {
+   "format": "xunit-xml",
+   "file": "xunit-xml.xml",
+   "expect": {
+    "samples": 2,
+    "failed": 1,
+    "unclassified": 0,
+    "labels": [
+     "Shop.Fails",
+     "Shop.Pays"
+    ]
+   },
+   "produce": "dotnet test --logger \"xunit;LogFilePath=xunit.xml\"",
+   "unavailable": "Per-case start time (assembly time used)"
+  }
+ ],
+ "coveredElsewhere": {
+  "miniperf-ldjson": "test/import-manifest.test.mjs",
+  "locust-workers": "test/import-locust-workers.test.mjs",
+  "manifest-v1": "test/import-manifest.test.mjs",
+  "phantom-phout": "test/phantom-replay.test.mjs",
+  "remote-pytest": "test/import-remote-pytest.test.mjs",
+  "remote-selenium": "test/import-remote-pytest.test.mjs",
+  "remote-playwright": "test/import-remote-playwright.test.mjs"
+ }
+}

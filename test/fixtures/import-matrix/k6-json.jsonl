@@ -1,0 +1,4 @@
+{"type":"Point","metric":"http_req_duration","data":{"time":"2023-11-14T22:13:21Z","value":30,"tags":{"name":"Browse","status":"200","expected_response":"true"}}}
+{"type":"Point","metric":"http_reqs","data":{"time":"2023-11-14T22:13:21Z","value":1,"tags":{"name":"Browse","status":"200","expected_response":"true"}}}
+{"type":"Point","metric":"http_req_duration","data":{"time":"2023-11-14T22:13:22Z","value":45,"tags":{"name":"Pay","status":"503","expected_response":"false"}}}
+{"type":"Point","metric":"http_reqs","data":{"time":"2023-11-14T22:13:22Z","value":1,"tags":{"name":"Pay","status":"503","expected_response":"false"}}}

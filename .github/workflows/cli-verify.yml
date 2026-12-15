@@ -1,0 +1,106 @@
+name: Verify public MiniPerf installation
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Public release phase to verify
+        required: true
+        type: choice
+        options:
+          - candidate
+          - latest
+      sha256:
+        description: SHA-256 of the independently reviewed scoped tarball
+        required: true
+        type: string
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  # The registry archive installs and replays on the other advertised platforms. Linux runs the full check above.
+  platforms:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Install the public release without credentials and run it
+        env:
+          TAG: ${{ inputs.tag }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          example="$PWD/examples/journey/miniperf.yaml"
+          spec=@maxoperf/miniperf
+          if [ "$TAG" = candidate ]; then spec="$spec@candidate"; fi
+          cd "$(mktemp -d)"
+          export HOME="$PWD" npm_config_userconfig="$PWD/empty.npmrc" npm_config_cache="$PWD/cache"
+          tarball=$(npm pack "$spec" --silent)
+          node -e 'const hash=require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex");if(hash!==process.argv[2])throw Error("Registry archive differs from the reviewed digest")' "$tarball" "$EXPECTED_SHA256"
+          npm install -g --prefix "$PWD/prefix" --no-audit --no-fund "./$tarball"
+          export PATH="$PWD/prefix/bin:$PWD/prefix:$PATH"
+          test "$(miniperf --version)" = "miniperf $version"
+          miniperf plan "$example" --json
+          node -e 'require("http").createServer((q,r)=>r.end("ok")).listen(0,"127.0.0.1",function(){require("fs").writeFileSync("port",String(this.address().port))})' &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in $(seq 100); do [ -s port ] && break; sleep 0.1; done
+          printf 'version: 1\nscenarios:\n  consumer:\n    steps:\n      - request: {url: "http://127.0.0.1:%s/", status: 200}\n' "$(cat port)" > consumer.yaml
+          miniperf run consumer.yaml --output results --json
+          node "$GITHUB_WORKSPACE/scripts/ci/handoff-check.mjs"
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - run: test "$(npm --version)" = 10.9.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run pack:cli
+      - name: Verify the release signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/cli-publish.yml@refs/heads/main
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p 'require("./package.json").version')
+          printf '%s  %s\n' "$EXPECTED_SHA256" "release/maxoperf-miniperf-$VERSION.tgz" | sha256sum --check
+          gh attestation verify "release/maxoperf-miniperf-$VERSION.tgz" --repo "$GITHUB_REPOSITORY" --cert-identity "$SIGNER"
+      - name: Verify the selected public release from a clean consumer
+        env:
+          TAG: ${{ inputs.tag }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            git rev-parse HEAD
+            node --version
+            npm --version
+            node scripts/ci/qualify-npm.mjs --scoped --public-tag="$TAG" --sha256="$EXPECTED_SHA256"
+          } | tee release/verification.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-install-${{ inputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release/verification.txt
+          if-no-files-found: error

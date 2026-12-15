@@ -1,0 +1,662 @@
+import {failurePreview,type FailurePreview} from './http-evidence.js';
+import {requestEchoes} from './api-request-echoes.js';
+import {privateField} from './api-native-payload.js';
+import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSelector} from './http-extract.js';
+import {parseStrictJson} from './strict-json.js';
+import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createHmac} from 'node:crypto';
+import {AssertionError} from 'node:assert';
+import {isDeepStrictEqual} from 'node:util';
+import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
+import {z} from 'zod';
+import type {BrowserContext} from 'playwright-core';
+import {resolvedDuration} from './variables.js';
+import type {TraceSession} from './trace.js';
+import {composeHeaders,type HeaderLayer} from './header-rules.js';
+
+// Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
+const defaultResponseBytes=64*1024*1024;
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>};
+export const value = z.union([z.string(),z.number(),z.boolean()]);
+const fields = z.record(z.string(),value);
+const queryFields = z.union([fields,z.array(z.tuple([z.string().min(1),value])).min(1)]);
+
+// Names are literals, just like mapping keys. Only values can reference
+// variables. A resolved variable must not inject an entire pair or pair list.
+export function checkQueryNames(template:unknown, resolved:Record<string,unknown>) {
+  for (const field of ['params','query'] as const) {
+    const pairs = resolved[field];
+    if (!Array.isArray(pairs)) continue;
+    const source = (template as Record<string,unknown>)?.[field];
+    if (!Array.isArray(source) || pairs.some((pair,i) => {
+      if (!Array.isArray(pair)) return false; // schema reports malformed entries
+      const name = Array.isArray(source[i]) ? source[i][0] : undefined;
+      return typeof name !== 'string' || name.replaceAll('$${','${') !== pair[0] ||
+        name.replaceAll('$${','').includes('${');
+    })) throw Error('HTTP '+field+' pairs require literal parameter names');
+  }
+}
+
+function queryEntries(params?:z.infer<typeof queryFields>,query?:z.infer<typeof queryFields>) {
+  const entries = (fields?:z.infer<typeof queryFields>) => Array.isArray(fields) ? fields : Object.entries(fields ?? {});
+  const first = entries(params);
+  const second = entries(query);
+  const names = new Set(first.map(([name]) => name));
+  if (second.some(([name]) => names.has(name)))
+    throw Error('Duplicate HTTP query parameter in params and query');
+  // Keep the original enumeration order for two mappings, including integer keys.
+  if (!Array.isArray(params) && !Array.isArray(query)) return Object.entries({...params,...query});
+  return [...first,...second];
+}
+const wildcard=Symbol('array wildcard');
+type PathField=string|number|typeof wildcard;
+
+// Consume one complete selector at a time. Never skip malformed segments or
+// treat dots and brackets inside a quoted field as another traversal.
+function pathFields(expr:string) {
+  if (!expr.startsWith('$')) return;
+  const segment=/\.([\w-]+)|\[(\d+|\*)\]|\['((?:[^'\\\p{Cc}]|\\['\\])*)'\]|\["((?:[^"\\\p{Cc}]|\\["\\])*)"\]/uy;
+  const keys:PathField[]=[];
+  segment.lastIndex=1;
+  while (segment.lastIndex<expr.length) {
+    const match=segment.exec(expr);
+    if (!match) return;
+    keys.push(match[2]==='*' ? wildcard : match[2]!==undefined ? Number(match[2]) : match[1] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
+  }
+  const project=keys.includes(wildcard);
+  if(project && keys.length>32) return;
+  return {keys,project};
+}
+const path = z.string().transform((expr,ctx)=>{
+  const parsed=pathFields(expr);
+  if(parsed)return parsed;
+  ctx.addIssue({code:'custom',message:'Expected JSONPath fields, quoted keys, array indices or [*] (32 segments maximum for projections)'});
+  return z.NEVER;
+});
+const sensitive = z.boolean().optional();
+const extraction = z.union([
+  path.transform(jsonpath => ({jsonpath})),
+  z.strictObject({jsonpath:path, default:z.unknown().optional(), sensitive}),
+  z.strictObject({form:z.string().refine(locationKey), sensitive}),
+  z.strictObject({text:z.string().refine(locationKey), sensitive}),
+  z.strictObject({location:z.string().refine(locationKey), sensitive}),
+  z.strictObject({header:z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/), default:z.unknown().optional(), sensitive}),
+  z.strictObject({cookie:z.string().min(1), default:z.unknown().optional(), sensitive}),
+  ...nativeMarkup,
+]);
+export const extracts = z.record(z.string().regex(/^(?:user\.)?[A-Za-z_]\w*$/),extraction);
+const contains = z.union([z.string(),z.array(z.string()).min(1)]);
+const check = z.strictObject({
+  subject:z.enum(['http-code','body','headers']).optional(), contains:contains.optional(),
+  status:z.number().int().optional(), not:z.boolean().optional(),
+}).refine(row => row.contains !== undefined || row.status !== undefined);
+const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
+// Shared with the WebSocket and gRPC steps.
+export const responseChecks={assert:z.union([check,z.array(check)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional()};
+export const retryPolicy=z.strictObject({
+  attempts:z.number().int().min(2).max(5),
+  delayMs:z.number().int().min(1).max(60000),
+  statuses:z.array(z.literal([429,502,503,504])).min(1).max(4)
+    .refine(items=>new Set(items).size===items.length),
+});
+
+// Check expanded flows before dispatch, and resolved inputs at the transport boundary.
+export function validateRetry(input:Record<string,unknown>) {
+  if(!Object.hasOwn(input,'retry'))return;
+  if((input.method!==undefined&&(typeof input.method!=='string'||!/^(GET|HEAD)$/i.test(input.method)))||
+      ['body','json','multipart','form'].some(key=>Object.hasOwn(input,key)))
+    throw Error('HTTP retry requires a bodyless GET or HEAD');
+  if(!retryPolicy.safeParse(input.retry).success)
+    throw Error('Invalid HTTP retry. Use attempts 2–5, delayMs 1–60000 and unique statuses from 429, 502, 503, 504.');
+}
+
+// Never shorten a server's requested wait. If it cannot be honored, keep the
+// current response and apply its normal assertion and error policy.
+function retryDelay(header:string|null,minimum:number) {
+  if(header===null)return minimum;
+  const wait=/^\d+$/.test(header)?Number(header)*1000:
+    header.endsWith(' GMT')?Date.parse(header)-Date.now():NaN;
+  return Number.isFinite(wait)&&wait<=60000?Math.max(minimum,wait):undefined;
+}
+const schema = z.strictObject({
+  retry:retryPolicy.optional(),
+  // The journey engine waits after the response. Loading checks the duration.
+  thinkTime:value.optional(),
+  url:z.string().min(1), label:z.string().optional(), method:z.string().regex(/^[a-z]+$/i).default('GET'),
+  headers:z.record(z.string(),value.nullable()).optional(),params:queryFields.optional(),query:queryFields.optional(),
+  json:z.json().optional(), body:z.string().optional(), form:fields.optional(),
+  multipart:z.record(z.string(),z.union([value,z.strictObject({
+    filename:z.string().min(1),content:z.string(),type:z.string().optional(),encoding:z.enum(['base64','utf8']).optional(),
+  })])).optional(),
+  auth:z.union([z.strictObject({bearer:z.string()}),z.strictObject({username:z.string(),password:z.string()})]).optional(),
+  // HMAC-SHA256 over the request as it leaves, after variables, hooks and redirects.
+  sign:z.strictObject({secret:z.string().min(1).max(4096),
+    header:z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/).default('x-signature')}).optional(),
+  timeout:z.union([z.number(),z.string()]).optional(), 'follow-redirects':z.boolean().optional(),
+  followRedirects:z.boolean().optional(), cookies:z.boolean().default(true),
+  cookieTransfer:z.enum(['from-browser','to-browser','both']).optional(),
+  extract:extracts.optional(), 'extract-jsonpath':extracts.optional(), ...selectorMarkup,
+  status:z.number().int().min(100).max(599).optional(),
+  ...responseChecks,
+});
+type Spec = z.infer<typeof schema>;
+const extractionKeys=['extract-jsonpath','extract','extract-regexp','extract-xpath','extract-css-jquery'] as const;
+type Selector = z.infer<typeof extraction>|MarkupSelector;
+const selectorEntries=(spec:Pick<Spec,(typeof extractionKeys)[number]>)=>extractionKeys.flatMap(key=>Object.entries<Selector>(spec[key]??{}));
+
+// Credentials by nature or by name. Short values are not marked automatically
+// because masking them would blank unrelated text.
+function markSensitive(name:string,selector:Selector,value:unknown,mark:Context['onSensitive']) {
+  const flag='sensitive' in selector?selector.sensitive:undefined;
+  if(!mark||flag===false)return;
+  const source='header' in selector?selector.header:'form' in selector?selector.form:'text' in selector?selector.text:
+    'location' in selector?selector.location:'';
+  if(flag||'cookie' in selector||privateField.test(name)||privateField.test(source)||
+    'jsonpath' in selector&&selector.jsonpath.keys.some(key=>typeof key==='string'&&privateField.test(key)))
+    mark(value,!!flag);
+}
+
+function contentType(spec:Spec, headers:Headers) {
+  if (spec.json !== undefined) {
+    if (!headers.has('content-type')) headers.set('content-type','application/json');
+  } else if (spec.multipart && !spec.form) headers.delete('content-type'); // The generated boundary must match the body.
+}
+
+function payload(spec:Spec):BodyInit | undefined {
+  if ([spec.json,spec.body,spec.form,spec.multipart].filter(x=>x!==undefined).length>1)
+    throw Error('HTTP request accepts only one of json, body, form or multipart');
+  if (spec.json !== undefined) return JSON.stringify(spec.json);
+  if (spec.form) {
+    const data = new URLSearchParams();
+    for (const [key,item] of Object.entries(spec.form)) data.append(key,String(item));
+    return data;
+  }
+  if (spec.multipart) {
+    const data = new FormData();
+    for (const [key,item] of Object.entries(spec.multipart)) {
+      if (typeof item !== 'object') data.append(key,String(item));
+      else data.append(key,new Blob([Buffer.from(item.content,item.encoding ?? 'utf8')],{type:item.type}),item.filename);
+    }
+    return data;
+  }
+  return spec.body;
+}
+
+// The API jar is scoped to an exact origin and belongs to a single virtual user.
+function rememberCookies(jar:Map<string,string>,url:URL,headers:Headers, active:Map<string,string>) {
+  const updates:Parameters<BrowserContext['addCookies']>[0][number][]=[];
+  for (const raw of headers.getSetCookie()) {
+    // Normalize negative Max-Age to deletion since the parser only accepts unsigned digits.
+    const cookie = parseCookie(raw.replace(/;\s*max-age\s*=\s*-\d+\s*(?=;|$)/ig,'; Max-Age=0'));
+    if (!cookie?.name || cookie.unparsed?.some(field => /^partitioned=/i.test(field))) continue;
+    if (cookie.name.startsWith('__Secure-') && !cookie.secure) continue;
+    if (cookie.name.startsWith('__Host-') && (!cookie.secure || cookie.domain || cookie.path !== '/')) continue;
+    if (cookie.sameSite === 'None' && !cookie.secure) continue;
+    if (cookie.secure && url.protocol !== 'https:') continue;
+    if (cookie.domain && cookie.domain.replace(/^\./,'').toLowerCase() !== url.hostname) continue;
+    const directory = url.pathname.slice(0,url.pathname.lastIndexOf('/')) || '/';
+    const path = cookie.path?.startsWith('/') ? cookie.path : directory;
+    const key = JSON.stringify([url.origin,path,cookie.name]);
+    const expires = cookie.maxAge !== undefined ? Date.now()+cookie.maxAge*1000 : Number(cookie.expires);
+    const expired = expires <= Date.now();
+    if (expired) {
+      jar.delete(key);
+      active.delete(key);
+    } else {
+      const entry = JSON.stringify({value:cookie.value, expires});
+      jar.set(key,entry);
+      if (active !== jar) active.set(key,entry);
+    }
+    updates.push({
+      name:cookie.name, value:cookie.value, domain:url.hostname, path,
+      secure:cookie.secure, httpOnly:cookie.httpOnly, sameSite:cookie.sameSite,
+      expires:expired ? 1 : Number.isFinite(expires) ? Math.min(expires/1000,253402300799) : undefined,
+    });
+  }
+  return updates;
+}
+
+// Snapshot only this origin's browser cookies into a request-local jar. Redirect
+// responses update that snapshot, but browser values never seed unrelated API calls.
+async function browserJar(context:BrowserContext, url:URL) {
+  const jar = new Map<string,string>();
+  for (const cookie of await context.cookies()) {
+    if (cookie.partitionKey || (cookie.secure && url.protocol !== 'https:')) continue;
+    const domain=cookie.domain.toLowerCase();
+    if (domain.startsWith('.') ? !('.'+url.hostname).endsWith(domain) : domain !== url.hostname) continue;
+    const expires=cookie.expires < 0 ? null : cookie.expires*1000;
+    jar.set(JSON.stringify([url.origin,cookie.path,cookie.name]),JSON.stringify({value:cookie.value,expires}));
+  }
+  return jar;
+}
+
+export function cookieHeader(jar:Map<string,string>,url:URL) {
+  const values:{path:string; pair:string}[]=[];
+  for (const [key,entry] of jar) {
+    const [origin,path,name] = JSON.parse(key);
+    const {value,expires} = JSON.parse(entry);
+    if (expires !== null && expires <= Date.now()) {jar.delete(key); continue;}
+    if (origin === url.origin && (url.pathname === path || url.pathname.startsWith(path.endsWith('/') ? path : path+'/')))
+      values.push({path,pair:name+'='+value});
+  }
+  return values.sort((a,b)=>b.path.length-a.path.length).map(x=>x.pair).join('; ');
+}
+
+export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(typeof extractionKeys)[number]>, status:number, headers:Headers,
+  body:string, producerUrl:string, projecting:boolean,
+  {protocol='HTTP',cookies,mark}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']}={}) {
+  function fail(reason:string):never {
+    throw Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status});
+  }
+  let parsed:unknown;
+  let remaining=4096;
+  function lookup({keys,project}:z.infer<typeof path>) {
+    if (parsed === undefined) {
+      try { parsed = projecting ? parseStrictJson(body) : JSON.parse(body); }
+      catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response'); }
+    }
+    const matches:unknown[]=[];
+    // Only wildcard paths recurse, bounded by the validated segment count.
+    function select(item:unknown, start:number) {
+      for(let i=start;i<keys.length;i++){
+        const field=keys[i];
+        if(field===wildcard){
+          if(!Array.isArray(item))return;
+          remaining-=item.length;
+          if(remaining<0)fail('JSONPath expansion exceeded 4096 array entries per response');
+          for(const child of item)select(child,i+1);
+          return;
+        }
+        if(typeof field==='number'&&!Array.isArray(item))return;
+        if(!item||typeof item!=='object'||!Object.hasOwn(item,field))return;
+        item=(item as Record<string,unknown>)[field];
+      }
+      matches.push(item);
+    }
+    select(parsed,0);
+    return project && matches.length ? matches : matches[0];
+  }
+  if (spec.status !== undefined && spec.status !== status) fail('status '+status);
+  for (const check of Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []) {
+    if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status);
+    const text = check.subject === 'http-code' ? String(status) : check.subject === 'headers'
+      ? Array.from(headers,([key,v])=>key+': '+v).join('\n') : body;
+    for (const part of typeof check.contains === 'string' ? [check.contains] : check.contains ?? [])
+      if (text.includes(part) === !!check.not) fail('unexpected '+(check.subject ?? 'body'));
+  }
+  for (const check of spec['assert-jsonpath'] ?? []) {
+    const found = lookup(check.jsonpath), expected = check['expected-value'];
+    const matched = found !== undefined && (expected === undefined ||
+      (typeof expected === 'string' && !check.jsonpath.project ? String(found) === expected : isDeepStrictEqual(found,expected)));
+    if (matched !== (check.validate ?? true)) fail('JSONPath did not match');
+  }
+  function extracted(name:string,selector:Selector):[string,unknown][] {
+    if ('find' in selector) {
+      let found:string[];
+      try {found=matches(selector.find,{body,headers,status,url:producerUrl},selector.lenient);}
+      catch(error) {return fail((error as Error).message+' for '+name);}
+      const values=pick(name,selector,found);
+      if(!values)return fail('missing extraction for '+name);
+      // A default is authored text, not a value taken from the response.
+      for(const [,value] of values)if(found.includes(value))markSensitive(name,selector,value,mark);
+      return values;
+    }
+    let result:unknown;
+    if ('form' in selector || 'text' in selector) {
+      const format='form' in selector?'form':'text';
+      if(bodyFormat(headers.get('content-type')??'')!==format) return fail('unexpected content type for '+name);
+      fields ??= bodyFields(body,format);
+      result=fields?.get('form' in selector?selector.form:selector.text);
+      if(result===undefined)return fail('missing or invalid '+format+' field for '+name);
+    } else if ('location' in selector) {
+      redirect ??= locationValues(headers.get('location') ?? '',producerUrl);
+      result=redirect?.get(selector.location);
+      if (result===undefined) return fail('missing or invalid Location for '+name);
+    } else {
+      result = 'cookie' in selector ? cookies?.get(selector.cookie) :
+        'header' in selector ? headers.get(selector.header) ?? undefined : lookup(selector.jsonpath);
+      if (result === undefined) {
+        if ('default' in selector) return [[name,selector.default]];
+        return fail('missing extraction for '+name);
+      }
+    }
+    markSensitive(name,selector,result,mark);
+    return [[name,result]];
+  }
+  let redirect:Map<string,string>|undefined, fields:Map<string,string>|undefined;
+  return Object.fromEntries(selectorEntries(spec).flatMap(([name,selector])=>extracted(name,selector))) as Record<string,unknown>;
+}
+
+function httpUrl(input:string, base?:URL) {
+  const url = URL.parse(input,base);
+  if (!url || !['https:','http:'].includes(url.protocol) || url.username || url.password)
+    throw Error('Expected HTTP(S) URL without embedded credentials');
+  return url;
+}
+
+/** Called after successful validation. A body-only check must not mask an HTTP error. */
+export function expectsStatus(spec:Record<string,unknown>):boolean {
+  if (typeof spec.status === 'number') return true;
+  const checks = Array.isArray(spec.assert) ? spec.assert : [spec.assert];
+  return checks.some(row => row && !row.not && (typeof row.status === 'number' ||
+    (row.subject === 'http-code' && /^\d{3}$/.test(String(row.contains)))));
+}
+
+export type HttpRuntimeEvidence = {
+  origin:string;
+  response:{status:number;body:string;headers:Record<string,string>};
+  secrets:string[];
+};
+
+type Capture = {origin:string; secrets?:Set<string>};
+
+// Inspect effective wire values on every hop. Redirects can echo values from
+// before credential stripping and a retry can receive a different trace ID.
+function collectEchoes(secrets:Set<string>, url:URL, outgoing:Headers, response:Headers, spec?:Spec) {
+  function add(text:string) {
+    if(text)secrets.add(text);
+    if(text.length>32768||secrets.size>128)throw Error('API echo protection limit exceeded');
+  }
+  function parameters(encoded:string) {
+    // Servers can echo either the original wire spelling or parsed fields.
+    for(const pair of encoded.split('&')){
+      const eq=pair.indexOf('=');
+      if(eq<0)continue;
+      const raw=pair.slice(eq+1);
+      const key=decodeURIComponent(pair.slice(0,eq).replaceAll('+',' '));
+      const decoded=decodeURIComponent(raw.replaceAll('+',' '));
+      if(privateField.test(key)||decoded.trim().length>=12){
+        add(raw);
+        add(decoded.trim());
+      }
+    }
+  }
+  function cookie(pair:string) {
+    const eq=pair.indexOf('=');
+    if(eq<0)return;
+    const value=pair.slice(eq+1).trim().replace(/^"(.*)"$/,'$1');
+    add(value);
+    if(value.includes('%'))add(decodeURIComponent(value));
+  }
+  for(const [key,value] of outgoing){
+    // Hook and project headers need protection even for short opaque values.
+    if(key!=='accept'&&key!=='content-type')add(value);
+    if(key==='cookie')for(const pair of value.split(';'))cookie(pair);
+    if(key==='authorization'||key==='proxy-authorization'){
+      const token=value.replace(/^\S+\s+/,'');
+      add(token);
+      if(/^basic\s/i.test(value)){
+        const plain=Buffer.from(token,'base64').toString('utf8');
+        const colon=plain.indexOf(':');
+        if(colon>=0){add(plain.slice(0,colon));add(plain.slice(colon+1));}
+      }
+    }
+  }
+  for(const line of response.getSetCookie())cookie(line.split(';',1)[0]);
+  if(url.search)parameters(url.search.slice(1));
+  const body=spec?.json!==undefined?JSON.stringify(spec.json):spec?.body;
+  for(const secret of requestEchoes([{headers:Object.fromEntries(outgoing),body}],128))add(secret);
+  if(!spec)return;
+
+  // Native echo protection keeps short public literals. Also mask short
+  // private fields in dynamic journey payloads and encoded form submissions.
+  function credentials(value:unknown, sensitive=false) {
+    if(value&&typeof value==='object'){
+      for(const [key,item] of Object.entries(value))credentials(item,sensitive||privateField.test(key));
+    }else if(sensitive&&value!=null)add(String(value));
+  }
+  if(spec.json!==undefined)credentials(spec.json);
+  else if(body&&/^\s*[[{"]/.test(body))credentials(parseStrictJson(body));
+  else if(body&&body.includes('='))parameters(body);
+  if(spec.form){
+    const params=new URLSearchParams();
+    for(const [key,value] of Object.entries(spec.form))params.append(key,String(value));
+    parameters(params.toString());
+  }
+  for(const [key,value] of Object.entries(spec.multipart??{})){
+    if(typeof value!=='object'){
+      const text=String(value).trim();
+      if(privateField.test(key)||text.length>=12)add(text);
+    }
+    else{
+      add(value.filename);
+      add(value.content);
+      if(value.encoding==='base64')add(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.from(value.content,'base64')));
+    }
+  }
+}
+
+export function request(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext){
+  return performRequest(input,ctx,browser);
+}
+
+// No response headers after handing off a write. Delivery may have happened
+// even when fetch rejects, so never suggest replaying it on a timeout.
+async function fetchHop(url:URL,options:Parameters<typeof fetch>[1] & {method:string;signal:AbortSignal}){
+  try{return await fetch(url,options);}
+  catch(error){
+    const cause=error instanceof Error?error.cause:undefined;
+    const code=cause instanceof Error&&'code' in cause?cause.code:undefined;
+    if(!['GET','HEAD','OPTIONS','TRACE'].includes(options.method)&&
+      (options.signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT'))
+      throw new DOMException('HTTP delivery uncertain. Check effects before retrying.','UncertainError');
+    options.signal.throwIfAborted();
+    throw error;
+  }
+}
+
+async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
+  ctx.signal.throwIfAborted();
+  validateRetry(input);
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const message = (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
+      : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
+    throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
+  }
+  const spec = result.data;
+  if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)
+    throw Error('HTTP request cannot specify both followRedirects and follow-redirects');
+  const parameters = queryEntries(spec.params,spec.query);
+  const entries=selectorEntries(spec);
+  if (new Set(entries.map(([name])=>name)).size!==entries.length)
+    throw Error('Duplicate HTTP extraction name');
+  const selectors=entries.map(([,selector])=>selector);
+  const projections=selectors.filter(s=>'jsonpath' in s&&s.jsonpath.project).length+
+    (spec['assert-jsonpath']??[]).filter(s=>s.jsonpath.project).length;
+  if(projections>16)throw Error('HTTP request exceeds 16 JSONPath projections');
+  const parsed=projections>0||selectors.some(s=>'find' in s);
+  const maxBytes=parsed ? Math.min(ctx.maxResponseBytes??defaultResponseBytes,markupByteLimit) : ctx.maxResponseBytes??defaultResponseBytes;
+  const formats=new Set(selectors.flatMap(s=>'form' in s?['form']:'text' in s?['text']:'jsonpath' in s?['json']:[]));
+  if(formats.size>1)throw Error('HTTP extraction cannot mix JSON, form and text body formats');
+  const captureLocation=selectors.some(s=>'location' in s);
+  const follow=spec.followRedirects ?? spec['follow-redirects'] ?? !captureLocation;
+  if(captureLocation && (follow || !spec.status || !redirectStatus(spec.status)))
+    throw Error('Location extraction requires a redirect status and cannot follow redirects');
+  const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
+  if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
+  const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
+  let url = httpUrl(spec.url);
+  for (const [key,v] of parameters) url.searchParams.append(key,String(v));
+  let method = spec.method.toUpperCase();
+  const layers:HeaderLayer[] = [...(ctx.layers ?? [{headers:ctx.headers ?? {}}]), {headers:spec.headers ?? {}}];
+  if (spec.auth) layers.push({headers:{authorization:'bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
+    'Basic '+Buffer.from(spec.auth.username+':'+spec.auth.password).toString('base64')}});
+  if(ctx.headerOverrides!==undefined){
+    const overrides=z.record(z.string(),value.nullable()).safeParse(ctx.headerOverrides);
+    if(!overrides.success) throw Error('Expected HTTP header overrides from hook');
+    layers.push({headers:overrides.data});
+  }
+  // Recompute for every hop, since rules depend on the URL. Unscoped values
+  // never return after a cross-origin redirect.
+  let crossed = !!ctx.scopedHeadersOnly, rewritten = false;
+  function hopHeaders() {
+    const headers = new Headers();
+    // Explicit removals suppress automatic cookie and trace headers.
+    const removed = new Set<string>();
+    for (const [key,{name,value:v}] of composeHeaders(layers,url,!crossed)) {
+      try {
+        if (v === null) {
+          headers.delete(name);
+          removed.add(key);
+        } else headers.set(name,String(v));
+      } catch {
+        // Undici's diagnostic can include the entire rejected credential.
+        throw Error('Invalid HTTP header name or value');
+      }
+    }
+    if (rewritten)
+      for (const key of ['content-length','content-type','content-encoding','content-language','content-location'])
+        headers.delete(key);
+    else contentType(spec,headers);
+    return {headers,removed};
+  }
+  let {headers,removed} = hopHeaders();
+  const fromBrowser = spec.cookieTransfer === 'from-browser' || spec.cookieTransfer === 'both';
+  const toBrowser = spec.cookieTransfer === 'to-browser' || spec.cookieTransfer === 'both';
+  if (spec.cookieTransfer && !spec.cookies) throw Error('cookieTransfer requires cookies enabled');
+  if (spec.cookieTransfer && !browser) throw Error('cookieTransfer requires a browser context');
+  if (fromBrowser && headers.has('cookie')) throw Error('Cannot combine browser cookie transfer with an explicit Cookie header');
+  let body = payload(spec);
+  if (spec.sign && spec.multipart) throw Error('sign cannot cover a multipart body. Use json, body or form.');
+  if (spec.sign) ctx.onSensitive?.(spec.sign.secret,true);
+  let trace = ctx.trace;
+  const active = fromBrowser && !removed.has('cookie') ? await browserJar(browser!,url) : ctx.cookies;
+  let includeCookies = spec.cookies;
+  let attempts=1,latencyMs=0;
+  // Cookies this exchange set, across redirect hops.
+  const received=new Map<string,string>();
+  for (let hop=0;;) {
+    signal.throwIfAborted();
+    const outgoing = new Headers(headers);
+    if (includeCookies && !removed.has('cookie') && !outgoing.has('cookie')) {
+      const cookies = cookieHeader(active,url);
+      if (cookies) outgoing.set('cookie',cookies);
+    }
+    let span;
+    if (trace) {
+      // Generate a new context per hop, leaving the user's header set unchanged.
+      const existing = Object.fromEntries(outgoing);
+      for (const key of removed) existing[key] = '';
+      span=trace.prepare('miniperf-http',existing);
+      for (const [key,v] of Object.entries(span.additions)) outgoing.set(key,v);
+    }
+    // A redirect to another origin gets no signature, like any other scoped credential.
+    if (spec.sign && !crossed)
+      outgoing.set(spec.sign.header,createHmac('sha256',spec.sign.secret)
+        .update(method+'\n'+url.pathname+url.search+'\n'+String(body ?? '')).digest('hex'));
+    // Measure only dispatch through response headers for each exchange.
+    const dispatched=performance.now();
+    let response:Awaited<ReturnType<typeof fetchHop>>;
+    try{response=await fetchHop(url,{headers:outgoing,method,body,redirect:'manual',signal});}
+    catch(error){
+      // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
+      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,body!=null&&String(body)!=='',null,null,''));
+      throw error;
+    }
+    latencyMs+=performance.now()-dispatched;
+    span?.received();
+    if(capture?.secrets){
+      capture.origin=url.origin;
+      try{collectEchoes(capture.secrets,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);}
+      catch{
+        // Fail closed for AI without changing the outcome of an ordinary HTTP request.
+        capture.secrets=undefined;
+      }
+    }
+    const {status} = response;
+    for (const raw of response.headers.getSetCookie()) {
+      const cookie=parseCookie(raw);
+      if(cookie?.name)received.set(cookie.name,cookie.value);
+    }
+    const policy=spec.retry;
+    if(policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
+      const wait=retryDelay(response.headers.get('retry-after'),policy.delayMs);
+      if(wait!==undefined){
+        await response.body?.cancel();
+        try {await delay(wait,undefined,{signal});}
+        catch(error){signal.throwIfAborted();throw error;}
+        attempts++;
+        await ctx.onRetry?.(status,attempts);
+        continue;
+      }
+    }
+    if (includeCookies) {
+      const updates = rememberCookies(ctx.cookies,url,response.headers,active);
+      if (toBrowser && updates.length) {
+        try {
+          signal.throwIfAborted();
+          await browser!.addCookies(updates);
+        } catch {
+          await response.body?.cancel().catch(()=>{});
+          signal.throwIfAborted();
+          throw Error('Failed to apply API cookies to the browser context');
+        }
+      }
+    }
+    const location = response.headers.get('location');
+    if (!location || !redirectStatus(status) || !follow) {
+      // A discarded redirect or retry alone is not a terminal response.
+      if(ctx.timing)ctx.timing.latencyMs=Math.round(latencyMs);
+      let text:string;
+      {
+        const chunks:Uint8Array[]=[];
+        let size=0;
+        if(response.body) for await(const chunk of response.body) {
+          size+=chunk.byteLength;
+          if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
+          chunks.push(chunk);
+        }
+        text=new TextDecoder().decode(Buffer.concat(chunks));
+      }
+      const details=spec.retry?{attempts}:{};
+      const failed=()=>ctx.onFailure?.(failurePreview(method,body!=null&&String(body)!=='',status,response.headers.get('content-type'),text));
+      let extracted;
+      try {
+        extracted=inspect(spec,status,response.headers,text,url.href,projections>0,{cookies:received,mark:ctx.onSensitive});
+      } catch(error) {
+        if(error instanceof AssertionError){Object.assign(error,details);failed();}
+        throw error;
+      }
+      if(ctx.onFailure&&status>=400&&!expectsStatus(spec))failed();
+      return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted};
+    }
+    await response.body?.cancel();
+    if (hop++>=20) throw Error('HTTP redirect limit exceeded');
+    const next = httpUrl(location,url);
+    if ((status === 303 && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST')) {
+      method='GET';
+      body=undefined;
+      rewritten=true;
+    }
+    if (next.origin !== url.origin) {
+      if (body !== undefined || !['GET','HEAD'].includes(method)) throw Error('Refusing cross-origin HTTP mutation redirect');
+      // Arbitrary injected headers may be credentials. Never carry them across origins, even on a later hop back.
+      // Only a headerRules entry naming the destination adds headers from here on.
+      crossed = true;
+      includeCookies = false;
+      trace = undefined;
+    }
+    url=next;
+    ({headers,removed} = hopHeaders());
+  }
+}
+
+/** Shared status policy for live compilation and measured requests. */
+export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,
+  step?:Record<string,unknown>,onEvidence?:(data:HttpRuntimeEvidence)=>void){
+  const capture:Capture|undefined=onEvidence?{origin:'',secrets:new Set()}:undefined;
+  const response=await performRequest(input,ctx,browser,capture);
+  const summary={status:response.status,...(response.attempts!==undefined&&{attempts:response.attempts})};
+  if(step) step.response=summary;
+  if(response.status>=400&&!expectsStatus(input))
+    throw Object.assign(Error('HTTP '+response.status),summary);
+  // Never attach these inputs to a saved response, hook summary or error.
+  if(capture?.secrets)onEvidence?.({
+    origin:capture.origin,secrets:[...capture.secrets],
+    response:{status:response.status,body:response.body,headers:{...response.headers}},
+  });
+  return response;
+}

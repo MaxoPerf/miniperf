@@ -1,0 +1,30 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.15.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http",
+          "driver": "k6",
+          "concurrency": 1,
+          "iterations": 2
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://example.test/books",
+                "status": 200
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

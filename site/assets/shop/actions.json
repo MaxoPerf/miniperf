@@ -1,0 +1,126 @@
+[
+  {
+    "click": {
+      "css": "[data-testid=\"add-to-cart\"]"
+    }
+  },
+  {
+    "wait": {
+      "css": "[data-testid=\"nav-cart\"][aria-label=\"Cart, 1 items\"]",
+      "condition": "visible",
+      "timeout": "30s"
+    }
+  },
+  {
+    "click": {
+      "css": "[data-testid=\"nav-cart\"]"
+    }
+  },
+  {
+    "assertText": {
+      "css": "[data-testid=\"cart-subtotal\"]",
+      "expected": "$73.42"
+    }
+  },
+  {
+    "click": {
+      "css": "a[href=\"/checkout\"]"
+    }
+  },
+  {
+    "wait": {
+      "css": "#checkout-full-name",
+      "condition": "visible",
+      "timeout": "30s"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-full-name",
+      "value": "Demo Reader"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-address",
+      "value": "123 Test Street"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-city",
+      "value": "Portland"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-postal",
+      "value": "97201"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-country",
+      "value": "US"
+    }
+  },
+  {
+    "click": {
+      "css": "[data-testid=\"checkout-next\"]"
+    }
+  },
+  {
+    "wait": {
+      "css": "#checkout-card",
+      "condition": "visible",
+      "timeout": "30s"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-card",
+      "value": "DEMO-4242"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-expiry",
+      "value": "12/35"
+    }
+  },
+  {
+    "type": {
+      "css": "#checkout-cvv",
+      "value": "000"
+    }
+  },
+  {
+    "click": {
+      "css": "[data-testid=\"checkout-next\"]"
+    }
+  },
+  {
+    "assertText": {
+      "css": "h2",
+      "expected": "Review your order"
+    }
+  },
+  {
+    "click": {
+      "css": "[data-testid=\"checkout-place-order\"]"
+    }
+  },
+  {
+    "wait": {
+      "css": "[data-testid=\"order-id\"]",
+      "condition": "visible",
+      "timeout": "30s"
+    }
+  },
+  {
+    "assertText": {
+      "css": "[data-testid=\"order-confirmation\"] h1",
+      "expected": "Order Confirmed!"
+    }
+  }
+]

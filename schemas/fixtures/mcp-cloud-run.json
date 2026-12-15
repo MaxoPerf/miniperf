@@ -1,0 +1,24 @@
+[
+  {
+    "id": "mcp-cloud-run-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "path": "cart.review.json",
+      "key": "launch-0001",
+      "apply": true
+    }
+  },
+  {
+    "id": "mcp-cloud-run-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "startsTest": true,
+      "replayed": false,
+      "runId": "run-0000000001",
+      "status": "allocating",
+      "reportUrl": "https://example.invalid/runs/run-0000000001"
+    }
+  }
+]

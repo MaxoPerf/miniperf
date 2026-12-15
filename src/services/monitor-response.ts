@@ -1,0 +1,59 @@
+import {parseStrictJson} from '../journey/strict-json.js';
+
+// Large range queries can exceed the default journey limit. The transport
+// separately bounds each body. Never silently overwrite a duplicate measurement.
+export function monitorJson(raw:string):unknown {
+  try {return parseStrictJson(raw, 262144);}
+  catch {throw new SyntaxError('Invalid monitoring response');}
+}
+
+// Only inspect provider envelopes, never user-defined metric names or tags.
+export function monitorIssue(record:Record<string,unknown>) {
+  const reported=(items:unknown)=>items!==undefined && (!Array.isArray(items) || items.length>0);
+  if(record.error || record.errorType || reported(record.errors))return 'error';
+  if(record.partial || record.isPartial || record.is_partial ||
+     record.truncated || record.isTruncated || record.is_truncated ||
+     reported(record.warnings))return 'partial';
+}
+
+// Cancelling closes the stream immediately. A pending transport cleanup
+// must never hold the poll open or replace the original error.
+export function cancelMonitorBody(stream:ReadableStream<Uint8Array>|ReadableStreamDefaultReader<Uint8Array>|null) {
+  stream?.cancel().catch(()=>{});
+}
+
+/** Cancel a stalled response body directly. A fetch can already have fulfilled
+ * once headers arrived, while the provider has yet to finish a single sample. */
+export async function* monitorChunks(body:ReadableStream<Uint8Array>,signal:AbortSignal){
+  const reader=body.getReader();
+  const cancel=()=>cancelMonitorBody(reader);
+  if(signal.aborted)cancel();
+  else signal.addEventListener('abort',cancel,{once:true});
+  try {
+    for(;;){
+      signal.throwIfAborted();
+      const chunk=await reader.read();
+      signal.throwIfAborted();
+      if(chunk.done)return;
+      yield chunk.value;
+    }
+  }finally{
+    signal.removeEventListener('abort',cancel);
+    if(!signal.aborted)cancel();
+    reader.releaseLock();
+  }
+}
+
+export type MonitorSeries = { series: string; value: number };
+export const seriesSuffix = /\{[A-Za-z0-9_.:/@=;-]{1,128}\}$/;
+
+/** Bounded, printable series identities for `reducer: each`. */
+export function monitorSeries(rows: [string, number][]): MonitorSeries[] {
+  if (!rows.length || rows.length > 100) throw Error('Expected 1 to 100 monitoring series');
+  const out = rows.map(([name, value]) => ({
+    series: name.replace(/[^A-Za-z0-9_.:/@=;-]/g, '_').slice(0, 128) || '_',
+    value,
+  }));
+  if (new Set(out.map((row) => row.series)).size !== out.length) throw Error('Ambiguous monitoring series names');
+  return out;
+}

@@ -1,0 +1,35 @@
+execution:
+- executor: apiritif
+  scenario: expressions
+  concurrency: 2
+  iterations: 2
+scenarios:
+  expressions:
+    variables:
+      visit: '${__UUID()}'
+      region: {name: west}
+      key: '${MAXOPERF_RUNTIME__EXPR_FIXTURE}'
+    headers:
+      X-Visit: '${visit}'
+      X-Request: '${__UUID()}'
+      X-Region: '${region.name}'
+    requests:
+    - url: '${EXPR_ORIGIN}/start/${__urlencode(A B/C)}'
+      method: POST
+      headers:
+        Content-Type: application/json
+        X-Key: '${key}'
+      body:
+        encoded: '${__base64Encode(one\,two)}'
+        decoded: '${__base64Decode(c3VyZQ==)}'
+        integer: '${__Random(5,7,ignored)}'
+        letters: '${__RandomString(8,ab,ignored)}'
+        numericString: 'value=${__Random(2,3)}'
+        text: 'brace={{x}} \${region.name}'
+        time: '${__time()}'
+        day: '${__time(yyyy-MM-dd)}'
+    - url: '${EXPR_ORIGIN}/end'
+      method: POST
+      headers:
+        X-Key: '${MAXOPERF_RUNTIME__EXPR_FIXTURE}'
+      body: '${visit}:${region.name}'

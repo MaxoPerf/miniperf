@@ -1,0 +1,27 @@
+<!doctype html>
+<title>Shadow controls</title>
+<div id="host"><button id="light">Light child</button></div>
+<button id="native">Ordinary button</button>
+<script>
+  const host = document.querySelector('#host');
+  const root = host.attachShadow({mode: 'open'});
+  root.innerHTML = '<section><button id="single">Single</button><div id="nested"></div><i id="anchor"></i><button id="sibling">Sibling</button><slot><i id="fallback"></i></slot></section>';
+  const nested = root.querySelector('#nested').attachShadow({mode: 'open'});
+  nested.innerHTML = '<button id="deep">Deep</button>';
+  root.querySelector('#single').addEventListener('click', () => {
+    setTimeout(() => {
+      const delayed = document.createElement('button');
+      delayed.id = 'delayed';
+      delayed.onclick = event => navigator.sendBeacon('/clicked/delayed/' + event.isTrusted);
+      root.append(delayed);
+    }, 500);
+  });
+  for (const tree of [document, root, nested]) {
+    for (const button of tree.querySelectorAll('button')) {
+      button.addEventListener('click', event => {
+        const path = '/clicked/' + button.id + '/' + event.isTrusted;
+        navigator.sendBeacon(path);
+      });
+    }
+  }
+</script>

@@ -1,0 +1,103 @@
+import {MonitorCriteria} from './monitor-criteria.js';
+import type {MonitoringSample} from './services/monitoring.js';
+import type {CriterionPosition} from './schemas/run-verdict.js';
+import type { UntimedKpiRow } from './untimed.js';
+import { CriteriaEvaluator, type CriterionConfig } from './criteria.js';
+import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
+import type { HistoricalKpiRow } from './kpi-rows.js';
+import { isObject, type RunPlan } from './plan.js';
+
+export class CriteriaExit extends Error {
+  constructor(readonly exitCode: 0 | 3, message: string, readonly position: CriterionPosition) { super(message); }
+}
+function rules(value: unknown): (string | CriterionConfig)[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TypeError('criteria must be a list');
+  return value.map(entry => {
+    if (typeof entry === 'string') return entry;
+    if (isObject(entry) && typeof entry.subject === 'string') return entry as unknown as CriterionConfig;
+    throw new TypeError('Each criterion must be a string or mapping with a subject');
+  });
+}
+export function localScenarioId(name: unknown, spec: Record<string,unknown>, index: number): string {
+  const id = spec['scenario-id'] ?? spec.scenarioId ?? (typeof name === 'string' ? name : undefined) ?? `execution-${index+1}`;
+  if (typeof id !== 'string' || !id) throw new TypeError('Scenario ID must be a nonempty string');
+  return id;
+}
+class CriterionPopulation extends ResultAggregator {
+  constructor(private readonly countedWithoutConnect: WeakSet<MeasuredObservation>) { super(); }
+  protected override countUnmeasuredConnect(sample: MeasuredObservation): boolean {
+    return this.countedWithoutConnect.has(sample);
+  }
+}
+
+export class RunCriteria {
+  private readonly monitors:MonitorCriteria;
+  private stopVerdict?: CriteriaExit;
+  /** The run's ramp-up boundary, which closed seconds must not be folded across. */
+  cumulativeStart?: () => number | undefined;
+  private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
+  private readonly scopes: { id?:string; execution?:number; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[], warning?:(message:string)=>void) {
+    const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
+    this.monitors = new MonitorCriteria(plan.services,global.length,({rule,message})=>{
+      if(this.stopVerdict) return;
+      this.stopVerdict = new CriteriaExit(3,message,{rule});
+      this.onStop(this.stopVerdict);
+    },warning);
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
+    plan.executions.forEach((exec,index)=>{
+      const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
+      if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
+    });
+  }
+  addMonitoring(sample:MonitoringSample,service=0) { this.monitors.add(sample,service); }
+  monitorReports() { return this.monitors.reports(); }
+  monitoringGap(source:string,metric:string,service=0,reason?:string) { this.monitors.gap(source,metric,service,reason); }
+  add(sample: MeasuredObservation, countWithoutConnect = false) {
+    if (sample.sampleKind === 'transaction' && sample.executor === 'playwright' && sample.responseCode === undefined && 'verdictCode' in sample &&
+        (sample.verdictCode === '200' || sample.verdictCode === '500')) {
+      // The reference reader uses a verdict bucket only for KPI rules when there was no HTTP status.
+      sample = {...sample, responseCode:sample.verdictCode};
+    }
+    if (countWithoutConnect) this.countedWithoutConnect.add(sample);
+    for (const scope of this.scopes) {
+      if ((scope.id && scope.id !== sample.scenarioId) || !scope.evaluator.usesTier(sample.sampleKind)) continue;
+      if (sample.outcome === 'unclassified') scope.data.addHistorical(sample);
+      else scope.data.add(sample);
+    }
+  }
+  addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {
+    for (const scope of this.scopes) {
+      const selected = (row: Pick<HistoricalKpiRow,'sample_kind'|'scenario_id'>) =>
+        (!scope.id || row.scenario_id === scope.id) && scope.evaluator.usesTier(row.sample_kind ?? 'transaction');
+      scope.data.addHistoricalRows(rows.filter(selected), errors.filter(selected));
+      scope.data.addUntimedRows(sidecar.filter(selected));
+    }
+  }
+  closeSecond(time:number) {
+    for (const {execution,evaluator,data} of this.scopes) {
+      evaluator.observeSecond(time,data);
+      // Rules only read the second being closed; earlier ones are needed as totals.
+      data.compactBefore(time+1000,this.cumulativeStart?.());
+      if (this.stopVerdict) continue;
+      const verdict = evaluator.firstVerdict(rule => rule.stop);
+      if (verdict) {
+        this.stopVerdict = new CriteriaExit(verdict.failed ? 3 : 0, verdict.message,{rule:verdict.rule,...(execution && {execution})});
+        this.onStop(this.stopVerdict);
+      }
+    }
+  }
+  reports() { return [...this.scopes.flatMap(scope=>scope.evaluator.reports()), ...this.monitors.reports()]; }
+  finish(cumulativeStartMs?:number,monitorEndMs?:number) {
+    let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
+    for (const {execution,evaluator,data} of this.scopes) {
+      evaluator.finish(data,cumulativeStartMs);
+      const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
+      if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
+    }
+    const monitor = this.monitors.finish(monitorEndMs);
+    if (monitor) failure ??= new CriteriaExit(3,monitor.message,{rule:monitor.rule});
+    if (failure) throw failure;
+  }
+}

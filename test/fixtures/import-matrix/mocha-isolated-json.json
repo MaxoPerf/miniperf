@@ -1,0 +1,1 @@
+{"caseId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","failures":1,"sample":{"label":"password=private","status":"failed","failureKind":"assertion","timestampMs":0,"elapsedMs":1.291,"message":"authorization: Bearer private","stacktrace":"https://user:private@example.org/private"}}

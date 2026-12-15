@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^[^/]+\\.[Yy][Aa]?[Mm][Ll]$"
+    },
+    "bindings": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "maxItems": 2048,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$"
+          }
+        },
+        "env": {
+          "maxItems": 2048,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$"
+          }
+        }
+      },
+      "required": [
+        "secret",
+        "env"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "version",
+    "entry",
+    "bindings",
+    "files",
+    "revision"
+  ],
+  "additionalProperties": false,
+  "$id": "urn:miniperf:journey-bundle:1.0.0",
+  "title": "MiniPerf project bundle"
+}

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tgz
+artifacts/
+
+native/dotnet/bin/
+native/dotnet/obj/
+__pycache__/
+*.pyc
+
+# Plugin root private keys must never be committed
+*.key
+*.priv.pem

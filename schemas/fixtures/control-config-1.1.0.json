@@ -1,0 +1,70 @@
+[
+  {
+    "id": "live-control-config",
+    "version": "1.1.0",
+    "value": {
+      "executor": "jmeter",
+      "scenario": {
+        "requests": [
+          "https://example.test/"
+        ]
+      },
+      "concurrency": 1,
+      "holdFor": "30s",
+      "liveControl": {
+        "maxVus": 4,
+        "pluginsDir": "/opt/plugins"
+      }
+    }
+  },
+  {
+    "id": "cohort-control-config",
+    "version": "1.1.0",
+    "value": {
+      "executor": "k6",
+      "scenario": {
+        "requests": [
+          "https://example.test/"
+        ]
+      },
+      "concurrency": 1,
+      "iterations": 2,
+      "cohortControl": {
+        "maxVus": 4
+      }
+    }
+  },
+  {
+    "id": "locust-live-control-config",
+    "version": "1.1.0",
+    "value": {
+      "executor": "locust",
+      "scenario": {
+        "script": "checkout.py"
+      },
+      "concurrency": 1,
+      "holdFor": "30s",
+      "liveControl": {
+        "maxVus": 4
+      }
+    }
+  },
+  {
+    "id": "vegeta-cohort-control-config",
+    "version": "1.1.0",
+    "value": {
+      "executor": "vegeta",
+      "scenario": {
+        "requests": [
+          "http://127.0.0.1/"
+        ]
+      },
+      "iterations": 6,
+      "throughput": 2,
+      "concurrency": 1,
+      "cohortControl": {
+        "maxVus": 2
+      }
+    }
+  }
+]

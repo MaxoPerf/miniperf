@@ -1,0 +1,48 @@
+name: Native ServerAgent monitoring
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  server-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.17+10'
+      - run: npm ci && npm run build
+      - name: Verify the native distribution and exercise the loopback protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/serveragent-receipt"
+          mkdir "$receipt"
+          archive="$RUNNER_TEMP/ServerAgent-2.2.3.zip"
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 \
+            https://github.com/undera/perfmon-agent/releases/download/2.2.3/ServerAgent-2.2.3.zip -o "$archive"
+          echo "d33278340982a783e3dc1c81f97250ed5c3d75d1a5c0d2395ad33474e8387dc6  $archive" | sha256sum --check
+          sha256sum "$archive" > "$receipt/distribution.sha256"
+          unzip -q "$archive" -d "$RUNNER_TEMP/serveragent"
+          git rev-parse HEAD > "$receipt/candidate-commit"
+          sudo unshare --net bash -ceu '
+            ip link set lo up
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs \
+              env HOME="$3" MINIPERF_TEST_SERVERAGENT_DIR="$4" MINIPERF_TEST_JAVA="$5" \
+              "$6" --test --test-reporter=./scripts/ci/require-all-tests.mjs test/service-server-agent.test.mjs
+          ' bash "$(id -u)" "$(id -g)" "$HOME" "$RUNNER_TEMP/serveragent/ServerAgent-2.2.3" "$JAVA_HOME/bin/java" "$(command -v node)" \
+            | tee "$receipt/native.tap"
+          test "$(grep -c '^# server-agent-receipt ' "$receipt/native.tap")" = 2
+      - name: Preserve native results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: serveragent-loopback-linux-amd64
+          path: ${{ runner.temp }}/serveragent-receipt
+          if-no-files-found: warn

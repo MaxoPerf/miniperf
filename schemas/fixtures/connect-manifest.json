@@ -1,0 +1,46 @@
+[
+  {
+    "id": "connect-manifest",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "capabilities": {
+        "library": {
+          "app": "http://127.0.0.1:41417",
+          "paths": [
+            "/record"
+          ],
+          "methods": [
+            "GET"
+          ]
+        },
+        "stock": {
+          "mcp": {
+            "url": "http://127.0.0.1:41419/mcp"
+          },
+          "resources": [
+            "warehouse://books/policy"
+          ]
+        },
+        "local": {
+          "mcp": {
+            "command": "node",
+            "args": [
+              "mcp.mjs"
+            ],
+            "env": [
+              "FIXTURE_KEY"
+            ]
+          },
+          "tools": [
+            "lookup"
+          ]
+        },
+        "agent": {
+          "agent": "claude",
+          "calls": 10
+        }
+      }
+    }
+  }
+]

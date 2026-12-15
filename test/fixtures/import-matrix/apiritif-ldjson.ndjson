@@ -1,0 +1,2 @@
+{"test_case": "test_requests", "status": "PASSED", "start_time": 1797204352.8001566, "duration": 0.08321142196655273, "error_msg": null}
+{"test_case": "test_requests", "status": "FAILED", "start_time": 1797204352.8859694, "duration": 0.003598451614379883, "error_msg": "Regex '^ready' didn't find anything in text 'no'"}

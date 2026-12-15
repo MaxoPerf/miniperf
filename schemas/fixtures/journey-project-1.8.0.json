@@ -1,0 +1,26 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.8.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "ai": {
+                "instruction": "Open the first book"
+              }
+            }
+          ]
+        }
+      },
+      "directives": [
+        "Use English",
+        {
+          "file": "style.md"
+        }
+      ]
+    }
+  }
+]

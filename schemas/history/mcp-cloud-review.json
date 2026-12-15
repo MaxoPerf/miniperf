@@ -1,0 +1,1045 @@
+[
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "testId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-input:1.0.0"
+    },
+    "digest": "sha256:86dcac19e2be508a7e92404fdeb8eea99f1d62454242734ee24312ff35751161",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "1.0.0"
+            },
+            {
+              "type": "string",
+              "const": "1.1.0"
+            }
+          ]
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "testId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-input:1.1.0"
+    },
+    "digest": "sha256:668d238809239737a698b3e959577acec58ef0dcd929052b486396b3b761c149",
+    "changes": "Review fixed MCP resource approval with schemaVersion 1.1.0."
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.2.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0"
+          ]
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "testId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-input:1.2.0"
+    },
+    "digest": "sha256:166a7dd74abbd2529b8fd229e44842b5bb57e833014c0719e4419ca361f957d1",
+    "changes": "Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0."
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.3.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0",
+            "1.3.0"
+          ]
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "testId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-input:1.3.0"
+    },
+    "digest": "sha256:6fff0086640344aebecdfab0a9d77cd17ecae4b381ccb31001126cce9b887940",
+    "changes": "Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0."
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "estimatedVuHours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "browsers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "chromium",
+              "firefox",
+              "webkit",
+              "edge"
+            ]
+          }
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "runnerSize": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "maxDurationMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000
+            },
+            "syncStartSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "required": [
+            "region",
+            "count",
+            "runnerSize",
+            "maxDurationMs"
+          ],
+          "additionalProperties": false
+        },
+        "bindingNames": {
+          "type": "object",
+          "properties": {
+            "publicEnv": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "secretRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "tunnelRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              }
+            }
+          },
+          "required": [
+            "publicEnv",
+            "secretRefs",
+            "tunnelRefs"
+          ],
+          "additionalProperties": false
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "modes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "originCount",
+            "modes",
+            "maxDecisions",
+            "shareEvidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "testId",
+        "name",
+        "revision",
+        "users",
+        "estimatedVuHours",
+        "browsers",
+        "placement",
+        "bindingNames"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-output:1.0.0"
+    },
+    "digest": "sha256:689015a72366e817b0ccc3c33bf832f3002d155079548f2c7bba6edc922835ab",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "1.0.0"
+            },
+            {
+              "type": "string",
+              "const": "1.1.0"
+            }
+          ]
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "estimatedVuHours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "browsers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "chromium",
+              "firefox",
+              "webkit",
+              "edge"
+            ]
+          }
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "runnerSize": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "maxDurationMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000
+            },
+            "syncStartSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "required": [
+            "region",
+            "count",
+            "runnerSize",
+            "maxDurationMs"
+          ],
+          "additionalProperties": false
+        },
+        "bindingNames": {
+          "type": "object",
+          "properties": {
+            "publicEnv": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "secretRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "tunnelRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              }
+            }
+          },
+          "required": [
+            "publicEnv",
+            "secretRefs",
+            "tunnelRefs"
+          ],
+          "additionalProperties": false
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "modes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "originCount",
+            "modes",
+            "maxDecisions",
+            "shareEvidence"
+          ],
+          "additionalProperties": false
+        },
+        "resourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "testId",
+        "name",
+        "revision",
+        "users",
+        "estimatedVuHours",
+        "browsers",
+        "placement",
+        "bindingNames"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-output:1.1.0"
+    },
+    "digest": "sha256:639f703fa544ba506d750d11964c7a01e1ffacc5a26b43df3ec2f719959a2cdc",
+    "changes": "Review fixed MCP resource approval with schemaVersion 1.1.0."
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.2.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0"
+          ]
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "estimatedVuHours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "browsers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "chromium",
+              "firefox",
+              "webkit",
+              "edge"
+            ]
+          }
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "runnerSize": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "maxDurationMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000
+            },
+            "syncStartSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "required": [
+            "region",
+            "count",
+            "runnerSize",
+            "maxDurationMs"
+          ],
+          "additionalProperties": false
+        },
+        "bindingNames": {
+          "type": "object",
+          "properties": {
+            "publicEnv": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "secretRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "tunnelRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              }
+            }
+          },
+          "required": [
+            "publicEnv",
+            "secretRefs",
+            "tunnelRefs"
+          ],
+          "additionalProperties": false
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "modes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "originCount",
+            "modes",
+            "maxDecisions",
+            "shareEvidence"
+          ],
+          "additionalProperties": false
+        },
+        "resourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "resourceReads": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$"
+              },
+              "tunnel": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+              },
+              "worker": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "evidence": {
+                "type": "number",
+                "const": 0
+              }
+            },
+            "required": [
+              "name",
+              "tunnel",
+              "version",
+              "worker",
+              "evidence"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "testId",
+        "name",
+        "revision",
+        "users",
+        "estimatedVuHours",
+        "browsers",
+        "placement",
+        "bindingNames"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-output:1.2.0"
+    },
+    "digest": "sha256:b2e91a71427bb9556579bf81f06136b88e7f88f42ea7e21c8a55bc3ba4c21c83",
+    "changes": "Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0."
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.3.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0",
+            "1.3.0"
+          ]
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "estimatedVuHours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "browsers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "chromium",
+              "firefox",
+              "webkit",
+              "edge"
+            ]
+          }
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "runnerSize": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "maxDurationMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000
+            },
+            "syncStartSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "regions": {
+              "minItems": 2,
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]*$"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "weight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "region",
+                  "count",
+                  "weight"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "region",
+            "count",
+            "runnerSize",
+            "maxDurationMs"
+          ],
+          "additionalProperties": false
+        },
+        "bindingNames": {
+          "type": "object",
+          "properties": {
+            "publicEnv": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "secretRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "tunnelRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              }
+            }
+          },
+          "required": [
+            "publicEnv",
+            "secretRefs",
+            "tunnelRefs"
+          ],
+          "additionalProperties": false
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "modes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "originCount",
+            "modes",
+            "maxDecisions",
+            "shareEvidence"
+          ],
+          "additionalProperties": false
+        },
+        "resourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "resourceReads": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$"
+              },
+              "tunnel": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+              },
+              "worker": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "evidence": {
+                "type": "number",
+                "const": 0
+              }
+            },
+            "required": [
+              "name",
+              "tunnel",
+              "version",
+              "worker",
+              "evidence"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "testId",
+        "name",
+        "revision",
+        "users",
+        "estimatedVuHours",
+        "browsers",
+        "placement",
+        "bindingNames"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-output:1.3.0"
+    },
+    "digest": "sha256:8da5f9b2bf66a9cc26555958022224d4aac3d0ce9191bad2fbdab79e20010974",
+    "changes": "Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0."
+  }
+]

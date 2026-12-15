@@ -1,0 +1,16 @@
+# Count requests in a generated Locust test
+# Five users share a budget of five times four requests. The list alternates a
+# simple /record URL with an API request labeled List books that includes X-Reader.
+execution:
+  - executor: locust
+    scenario: library
+    concurrency: 5
+    iterations: 4
+scenarios:
+  library:
+    requests:
+      - http://127.0.0.1:41417/record
+      - url: http://127.0.0.1:41417/api/books
+        label: List books
+        headers:
+          X-Reader: demo

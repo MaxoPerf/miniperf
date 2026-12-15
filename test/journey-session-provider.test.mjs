@@ -1,0 +1,100 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {BrowserSessionManager,SessionError,sessionProviderKinds} from '@maxoperf/miniperf';
+
+const never=new AbortController().signal;
+/** A fake provider that records every call. `caps` overrides what it claims to support. */
+function fake(kind,id,caps={}) {
+  const calls=[];
+  let next=0;
+  const provider={kind,id,calls,
+    capabilities:()=>({browsers:['chromium','firefox'],install:false,pause:true,takeover:true,video:true,trace:true,har:true,...caps}),
+    discover:async()=>[{browser:'chromium',version:'1',installed:true}],
+    launch:async request=>{calls.push('launch');return {id:id+'-'+(++next),browser:request.browser,endpoint:'ws://fake/'+next};},
+    pause:async s=>{calls.push('pause:'+s);},takeover:async s=>{calls.push('takeover:'+s);},resume:async s=>{calls.push('resume:'+s);},
+    close:async s=>{calls.push('close:'+s);}};
+  return provider;
+}
+const code=expected=>error=>error instanceof SessionError&&error.code===expected;
+
+test('every provider kind reports its capabilities and discovers browsers',async()=>{
+  const providers=sessionProviderKinds.map(kind=>fake(kind,kind));
+  const manager=new BrowserSessionManager(providers);
+  assert.deepEqual(manager.report().map(r=>r.kind),[...sessionProviderKinds]);
+  for(const kind of sessionProviderKinds){
+    assert.deepEqual(manager.report().find(r=>r.id===kind).browsers,['chromium','firefox']);
+    assert.equal((await manager.discover(kind,never))[0].browser,'chromium');
+  }
+});
+
+test('launch, inspect, pause, takeover, resume and close walk the state machine',async()=>{
+  const p=fake('fleet','fleet');
+  const manager=new BrowserSessionManager([p]);
+  const info=await manager.launch('fleet',{browser:'chromium'},never);
+  assert.equal(info.state,'running');assert.equal(info.endpoint,'ws://fake/1');
+  await manager.pause(info.id);assert.equal(manager.inspect(info.id).state,'paused');
+  await manager.takeover(info.id);assert.equal(manager.inspect(info.id).state,'takenOver');
+  await assert.rejects(manager.pause(info.id),code('state'));
+  await manager.resume(info.id);assert.equal(manager.inspect(info.id).state,'running');
+  await assert.rejects(manager.resume(info.id),code('state'));
+  await manager.close(info.id);await manager.close(info.id);
+  assert.deepEqual(p.calls,['launch','pause:fleet-1','takeover:fleet-1','resume:fleet-1','close:fleet-1']);
+  assert.throws(()=>manager.inspect(info.id),code('closed'));
+  await assert.rejects(manager.takeover('nope'),code('unknown-session'));
+});
+
+test('operations a provider does not support are refused, not ignored',async()=>{
+  const p=fake('attached','attached',{pause:false,takeover:false,install:false});
+  const manager=new BrowserSessionManager([p]);
+  const {id}=await manager.launch('attached',{browser:'chromium'},never);
+  await assert.rejects(manager.pause(id),code('unsupported'));
+  await assert.rejects(manager.takeover(id),code('unsupported'));
+  await assert.rejects(manager.install('attached','chromium',never),code('unsupported'));
+  await assert.rejects(manager.launch('attached',{browser:'webkit'},never),code('unsupported'));
+  await assert.rejects(manager.launch('missing',{browser:'chromium'},never),code('unavailable'));
+  assert.deepEqual(p.calls,['launch']);
+});
+
+test('install runs only for a provider that declares it',async()=>{
+  const p=fake('downloaded','dl',{install:true});
+  p.install=async browser=>({browser,installed:true});
+  const manager=new BrowserSessionManager([p]);
+  assert.deepEqual(await manager.install('dl','firefox',never),{browser:'firefox',installed:true});
+});
+
+test('an expired lease closes the session through the provider and refuses later calls',async()=>{
+  const p=fake('third-party','tp');
+  const manager=new BrowserSessionManager([p]);
+  const {id}=await manager.launch('tp',{browser:'chromium',leaseMs:20},never);
+  assert.equal(typeof manager.inspect(id).leaseExpiresAt,'number');
+  await sleep(60);
+  assert.deepEqual(p.calls,['launch','close:tp-1']);
+  assert.throws(()=>manager.inspect(id),code('lease-expired'));
+  await assert.rejects(manager.takeover(id),code('lease-expired'));
+  await manager.close(id);
+  assert.deepEqual(p.calls,['launch','close:tp-1']);
+});
+
+test('lease expiry is also enforced lazily from the injected clock',async()=>{
+  let now=1000;
+  const p=fake('fleet','f',{maxLeaseMs:5000});
+  const manager=new BrowserSessionManager([p],()=>now);
+  const {id,leaseExpiresAt}=await manager.launch('f',{browser:'chromium'},never);
+  assert.equal(leaseExpiresAt,6000);
+  now=6000;
+  assert.throws(()=>manager.inspect(id),code('lease-expired'));
+  await assert.rejects(manager.launch('f',{browser:'chromium',leaseMs:9000},never),code('unsupported'));
+  await assert.rejects(manager.launch('f',{browser:'chromium',leaseMs:-1},never),code('state'));
+  await manager.closeAll();
+});
+
+test('closeAll closes every open session and rejects duplicate or unknown providers',async()=>{
+  const a=fake('installed','a');
+  const manager=new BrowserSessionManager([a]);
+  await manager.launch('a',{browser:'chromium'},never);await manager.launch('a',{browser:'firefox'},never);
+  await manager.closeAll();
+  assert.deepEqual(a.calls.filter(c=>c.startsWith('close')).sort(),['close:a-1','close:a-2']);
+  assert.throws(()=>new BrowserSessionManager([a,fake('fleet','a')]),/Duplicate/);
+  assert.throws(()=>new BrowserSessionManager([{...fake('x','b'),kind:'webdriver'}]),/Unknown session provider kind/);
+});

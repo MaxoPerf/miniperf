@@ -1,0 +1,177 @@
+[
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "testId": "tst-aabbccddee"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "testId": "tst-aabbccddee"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.2.0",
+    "value": {
+      "schemaVersion": "1.2.0",
+      "testId": "tst-aabbccddee"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.3.0",
+    "value": {
+      "schemaVersion": "1.3.0",
+      "testId": "tst-aabbccddee"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "startsTest": false,
+      "name": "library",
+      "testId": "tst-aabbccddee",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "users": 2,
+      "estimatedVuHours": 0.1,
+      "browsers": [],
+      "placement": {
+        "region": "us-east-1",
+        "count": 2,
+        "runnerSize": "s",
+        "maxDurationMs": 60000,
+        "syncStartSeconds": 5
+      },
+      "bindingNames": {
+        "publicEnv": [],
+        "secretRefs": [],
+        "tunnelRefs": []
+      }
+    }
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "startsTest": false,
+      "name": "library",
+      "testId": "tst-aabbccddee",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "users": 2,
+      "estimatedVuHours": 0.1,
+      "browsers": [],
+      "placement": {
+        "region": "us-east-1",
+        "count": 2,
+        "runnerSize": "s",
+        "maxDurationMs": 60000,
+        "syncStartSeconds": 5
+      },
+      "bindingNames": {
+        "publicEnv": [],
+        "secretRefs": [],
+        "tunnelRefs": [
+          "stock"
+        ]
+      },
+      "resourceSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.2.0",
+    "value": {
+      "schemaVersion": "1.2.0",
+      "startsTest": false,
+      "name": "library",
+      "testId": "tst-aabbccddee",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "users": 2,
+      "estimatedVuHours": 0.1,
+      "browsers": [],
+      "placement": {
+        "region": "us-east-1",
+        "count": 2,
+        "runnerSize": "s",
+        "maxDurationMs": 60000,
+        "syncStartSeconds": 5
+      },
+      "bindingNames": {
+        "publicEnv": [],
+        "secretRefs": [],
+        "tunnelRefs": [
+          "stock"
+        ]
+      },
+      "resourceSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "resourceReads": [
+        {
+          "name": "inventory.policy",
+          "tunnel": "stock",
+          "version": "1.0.0",
+          "worker": 1,
+          "evidence": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.3.0",
+    "value": {
+      "schemaVersion": "1.3.0",
+      "startsTest": false,
+      "name": "library",
+      "testId": "tst-aabbccddee",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "users": 2,
+      "estimatedVuHours": 0.1,
+      "browsers": [],
+      "placement": {
+        "region": "us-east-1",
+        "count": 2,
+        "runnerSize": "s",
+        "maxDurationMs": 60000,
+        "syncStartSeconds": 5,
+        "regions": [
+          {
+            "region": "us-east-1",
+            "count": 1,
+            "weight": 1
+          },
+          {
+            "region": "eu-west-1",
+            "count": 1,
+            "weight": 1
+          }
+        ]
+      },
+      "bindingNames": {
+        "publicEnv": [],
+        "secretRefs": [],
+        "tunnelRefs": [
+          "stock"
+        ]
+      },
+      "resourceSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "resourceReads": [
+        {
+          "name": "inventory.policy",
+          "tunnel": "stock",
+          "version": "1.0.0",
+          "worker": 1,
+          "evidence": 0
+        }
+      ]
+    }
+  }
+]

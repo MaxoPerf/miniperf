@@ -1,0 +1,53 @@
+/** `miniperf browser`: the command-line surface of the local session providers. */
+import {parseArgs} from 'node:util';
+import {CliArgumentError} from '../arguments.js';
+import {durationMs} from '../plan.js';
+import {BrowserSessionManager} from './session-provider.js';
+import {downloadedSessionProvider,installedSessionProvider} from './session-providers-local.js';
+
+const usage=`miniperf browser list                     List local browsers and whether each is installed
+miniperf browser install NAME             Download a Playwright build: chromium, firefox or webkit
+miniperf browser serve NAME [options]     Keep a browser open for journeys to connect to with browser.wsEndpoint
+  --lease DURATION   Close the browser after this long, such as 10m (default: until Ctrl+C)
+  --version VERSION  Refuse any other browser version
+  --headed           Show the browser window`;
+
+export async function browserCommand(argv:string[]):Promise<number> {
+  if(!argv.length||argv.some(arg=>['--help','-help','-h'].includes(arg))) {process.stdout.write(usage+'\n');return 0;}
+  let parsed;
+  try {parsed=parseArgs({args:argv,allowPositionals:true,options:{lease:{type:'string'},version:{type:'string'},headed:{type:'boolean'}}});}
+  catch(error) {throw new CliArgumentError((error as Error).message+'\n'+usage);}
+  const {values,positionals:[action,name,extra]}=parsed;
+  const serving=action==='serve';
+  if(!(action==='list'?!name:(serving||action==='install')&&name&&!extra)||!serving&&Object.keys(values).length)
+    throw new CliArgumentError(usage);
+  const manager=new BrowserSessionManager([installedSessionProvider(),downloadedSessionProvider()]);
+  const provider=name==='chrome'||name==='edge'?'installed':'downloaded';
+  const stop=new AbortController();
+  if(action==='list') {
+    for(const {id} of manager.report())
+      for(const browser of await manager.discover(id,stop.signal)) process.stdout.write(JSON.stringify({provider:id,...browser})+'\n');
+    return 0;
+  }
+  if(!serving) {
+    const result=await manager.install(provider,name!,stop.signal);
+    process.stdout.write(JSON.stringify(result)+'\n');
+    return result.installed?0:1;
+  }
+  const leaseMs=values.lease===undefined?undefined:durationMs(values.lease);
+  const onSignal=()=>stop.abort();
+  process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);
+  try {
+    const session=await manager.launch(provider,{browser:name!,leaseMs,version:values.version,headless:!values.headed},stop.signal);
+    process.stdout.write(JSON.stringify(session)+'\n');
+    await new Promise<void>(resolve=>{
+      if(stop.signal.aborted) return resolve();
+      const timer=leaseMs===undefined?undefined:setTimeout(resolve,leaseMs);
+      stop.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});
+    });
+  } finally {
+    process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);
+    await manager.closeAll();
+  }
+  return 0;
+}

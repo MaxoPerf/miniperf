@@ -1,0 +1,43 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.14.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "ai": {
+                "instruction": "Reserve a copy",
+                "compiled": [
+                  {
+                    "wait": {
+                      "locators": [
+                        {
+                          "by": "id",
+                          "value": "reserve"
+                        },
+                        {
+                          "by": "css",
+                          "value": ".reserve"
+                        }
+                      ],
+                      "condition": "clickable"
+                    }
+                  },
+                  {
+                    "press": {
+                      "css": "#reserve",
+                      "key": "Enter"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

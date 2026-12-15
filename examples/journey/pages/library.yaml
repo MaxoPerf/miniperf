@@ -1,0 +1,13 @@
+# Define a reusable button and status locator
+# The match block describes /record and its Library title. The button uses its role
+# and accessible name. The status entry tries reservation-status before the CSS
+# fallback output#status.
+match:
+  url: http://127.0.0.1:41417/record
+  title: Library
+elements:
+  reserve-book: {role: button, name: Reserve book}
+  status:
+    locators:
+      - {by: id, value: reservation-status}
+      - {by: css, value: "output#status"}

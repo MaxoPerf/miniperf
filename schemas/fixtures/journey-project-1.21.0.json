@@ -1,0 +1,42 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.21.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "executor": "http",
+          "scenario": "s"
+        }
+      ],
+      "scenarios": {
+        "s": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://shop.example/upload",
+                "method": "POST",
+                "status": 201,
+                "upload": {
+                  "field": "report",
+                  "filename": "report.txt",
+                  "contentType": "text/plain",
+                  "content": "ok"
+                }
+              }
+            },
+            {
+              "request": {
+                "url": "https://shop.example/session",
+                "method": "DELETE",
+                "status": 200,
+                "cleanup": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

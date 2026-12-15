@@ -1,0 +1,60 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.11.0",
+    "value": {
+      "version": 1,
+      "mcp": {
+        "servers": {
+          "warehouse": {
+            "expectedVersion": "1.0.0",
+            "command": "node",
+            "args": [
+              "warehouse.mjs"
+            ]
+          }
+        }
+      },
+      "tools": {
+        "inventory": {
+          "mcp": "warehouse",
+          "timeoutMs": 10000,
+          "functions": {
+            "lookup": {
+              "parameters": [
+                "sku"
+              ],
+              "ai": true
+            }
+          }
+        }
+      },
+      "browser": {
+        "name": "chrome"
+      },
+      "scenarios": {
+        "stock": {
+          "steps": [
+            {
+              "go": "http://127.0.0.1:41417/forest"
+            },
+            {
+              "ai": {
+                "mode": "runtime",
+                "instruction": "Verify that the forest cover book is shown and the warehouse reports positive stock.",
+                "tools": [
+                  {
+                    "call": "inventory.lookup",
+                    "with": {
+                      "sku": "book"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

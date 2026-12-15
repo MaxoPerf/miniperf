@@ -1,0 +1,30 @@
+[
+ [
+  {
+   "id": "steps[0]",
+   "url": "http://127.0.0.1:8787/orders",
+   "status": 201,
+   "body": "{\"orders\": [{\"id\": \"order-1\"}]}"
+  },
+  {
+   "id": "steps[1]",
+   "url": "http://127.0.0.1:8787/orders/lookup?ref=order-1",
+   "status": 200,
+   "body": "{\"state\":\"paid\"}"
+  }
+ ],
+ [
+  {
+   "id": "steps[0]",
+   "url": "http://127.0.0.1:8787/orders",
+   "status": 201,
+   "body": "{\"orders\": [{\"id\": \"order-2\"}]}"
+  },
+  {
+   "id": "steps[1]",
+   "url": "http://127.0.0.1:8787/orders/lookup?ref=order-2",
+   "status": 200,
+   "body": "{\"state\":\"paid\"}"
+  }
+ ]
+]

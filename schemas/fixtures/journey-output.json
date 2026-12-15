@@ -1,0 +1,95 @@
+[
+  {
+    "id": "journey-plan",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "scenarios": [
+        {
+          "name": "cart",
+          "browsers": [
+            "chromium"
+          ],
+          "concurrency": 1,
+          "steps": 1,
+          "rampMs": 0,
+          "durationMs": null,
+          "arrivalRate": null,
+          "iterations": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "journey-compile",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "steps": 1,
+      "scenarios": [
+        {
+          "name": "cart",
+          "browsers": [
+            "chromium"
+          ],
+          "concurrency": 1,
+          "steps": 1,
+          "rampMs": 0,
+          "durationMs": null,
+          "arrivalRate": null,
+          "iterations": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "journey-native-summary",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "executor": "k6",
+      "scenario": "cart",
+      "users": 1,
+      "iterations": 1,
+      "requests": 1,
+      "runtimeCalls": 0,
+      "files": [
+        "main.js"
+      ]
+    }
+  },
+  {
+    "id": "journey-correlation-plan",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "candidates": [
+        {
+          "id": "c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "producer": "list",
+          "path": "$.id",
+          "consumer": "cart",
+          "parameter": "item",
+          "ambiguous": false
+        }
+      ],
+      "method": "rules",
+      "recommended": [
+        "c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  },
+  {
+    "id": "journey-correlation-compile",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ids": [
+        "c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "projectSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  }
+]

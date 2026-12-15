@@ -1,0 +1,28 @@
+# Compare an API response with a browser profile
+# The request extracts reader from $.name. Opening the profile and clicking summary
+# reveals a paragraph. storeText saves displayed. The profile instruction contains
+# separate heading and reader assertions.
+version: 1
+scenarios:
+  profile:
+    steps:
+      - request:
+          url: http://127.0.0.1:8080/user.json
+          status: 200
+          extract: {reader: "$.name"}
+      - go: http://127.0.0.1:8080/profile.html
+      - click: {css: summary}
+      - storeText: {css: p}
+        save: displayed
+      - id: profile
+        ai:
+          instruction: Check the profile heading and reader name
+          compiled:
+            - id: heading
+              assertText:
+                locators: [{by: id, value: heading}, {by: css, value: summary}]
+                expected: Show name
+            - id: reader
+              assertText:
+                locators: [{by: id, value: reader}, {by: css, value: p}]
+                expected: "${reader}"

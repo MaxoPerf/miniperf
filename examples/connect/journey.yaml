@@ -1,0 +1,27 @@
+# Use a local app and MCP resource through `miniperf connect`
+# Each capability has its own origin and session credential. The secret header reaches
+# the app listener, which removes it before forwarding. See docs/connect.md.
+version: 1
+headers:
+  Miniperf-Session: "${secret.LIBRARY_TOKEN}"
+mcp:
+  servers:
+    warehouse:
+      tunnel: stock
+      path: /mcp
+      expectedVersion: "1.0.0"
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      policy:
+        resource: warehouse://books/policy
+scenarios:
+  stock:
+    steps:
+      - request:
+          url: "${tunnel.library}/record"
+          status: 200
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}

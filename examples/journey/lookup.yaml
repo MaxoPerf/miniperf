@@ -1,0 +1,10 @@
+# Share a book lookup across scenarios
+# The lookup flow uses config.origin from its caller. A 200 response supplies
+# bookId from the first element in the books array. The caller supplies X-Reader.
+name: lookup
+steps:
+  - request:
+      url: ${config.origin}/api/books
+      status: 200
+      extract:
+        bookId: $.books[0].id

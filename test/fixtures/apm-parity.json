@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "note": "Shared with MaxoPerf packages/apm-connectors/src/query/apm-parity.fixture.json. Edit both together; each repo pins this file's SHA-256.",
+  "cases": [
+    {
+      "name": "datadog keeps the latest numeric point per series, zero included, and skips null",
+      "provider": "datadog",
+      "response": {
+        "status": "ok",
+        "series": [
+          {
+            "scope": "host:web-1",
+            "pointlist": [
+              [
+                -60000,
+                1.5
+              ],
+              [
+                0,
+                null
+              ]
+            ]
+          },
+          {
+            "scope": "host:web-2",
+            "pointlist": [
+              [
+                0,
+                0
+              ],
+              [
+                -60000,
+                99
+              ]
+            ]
+          }
+        ]
+      },
+      "latest": {
+        "host:web-1": 1.5,
+        "host:web-2": 0
+      }
+    },
+    {
+      "name": "datadog reports an in-body error as a failure",
+      "provider": "datadog",
+      "response": {
+        "status": "error",
+        "error": "bad query"
+      },
+      "failure": true
+    },
+    {
+      "name": "new relic keeps the latest numeric row per facet, zero included, whatever the row order",
+      "provider": "new-relic",
+      "response": {
+        "data": {
+          "actor": {
+            "account": {
+              "nrql": {
+                "results": [
+                  {
+                    "beginTimeSeconds": -60,
+                    "facet": "web-1",
+                    "average": 1.5
+                  },
+                  {
+                    "beginTimeSeconds": 0,
+                    "facet": "web-1",
+                    "average": 2.5
+                  },
+                  {
+                    "beginTimeSeconds": 0,
+                    "facet": "web-2",
+                    "average": 0
+                  },
+                  {
+                    "beginTimeSeconds": -60,
+                    "facet": "web-2",
+                    "average": 99
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "latest": {
+        "web-1": 2.5,
+        "web-2": 0
+      }
+    },
+    {
+      "name": "new relic reports a GraphQL error body as a failure",
+      "provider": "new-relic",
+      "response": {
+        "errors": [
+          {
+            "message": "bad query"
+          }
+        ]
+      },
+      "failure": true
+    },
+    {
+      "name": "dynatrace keeps the latest numeric point per dimension set, zero included, whatever the order",
+      "provider": "dynatrace",
+      "response": {
+        "result": [
+          {
+            "metricId": "builtin:host.cpu.usage",
+            "data": [
+              {
+                "dimensionMap": {
+                  "host": "web-1"
+                },
+                "timestamps": [
+                  -60000,
+                  0
+                ],
+                "values": [
+                  1.5,
+                  2.5
+                ]
+              },
+              {
+                "dimensionMap": {
+                  "host": "web-2"
+                },
+                "timestamps": [
+                  0,
+                  -60000
+                ],
+                "values": [
+                  0,
+                  99
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "latest": {
+        "host:web-1": 2.5,
+        "host:web-2": 0
+      }
+    },
+    {
+      "name": "dynatrace reports an error body as a failure",
+      "provider": "dynatrace",
+      "response": {
+        "error": {
+          "code": 400,
+          "message": "bad query"
+        }
+      },
+      "failure": true
+    },
+    {"name": "dynatrace follows nextPageKey to the last page", "provider": "dynatrace", "response": {"result": [{"metricId": "builtin:host.cpu.usage", "data": [{"dimensionMap": {"host": "web-1"}, "timestamps": [-60000], "values": [2.5]}]}], "nextPageKey": "p2"}, "pages": [{"result": [{"metricId": "builtin:host.cpu.usage", "data": [{"dimensionMap": {"host": "web-2"}, "timestamps": [-60000], "values": [0]}]}]}], "latest": {"host:web-1": 2.5, "host:web-2": 0}},
+    {"name": "dynatrace pagination that never ends is reported as truncated", "provider": "dynatrace", "response": {"result": [{"metricId": "builtin:host.cpu.usage", "data": [{"dimensionMap": {"host": "web-1"}, "timestamps": [-60000], "values": [2.5]}]}], "nextPageKey": "more"}, "endless": true, "latest": {"host:web-1": 2.5}},
+    {"name": "datadog reports HTTP 401 as a failure", "provider": "datadog", "status": 401, "response": {}, "failure": true},
+    {"name": "datadog reports HTTP 429 as a failure", "provider": "datadog", "status": 429, "response": {}, "failure": true},
+    {"name": "new relic reports HTTP 401 as a failure", "provider": "new-relic", "status": 401, "response": {}, "failure": true},
+    {"name": "new relic reports HTTP 429 as a failure", "provider": "new-relic", "status": 429, "response": {}, "failure": true},
+    {"name": "dynatrace reports HTTP 401 as a failure", "provider": "dynatrace", "status": 401, "response": {}, "failure": true},
+    {"name": "dynatrace reports HTTP 429 as a failure", "provider": "dynatrace", "status": 429, "response": {}, "failure": true}
+  ]
+}

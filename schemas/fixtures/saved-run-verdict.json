@@ -1,0 +1,58 @@
+[
+  {
+    "id": "inspect-summary",
+    "version": "1.3.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "filter": "passed",
+      "tier": "request",
+      "summary": {
+        "count": 1,
+        "timingAvailable": true,
+        "p95Ms": 10,
+        "p99Ms": 10
+      },
+      "evidence_retained": false,
+      "run_verdict": {
+        "status": "failed",
+        "exit_code": 3,
+        "reason": "criterion_failed",
+        "criterion": {
+          "rule": 1,
+          "execution": 2
+        }
+      }
+    }
+  },
+  {
+    "id": "saved-run-record",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "artifact_id": "01c5a170-44c3-4618-9360-6ccc87ac1753",
+      "kind": "identity"
+    }
+  },
+  {
+    "id": "saved-run-record",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "artifact_id": "01c5a170-44c3-4618-9360-6ccc87ac1753",
+      "kind": "final",
+      "streams": {
+        "kpi": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "error": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "verdict": {
+        "status": "failed",
+        "exit_code": 3,
+        "reason": "criterion_failed",
+        "criterion": {
+          "rule": 1,
+          "execution": 2
+        }
+      }
+    }
+  }
+]

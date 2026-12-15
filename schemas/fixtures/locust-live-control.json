@@ -1,0 +1,13 @@
+[
+  {
+    "id": "locust-live-control-config",
+    "version": "1.0.0",
+    "value": {
+      "executor": "locust",
+      "scenario": {"script": "checkout.py"},
+      "concurrency": 1,
+      "hold-for": "30s",
+      "live-control": {"max-vus": 4}
+    }
+  }
+]

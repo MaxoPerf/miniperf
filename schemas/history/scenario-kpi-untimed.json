@@ -1,0 +1,135 @@
+[
+  {
+    "id": "scenario-kpi-untimed",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local result writer"
+    ],
+    "consumers": [
+      "local result readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:scenario-kpi-untimed:1.0.0",
+      "title": "Scenario result with unavailable timing",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "source_kind": {
+          "const": "kpi_timing_unavailable"
+        },
+        "timestamp": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "epoch seconds"
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sample_kind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ]
+        },
+        "step_label": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed_error_code",
+            "failed_assertion",
+            "unclassified"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "known_failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timed_sum_rt_ms": {
+          "type": "number",
+          "x-unit": "milliseconds"
+        },
+        "timed_sumsq_rt_ms": {
+          "type": "number",
+          "x-unit": "milliseconds squared"
+        },
+        "timed_min_rt_ms": {
+          "type": "number",
+          "x-unit": "milliseconds"
+        },
+        "timed_max_rt_ms": {
+          "type": "number",
+          "x-unit": "milliseconds"
+        },
+        "timed_rt_hist": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_kind",
+        "timestamp",
+        "scenario_id",
+        "scenario_ref",
+        "executor",
+        "label",
+        "sample_kind",
+        "step_label",
+        "outcome",
+        "count",
+        "timed_count",
+        "known_failures"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "timed_count": {
+                "minimum": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "timed_sum_rt_ms",
+              "timed_sumsq_rt_ms",
+              "timed_min_rt_ms",
+              "timed_max_rt_ms",
+              "timed_rt_hist"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:d2519d3fa2973178fc6a65d4174ff8f60d028d694043cbe8b9d8c692411a1009",
+    "changes": "Initial separate sidecar for outcomes with unavailable duration"
+  }
+]

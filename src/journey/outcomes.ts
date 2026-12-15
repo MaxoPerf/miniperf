@@ -1,0 +1,65 @@
+import {open,type FileHandle} from 'node:fs/promises';
+import type {z} from 'zod';
+import type {journeyOutputs} from '../schemas/journey-output.js';
+import {checkStepAction,fields,list} from './project.js';
+import {RuntimeFailure} from './runtime.js';
+
+export type JourneyOutcome=z.infer<(typeof journeyOutputs)['journey-outcome'][1]>;
+
+export function interruption(error:unknown) {
+  // Hooks may also have failed in cleanup. Retain the original action's verdict.
+  for(let depth=0;depth<32&&error instanceof AggregateError;depth++)error=error.errors[0];
+  if(!(error instanceof Error))return;
+  // A tool stopped by its deadline keeps the timeout name and says its effect is unknown.
+  if('uncertain' in error&&error.uncertain===true)return 'uncertain';
+  if(error.name==='TimeoutError'||error instanceof RuntimeFailure&&error.message==='RUNTIME_AI_TIMEOUT')return 'timed_out';
+  if(error.name==='UncertainError'||error instanceof RuntimeFailure&&error.message.endsWith('_UNCERTAIN'))return 'uncertain';
+}
+
+// Keep unmeasured skips out of the elapsed-time histograms. Use the same
+// collision suffix as the KPI writer and serialize bounded batches across users.
+export function outcomeWriter(kpiPath:string,observe?:(event:JourneyOutcome)=>void) {
+  const path=kpiPath.replace(/maxoperf-kpis(\.\d+)?\.ldjson$/,'journey-outcomes$1.jsonl');
+  let file:FileHandle|undefined;
+  let pending='';
+  let writing=Promise.resolve();
+  function flush() {
+    if(pending){
+      const batch=pending;
+      pending='';
+      writing=writing.then(async()=>{
+        file??=await open(path,'wx',0o600);
+        await file.writeFile(batch);
+      });
+    }
+    return writing;
+  }
+  return {
+    async record(event:JourneyOutcome) {
+      pending+=JSON.stringify(event)+'\n';
+      observe?.(event);
+      if(pending.length>=65536)await flush();
+    },
+    async close(){try{await flush();}finally{await file?.close();}}
+  };
+}
+
+// A skipped subtree is structural. Never resolve a variable, evaluate a
+// condition or multiply its children by a hypothetical loop count.
+export async function skipSteps(steps:unknown[],prefix:string,record:(kind:JourneyOutcome['sampleKind'],position:string)=>Promise<void>,start=0) {
+  for(let i=start;i<steps.length;i++){
+    const step=fields(steps[i],'step');
+    const position=prefix+(i+1);
+    const kind=checkStepAction(step);
+    if(kind==='branch'){
+      for(const branch of ['then','else'])
+        await skipSteps(list(step[branch]??[],'branch'),position+'.'+branch+'.',record);
+    }else if(kind==='transaction'||kind==='loop'){
+      if(kind==='transaction')await record('transaction',position);
+      await skipSteps(list(step.steps??step.do,'steps'),position+'.',record);
+    }else{
+      await record('step',position);
+      if(kind==='request'||kind==='websocket'||kind==='grpc')await record('request',position);
+    }
+  }
+}

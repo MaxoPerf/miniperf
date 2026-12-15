@@ -1,0 +1,167 @@
+[
+  {
+    "id": "monitor-recording",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "monitoring services"
+    ],
+    "consumers": [
+      "monitor replay"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:monitor-recording:1.1.0",
+      "title": "Monitoring recording",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "endMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "epoch milliseconds"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "const": "monitoring"
+              },
+              "criteria": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "module",
+              "criteria"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "service": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "gap": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "metric": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "reason": {
+                        "enum": [
+                          "timeout",
+                          "stale",
+                          "partial",
+                          "missing",
+                          "malformed"
+                        ],
+                        "x-since": "1.1.0"
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "metric"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "service",
+                  "gap"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "service": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sample": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "metric": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "ts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "x-unit": "epoch seconds"
+                      },
+                      "value": {
+                        "type": "number"
+                      },
+                      "unit": {
+                        "enum": [
+                          "percent",
+                          "bytes/s",
+                          "count",
+                          "ratio",
+                          "seconds",
+                          "milliseconds",
+                          "unspecified"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "metric",
+                      "ts",
+                      "value",
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "service",
+                  "sample"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 100000
+        }
+      },
+      "required": [
+        "version",
+        "endMs",
+        "services",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d",
+    "changes": "Add optional gap reason, which recordings already carried."
+  }
+]

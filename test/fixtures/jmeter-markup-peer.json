@@ -1,0 +1,41 @@
+{
+  "documents": {
+    "/html": [
+      "text/html",
+      "<html><head><title>demo</title></head><body><h1>news</h1><ul><li data-key=\"alpha\">A<li data-key=\"beta\">B</ul></body></html>"
+    ],
+    "/xml": [
+      "application/xml",
+      "<doc xmlns:t=\"urn:sample\"><id>first</id><id>next</id><empty/><t:code>namespaced</t:code></doc>"
+    ],
+    "/valid": [
+      "application/xml",
+      "<!DOCTYPE doc [<!ELEMENT doc (id)><!ELEMENT id (#PCDATA)>]><doc>\n  <id>verified</id>\n</doc>"
+    ]
+  },
+  "expected": {
+    "title": "news",
+    "attr": "beta",
+    "none": "NOT_FOUND",
+    "blank": "${blank}",
+    "prior": "retained",
+    "noSelector": "no-selector",
+    "noVariable": "no-variable",
+    "fromHtml": "cached-css",
+    "childrenOnly": "no-child",
+    "unscoped": "news",
+    "tidy": "news",
+    "items": "first",
+    "count": "2",
+    "one": "first",
+    "two": "next",
+    "second": "next",
+    "empty": "no-text",
+    "namespaced": "namespaced",
+    "fromXml": "cached-xml",
+    "validated": "verified",
+    "noQuery": "no-query",
+    "badCss": "invalid-css",
+    "broken": "invalid-expression"
+  }
+}

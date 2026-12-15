@@ -1,0 +1,212 @@
+name: Native qualification
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  selected-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            k6_arch: amd64
+            k6_sha256: c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589
+          - runner: ubuntu-24.04-arm
+            k6_arch: arm64
+            k6_sha256: 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
+    runs-on: ${{ matrix.runner }}
+    # The amd64 job also runs the full MCP client suite and offline package restore.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.13+11'
+      - name: Save supported Java home
+        run: echo "MINIPERF_JAVA_GOOD_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25.0.1+8.0.LTS'
+      - name: Configure incompatible Java fixture and restore supported runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'MINIPERF_JAVA_BAD_HOME=%s\n' "$JAVA_HOME"
+            printf 'MINIPERF_INCOMPATIBLE_JAVA_PATH=%s\n' "$JAVA_HOME/bin/java"
+            printf 'JAVA_HOME=%s\n' "$MINIPERF_JAVA_GOOD_HOME"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.406
+      - run: npm ci
+      - run: npm run build
+      - name: Reuse the checked JMeter archive
+        uses: actions/cache@v4
+        with:
+          path: .native-tools/jmeter.tgz
+          key: jmeter-5.6.3-archive
+          enableCrossOsArchive: true
+      - name: Acquire pinned native archives
+        shell: bash
+        env:
+          K6_ARCH: ${{ matrix.k6_arch }}
+          K6_SHA256: ${{ matrix.k6_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.native-tools"
+          cd "$GITHUB_WORKSPACE/.native-tools"
+          curl --fail --location --retry 3 "https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-${K6_ARCH}.tar.gz" -o k6.tar.gz
+          printf '%s  %s\n' "$K6_SHA256" k6.tar.gz | sha256sum --check
+          # Apache hosts are often unreachable from ARM runners; the checksum below covers every source.
+          if [ ! -s jmeter.tgz ]; then
+            for host in dlcdn.apache.org downloads.apache.org archive.apache.org/dist; do
+              curl --fail --location --retry 2 --retry-all-errors --connect-timeout 20 --max-time 120 "https://$host/jmeter/binaries/apache-jmeter-5.6.3.tgz" -o jmeter.tgz && break
+              rm -f jmeter.tgz
+            done
+          fi
+          if [ ! -s jmeter.tgz ]; then
+            curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 "https://www.apache.org/dyn/closer.lua?action=download&filename=jmeter/binaries/apache-jmeter-5.6.3.tgz" -o jmeter.tgz
+          fi
+          printf '%s  %s\n' f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde jmeter.tgz | sha256sum --check
+          tar -xzf k6.tar.gz
+          tar -xzf jmeter.tgz
+          {
+            printf 'MINIPERF_K6_PATH=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6"
+            printf 'MINIPERF_NATIVE_K6_BINARY=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6"
+            printf 'MINIPERF_JMETER_PATH=%s\n' "$PWD/apache-jmeter-5.6.3/bin/jmeter"
+            printf 'MINIPERF_JMETER_HOME=%s\n' "$PWD/apache-jmeter-5.6.3"
+            printf 'MINIPERF_NATIVE_K6_ARCHIVE=%s\n' "$PWD/k6.tar.gz"
+            printf 'MINIPERF_NATIVE_JMETER_ARCHIVE=%s\n' "$PWD/jmeter.tgz"
+            printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java"
+          } >> "$GITHUB_ENV"
+      - name: Install verified Vegeta for mixed native workloads
+        run: bash scripts/ci/install-vegeta.sh
+      - name: Reuse checked native JMeter plugin downloads
+        uses: actions/cache@v4
+        with:
+          path: .native-tools/cache/jmeter-plugins
+          key: jmeter-plugins-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/executors/load/jmeter-*.ts') }}
+          restore-keys: jmeter-plugins-${{ runner.os }}-${{ runner.arch }}-
+      - name: Acquire verified native JMeter control plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {stageJmeterPlugins,jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin} from './dist/executors/load/jmeter-plugins.js';
+          import {appendFileSync} from 'node:fs';
+          import {resolve} from 'node:path';
+          const dir=resolve('.native-tools/control-plugins');
+          const cache=resolve('.native-tools/cache');
+          await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin],dir,undefined,{'cache-dir':cache},process.env,AbortSignal.timeout(600000));
+          appendFileSync(process.env.GITHUB_ENV,'MINIPERF_URL_PLUGIN_CACHE='+cache+'\n');
+          appendFileSync(process.env.GITHUB_ENV,'MINIPERF_JMETER_PLUGINS='+dir+'\n');
+          JS
+      - name: Prepare loopback MQTT broker and verified JMeter protocol plugins
+        run: bash scripts/ci/install-mqtt.sh
+      - name: Fetch the pinned JUnit console jar for the JVM example
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/junit-console.jar"
+          curl -fsSL -o "$jar" https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar
+          echo "a1de557821293ce903c213c694165fff532cf92081bac4238b9e05b35f04f43f  $jar" | sha256sum -c -
+          printf 'MINIPERF_TEST_JUNIT_JAR=%s\nMINIPERF_TEST_JAVA=%s\n' "$jar" "$(command -v java)" >> "$GITHUB_ENV"
+      - name: Install pinned functional test runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'pytest==8.3.4' 'pytest-xdist==3.6.1' 'execnet==2.1.1' 'robotframework==7.2.2' 'apiritif==1.1.3'
+          python -c "from importlib.metadata import version; assert version('apiritif') == '1.1.3'"
+          printf 'MINIPERF_TEST_APIRITIF_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
+          npm install --prefix "$GITHUB_WORKSPACE/.native-js" --no-save --ignore-scripts --no-audit --no-fund '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
+          "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install --with-deps chromium
+          mkdir -p "$HOME/.nuget/packages"
+          {
+            printf 'MINIPERF_REAL_BRIDGE_PYTHON=%s\n' "$(command -v python)"
+            printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)"
+            printf 'MINIPERF_PYTEST_PATH=%s\n' "$(command -v pytest)"
+            printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)"
+            printf 'MINIPERF_TEST_ROBOT_PYTHON=%s\n' "$(command -v python)"
+            printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)"
+            printf 'MINIPERF_TEST_NUGET_PACKAGES=%s\n' "$HOME/.nuget/packages"
+            printf 'MINIPERF_TEST_PLAYWRIGHT=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright"
+            printf 'MINIPERF_TEST_MOCHA=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/mocha"
+            printf 'MINIPERF_TEST_NEWMAN=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/newman"
+            printf 'NODE_PATH=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules"
+          } >> "$GITHUB_ENV"
+      - name: Install x64 browser and WebDriver fixtures
+        if: matrix.k6_arch == 'amd64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'selenium==4.37.0'
+          npm install --prefix "$GITHUB_WORKSPACE/.native-wdio" --no-save --ignore-scripts --no-audit --no-fund '@wdio/cli@9.32.0' '@wdio/local-runner@9.32.0' '@wdio/mocha-framework@9.32.0' '@wdio/junit-reporter@9.32.0'
+          cd "$GITHUB_WORKSPACE/.native-tools"
+          curl --fail --location --retry 3 https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.204/linux64/chrome-linux64.zip -o chrome.zip
+          curl --fail --location --retry 3 https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.204/linux64/chromedriver-linux64.zip -o chromedriver.zip
+          printf '%s  %s\n' fba7d5e87cdcf0dc974c9ac8a0a9dbcf5686c935455d5e6beed337c6ada88bc2 chrome.zip | sha256sum --check
+          printf '%s  %s\n' 7a444e38b944dee838f6063712382c3dff7ccae395821dbb9dbde28ec5d08468 chromedriver.zip | sha256sum --check
+          unzip -q chrome.zip
+          unzip -q chromedriver.zip
+          {
+            printf 'MINIPERF_TEST_SELENIUM_PYTEST=%s\n' "$(command -v pytest)"
+            printf 'MINIPERF_TEST_SELENIUM_PYTHON=%s\n' "$(command -v python)"
+            printf 'MINIPERF_TEST_WDIO=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules/.bin/wdio"
+            printf 'MINIPERF_TEST_WDIO_NODE_MODULES=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules"
+            printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome"
+            printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver"
+          } >> "$GITHUB_ENV"
+      - name: Cache pinned TestNG and browser archives
+        uses: actions/cache@v4
+        with:
+          path: .native-tools/testng/archives
+          key: testng-firefox-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-testng.sh') }}
+      - name: Prepare pinned TestNG, Selenium Java and headless Firefox
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install-deps firefox
+          bash scripts/ci/install-testng.sh
+      - name: Run selected native suites without skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-tmp"
+          printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$GITHUB_WORKSPACE/global.json"
+          printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$RUNNER_TEMP/native-tmp/global.json"
+          export TMPDIR="$RUNNER_TEMP/native-tmp"
+          node scripts/qualify-native.mjs
+      - name: Check HTTP exports, assertion plugins and SSH monitors
+        run: |
+          bash scripts/ci/install-ubuntu.sh openssh-server
+          sudo mkdir -p /run/sshd
+          MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/k6-csv.test.mjs test/k6-assertions-parity.test.mjs test/jmeter-dsl-reuse.test.mjs test/timed-k6-native.test.mjs test/timed-jmeter-native.test.mjs test/api-native-actions.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(jmeter|k6):' test/adapter-outcome-matrix.test.mjs
+          node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
+      - name: Run intent constructs and AI correlation proposals on k6 and JMeter without skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull eclipse-temurin:21-jre
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-correlation-ai-engines.test.mjs
+      - name: Exercise every built-in tool through MCP with Chrome and k6
+        if: matrix.k6_arch == 'amd64'
+        run: npm run test:mcp
+      - name: Qualify automatic functional prerequisites through the packed CLI
+        env:
+          MINIPERF_QUALIFY_FUNCTIONAL_INSTALL: '1'
+        run: node --test test/functional-install.test.mjs
+      - name: Verify offline bundle and packed CLI workload
+        run: node --test test/offline-bundle.test.mjs

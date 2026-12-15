@@ -1,0 +1,41 @@
+## User impact
+
+<!-- What can someone do now? Include the issue, a minimal reproduction, expected effects and a failure that catches the regression. -->
+
+## Feature parity
+
+<!-- Use the same fixture across interfaces. Mark each row changed, verified unchanged, out of scope or unverified. Cite tests or sanitized observations. For any exception, explain the constraint, evidence, user-visible behavior and remaining work with an owner. -->
+
+<!-- For MiniPerf YAML keys, cite real parsing tests for equivalent plans, behavior and errors in camelCase and kebab-case. Reject duplicates in the same mapping even with equal values. Verify existing spellings, literal user data and third-party keys survive. Include schema, editor, client and documentation checks. Use camelCase in examples. -->
+
+| Interface | Status | Success and failure evidence or exception |
+| --- | --- | --- |
+| Shared engine and YAML | | |
+| MiniPerf YAML keys (camelCase and kebab-case) | | |
+| Schemas, fixtures and generated types | | |
+| CLI, JSON and exit codes | | |
+| TUI and plain output | | |
+| Library and extension SDK | | |
+| Local MCP and assistant | | |
+| AI providers and installed agents, compile and runtime | | |
+| Agent skill and examples | | |
+| Documentation, help and runnable examples | | |
+| Adversarial simplicity review of syntax, YAML and examples | | |
+| Regression and integration tests | | |
+| Managed workers and MaxoPerf integration | | |
+
+## Verification
+
+<!-- Include commands, versions, counts and skips. Separate simulated results from real runs. For managed changes, compare local and worker results for the same revision. Keep credentials and private data out of evidence. -->
+
+- [ ] `npm test`
+- [ ] `npm run check:schemas -- --base origin/main` with the actual PR base
+- [ ] `npm run check:parity` after building
+- [ ] Relevant native, browser, package and integration checks including `npm run test:mcp` for MCP changes
+- [ ] API and executor changes cover browser parity, YAML to native export, plugins, custom code, tools, custom groups, scheduling, the configured runtime plugin and offline result import. Link native and managed evidence or explain scope.
+- [ ] Updated help, guides, internals and runnable examples verified
+- [ ] Each changed GIF shows the actual operation and its result. Check the command, output, exit, poster, capture evidence and rendered page. Reject help or lint substitutes.
+
+## Compatibility and safety
+
+<!-- Describe older client and worker behavior, migration or rollback, approvals, redaction, cancellation, final result delivery and cleanup. State any outstanding risks. -->

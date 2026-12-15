@@ -1,0 +1,20 @@
+{
+  "execution": [{"executor": "selenium", "scenario": "controls", "iterations": 1}],
+  "scenarios": {"controls": {"browser": "Chrome", "timeout": "1s", "requests": [
+    {"label": "Open", "url": "${SHADOW_ORIGIN}/"},
+    {"label": "Single", "actions": ["clickByShadow(#host, #single)"]},
+    {"label": "Delayed", "actions": ["clickByShadow(#host, #delayed)"]},
+    {"label": "Nested", "actions": [
+      {"type": "waitFor", "locators": [{"shadow": "#host, #nested, #deep"}], "param": "clickable", "value": "2s"},
+      {"type": "click", "shadow": "#host, #nested, #deep", "locators": [{"id": "native"}], "param": null, "value": null}
+    ]},
+    {"label": "Light", "actions": [{"type": "click", "locators": [{"shadow": "#host, #light"}], "param": null, "value": null}]},
+    {"label": "Sibling", "actions": ["clickByShadow(#host,#anchor,#sibling)"]},
+    {"label": "Absent", "actions": ["waitForByShadow(#host,#absent,notpresent)"]},
+    {"label": "Missing", "actions": ["clickByShadow(#host,#absent)"]},
+    {"label": "Malformed", "actions": ["clickByShadow(#host,,#single)"]},
+    {"label": "Slot", "actions": ["clickByShadow(#host,#fallback,#absent)"]},
+    {"label": "Mixed unsupported", "actions": [{"type": "click", "locators": [{"shadow": "#host,#single"}, {"id": "native"}], "param": null, "value": null}]},
+    {"label": "Native", "actions": [{"type": "click", "locators": [{"id": "native"}, {"shadow": "#host,#single"}], "param": null, "value": null}]}
+  ]}}
+}

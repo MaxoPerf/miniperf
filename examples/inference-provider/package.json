@@ -1,0 +1,8 @@
+{
+  "name": "local-inference-provider",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "files": ["index.mjs"],
+  "peerDependencies": { "@maxoperf/miniperf": "^0.1.1" }
+}

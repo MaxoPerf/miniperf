@@ -1,0 +1,1 @@
+<testsuite name="Shop" timestamp="2023-11-14T22:13:20Z" tests="2" failures="1"><testcase name="Browse" classname="Shop" time="0.030"/><testcase name="Pay" classname="Shop" time="0.045"><failure type="AssertionError" message="expected paid"/></testcase></testsuite>

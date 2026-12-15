@@ -1,0 +1,101 @@
+[
+  {
+    "id": "mcp-cloud-cancel-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,128}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "graceful",
+            "kill"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "path",
+        "key",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-cancel-input:1.0.0"
+    },
+    "digest": "sha256:c8075fee01f8b73cd88d47242de3c0bb325844532d79f75d914c89c773ed1166",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-cancel-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^run-[a-f0-9]{10}$"
+        },
+        "status": {
+          "type": "string",
+          "pattern": "^[a-z_]{1,48}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "graceful",
+            "kill"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "runId",
+        "status",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-cancel-output:1.0.0"
+    },
+    "digest": "sha256:87e67074d3d7b352151dde7b311e4fca9e79f1e22971bf11a8766554caddc4ed",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  }
+]

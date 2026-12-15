@@ -1,0 +1,18 @@
+[
+  {
+    "id": "import-preview",
+    "version": "1.0.0",
+    "value": {
+      "format": "miniperf-capture",
+      "version": 1,
+      "events": 2,
+      "transactions": 2,
+      "outcomes": {
+        "passed": 1,
+        "failed_error_code": 1
+      },
+      "firstMs": 1700000000000,
+      "lastMs": 1700000001000
+    }
+  }
+]

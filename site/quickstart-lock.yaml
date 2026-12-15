@@ -1,0 +1,18 @@
+# Reviewed reservation actions. Match the source hash to the compiled project.
+version: 1
+compiler: 1.0.0
+scenarios:
+  reserve:
+    sourceHash: sha256:9b92134fe531c3afed3ffa9a2b4bbfac6732722eb4e2daffe90485c6d9d39855
+    steps:
+      - id: reserve
+        sourceHash: sha256:93d100731eed1277a631e0f45a9a244f136fab8ce533f6a6e6f0c563484761f5
+        provider: native
+        outputHash: sha256:e8c7bbee5bb09e9768e65548418449a971bf94c8f011ec04e3327521e659e71d
+        actions:
+          - click:
+              css: "#reserve"
+    dependencyHashes:
+      "@tool/catalog": 7b4cdeeea73ce1179e635013212b483fb94bbd1152a2f38f41a33a9e133e2173
+      catalog.mjs: bbcbc71602297d76839de58c7a9b37c3547ba06875a95b22c69dbafe371dcc28
+      lookup.yaml: 7ea3003dd7d76a00819343e686ffc4d0e2267072d2e25003a1db05c7017f806d

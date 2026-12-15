@@ -1,0 +1,23 @@
+[
+  {
+    "id": "mcp-cloud-cancel-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "path": "miniperf.yaml",
+      "key": "receipt-1",
+      "mode": "graceful"
+    }
+  },
+  {
+    "id": "mcp-cloud-cancel-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "startsTest": false,
+      "runId": "run-aabbccddee",
+      "status": "stopping",
+      "mode": "graceful"
+    }
+  }
+]

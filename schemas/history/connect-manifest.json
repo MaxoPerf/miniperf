@@ -1,0 +1,210 @@
+[
+  {
+    "id": "connect-manifest",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "developer"
+    ],
+    "consumers": [
+      "miniperf connect",
+      "editor"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:connect-manifest:1.0.0",
+      "title": "miniperf connect manifest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "capabilities"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "capabilities": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(?!(?:__proto__|prototype|constructor)$)[a-zA-Z_][a-zA-Z0-9_-]{0,62}$"
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "app",
+                  "paths"
+                ],
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "pattern": "^http://(127\\.0\\.0\\.1|\\[::1\\]|localhost)(:[0-9]+)?$",
+                    "description": "Loopback HTTP origin"
+                  },
+                  "paths": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^/(?:[a-zA-Z0-9._~-]+/)*(?:\\*|[a-zA-Z0-9._~-]*)$"
+                    }
+                  },
+                  "methods": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "enum": [
+                        "GET",
+                        "HEAD",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS"
+                      ]
+                    }
+                  },
+                  "websocket": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mcp"
+                ],
+                "properties": {
+                  "mcp": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "command"
+                        ],
+                        "properties": {
+                          "command": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "args": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "env": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-zA-Z_]\\w*$"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "url"
+                        ],
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "pattern": "^http://(127\\.0\\.0\\.1|\\[::1\\]|localhost)(:[0-9]+)?(/.*)?$"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "tools": {
+                    "type": "array",
+                    "maxItems": 128,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "resources": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    }
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "tools"
+                    ],
+                    "properties": {
+                      "tools": {
+                        "minItems": 1
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "resources"
+                    ],
+                    "properties": {
+                      "resources": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "browser"
+                ],
+                "properties": {
+                  "browser": {
+                    "type": "string",
+                    "pattern": "^ws://(127\\.0\\.0\\.1|\\[::1\\]|localhost)(:[0-9]+)?(/.*)?$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "agent"
+                ],
+                "properties": {
+                  "agent": {
+                    "const": "claude"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^[\\w.:/-]{1,128}$"
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "digest": "sha256:d91ce8cebad4c714c3c30735804782790da585b34f5c1dea73d031bb4b51dc0e",
+    "changes": "Initial public connect manifest: loopback apps, MCP servers, browser sessions and agents, each consented by name"
+  }
+]

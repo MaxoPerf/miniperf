@@ -1,0 +1,88 @@
+// Versioned files that MiniPerf writes, reads back or uploads, outside the YAML project.
+import {runRecordSchema} from './run-verdict.js';
+type Schema = Record<string, unknown>;
+const text = {type:'string'};
+const object = (required: string[], properties: Schema, more: Schema = {}) =>
+  ({type:'object', properties, required, additionalProperties:false, ...more});
+const list = (items: Schema, minItems: number, maxItems: number) => ({type:'array', items, minItems, maxItems});
+const count = {type:'integer', minimum:0};
+const sha256 = {type:'string', pattern:'^[a-f0-9]{64}$'};
+
+const worker = object(['worker'], {
+  worker:{type:'string', pattern:'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$'}, format:text,
+  file:text, files:list(text, 1, 256), pattern:text,
+  offsetMs:{type:'integer', minimum:-86400000, maximum:86400000, 'x-unit':'milliseconds'},
+  'offset-ms':{type:'integer', minimum:-86400000, maximum:86400000, 'x-unit':'milliseconds'},
+}, {oneOf:[{required:['file']},{required:['files']},{required:['pattern']}], not:{required:['offsetMs','offset-ms']}});
+
+const metric = {source:{type:'string', minLength:1, maxLength:256}, metric:{type:'string', minLength:1, maxLength:256}};
+const event = {oneOf:[
+  object(['service','gap'], {service:count, gap:object(['source','metric'], metric)}),
+  object(['service','sample'], {service:count, sample:object(['source','metric','ts','value','unit'], {...metric,
+    ts:{type:'number', minimum:0, 'x-unit':'epoch seconds'}, value:{type:'number'},
+    unit:{enum:['percent','bytes/s','count','ratio','seconds','milliseconds','unspecified']}})}),
+]};
+
+const tier = {type:'object', required:['count','passed','rtHist'], additionalProperties:true};
+const report = object(['schemaVersion','provenance','trusted','transaction','step','request','buckets','contentSha256'], {
+  schemaVersion:{enum:[1,2,3], description:'1 native journey, 2 imported results, 3 frozen native HTTP run.'},
+  provenance:{const:'external'}, trusted:{const:false}, executor:text,
+  transaction:tier, step:tier, request:tier,
+  buckets:{type:'array', items:{type:'object', required:['timestamp','kind','scenario','transaction','outcome','count','sumRtMs','rtHist'],
+    additionalProperties:true}},
+  contentSha256:{type:'string', pattern:'^[0-9a-f]{64}$'},
+}, {allOf:[
+  {if:{properties:{schemaVersion:{const:1}}}, then:{not:{required:['executor']}}, else:{required:['executor']}},
+  {if:{properties:{schemaVersion:{const:2}}}, then:{properties:{executor:{const:'external-results-loader'}}}},
+]});
+
+const captureRecord = object(['timestamp','sampleKind','label','outcome','elapsedMs'], {
+  timestamp:{type:'number', minimum:0, 'x-unit':'epoch milliseconds'},
+  sampleKind:{enum:['transaction','step','request']}, label:{type:'string', minLength:1, maxLength:256},
+  stepLabel:{type:'string', minLength:1, maxLength:256}, outcome:{enum:['passed','failed_error_code','failed_assertion']},
+  elapsedMs:{type:'number', minimum:0, 'x-unit':'milliseconds'}, responseCode:{type:'string', minLength:1, maxLength:32},
+  bytes:{type:'number', minimum:0}, connectMs:{type:'number', minimum:0, 'x-unit':'milliseconds'}, latencyMs:{type:'number', minimum:0, 'x-unit':'milliseconds'},
+  error:object(['code','message'], {code:{type:'string', maxLength:64}, message:{type:'string', minLength:1, maxLength:4096}}),
+}, {if:{properties:{sampleKind:{const:'step'}}}, then:{required:['stepLabel']}, else:{not:{required:['stepLabel']}}});
+const verdictCases = (runRecordSchema.oneOf[1] as any).properties.verdict;
+
+export const dataFormats = [
+  {id:'result-manifest', title:'Worker result manifest', producers:['result authors'], consumers:['external results loader'],
+    changes:'Initial version 1 manifest of worker reports.',
+    shape:object(['version','shards'], {version:{const:1}, format:text, shards:list(worker, 1, 64)},
+      {anyOf:[{required:['format']},{properties:{shards:{items:{required:['format']}}}}]})},
+  {id:'monitor-recording', title:'Monitoring recording', producers:['monitoring services'], consumers:['monitor replay'],
+    changes:'Initial version 1 recording of monitoring checks and samples.',
+    shape:object(['version','endMs','services','events'], {version:{const:1},
+      endMs:{type:'integer', minimum:0, 'x-unit':'epoch milliseconds'},
+      services:list(object(['module','criteria'], {module:{const:'monitoring'}, criteria:{type:'array'}}), 1, 128),
+      events:{type:'array', items:event, maxItems:100000}})},
+  {id:'external-report', title:'Portable external report', producers:['project report CLI','SDK'], consumers:['cloud upload','local automation'],
+    changes:'Initial description of report schema versions 1, 2 and 3.', shape:report},
+  {id:'portable-capture', title:'Portable capture line', producers:['SDK','external commands','remote case streams'], consumers:['external results loader'],
+    changes:'Initial version 1. A capture file is NDJSON: a header line {"format":"miniperf-capture","version":1}, then one sample per line.',
+    shape:{oneOf:[object(['format','version'], {format:{const:'miniperf-capture'}, version:{const:1}}), captureRecord]}},
+  {id:'cloud-review-file', title:'Saved cloud launch review', producers:['cloud register','cloud review'], consumers:['cloud run','cloud status','cloud cancel','SDK'],
+    changes:'Initial version of the review file the CLI saves and reads back before a managed launch.',
+    shape:object(['schemaVersion','destination','test'], {schemaVersion:{const:'1.0.0'},
+      destination:object(['origin','account','project','name'], {origin:text, account:text, project:text, name:text}),
+      test:object(['revision','proof','testId','name','users','count','placement','estimatedVuHours','browsers'], {
+        revision:sha256, proof:sha256, testId:{type:'string', pattern:'^tst-[a-f0-9]{10}$'}, name:text,
+        users:{type:'integer', minimum:1, maximum:10000}, count:{type:'integer', minimum:1, maximum:10000},
+        estimatedVuHours:{type:'number', minimum:0},
+        browsers:list({enum:['chrome','chromium','firefox','webkit','edge']}, 0, 5),
+        placement:object(['region','count','runnerSize','maxDurationMs'], {region:text, count:{type:'integer', minimum:1},
+          runnerSize:{enum:['s','m','l']}, maxDurationMs:{type:'integer', minimum:1000, maximum:86400000, 'x-unit':'milliseconds'},
+          syncStartSeconds:{type:'integer', minimum:1, maximum:86400, 'x-unit':'seconds'}, regions:{type:'array'}}),
+        runtime:{type:'object'}, publicEnv:{type:'object'}, secretRefs:{type:'object'}, tunnelRefs:{type:'object'},
+        resourceSha256:sha256, resourceReads:{type:'array'}})})},
+  {id:'import-preview', title:'Result import preview', producers:['MCP results_import_preview'], consumers:['local automation','agents'],
+    changes:'Initial version of the offline summary of what a result import would record.',
+    shape:object(['format','version','events','transactions','outcomes'], {format:text, version:{type:'integer', minimum:1},
+      events:{type:'integer', minimum:1}, transactions:count, outcomes:{type:'object', additionalProperties:count},
+      firstMs:{type:'number', 'x-unit':'epoch milliseconds'}, lastMs:{type:'number', 'x-unit':'epoch milliseconds'}})},
+  {id:'source-verdict', title:'Imported run source verdict', producers:['runner CLI'], consumers:['local inspection'],
+    changes:'Initial version 1 record of the verdict a replayed run carried over from its source run.',
+    shape:object(['schema_version','artifact_id','kind','source_verdict'], {schema_version:{const:'1.0.0'},
+      artifact_id:{type:'string', pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'}, kind:{const:'source'}, source_verdict:verdictCases})},
+];

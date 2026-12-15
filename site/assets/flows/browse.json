@@ -1,0 +1,43 @@
+{
+  "source": "# Browse a category and open a product\nversion: 1\nbrowser: {name: chrome, viewport: {width: 1600, height: 1000}}\nscenarios:\n  browse:\n    directives: [{file: maxomart-shop.md}]\n    steps:\n      - go: https://demo.maxoperf.com/catalog\n      - ai: Open the Books category\n      - ai: Check the heading is Books\n      - ai:\n          mode: runtime\n          instruction: Ensure at least 6 items are available on screen\n      - ai: Open the first product\n      - ai: Check the title is Advanced Novel\n",
+  "compiled": "version: 1\nbrowser:\n  name: chrome\n  viewport:\n    width: 1600\n    height: 1000\nscenarios:\n  browse:\n    directives:\n      - file: maxomart-shop.md\n    steps:\n      - go: https://demo.maxoperf.com/catalog\n      - ai:\n          instruction: Open the Books category\n          compiled:\n            - click:\n                role: button\n                name: Books (26)\n      - ai:\n          instruction: Check the heading is Books\n          compiled:\n            - assertText:\n                css: h1\n                expected: Books\n      - ai:\n          mode: runtime\n          instruction: Ensure at least 6 items are available on screen\n      - ai:\n          instruction: Open the first product\n          compiled:\n            - click:\n                css: '[data-testid^=\"product-card-\"]:first-child a:not([aria-hidden])'\n      - ai:\n          instruction: Check the title is Advanced Novel\n          compiled:\n            - assertText:\n                locators:\n                  - by: css\n                    value: h1\n                expected: Advanced Novel\n",
+  "scenes": [
+    {
+      "title": "Open the catalog",
+      "image": "../assets/shop/browse-1.jpg",
+      "line": 12,
+      "detail": "Start on the full product list.",
+      "ai": false
+    },
+    {
+      "title": "Choose Books",
+      "image": "../assets/shop/browse-2.jpg",
+      "line": 22,
+      "detail": "Pick the Books category and check the heading.",
+      "ai": false
+    },
+    {
+      "title": "Count the products",
+      "image": "../assets/shop/browse-3.jpg",
+      "line": 26,
+      "detail": "A live check looks for at least 6 products on screen.",
+      "ai": true
+    },
+    {
+      "title": "Open the first product",
+      "image": "../assets/shop/browse-4.jpg",
+      "line": 36,
+      "detail": "Open the first book and check its title.",
+      "ai": false
+    }
+  ],
+  "commands": "miniperf compile examples/journey/browse.yaml\n# Review the lock before replay.\nminiperf run examples/journey/browse.yaml --frozen",
+  "steps": [
+    "Catalog",
+    "Books",
+    "Count",
+    "Product"
+  ],
+  "noun": "browse",
+  "intent": "Browse Books and open the first product"
+}

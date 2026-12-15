@@ -1,0 +1,19 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.18.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "recorded": {
+          "browser": { "name": "chrome", "frameOrigin": "http://127.0.0.1:41417" },
+          "steps": [
+            { "go": "http://127.0.0.1:41417/frames" },
+            { "switchFrame": { "css": "#library" } },
+            { "type": { "css": "#reader", "value": "${secret.PRIVATE_INPUT_1}" } }
+          ]
+        }
+      }
+    }
+  }
+]

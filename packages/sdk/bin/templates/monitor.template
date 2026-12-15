@@ -1,0 +1,36 @@
+import { readFile } from 'node:fs/promises';
+__PLUGIN_DECLARATION__ = {
+  manifest: {
+    id: __PLUGIN_ID__,
+    packageVersion: '0.1.0',
+    sdkVersion: '^0.1.0',
+    hooks: [], sampleKinds: [], controls: [], capabilities: [],
+    configSchema: {
+      type: 'object',
+      properties: { queue: { enum: ['orders', 'returns'] } },
+      required: ['queue'],
+      additionalProperties: false,
+      examples: [{ queue: 'orders' }],
+    },
+  },
+  contributions: {
+    monitorSources: {
+      file: {
+        create({ queue }) {
+          if (queue !== 'orders' && queue !== 'returns') throw Error('Unknown queue');
+          return async signal => {
+            signal.throwIfAborted();
+            const text = (await readFile(queue + '.txt', { encoding: 'utf8', signal })).trim();
+            const value = Number(text);
+            if (!/^\d+$/.test(text) || !Number.isSafeInteger(value)) {
+              throw Error('Expected queue lag in whole milliseconds');
+            }
+            return value;
+          };
+        },
+      },
+    },
+  },
+};
+
+export default plugin;

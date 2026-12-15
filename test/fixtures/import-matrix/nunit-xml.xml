@@ -1,0 +1,3 @@
+<?xml version="1.0"?><test-run id="0"><test-suite type="Assembly"><test-suite type="TestFixture"><test-case fullname="Shop.Pays" result="Passed" start-time="2026-12-11 01:00:59Z" end-time="2026-12-11 01:00:59Z" duration="0.25"/>
+<test-case fullname="Shop.Fails" result="Failed" start-time="2026-12-11 01:00:59Z" duration="1.5"><failure><message><![CDATA[Assert.That failed token=abc123secret]]></message><stack-trace>at Shop.Fails()</stack-trace></failure></test-case>
+<test-case fullname="Shop.Skips" result="Skipped" start-time="2026-12-11 01:00:59Z" duration="0"/></test-suite></test-suite></test-run>

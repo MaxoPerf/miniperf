@@ -1,0 +1,53 @@
+name: Install qualification
+# Runs the cold, offline and corrupt-cache installation suites on every advertised OS and architecture.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  install-suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Reuse checked JMeter plugin downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/install-fixtures/jars
+          key: install-fixture-jars-${{ runner.os }}-${{ hashFiles('src/executors/load/jmeter-*.ts') }}
+          restore-keys: install-fixture-jars-${{ runner.os }}-
+      - name: Download pinned native fixtures
+        shell: bash
+        run: node scripts/ci/install-fixtures.mjs "$RUNNER_TEMP/install-fixtures"
+      - name: Install Robot Framework
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/robot"
+          "$RUNNER_TEMP/robot/bin/pip" install robotframework==7.5.1
+          echo "MINIPERF_TEST_ROBOT=$RUNNER_TEMP/robot/bin/robot" >> "$GITHUB_ENV"
+      - name: Cold, offline and corrupt-cache installation checks
+        shell: bash
+        # Linux has no platform exclusions, so a skipped check fails the job there.
+        run: |
+          reporter=spec
+          if [ "$RUNNER_OS" = Linux ]; then reporter=./scripts/ci/require-all-tests.mjs; fi
+          node --test --test-concurrency=1 --test-reporter="$reporter" test/native-tools.test.mjs test/install-aliases.test.mjs test/install-preflight.test.mjs test/jmeter-baseline.test.mjs test/jmeter-explicit-plugin-prewarm.test.mjs test/jmeter-prewarm.test.mjs test/functional-prewarm.test.mjs test/offline-bundle.test.mjs

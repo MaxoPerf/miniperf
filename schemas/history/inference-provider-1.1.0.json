@@ -1,0 +1,71 @@
+[
+  {
+    "id": "inference-request",
+    "version": "1.1.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "assistant host",
+      "journey host"
+    ],
+    "consumers": [
+      "inference provider plugins"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inference-request:1.1.0",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.0"
+        },
+        "operation": {
+          "enum": [
+            "author",
+            "diagnose",
+            "explain",
+            "compile",
+            "runtime"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "local",
+            "byo"
+          ]
+        },
+        "endpoint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "context": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string",
+          "x-since": "1.1.0"
+        }
+      },
+      "required": [
+        "version",
+        "operation",
+        "mode",
+        "endpoint",
+        "model",
+        "prompt",
+        "context"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c",
+    "changes": "Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations."
+  }
+]

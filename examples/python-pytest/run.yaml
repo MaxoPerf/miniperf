@@ -1,0 +1,7 @@
+# Run from this directory: miniperf -n run.yaml
+execution:
+  - executor: pytest
+    concurrency: 1
+    iterations: 1
+    scenario:
+      script: suite

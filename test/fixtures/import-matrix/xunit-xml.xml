@@ -1,0 +1,2 @@
+<assemblies><assembly name="a.dll" run-date="2026-12-11" run-time="01:00:59Z"><collection><test name="Shop.Pays" result="Pass" time="0.5"/>
+<test name="Shop.Fails" result="Fail" time="0.1"><failure exception-type="Xunit.Sdk.EqualException"><message>Assert.Equal() Failure</message></failure></test><test name="Shop.Skip" result="Skip" time="0"><reason>no</reason></test></collection></assembly></assemblies>

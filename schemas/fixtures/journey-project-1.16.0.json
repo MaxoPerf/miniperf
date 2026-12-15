@@ -1,0 +1,32 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.16.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http",
+          "concurrency": 5,
+          "rampWorkers": 2,
+          "rampUp": "5s",
+          "duration": "5s",
+          "iterations": 3
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://example.test/books",
+                "status": 200
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

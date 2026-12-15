@@ -1,0 +1,16 @@
+# Expose a local app and one MCP resource to a journey.
+# Start both fixtures first:
+#   node examples/journey/server.mjs
+#   node examples/journey/warehouse-http.mjs
+# Preview, then consent to each capability by name:
+#   miniperf connect examples/connect/connect.yaml
+#   miniperf connect examples/connect/connect.yaml --allow library --allow stock
+version: 1
+capabilities:
+  library:
+    app: http://127.0.0.1:41417
+    paths: [/record]
+    methods: [GET]
+  stock:
+    mcp: {url: "http://127.0.0.1:41419/mcp"}
+    resources: ["warehouse://books/policy"]

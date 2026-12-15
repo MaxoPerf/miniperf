@@ -1,0 +1,10 @@
+# Check a catalog fingerprint before measuring stock
+# Load run.yaml first and guard.yaml second. The stock:guard service compares the
+# configured digest with a SHA-256 hash of the parsed catalog serialized by the
+# plugin.
+# Merge this file after run.yaml to enable the service.
+services:
+  - module: stock:guard
+    params:
+      # Review the installed catalog before approving a new fingerprint.
+      digest: fedc6ac6220f61dcb1a1f36fe609c5f519593247f42954f39fedf5d43df1f4c4

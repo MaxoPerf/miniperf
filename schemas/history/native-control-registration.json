@@ -1,0 +1,94 @@
+[
+  {
+    "id": "native-control-registration",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "native adapters"
+    ],
+    "consumers": [
+      "control registry"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:native-control-registration:1.0.0",
+      "title": "Native control capability declaration",
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "capabilities"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:99b7470eff7c766902645318a20334ad11d9423919299f9d8fd4849c295a85b3",
+    "changes": "Initial capability declaration"
+  },
+  {
+    "id": "native-control-registration",
+    "version": "1.1.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "native adapters"
+    ],
+    "consumers": [
+      "control registry"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:native-control-registration:1.1.0",
+      "title": "Native control capability declaration",
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "increase-only"
+                ],
+                "x-since": "1.1.0"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "capabilities"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:521b49622832f2862495bbfbe1c6b49d7bf592e2bfac703fad1ad0c100394943",
+    "changes": "Add optional direction restriction"
+  }
+]

@@ -1,0 +1,44 @@
+{
+  "source": "# Sign in and out of an existing account\nversion: 1\nscenarios:\n  sign-in:\n    steps:\n      - go: https://demo.maxoperf.com/login\n      - ai: \"Type ${secret.SHOPPER_EMAIL} into #login-email\"\n      - ai: \"Type ${secret.SHOPPER_PASSWORD} into #login-password\"\n      - ai: Click button \"Sign in\"\n      - ai:\n          instruction: Check Logout is visible\n          directives: [{file: maxomart-shop.md}]\n      - ai:\n          instruction: Click Logout\n          directives: [{file: maxomart-shop.md}]\n",
+  "compiled": "version: 1\nscenarios:\n  sign-in:\n    steps:\n      - go: https://demo.maxoperf.com/login\n      - ai:\n          instruction: \"Type ${secret.SHOPPER_EMAIL} into #login-email\"\n          compiled:\n            - type:\n                css: \"#login-email\"\n                value: ${secret.SHOPPER_EMAIL}\n      - ai:\n          instruction: \"Type ${secret.SHOPPER_PASSWORD} into #login-password\"\n          compiled:\n            - type:\n                css: \"#login-password\"\n                value: ${secret.SHOPPER_PASSWORD}\n      - ai:\n          instruction: Click button \"Sign in\"\n          compiled:\n            - click:\n                role: button\n                name: Sign in\n      - ai:\n          instruction: Check Logout is visible\n          directives:\n            - file: maxomart-shop.md\n          compiled:\n            - wait:\n                css: '[data-testid=\"nav-logout\"]'\n                condition: visible\n                timeout: 30s\n      - ai:\n          instruction: Click Logout\n          directives:\n            - file: maxomart-shop.md\n          compiled:\n            - click:\n                css: '[data-testid=\"nav-logout\"]'\n",
+  "scenes": [
+    {
+      "title": "Open the sign-in page",
+      "image": "../assets/shop/sign-in-1.jpg",
+      "line": 5,
+      "detail": "Start on the empty sign-in form.",
+      "ai": false
+    },
+    {
+      "title": "Fill in the account",
+      "image": "../assets/shop/sign-in-2.jpg",
+      "line": 15,
+      "detail": "Both values come from named secrets and never reach the saved plan.",
+      "ai": false
+    },
+    {
+      "title": "Signed in",
+      "image": "../assets/shop/sign-in-3.jpg",
+      "line": 29,
+      "detail": "Submit the form and wait for the Logout button.",
+      "ai": false
+    },
+    {
+      "title": "Signed out",
+      "image": "../assets/shop/sign-in-4.jpg",
+      "line": 38,
+      "detail": "Click Logout to return to the guest header.",
+      "ai": false
+    }
+  ],
+  "commands": "# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\nminiperf compile examples/journey/sign-in.yaml\n# Review the lock before replay.\nminiperf run examples/journey/sign-in.yaml --frozen",
+  "steps": [
+    "Sign in",
+    "Details",
+    "Signed in",
+    "Signed out"
+  ],
+  "noun": "sign-in",
+  "replayNote": "Store the login of an existing MaxoMart account with miniperf secret set first.",
+  "intent": "Sign in and out of an existing account"
+}

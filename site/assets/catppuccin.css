@@ -1,0 +1,16 @@
+/* Catppuccin Mocha (dark) tokens, defined once. Latte values are kept for the light "app under test"
+   mock in the Lab. Semantic aliases at the bottom are what pages use. https://catppuccin.com/palette */
+:root{
+--ctp-rosewater:#f5e0dc;--ctp-flamingo:#f2cdcd;--ctp-pink:#f5c2e7;--ctp-mauve:#cba6f7;--ctp-red:#f38ba8;--ctp-maroon:#eba0ac;
+--ctp-peach:#fab387;--ctp-yellow:#f9e2af;--ctp-green:#a6e3a1;--ctp-teal:#94e2d5;--ctp-sky:#89dceb;--ctp-sapphire:#74c7ec;
+--ctp-blue:#89b4fa;--ctp-lavender:#b4befe;--ctp-text:#cdd6f4;--ctp-subtext1:#bac2de;--ctp-subtext0:#a6adc8;
+--ctp-overlay2:#9399b2;--ctp-overlay1:#7f849c;--ctp-overlay0:#6c7086;--ctp-surface2:#585b70;--ctp-surface1:#45475a;
+--ctp-surface0:#313244;--ctp-base:#1e1e2e;--ctp-mantle:#181825;--ctp-crust:#11111b;--ctp-void:#09090e;
+/* Latte, for light surfaces inside the dark page (the demo shop). */
+--lat-base:#eff1f5;--lat-mantle:#e6e9ef;--lat-crust:#dce0e8;--lat-surface0:#ccd0da;--lat-text:#4c4f69;--lat-subtext1:#5c5f77;
+--lat-green:#40a02b;--lat-blue:#1e66f5;--lat-teal:#179299;--lat-mauve:#8839ef;
+/* Semantic roles. Primary accent = Mauve, secondary = Teal; links = Blue. */
+--accent:var(--ctp-mauve);--accent-hover:var(--ctp-lavender);--accent2:var(--ctp-teal);--link:var(--ctp-blue);
+--on-accent:var(--ctp-crust);--success:var(--ctp-green);--danger:var(--ctp-red);--warning:var(--ctp-yellow);--info:var(--ctp-sapphire);
+}
+::selection{background:color-mix(in srgb,var(--ctp-mauve) 30%,transparent);color:var(--ctp-text)}

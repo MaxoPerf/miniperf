@@ -1,0 +1,154 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.20.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http"
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://books.example/",
+                "extract-regexp": {
+                  "id": "id=(\\d+)"
+                },
+                "extract-xpath": {
+                  "title": "//title"
+                },
+                "extract-css-jquery": {
+                  "link": "a"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.20.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http"
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "websocket": {
+                "url": "wss://books.example/updates",
+                "send": {
+                  "subscribe": "books"
+                },
+                "extract": {
+                  "id": "$.id"
+                }
+              }
+            },
+            {
+              "grpc": {
+                "url": "grpcs://books.example:443",
+                "proto": "books.proto",
+                "method": "books.Books/Get",
+                "message": {
+                  "id": "1"
+                },
+                "extract": {
+                  "title": "$.title"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.20.0",
+    "value": {
+      "version": 1,
+      "headerRules": {
+        "https://books.example": {
+          "x-shop": "books"
+        }
+      },
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http"
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "headerRules": {
+            "${config.api}/v2": {
+              "authorization": null
+            }
+          },
+          "steps": [
+            {
+              "request": {
+                "url": "https://books.example/"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.20.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "executor": "http"
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://books.example/"
+              }
+            }
+          ]
+        }
+      },
+      "monitors": {
+        "include": [
+          {
+            "path": "monitors/queue.yaml",
+            "as": "queue",
+            "with": {
+              "limit": "1s"
+            }
+          }
+        ],
+        "criteria": [
+          {
+            "metric": "queue.lag",
+            "above": 1000
+          }
+        ],
+        "replay": true
+      }
+    }
+  }, {"id": "journey-project", "version": "1.20.0", "value": {"version": 1, "execution": [{"scenario": "books", "executor": "http"}], "scenarios": {"books": {"steps": [{"request": {"url": "https://books.example/"}}, {"ai": {"mode": "runtime", "action": "act", "instruction": "Open the newest book", "allow": {"origins": ["https://books.example"], "methods": ["GET"], "calls": 2}}}]}}}}, {"id": "journey-project", "version": "1.20.0", "value": {"version": 1, "execution": [{"scenario": "books", "executor": "http"}], "scenarios": {"books": {"think-time": "1s", "steps": [{"request": {"url": "https://books.example/", "thinkTime": "500ms"}}]}}}}, {"id": "journey-project", "version": "1.20.0", "value": {"version": 1, "execution": [{"scenario": "books"}], "scenarios": {"books": {"steps": [{"go": "https://books.example/"}]}}, "tools": {"log": "./log.mjs"}, "hooks": {"beforeScenario": [{"call": "log.note"}], "afterInference": [{"call": "log.note"}], "onRetry": [{"call": "log.note"}]}}}, {"id": "journey-project", "version": "1.20.0", "value": {"version": 1, "execution": [{"scenario": "orders", "executor": "http"}], "scenarios": {"orders": {"steps": [{"ai": {"instruction": "Create an order, then list orders", "action": ["request", "request"], "allow": {"origins": ["https://shop.example"], "methods": ["GET", "POST"]}, "formInputs": {"#name": "Ada"}}}]}}}}
+]

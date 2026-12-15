@@ -1,0 +1,19 @@
+[
+  {
+    "id": "panel-selection",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "scenarioId": "cart",
+      "sampleKind": "request",
+      "outcome": "passed",
+      "window": "latest",
+      "fromMs": 1000,
+      "toMs": 2000,
+      "count": 3,
+      "knownFailures": 0,
+      "p95Ms": 17,
+      "p99Ms": 17
+    }
+  }
+]
