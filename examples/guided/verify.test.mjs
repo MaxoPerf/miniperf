@@ -23,13 +23,13 @@ test('session-transfer.yaml carries the cookie both ways and fails when the serv
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(async () => { server.close(); await rm(dir, { recursive: true, force: true }); });
   let project = await readFile(new URL('session-transfer.yaml', import.meta.url), 'utf8');
-  if (process.env.MINIPERF_TEST_CHROME) {
-    project = project.replace('browser: chrome', 'browser: ' + JSON.stringify({ executablePath: process.env.MINIPERF_TEST_CHROME }));
-  }
+  // A loaded CI runner can need more than the default 15 s to launch a cold browser.
+  const browser = { name: 'chrome', timeout: '60s', executablePath: process.env.MINIPERF_TEST_CHROME };
+  project = project.replace('browser: chrome', 'browser: ' + JSON.stringify(browser));
   await writeFile(join(dir, 'run.yaml'), project);
   const run = async () => {
     const env = { ...process.env, SHOP_URL: 'http://127.0.0.1:' + server.address().port };
-    const result = await promisify(execFile)(process.execPath, [bin, 'run', 'run.yaml', '--env', 'SHOP_URL', '--trust-tools'], { cwd: dir, env, timeout: 60_000 })
+    const result = await promisify(execFile)(process.execPath, [bin, 'run', 'run.yaml', '--env', 'SHOP_URL', '--trust-tools'], { cwd: dir, env, timeout: 150_000 })
       .catch(error => error);
     return { code: result.code ?? 0, output: result.stdout + result.stderr };
   };

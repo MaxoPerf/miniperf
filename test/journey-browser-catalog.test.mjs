@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { journeyWindows, launchBrowser } from '../dist/journey/browser.js';
+import { launchBrowser } from '../dist/journey/browser.js';
 
 // TASK-1936 AC1: tab, dialog, file upload/download, screenshot, shadow root, settling and
 // session options on real browsers. Chrome needs MINIPERF_TEST_CHROME; Firefox uses the cached
@@ -28,6 +29,7 @@ const page = `<title>Catalog</title>
 async function fixture(t) {
   const server = createServer((req, res) => {
     if (req.url === '/file.txt') { res.setHeader('content-disposition', 'attachment; filename=got.txt'); return res.end('payload'); }
+    if (req.url === '/204') { res.statusCode = 204; return res.end(); }
     res.setHeader('content-type', 'text/html');
     res.end(req.url === '/second' ? '<title>Second</title>' : page);
   });
@@ -98,8 +100,6 @@ for (const [name, options, skip] of [
     await execute({switchWindow: 1});
     const second = s.page;
     assert.equal(await second.title(), 'Second');
-    // Names every tab the browser holds, so a hang while closing shows which one it was.
-    t.diagnostic('tabs before close: ' + second.context().pages().map(p => p.url()).join(' '));
     await execute({closeWindow: true});
     assert.equal(second.isClosed(), true);
     assert.equal(s.page, first);
@@ -108,9 +108,46 @@ for (const [name, options, skip] of [
   });
 }
 
-test('the Edge downloads hub tab is not a journey window', () => {
-  const tabs = ['http://a.test/', 'edge://downloads-hub/', 'http://a.test/second'].map(url => ({url: () => url}));
-  assert.deepEqual(journeyWindows(tabs), [tabs[0], tabs[2]]);
+// After a download Edge adds a page target that belongs to no browser window. Playwright lists it
+// with an empty URL but never resumes it, so every call on it hangs. Chrome has no such target, so
+// this refuses the window lookup Edge refuses, which leaves Playwright's page in the same state.
+test('chrome: a page target without a browser window is not a journey window', {skip: !chrome && 'Set MINIPERF_TEST_CHROME', timeout: 60000}, async t => {
+  const {url, dir} = await fixture(t);
+  const {CRSession} = createRequire(import.meta.url)(join(process.cwd(), 'node_modules/playwright-core/lib/server/chromium/crConnection.js'));
+  const s = await launchBrowser('chrome', {executablePath: chrome}, new AbortController().signal, dir).catch(readable);
+  t.after(() => s.close());
+  const execute = step => s.execute(step).catch(readable);
+  await execute({go: url});
+  // Created outside any page, as Edge creates its own: no opener.
+  const cdp = await s.page.context().browser().newBrowserCDPSession();
+  const {browserContextIds} = await cdp.send('Target.getBrowserContexts');
+  const send = CRSession.prototype.send;
+  const mock = t.mock.method(CRSession.prototype, 'send', function (method, params) {
+    return method === 'Browser.getWindowForTarget' ? Promise.reject(Error('Browser window not found')) : send.call(this, method, params);
+  });
+  const context = s.page.context();
+  const listed = context.waitForEvent('page');
+  await cdp.send('Target.createTarget', {url: 'about:blank', browserContextId: browserContextIds.at(-1)});
+  const ghost = await listed;
+  mock.mock.restore();
+  assert.deepEqual([ghost.url(), await ghost.opener(), context.pages().length], ['', null, 2]);
+  const first = s.page;
+  // A popup that never commits a URL is still a window: it has an opener.
+  const popped = context.waitForEvent('page');
+  await execute({scriptEval: "window.open('/204')"});
+  assert.equal((await popped).url(), '');
+  await execute({switchWindow: 1});
+  await execute({closeWindow: true});
+  assert.equal(s.page, first);
+  // Header setup visits every tab and must not wait on the ghost.
+  await s.setHeaders({'x-journey': '1'});
+  await execute({openWindow: '/second'});
+  await execute({switchWindow: 0});
+  await execute({switchWindow: 1});
+  assert.equal(await s.page.title(), 'Second');
+  await execute({closeWindow: true});
+  assert.equal(s.page, first);
+  await assert.rejects(execute({closeWindow: true}), /last window/);
 });
 
 // TASK-1936 AC3: unavailable combinations are refused before any allocation or traffic.

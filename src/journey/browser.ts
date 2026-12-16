@@ -299,10 +299,12 @@ export function validateBrowser(name:string,options:Spec) {
   return {normalized,engine,config,timeout,device,channel};
 }
 
-// Edge opens its downloads hub as a tab of its own after a download. It is not a window of the
-// journey, would shift window indexes, and closing it never completes.
-export function journeyWindows<T extends {url():string}>(pages:T[]):T[] {
-  return pages.filter(tab => !tab.url().startsWith('edge://downloads-hub/'));
+// After a download Edge adds a page target that belongs to no browser window. Playwright lists it
+// but never initializes or resumes it, so it shifts window indexes and every call on it, including
+// close, hangs. It has no URL and no opener. A popup can lack a URL until it commits, but has an opener.
+async function journeyWindows(pages:Page[]):Promise<Page[]> {
+  const openers=await Promise.all(pages.map(tab => tab.opener()));
+  return pages.filter((tab,i) => tab.url() !== '' || openers[i]);
 }
 
 const resolveModule=createRequire(import.meta.url);
@@ -368,7 +370,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     } finally { await context?.close(); }
     // With browserType.connect the video artifact lives on the server until explicitly saved.
     if(video && config.wsEndpoint) {
-      for(const tab of remotePages) {
+      for(const tab of await journeyWindows(remotePages)) {
         const recording=tab.video();
         if(!recording) throw Error('Missing remote recording');
         await recording.saveAs(join(video,randomUUID()+'.webm'));
@@ -506,7 +508,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     if (hopsSupported && !hopping && active) {
       hopping = true;
       session.on('page',tab => { followRedirects(tab).catch(() => { /* closed popup */ }); });
-      await Promise.all(session.pages().map(followRedirects));
+      await Promise.all((await journeyWindows(session.pages())).map(followRedirects));
     }
     if (intercepting || (!apmTrace && !active)) return;
     await blockServiceWorkers();
@@ -556,8 +558,16 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if (typeof ServiceWorkerContainer === 'function') ServiceWorkerContainer.prototype.register = () =>
         Promise.reject(new DOMException('Service workers are blocked while journey headers are active','SecurityError'));
     }
-    await session.addInitScript(block);
-    for (const frame of session.pages().flatMap(tab => tab.frames())) {
+    const registered = session.addInitScript(block);
+    // The context call also visits a tab that never initialized (see journeyWindows), one tab at a time, and
+    // never returns. It still covers new tabs, so the open ones are then registered one by one.
+    const open = await journeyWindows(session.pages());
+    if (open.length === session.pages().length) await registered;
+    else {
+      registered.catch(() => { /* the session closed */ });
+      await Promise.all(open.map(tab => tab.addInitScript(block)));
+    }
+    for (const frame of (await journeyWindows(session.pages())).flatMap(tab => tab.frames())) {
       const registered = await frame.evaluate(async () =>
         !!(await globalThis.navigator.serviceWorker?.getRegistrations())?.length).catch(() => false);
       requireInput(!registered,'a service worker is already registered, so headers cannot reach its requests. ' +
@@ -667,16 +677,16 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const target = spec.target ?? value;
         // A click that opens a tab returns before the tab exists.
         const deadline = Date.now()+limit;
-        while (typeof target !== 'boolean' && target !== undefined && !journeyWindows(session.pages())[Number(target)] && Date.now() < deadline)
+        while (typeof target !== 'boolean' && target !== undefined && !(await journeyWindows(session.pages()))[Number(target)] && Date.now() < deadline)
           await delay(50,undefined,{signal});
-        const pages = journeyWindows(session.pages());
+        const pages = await journeyWindows(session.pages());
         const index = target === true || target === undefined ? pages.indexOf(page) : Number(target);
         requireInput(Number.isInteger(index) && pages[index],'window not found');
         if (action === 'closeWindow') {
           requireInput(pages.length > 1,'cannot close last window');
           stage=' while closing the window';
           await pages[index].close();
-          if (page === pages[index]) page = journeyWindows(session.pages())[0];
+          if (page === pages[index]) page = (await journeyWindows(session.pages()))[0];
         } else page = pages[index];
         frame = page.mainFrame();
         stage=' while bringing the window to the front';
