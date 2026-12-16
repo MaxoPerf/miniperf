@@ -299,6 +299,12 @@ export function validateBrowser(name:string,options:Spec) {
   return {normalized,engine,config,timeout,device,channel};
 }
 
+// Edge opens its downloads hub as a tab of its own after a download. It is not a window of the
+// journey, would shift window indexes, and closing it never completes.
+export function journeyWindows<T extends {url():string}>(pages:T[]):T[] {
+  return pages.filter(tab => !tab.url().startsWith('edge://downloads-hub/'));
+}
+
 const resolveModule=createRequire(import.meta.url);
 /** The revision-specific program Playwright would start, or undefined when the registry has none. */
 export function playwrightExecutable(id:string):string|undefined {
@@ -661,16 +667,16 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const target = spec.target ?? value;
         // A click that opens a tab returns before the tab exists.
         const deadline = Date.now()+limit;
-        while (typeof target !== 'boolean' && target !== undefined && !session.pages()[Number(target)] && Date.now() < deadline)
+        while (typeof target !== 'boolean' && target !== undefined && !journeyWindows(session.pages())[Number(target)] && Date.now() < deadline)
           await delay(50,undefined,{signal});
-        const pages = session.pages();
+        const pages = journeyWindows(session.pages());
         const index = target === true || target === undefined ? pages.indexOf(page) : Number(target);
         requireInput(Number.isInteger(index) && pages[index],'window not found');
         if (action === 'closeWindow') {
           requireInput(pages.length > 1,'cannot close last window');
           stage=' while closing the window';
           await pages[index].close();
-          if (page === pages[index]) page = session.pages()[0];
+          if (page === pages[index]) page = journeyWindows(session.pages())[0];
         } else page = pages[index];
         frame = page.mainFrame();
         stage=' while bringing the window to the front';

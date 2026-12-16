@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser } from '../dist/journey/browser.js';
+import { journeyWindows, launchBrowser } from '../dist/journey/browser.js';
 
 // TASK-1936 AC1: tab, dialog, file upload/download, screenshot, shadow root, settling and
 // session options on real browsers. Chrome needs MINIPERF_TEST_CHROME; Firefox uses the cached
@@ -96,12 +96,22 @@ for (const [name, options, skip] of [
     await execute({switchWindow: 0});
     assert.equal(s.page, first);
     await execute({switchWindow: 1});
+    const second = s.page;
+    assert.equal(await second.title(), 'Second');
+    // Names every tab the browser holds, so a hang while closing shows which one it was.
+    t.diagnostic('tabs before close: ' + second.context().pages().map(p => p.url()).join(' '));
     await execute({closeWindow: true});
+    assert.equal(second.isClosed(), true);
     assert.equal(s.page, first);
     await assert.rejects(execute({closeWindow: true}), /last window/);
     await assert.rejects(execute({switchWindow: 9}), /window not found/);
   });
 }
+
+test('the Edge downloads hub tab is not a journey window', () => {
+  const tabs = ['http://a.test/', 'edge://downloads-hub/', 'http://a.test/second'].map(url => ({url: () => url}));
+  assert.deepEqual(journeyWindows(tabs), [tabs[0], tabs[2]]);
+});
 
 // TASK-1936 AC3: unavailable combinations are refused before any allocation or traffic.
 test('unavailable browser combinations are refused before launch', {timeout: 60000}, async () => {
