@@ -223,7 +223,7 @@ test('live results keep the passed population of a second that also has an uncla
   await run.writer.flushBefore(at+1000);
   await run.until(()=>f.batches.length>=1);
   // The stored report has no unclassified population, and says so instead of dropping the sample.
-  await assert.rejects(run.finish(),/unexpected evidence schema/);
+  await assert.rejects(run.finish(),/samples without a pass or fail outcome/);
   const rows=f.batches.flatMap(b=>b.body.items).filter(row=>row.label==='checkout');
   assert.deepEqual(rows.map(row=>[row.outcome,row.count,row.sum_rt_ms]),[['all',2,440],['passed',1,40]]);
   assert.ok(rows.every(row=>!('outcome_segments' in row)));

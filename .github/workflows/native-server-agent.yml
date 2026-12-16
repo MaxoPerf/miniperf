@@ -1,6 +1,15 @@
 name: Native ServerAgent monitoring
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  # Pull requests run the affected tests; main, release tags, this nightly run and manual runs are full.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -9,10 +18,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.14.0
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -22,6 +38,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$(node scripts/test-affected.mjs has test/service-server-agent.test.mjs)" = no ]; then
+            echo "Nothing affected in this lane: passing without running tests."; exit 0
+          fi
           receipt="$RUNNER_TEMP/serveragent-receipt"
           mkdir "$receipt"
           archive="$RUNNER_TEMP/ServerAgent-2.2.3.zip"

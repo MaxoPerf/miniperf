@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
+import { affected } from './test-affected.mjs';
 
 // This is an explicit Linux qualification lane, not the full adapter or platform matrix.
 const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_INCOMPATIBLE_JAVA_PATH','MINIPERF_JAVA_GOOD_HOME','MINIPERF_JAVA_BAD_HOME','MINIPERF_TEST_PYTEST','MINIPERF_TEST_APIRITIF_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
@@ -178,7 +179,9 @@ try {
   // the incompatible runtime that CI also installs for negative tests.
   const jdk = process.env.MINIPERF_JAVA_GOOD_HOME;
   const jdkEnv = {...process.env, JAVA_HOME:jdk, PATH:jdk+'/bin:'+process.env.PATH};
+  const isAffected = affected();
   for(const lane of lanes) {
+    if(!isAffected(lane.file)) { console.log(`Not affected, not run: ${lane.file}`); continue; }
     const args=['--test','--test-concurrency=1',...(lane.pattern?['--test-name-pattern',lane.pattern]:[]),lane.file];
     const result=spawnSync(process.execPath,args,{env:lane.supportedJdk ? jdkEnv : process.env,encoding:'utf8',timeout:300000,maxBuffer:20*1024*1024});
     process.stdout.write(result.stdout ?? ''); process.stderr.write(result.stderr ?? '');
@@ -186,5 +189,5 @@ try {
     const skipped=Number(/^# skipped (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
     if(result.error || result.status!==0 || skipped!==(lane.skips ?? 0) || passed<lane.min) throw new Error(`Native lane ${lane.file} failed, skipped required tests, or ran fewer than ${lane.min} cases`);
   }
-  console.log('Selected native qualification lanes passed without skips');
+  console.log('Affected native qualification lanes passed without skips');
 } catch(error) {console.error(error instanceof Error?error.message:String(error)); process.exitCode=1;}

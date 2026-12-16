@@ -68,11 +68,12 @@
   "scripts": {
     "build": "npm run build --workspace @maxoperf/miniperf-sdk && tsc -p tsconfig.json",
     "test": "npm run build && MINIPERF_ALLOW_UNSIGNED_PLUGINS=1 node --test --test-concurrency=4 test/*.test.mjs packages/sdk/test/*.test.mjs examples/*/verify.test.mjs",
+    "test:affected": "npm run build && node scripts/test-affected.mjs",
     "test:qualification": "npm run build && MINIPERF_ALLOW_UNSIGNED_PLUGINS=1 MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=2 test/qualify-http-drivers.mjs test/*.test.mjs packages/sdk/test/*.test.mjs examples/*/verify.test.mjs",
     "check:parity": "node --test test/agent-parity.test.mjs",
     "docs:tools": "node scripts/agent-tools.mjs",
     "check:schemas": "node scripts/check-schemas.mjs",
-    "test:mcp": "node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-mcp.mjs",
+    "test:mcp": "node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-mcp.mjs",
     "pack:cli": "npm run build && node scripts/pack-cli.mjs"
   },
   "dependencies": {

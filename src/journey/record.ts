@@ -82,7 +82,18 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     return root;
   };
   const send=(value:unknown)=>(window as unknown as Bindings)[binding](value);
+  // A key the page may take, until its keydown has been handled.
+  let held:{event:KeyboardEvent;target:ReturnType<typeof describe>;key:string}|undefined;
+  // Later input can run before the timer, so every step settles the held key first to keep the order.
+  function settle() {
+    if (!held) return;
+    const {event,target,key}=held;
+    if (event.eventPhase && !event.defaultPrevented) return;
+    held=undefined;
+    if (event.defaultPrevented) void emit({kind:'press',target,key});
+  }
   function emit(event:{kind:string;target:ReturnType<typeof describe>}&Record<string,unknown>) {
+    settle();
     if (!event.target) return send('shadow');
     // Capture owners synchronously, before a click can remove or navigate a frame.
     // An inaccessible ancestor gets no payload.
@@ -219,7 +230,9 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     // Escape closes a modal dialog or an open popover by browser default, with nothing for the page to take.
     const closes=event.key==='Escape' && (element.getRootNode() as Document|ShadowRoot).querySelector('dialog:modal,:popover-open');
     if (enter && input || closes) return void emit({kind:'press',target,key});
-    setTimeout(()=>{if (event.defaultPrevented) void emit({kind:'press',target,key});});
+    settle();
+    held={event,target,key};
+    setTimeout(settle);
   }
   function capture(event:Event) {
     const origin=event.composedPath()[0];

@@ -1,6 +1,15 @@
 name: Test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  # Pull requests run the affected tests; main, release tags, this nightly run and manual runs are full.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 jobs:
   runner:
@@ -14,6 +23,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - name: Compare bundled plugins with the pinned public source
         run: |
           set -euo pipefail
@@ -29,7 +43,7 @@ jobs:
         run: node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
       - name: Point the dialog journey tests at the runner's Chrome
         run: echo "MINIPERF_TEST_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - run: npm test
+      - run: npm run test:affected
       - run: npm run pack:cli
       - run: node scripts/ci/release-inventory.mjs
       - name: Check that the previous and current CLI read each other's projects
@@ -102,10 +116,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - run: npm ci
       - run: npm run build
       - uses: actions/cache@v4
@@ -123,15 +144,15 @@ jobs:
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps ffmpeg firefox webkit
           chrome="$(command -v google-chrome)"
-          MINIPERF_CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" MINIPERF_TEST_WEBKIT=1 MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
-          MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs
+          node scripts/test-affected.mjs run MINIPERF_CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" MINIPERF_TEST_WEBKIT=1 MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
+          node scripts/test-affected.mjs run MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs
       # The hosted Ubuntu image ships Microsoft Edge. A missing executable fails the step.
       - name: Qualify the browser catalog on Microsoft Edge
         run: |
           set -euo pipefail
           edge="$(command -v microsoft-edge)"
-          MINIPERF_TEST_EDGE="$edge" node --test --test-name-pattern='^edge: ' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-browser-catalog.test.mjs
-          MINIPERF_TEST_CHROME="$(command -v google-chrome)" xvfb-run -a node --test --test-concurrency=1 --test-name-pattern='^headed ' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-session-local.test.mjs test/journey-record-headed.test.mjs
+          node scripts/test-affected.mjs run MINIPERF_TEST_EDGE="$edge" node --test --test-name-pattern='^edge: ' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-browser-catalog.test.mjs
+          node scripts/test-affected.mjs run MINIPERF_TEST_CHROME="$(command -v google-chrome)" xvfb-run -a node --test --test-concurrency=1 --test-name-pattern='^headed ' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-session-local.test.mjs test/journey-record-headed.test.mjs
       - name: Drain one of two mixed browser, HTTP and k6 partitions mid-iteration
         run: |
           set -euo pipefail
@@ -141,7 +162,7 @@ jobs:
           tar -xzf k6.tar.gz
           cd "$GITHUB_WORKSPACE"
           MINIPERF_TEST_CHROME="$(command -v google-chrome)" MINIPERF_NATIVE_K6_BINARY="$RUNNER_TEMP/k6-v0.54.0-linux-amd64/k6" \
-            node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/mixed-worker-drain.test.mjs
+            node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/mixed-worker-drain.test.mjs
       # A hosted runner is a dedicated machine, so these numbers are not shared with other builds.
       - name: Measure native journey saturation, memory and event-loop delay
         run: node scripts/benchmark-journeys.mjs > journey-benchmark.json
@@ -173,10 +194,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - run: npm ci
       - run: npm run build
       - uses: actions/cache@v4
@@ -192,7 +220,7 @@ jobs:
       - name: Check that waits and fallback selection never dispatch a second click
         env:
           MINIPERF_WAIT_BROWSER: firefox
-        run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-locator-fallback.test.mjs test/browser-allocation-native.test.mjs
+        run: node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-locator-fallback.test.mjs test/browser-allocation-native.test.mjs
   docs-commands:
     # Published commands must keep matching the CLI on every advertised platform.
     strategy:
@@ -203,12 +231,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node scripts/ci/docs-commands.mjs dist/cli.js
       - name: Cancelled agent clients leave no process behind
-        run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-agent-tree.test.mjs
+        run: node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-agent-tree.test.mjs

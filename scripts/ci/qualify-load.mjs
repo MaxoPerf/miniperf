@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { affected } from '../test-affected.mjs';
 
 const profiles = {
   classic: [
@@ -53,7 +54,9 @@ const profiles = {
 
 const profile = process.argv[2];
 if (!Object.hasOwn(profiles, profile)) throw new Error('Choose a qualification profile: classic, python or jvm');
+const isAffected = affected();
 for (const [suite, pattern, expected] of profiles[profile]) {
+  if (!isAffected(`test/${suite}.test.mjs`)) { console.log(`Not affected, not run: ${suite}`); continue; }
   const args = ['--test', '--test-reporter=tap', '--test-concurrency=1', '--test-name-pattern', pattern, `test/${suite}.test.mjs`];
   const result = spawnSync(process.execPath, args, {encoding:'utf8', timeout:180_000});
   process.stdout.write(result.stdout ?? '');

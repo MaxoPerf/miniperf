@@ -553,6 +553,16 @@ for(const [name,options,skip] of browsers) {
       await p.keyboard.press('Escape');
     },['type','press','editContent','press','press','press','press','press','click','press'],
       state=>{assert.equal(state.taken,'one+two;combo go;line;down;find;escape;');assert.equal(state.open,false);}],
+    ['keys the page takes, ahead of later input when timers run late',async p=>{
+      await p.evaluate(()=>{const soon=window.setTimeout;window.setTimeout=run=>soon(run,200);});
+      await p.locator('#area').pressSequentially('one');
+      await p.locator('#area').press('Enter');
+      await p.locator('#combo').pressSequentially('go');
+      await p.locator('#combo').press('Control+Enter');
+      await p.locator('#line').press('ArrowDown');
+      await p.locator('#open').click();
+    },['type','press','editContent','press','press','click'],
+      state=>assert.equal(state.taken,'one;combo go;down;')],
     ['a picker on an input that is not on the page',async(p,dir)=>{
       await writeFile(join(dir,'pick.txt'),'four');
       const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#pick').click()]);

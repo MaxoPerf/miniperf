@@ -1,8 +1,15 @@
 name: Desktop native qualification
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
+  # Pull requests run the affected tests; main, release tags, this nightly run and manual runs are full.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 jobs:
   packaged-native:
@@ -24,10 +31,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.14.0
           cache: npm
+      - name: affected-tests [${{ github.job }}:${{ strategy.job-index }}] @${{ github.sha }}
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.8'
@@ -45,4 +59,4 @@ jobs:
       - name: Restore and verify an offline package bundle
         env:
           MINIPERF_NATIVE_K6_ARCHIVE: ${{ runner.temp }}/desktop-k6.zip
-        run: node --test --test-name-pattern="creates verified offline package bundle" test/offline-bundle.test.mjs
+        run: node scripts/test-affected.mjs run node --test --test-name-pattern="creates verified offline package bundle" test/offline-bundle.test.mjs
