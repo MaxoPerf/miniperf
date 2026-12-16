@@ -134,7 +134,9 @@ jobs:
         run: |
           set -euo pipefail
           jar="$RUNNER_TEMP/junit-console.jar"
-          curl -fsSL --retry 5 --retry-delay 30 -o "$jar" https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar
+          p=org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar
+          # Google mirrors Maven Central and does not throttle hosted runners; the checksum below pins the bytes.
+          curl -fsSL -o "$jar" "https://maven-central.storage-download.googleapis.com/maven2/$p" || curl -fsSL --retry 5 --retry-delay 30 -o "$jar" "https://repo1.maven.org/maven2/$p"
           echo "a1de557821293ce903c213c694165fff532cf92081bac4238b9e05b35f04f43f  $jar" | sha256sum -c -
           printf 'MINIPERF_TEST_JUNIT_JAR=%s\nMINIPERF_TEST_JAVA=%s\n' "$jar" "$(command -v java)" >> "$GITHUB_ENV"
       - name: Install pinned functional test runtimes
