@@ -72,6 +72,9 @@ export async function compilePortableApi(yaml:string,executor:string){
     locust:async()=>(await import('./api-portable-jmeter.js')).compilePortableLocust,
     gatling:async()=>(await import('./api-portable-jmeter.js')).compilePortableGatling,
   } satisfies Record<NativeApiExecutor,unknown>;
-  requireEmitted(apiNativePlan(yaml),executor,true);
+  const plan=apiNativePlan(yaml);
+  requireEmitted(plan,executor,true);
+  // A portable project runs on a host that never reads this pin, so refuse rather than drop it.
+  if(plan.driverVersion)throw Error('driverVersion cannot be enforced by a portable export. Remove it or run with MiniPerf.');
   return (await portable[executor]())(yaml);
 }

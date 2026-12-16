@@ -57,6 +57,7 @@ export interface JmeterCsvInputs {
   artifactsDir: string;
   signal: AbortSignal;
   functionalMode?: boolean;
+  properties?: Record<string,unknown>;
 }
 
 async function resolveCsvPath(name: string, inputs: JmeterCsvInputs) {
@@ -159,9 +160,12 @@ export async function prepareJmeterCsv(raw: unknown, inputs: JmeterCsvInputs) {
   }
   if (spec['variable-names']!==undefined && typeof spec['variable-names']!=='string') throw new Error('JMeter CSV variable-names must be a comma-separated string');
   if (spec.delimiter!=null && typeof spec.delimiter!=='string') throw new Error('JMeter CSV delimiter must be a string');
-  const dynamic = /\$\{[^}]+\}/.test(spec.path);
+  // A property configured for this run names a real file now. JMeter would look for it beside the generated plan.
+  const named = spec.path.replace(/\$\{__P\(\s*([^,(){}$]+?)\s*(?:,[^(){}$]*)?\)\}/g,
+    (call,name:string) => Object.hasOwn(inputs.properties ?? {},name) ? String(inputs.properties![name]) : call);
+  const dynamic = /\$\{[^}]+\}/.test(named);
   inputs.signal.throwIfAborted();
-  const source = dynamic ? spec.path : await resolveCsvPath(spec.path,inputs);
+  const source = dynamic ? named : await resolveCsvPath(named,inputs);
   const path = dynamic ? source : await nativeCsvPath(source,inputs);
   const delimiter = typeof spec.delimiter==='string' && spec.delimiter
     ? spec.delimiter.replaceAll('\\t','\t').replace(/^tab$/i,'\t')

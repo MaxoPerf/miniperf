@@ -35,6 +35,8 @@ export interface ApiNativeCheck {
 export interface ApiNativePlan {
   scenario:string;
   isolateCookies?:boolean;
+  /** Exact engine version the run requires. */
+  driverVersion?:string;
   /** User N (from zero) starts after rampUpMs * N / users. */
   rampUpMs?:number;
   /** Authored rows. A user (or user iteration) owns one row by its global index. */
@@ -456,12 +458,16 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
-  only(project,['version','execution','scenarios','headers','datasets','tools','mcp'],'project');
+  only(project,['version','execution','scenarios','headers','datasets','tools','mcp','driverVersion','driver-version'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');
   if(execution.length!==1)throw Error('API plan requires exactly one execution');
   const row=fields(execution[0],'execution[0]');
   only(row,['executor','scenario','concurrency','iterations','rampUp','ramp-up'],'execution[0]');
+  if(project.driverVersion!==undefined&&project['driver-version']!==undefined)throw Error('API plan declares driverVersion twice');
+  const driverVersion=project.driverVersion??project['driver-version'];
+  if(driverVersion!==undefined&&(typeof driverVersion!=='string'||!/^\d+\.\d+(\.\d+)?$/.test(driverVersion)))
+    throw Error('driverVersion must be an exact version such as "1.2.3"');
   if(row.executor!=='http')throw Error('API plan requires executor: http');
   const users=positive(row.concurrency===undefined?1:row.concurrency,'concurrency',10000);
   const pacing=parsePacing(row);
@@ -537,5 +543,5 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   const toolConfig={...(project.tools!==undefined&&{tools:project.tools}),...(project.mcp!==undefined&&{mcp:project.mcp})};
   if(!granted&&Object.keys(toolConfig).length)throw Error('Unused tools: no runtime step lists ai.tools');
   if(granted&&project.tools===undefined)throw Error('ai.tools requires a project tools section');
-  return {scenario,users,iterations,steps,...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true})};
+  return {scenario,users,iterations,steps,...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
 }

@@ -43,6 +43,9 @@ def recipe(key, row):
         page = ('<!doctype html><label>Book <input id="book"></label><button>Reserve</button><p role="status"></p>'
                 "<script>document.querySelector('button').onclick=()=>{document.querySelector('[role=status]').textContent='Reserved '+document.querySelector('#book').value}</script>")
         return dict(lab=dict(cwd='examples/page-object', servers=[['node', '-e', f"require('http').createServer((q, r) => r.end({json.dumps(page)})).listen(41418, '127.0.0.1')"]]), timeout=120)
+    if key == 'example-guided-secrets-yaml':   # the token lives in the process environment, never in the typed command
+        server = "require('http').createServer((q, r) => r.writeHead(q.headers.authorization === 'Bearer example-api-token' ? 200 : 401).end('{}')).listen(41418, '127.0.0.1')"
+        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]], env={'LIBRARY_URL': 'http://127.0.0.1:41418', 'API_TOKEN': 'example-api-token'}), timeout=120)
     if key == 'example-guided-session-transfer-yaml':
         server = ("require('http').createServer((q, r) => q.url === '/login' ? r.writeHead(204, {'set-cookie': 'session=demo; Path=/'}).end() "
                   ": r.writeHead(200, {'content-type': 'text/html'}).end(/session=demo/.test(q.headers.cookie) ? '<h1>Signed in</h1>' : '<h1>Signed out</h1>')).listen(41418, '127.0.0.1')")

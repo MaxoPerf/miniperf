@@ -170,7 +170,20 @@ function executor(
           (remoteExited || /<\/testsuites?>\s*$/.test(suiteTail)) &&
           cursor.offset
         ) {
-          junitCases = (await journal.finish(Buffer.concat(suiteChunks), ctx)).attempts;
+          // JUnit writes the worker's wall clock without a zone. Stamp the worker's own offset on each suite.
+          const zone = await bridge.pull(remote + '/zone.offset', signal, 4096).then(
+            (data) => /^([+-]\d\d)(\d\d)\s*$/.exec(data.toString()),
+            (error) => {
+              if (!(error instanceof HttpFailure && error.status === 404)) throw error;
+              return null;
+            },
+          );
+          let report = Buffer.concat(suiteChunks);
+          if (zone)
+            report = Buffer.from(
+              report.toString().replace(/(<testsuite\b[^>]*?\stimestamp="\d{4}-\d\d-\d\dT[\d:.]+)"/g, `$1${zone[1]}:${zone[2]}"`),
+            );
+          junitCases = (await journal.finish(report, ctx)).attempts;
           suiteChunks.length = 0;
         }
         return eof;
@@ -251,6 +264,7 @@ if ! mkdir ${quote(`${remote}/.miniperf-launch`)} 2>/dev/null; then
 fi
 printf '%s' "$$" > ${quote(`${remote}/run.pid`)}
 cd ${quote(working)} || exit 1
+date +%z > ${quote(`${remote}/zone.offset`)}
 setsid ${nativeCommand} >${quote(`${remote}/worker.log`)} 2>&1 &
 child=$!
 : > ${quote(`${remote}/.miniperf-lease`)}

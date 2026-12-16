@@ -321,6 +321,19 @@
       438
     ]
   },
+  "example-guided-secrets-yaml": {
+    "build": "906ce0bb0b0528bb337650085b0af5ea0548b3a9",
+    "caption": "A request sends a token that the project file never contains.",
+    "command": "miniperf run secrets.yaml --env LIBRARY_URL --secret API_TOKEN 2>&1 | sed -n '/── Result/,/^$/p;/── Transactions/,/^$/p'",
+    "exit": 0,
+    "gif": "eaf889a76d63992bbfa960785a6bda6491418fa48a566ff2a5915ea5d602f090",
+    "output": "── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    p50    p90    p95    p99    max  failed  fail % p95\nbooks           1     33     33     33     33     33     33       0      0% ██████████████",
+    "png": "55a58cb7849e4c1176835a7a26dc813eb2de0b9e50d2da2eb8b506f20ba43127",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "example-guided-session-transfer-yaml": {
     "build": "61814ef6a0fe9014d5a9cbafadd5807bf28ddd0c",
     "caption": "A session cookie from an HTTP sign-in reaches the browser and returns with an API call.",

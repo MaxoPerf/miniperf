@@ -151,12 +151,12 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     server.registerTool('browser_session',{
       description:'Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Sessions close with this server.',
       inputSchema:{action:z.enum(['list','open','inspect','pause','takeover','resume','close']),browser:z.enum(['chrome','edge','chromium','firefox','webkit']).optional(),
-        headed:z.boolean().optional(),leaseMs:z.number().int().positive().max(86400000).optional(),session:z.string().uuid().optional()}
-    },async ({action,browser,headed,leaseMs,session},extra)=>wrap(async()=>{
+        headed:z.boolean().optional(),cdp:z.boolean().optional().describe('Also return a cdpEndpoint for a Chromium-family session.'),leaseMs:z.number().int().positive().max(86400000).optional(),session:z.string().uuid().optional()}
+    },async ({action,browser,headed,cdp,leaseMs,session},extra)=>wrap(async()=>{
       if(action==='list') return {browsers:(await Promise.all(sessions.report().map(async({id})=>(await sessions.discover(id,extra.signal)).map(row=>({provider:id,...row}))))).flat()};
       if(action==='open'){
         if(!browser) throw Error('open needs a browser');
-        return sessions.launch(browser==='chrome'||browser==='edge'?'installed':'downloaded',{browser,leaseMs,headless:!headed},extra.signal);
+        return sessions.launch(browser==='chrome'||browser==='edge'?'installed':'downloaded',{browser,leaseMs,headless:!headed,cdp},extra.signal);
       }
       if(!session) throw Error(action+' needs a session');
       if(action==='close'){await sessions.close(session);return {id:session,state:'closed'};}

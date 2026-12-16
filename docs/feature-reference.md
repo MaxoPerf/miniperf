@@ -114,6 +114,7 @@ Failure recovery: `docs/errors.md`.
 | `config` | `packages/sdk/README.md` | `test/config.test.mjs` | base files precede user files and do not appear in the merged user config |
 | `datasets` | `site/guides/performance.md` | `test/api-native-datasets.test.mjs` | dataset columns bind into query parameters of the native plan |
 | `directives` | `agent-skill/SKILL.md` | `test/http-runtime-actions.test.mjs` | HTTP runtime steps use optional and required tools with directives |
+| `driverVersion` | `docs/journeys.md` | `test/api-driver-pin.test.mjs` | a driver pin is exact, reaches every shard and is never dropped by a portable export |
 | `execution` | `site/ref/utilities.md` | `test/lint.test.mjs` | named scenario typo diagnostics repeat for each relevant execution |
 | `headerRules` | `docs/journeys.md` | `test/journey-header-rules.test.mjs` | a headerRules change makes compiled steps stale, including variables in keys |
 | `headers` | `docs/journeys.md` | `test/journey-http-trace.test.mjs` | managed HTTP does not inject trace headers without opt-in |
@@ -368,6 +369,78 @@ Failure recovery: `docs/errors.md`.
 | `wdio` | `docs/executors.md` | `test/wdio-assertion.test.mjs` | native Chrome WDIO retains case duration and isolates typed failures for duplicate titles |
 | `xunit` | `docs/dotnet-load.md` | `test/dotnet-control.test.mjs` | native  |
 
+## hookEvents
+
+A subscribed plugin hook runs at the named event, and each before event is closed by its after event.
+
+Concepts: `site/ref/journey.md#Plugin hook events`. Reference: `site/ref/journey.md`.
+
+Failure recovery: `docs/errors.md`.
+
+| Feature | How-to | Fixture | Expected result |
+| --- | --- | --- | --- |
+| `afterAggregate` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterBranch` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterBrowser` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `afterCompile` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterDecision` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees each runtime AI step as an Inference pair inside its Decision pair |
+| `afterExport` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterInference` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees each runtime AI step as an Inference pair inside its Decision pair |
+| `afterIteration` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterLine` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | compiling sees the project load, the compile and each AI line once |
+| `afterLoad` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterLoop` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterLoopItem` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterNavigation` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `afterPage` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `afterQuestion` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `afterReport` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterRequest` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterResolve` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterRun` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterSample` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterScenario` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterSession` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `afterStep` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterTool` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterTransaction` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterUser` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterValidate` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `afterWorker` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeAggregate` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeBranch` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeBrowser` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `beforeCompile` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeDecision` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees each runtime AI step as an Inference pair inside its Decision pair |
+| `beforeExport` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeInference` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees each runtime AI step as an Inference pair inside its Decision pair |
+| `beforeIteration` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeLine` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | compiling sees the project load, the compile and each AI line once |
+| `beforeLoad` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeLoop` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeLoopItem` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeNavigation` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `beforePage` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `beforeQuestion` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `beforeReport` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeRequest` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeResolve` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeRun` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeSample` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeScenario` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeSession` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees the compile question, the browser session, navigation and each opened page |
+| `beforeStep` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeTool` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeTransaction` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeUser` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeValidate` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `beforeWorker` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+| `onCancel` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a run cancelled while a request is in flight reports onCancel, not onFailure, and ends with teardown |
+| `onFailure` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a failing step drains every opened phase, then onFailure before afterRun and teardown, never onCancel |
+| `onRetry` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees onRetry inside the retried request and onSkip inside the branch that skips |
+| `onSkip` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees onRetry inside the retried request and onSkip inside the branch that skips |
+| `teardown` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
+
 ## modules
 
 The fixture run reports the module output; a missing prerequisite fails with the install hint.
@@ -448,6 +521,7 @@ Failure recovery: `docs/errors.md`.
 | `browser-cdp` | `docs/connect.md` | `test/connect.test.mjs` | browser endpoint bindings fail closed |
 | `browser-endpoint` | `docs/connect.md` | `test/connect.test.mjs` | browser endpoint bindings fail closed |
 | `browsers` | `docs/journeys.md` | `test/journey-free-plan.test.mjs` | free estimates respect selected scenarios and distinguish open duration from zero demand |
+| `cdp` | `docs/journeys.md` | `test/journey-session-local.test.mjs` | a session asked for cdp hands out a DevTools endpoint that pause also holds |
 | `changed` | `docs/journeys.md` | `test/journey-input-drift.test.mjs` | frozen replay rejects changed  |
 | `check` | `docs/journeys.md` | `test/journey-streaming.test.mjs` | streaming CLI check previews offline and requires exact generated steps over SSE |
 | `check-free` | `site/guides/native-api.md` | `test/editor.test.mjs` | watch refuses  |

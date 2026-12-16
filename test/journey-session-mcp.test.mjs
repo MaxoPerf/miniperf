@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {Client} from './mcp-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {chromium} from 'playwright-core';
 
@@ -30,6 +30,9 @@ test('MCP browser_session opens, pauses, resumes and closes a session that stops
   };
   const session=await call({action:'open',browser:'chrome'});
   assert.equal(session.state,'running');
+  const devtools=await call({action:'open',browser:'chrome',cdp:true});
+  await (await chromium.connectOverCDP(devtools.cdpEndpoint)).close();
+  assert.equal((await call({action:'close',session:devtools.id})).state,'closed');
   assert.equal((await call({action:'pause',session:session.id})).state,'paused');
   assert.equal((await call({action:'resume',session:session.id})).state,'running');
   assert.match((await call({action:'takeover',session:session.id})).error,/no window/);

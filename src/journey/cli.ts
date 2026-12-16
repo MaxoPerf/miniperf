@@ -115,6 +115,8 @@ export async function journeyCommand(command:string,args:string[]) {
   const tunnelOrigins=takeTunnelOrigins();
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
+  if(args.slice(0,args.indexOf('--')>>>0).some(arg=>arg==='-o'||/^-o[\w-]+\./.test(arg)))
+    throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
   // A bare --correlate on compile means: produce the recordings yourself.
   const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
     'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
@@ -280,7 +282,7 @@ export async function journeyCommand(command:string,args:string[]) {
         }
       }
       if(command==='plan'){const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));if(warning)console.error(warning);}
-      console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',executor:v.executor,...preview}):[
+      console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-native-groups',{schemaVersion:'1.0.0',executor:v.executor,...preview})):[
         v.executor+' · '+preview.totals.groups+' groups started together · '+preview.totals.users+' users · '+
           preview.totals.requests+' planned requests · up to '+preview.totals.runtimeCalls+' runtime decisions',
         ...preview.groups.map(g=>'  '+g.name+' · '+g.users+' users × '+g.iterations+' iterations'+

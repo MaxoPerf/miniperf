@@ -132,7 +132,7 @@ export async function reportOperation(destination:ReportDestination,token:string
   if(action==='claim') {
     const claim=await claimToken(value,origin);
     if(!apply) return {action,apply};
-    const receipt=await call('/claim','POST',{token:claim.token,...(request.revision&&{revision})});
+    const receipt=await call('/claim-report','POST',{token:claim.token,...(request.revision&&{revision})});
     if(claim.file) await rm(claim.file,{force:true});
     return {action,apply,digest:receipt.digest,revision:receipt.revision,consoleUrl:webUrl(receipt.consoleUrl)};
   }

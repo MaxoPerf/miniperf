@@ -84,15 +84,28 @@ function parse(text: string, line: number) {
 }
 
 export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: string): Iterable<SampleEvent> {
-  const gauge = new MolotovGauge();
-  let line = 0,
-    observed = false;
+  let observed = false;
+  for (const event of molotovSamples(data, scenarioId, scenarioRef, { gauge: new MolotovGauge(), line: 0 })) {
+    observed = true;
+    yield event;
+  }
+  if (!observed) throw Error('No Molotov observations');
+}
+
+/** Whole lines of a Molotov file. The worker gauge and line number carry over between blocks. */
+export function* molotovSamples(
+  data: Buffer,
+  scenarioId: string,
+  scenarioRef: string | undefined,
+  state: { gauge: MolotovGauge; line: number },
+): Iterable<SampleEvent> {
+  const { gauge } = state;
   for (let start = 0; start < data.length; ) {
     const lf = data.indexOf(10, start);
     const end = lf < 0 ? data.length : lf;
     const bytes = data.subarray(start, end);
     start = end + 1;
-    line++;
+    const line = ++state.line;
     if (bytes.length > 8 * 1024 * 1024) throw Error('Molotov record exceeds 8 MiB');
     if (!isUtf8(bytes)) throw Error('Invalid Molotov encoding on line ' + line);
     const text = bytes.toString();
@@ -105,7 +118,6 @@ export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: s
     if (row.kind === 'exchange') continue;
     const label = safe(row.label);
     if (!label.trim()) throw Error('Invalid Molotov label on line ' + line);
-    observed = true;
     yield {
       kind: 'observation',
       timestamp: row.timestampMs,
@@ -123,5 +135,4 @@ export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: s
       ...(row.outcome !== 'passed' && { error: { code: row.code, message: safe(row.message) } }),
     };
   }
-  if (!observed) throw Error('No Molotov observations');
 }

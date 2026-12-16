@@ -22,7 +22,7 @@ async function platform(t,options={}) {
     state.calls.push({key,body,headers:req.headers});
     const send=(value,status=200)=>{res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(value));};
     if(path.startsWith('/put/')) {state.uploads.set(path.split('/').at(-1),raw);state.uploads.set(path.slice(5),raw);return send({});}
-    if(req.headers.authorization!=='Bearer '+token) return send({},401);
+    if(req.headers.authorization!=='Bearer '+token||(options.expireAfterLaunch&&state.runKeys)) return send({},401);
     if(key==='GET /v1/accounts') return send({accounts:[{id:'acn-0000000001',name:'Acme'}]});
     if(key==='GET /v1/workspaces') return send({workspaces:[{id:'ws-0000000001',name:'Main'}]});
     if(key==='GET /v1/projects') return send({projects:state.projects});
@@ -160,6 +160,22 @@ test('a finished cloud run reads its report again after a passing fault, not aft
     assert.equal(f.calls.filter(c=>c.key.endsWith('/executive-summary')).length,reads);
     assert.equal(f.calls.some(c=>c.key.endsWith('/cancel')),false);
   }
+});
+test('an expired key is refused before anything is written and is never printed',async t=>{
+  const f=await platform(t),dir=await project(t,{'test.yml':workload,'load.js':script});
+  const {code,output}=await miniperf(dir,['test.yml','-cloud'],{...env(f),MAXOPERF_API_KEY:'mpak_expired_value'});
+  assert.equal(code,1,output);
+  assert.match(output,/\(401\).*Check the API key/);
+  assert.doesNotMatch(output,/expired_value|run-0000000001/);
+  assert.deepEqual(f.calls.filter(c=>!c.key.startsWith('GET ')),[]);
+});
+test('a key that expires during a cloud run says the run was not stopped and where to cancel it',async t=>{
+  const f=await platform(t,{status:'running',expireAfterLaunch:true}),dir=await project(t,{'test.yml':workload,'load.js':script});
+  const {code,output}=await miniperf(dir,['test.yml','-cloud','-o','modules.cloud.check-interval=10ms'],env(f));
+  assert.equal(code,1,output);
+  assert.match(output,/run-0000000001 was not cancelled and may still be running.*cancel it at \S+\/runs\/run-0000000001/i);
+  assert.match(output,/\(401\)/);
+  assert.doesNotMatch(output,/secretvalue/);
 });
 test('unmappable settings and anonymous cloud use fail before any traffic or write',async t=>{
   const f=await platform(t),dir=await project(t,{'test.yml':workload,'load.js':script});
@@ -499,6 +515,15 @@ test('a launch interrupted before its reply is replayed with the same key and th
   assert.equal(f.runKeys.length,2);
   assert.equal(f.runKeys[0],f.runKeys[1]);
   assert.equal(f.calls.filter(c=>c.key==='POST /v1/runs/run-0000000001/cancel').length,1);
+});
+
+test('a lost launch reply followed by a refused key still says a run may be running',async t=>{
+  const f=await platform(t,{status:'running',dropRunReply:true,expireAfterLaunch:true}),dir=await project(t,{'test.yml':workload,'load.js':script});
+  const {code,output}=await miniperf(dir,['test.yml','-cloud'],env(f));
+  assert.equal(code,1,output);
+  assert.match(output,/interrupted launch could not be resolved; check the MaxoPerf console for a run of test tst-0000000001/);
+  assert.equal(f.runKeys.length,1);
+  assert.equal(f.calls.filter(c=>c.key==='POST /v1/runs').length,2);
 });
 
 for(const status of [422,403]) test('a launch the platform refused ('+status+') is not replayed and keeps its own error',async t=>{

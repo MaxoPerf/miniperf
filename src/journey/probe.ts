@@ -176,7 +176,7 @@ export async function probeCommand(args:string[]){
   try{
     const result=await probeJourneyProvider({signal:controller.signal,provider:v.provider,model:v.model,endpoint:v.endpoint,
       apiKey:binding?process.env[binding]:undefined,apiKeyHeader:v['api-key-header']},v.check as Check,v.send,parseCost(v['cost-per-request']));
-    if(v.json)console.log(JSON.stringify(result));
+    if(v.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('ai-probe',result)));
     else{
       console.log(result.provider+' · '+result.check+' · '+result.status+' · up to '+result.maxTurns+' provider turns');
       console.log(result.data);

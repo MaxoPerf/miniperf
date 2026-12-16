@@ -38,6 +38,7 @@ contributions:{hooks:{all:{events:${JSON.stringify(pluginHookEvents)},run:c=>{ap
   };
 }
 
+// feature: hookEvents/beforeLoad hookEvents/afterLoad hookEvents/beforeValidate hookEvents/afterValidate hookEvents/beforeCompile hookEvents/afterCompile hookEvents/beforeResolve hookEvents/afterResolve hookEvents/beforeSample hookEvents/afterSample hookEvents/beforeAggregate hookEvents/afterAggregate hookEvents/beforeReport hookEvents/afterReport hookEvents/beforeExport hookEvents/afterExport hookEvents/beforeRun hookEvents/afterRun hookEvents/beforeWorker hookEvents/afterWorker hookEvents/beforeUser hookEvents/afterUser hookEvents/beforeIteration hookEvents/afterIteration hookEvents/beforeScenario hookEvents/afterScenario hookEvents/beforeTransaction hookEvents/afterTransaction hookEvents/beforeStep hookEvents/afterStep hookEvents/beforeRequest hookEvents/afterRequest hookEvents/beforeTool hookEvents/afterTool hookEvents/beforeLoop hookEvents/afterLoop hookEvents/beforeLoopItem hookEvents/afterLoopItem hookEvents/beforeBranch hookEvents/afterBranch hookEvents/teardown
 test('a packed plugin sees every phase pair opened and closed in nesting order, then teardown last',async t=>{
   const server=createServer((_,res)=>res.end('ok'));
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -75,6 +76,7 @@ const balanced=seen=>{
   assert.deepEqual(open,[],seen.join(' '));
 };
 
+// feature: hookEvents/onFailure
 test('a failing step drains every opened phase, then onFailure before afterRun and teardown, never onCancel',async t=>{
   const failed=await fixture(t,[{assert:false}]);
   await assert.rejects(failed.run(),/Assertion failed/);
@@ -85,6 +87,7 @@ test('a failing step drains every opened phase, then onFailure before afterRun a
   assert.ok(!seen.includes('onCancel'));
 });
 
+// feature: hookEvents/onCancel
 test('a run cancelled while a request is in flight reports onCancel, not onFailure, and ends with teardown',async t=>{
   const sockets=new Set();
   const server=createServer(()=>{});
@@ -113,6 +116,7 @@ test('a plugin fault in a before phase fails the run, closes the opened phases a
   assert.ok(seen.indexOf('beforeTool')>seen.indexOf('beforeStep'));
 });
 
+// feature: hookEvents/beforeLine hookEvents/afterLine
 test('compiling sees the project load, the compile and each AI line once',async t=>{
   const {compile,events}=await fixture(t,[{ai:'Go to https://example.com'}]);
   await compile();
@@ -132,6 +136,7 @@ const inside=(seen,event,phase)=>{
   assert.ok(seen.lastIndexOf('before'+phase,at)>seen.lastIndexOf('after'+phase,at),`${event} inside ${phase}: ${seen.join(' ')}`);
 };
 
+// feature: hookEvents/onRetry hookEvents/onSkip
 test('a packed plugin sees onRetry inside the retried request and onSkip inside the branch that skips',async t=>{
   let hits=0;
   const server=createServer((_,res)=>res.writeHead(++hits===1?503:200).end());
@@ -148,6 +153,7 @@ test('a packed plugin sees onRetry inside the retried request and onSkip inside 
   for(const event of ['onRetry','onSkip']) assert.equal(seen.filter(e=>e===event).length,1,event);
 });
 
+// feature: hookEvents/beforeDecision hookEvents/afterDecision hookEvents/beforeInference hookEvents/afterInference
 test('a packed plugin sees each runtime AI step as an Inference pair inside its Decision pair',async t=>{
   const server=createServer((_,res)=>res.writeHead(200,{'content-type':'application/json'}).end('{"state":"ready"}'));
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -168,6 +174,7 @@ test('a packed plugin sees each runtime AI step as an Inference pair inside its 
 });
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
+// feature: hookEvents/beforeQuestion hookEvents/afterQuestion hookEvents/beforeSession hookEvents/afterSession hookEvents/beforePage hookEvents/afterPage hookEvents/beforeBrowser hookEvents/afterBrowser hookEvents/beforeNavigation hookEvents/afterNavigation
 test('a packed plugin sees the compile question, the browser session, navigation and each opened page',{skip:!chrome,timeout:90000},async t=>{
   const server=createServer((_,res)=>{
     res.setHeader('content-type','text/html');

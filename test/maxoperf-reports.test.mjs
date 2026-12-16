@@ -37,10 +37,10 @@ async function platform(t,options={}) {
     if(key==='GET /v1/projects') return send({projects:[{id:project,name:'Shop',workspaceId:'ws-0000000001'}]});
     if(key===`POST /v1/projects/${project}/external-runs`) return options.noLive?send({},429):send({runId:'run-0000000001',accountId:account,ingestUrl:state.origin+'/v1/batches',ingestToken:'mpx1.secret'},201);
     if(key===`POST /v1/projects/${project}/external-runs/run-0000000001/finish`) return send({});
-    const root=new RegExp(`^/v1/projects/${project}/miniperf/([^/]+)/(claim|reports(?:/([a-f0-9]{64})/(share|evidence))?)$`).exec(path);
+    const root=new RegExp(`^/v1/projects/${project}/miniperf/([^/]+)/(claim-report|reports(?:/([a-f0-9]{64})/(share|evidence))?)$`).exec(path);
     if(root) {
       const [,,kind,digest,sub]=root;
-      if(kind==='claim') return send({revision:zero,digest:'a'.repeat(64),sequence:1,consoleUrl:'https://app.example/projects/p?report=a'});
+      if(kind==='claim-report') return send({revision:zero,digest:'a'.repeat(64),sequence:1,consoleUrl:'https://app.example/projects/p?report=a'});
       if(!sub) return send({revision:zero,digest:body.payload.contentSha256,sequence:1,consoleUrl:`https://app.example/projects/${project}?report=${body.payload.contentSha256}`});
       if(sub==='evidence') return send({digest,entries:body.entries.length});
       if(req.method==='DELETE') {res.writeHead(204);return res.end();}
@@ -101,6 +101,15 @@ test('a run with a key streams live, reports the verdict and prints the console 
   assert.deepEqual([request.passed,request.failedErrorCode,request.failedAssertion],[1,1,1]);
   assert.doesNotMatch(output,/secretvalue|mpx1\.secret/);
 });
+test('a refused (expired) key never falls back to an anonymous upload and is never printed',async t=>{
+  const f=await platform(t),dir=await directory(t,{'replay.jtl':jtl(),'test.yml':replay});
+  const {code,output}=await miniperf(dir,['test.yml','-report'],{MAXOPERF_API_URL:f.origin,MAXOPERF_API_KEY:'mpak_expired_value'});
+  assert.match(output,/401/,output);
+  assert.doesNotMatch(output,/expired_value|share\/miniperf/);
+  assert.equal(count(f,'POST /v1/public/'),0);
+  assert.equal(count(f,'PUT /v1/projects/'),0);
+  assert.equal(code,1,output);
+});
 test('live ingest trouble never fails the run',async t=>{
   const f=await platform(t,{noLive:true}),dir=await directory(t,{'replay.jtl':jtl(),'test.yml':replay});
   const {code,output}=await miniperf(dir,['test.yml','-report'],{MAXOPERF_API_URL:f.origin,MAXOPERF_API_KEY:token});
@@ -131,7 +140,7 @@ test('without a key the report is uploaded anonymously, the claim token kept pri
   assert.equal(count(f,`POST /v1/projects/${project}/miniperf`),0,'preview writes nothing');
   const claimed=await miniperf(dir,[...args,'--apply'],{...env,KEY:token});
   assert.equal(claimed.code,0,claimed.output);
-  assert.deepEqual(f.calls.find(c=>c.key.endsWith('/kept/claim')).body,{token:claimToken});
+  assert.deepEqual(f.calls.find(c=>c.key.endsWith('/kept/claim-report')).body,{token:claimToken});
   assert.match(claimed.output,/app\.example\/projects/);
   assert.doesNotMatch(claimed.output,/secretvalue/);
   assert.deepEqual(await readdir(claims),[]);

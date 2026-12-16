@@ -45,3 +45,45 @@ test('CLI, SDK and MCP agree on one monitor recording', async (t) => {
   const listed = await miniperf(root, 'monitor', 'sources');
   assert.deepEqual(JSON.parse(listed.stdout), await monitorSourceRegistry(root));
 });
+
+// The interactive terminal needs a real PTY, which Node cannot open by itself.
+const pty = `import os,pty,re,select,sys,time
+pid,fd=pty.fork()
+if pid==0: os.execv(sys.argv[1],sys.argv[1:])
+data=b'';sent=False;deadline=time.monotonic()+40
+while time.monotonic()<deadline:
+ if select.select([fd],[],[],0.1)[0]:
+  try:chunk=os.read(fd,65536)
+  except OSError:break
+  if not chunk:break
+  data+=chunk
+  plain=re.sub(rb'\\x1b\\[[0-9;?]*[a-zA-Z]',b'',data)
+  if not sent and b'q exit' in plain and b'observed 1001' in plain:os.write(fd,b'q');sent=True
+else:os.kill(pid,9)
+code=os.waitstatus_to_exitcode(os.waitpid(pid,0)[1])
+sys.stdout.buffer.write(data);sys.exit(code if code>=0 else 99)`;
+
+test('the interactive terminal shows the breach and ends with exit 3', { skip: process.platform !== 'linux' }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'monitor-terminal-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'input.jtl'), 'timeStamp,elapsed,label,responseCode,success\n' + Date.now() + ',25,home,200,true\n');
+  await writeFile(
+    join(root, 'run.yaml'),
+    JSON.stringify({
+      services: [{ module: 'monitoring', command: [{ label: 'queue', metric: 'lag', unit: 'milliseconds', interval: '50ms', command: ['/bin/echo', '1001'] }], criteria: [{ source: 'queue', metric: 'lag', above: '1s' }] }],
+      execution: [{ executor: 'external-results-loader', dataFile: 'input.jtl' }],
+    }),
+  );
+  const { code, output } = await new Promise((resolve) =>
+    execFile(
+      'python3',
+      ['-I', '-c', pty, process.execPath, cli, '-n', '--allow-monitor', 'command', '-o', 'settings.artifactsDir=out', 'run.yaml'],
+      { cwd: root, timeout: 60000, env: { PATH: process.env.PATH, HOME: root, TMPDIR: root, TERM: 'xterm' } },
+      (error, stdout) => resolve({ code: error?.code ?? 0, output: stdout.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '') }),
+    ),
+  );
+  assert.equal(code, 3, output.slice(-2000));
+  assert.match(output, /q exit/);
+  assert.match(output, /Monitor queue\.lag > 1s: observed 1001 milliseconds/);
+  assert.match(output, /FAILED {2}exit code 3/);
+});

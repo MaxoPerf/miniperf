@@ -1,4 +1,4 @@
-import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
 import { monitorSeries, type MonitorSeries } from './monitor-response.js';
 import { durationMs, isObject } from '../plan.js';
 
@@ -96,16 +96,6 @@ function point(pair: unknown) {
   return { time: pair[0] as number, value: Number(pair[1]) };
 }
 
-function reduce(values: number[], reducer: unknown) {
-  if (values.length === 1) return values[0];
-  if (reducer === 'min') return Math.min(...values);
-  if (reducer === 'max') return Math.max(...values);
-  if (!reducer) throw Error('Multiple monitoring series require a reducer');
-  const sum = values.reduce((a, b) => a + b, 0);
-  if (!Number.isFinite(sum)) throw Error('Invalid monitoring aggregate');
-  return reducer === 'sum' ? sum : sum / values.length;
-}
-
 function measurement(body: unknown, window: Window | undefined, end: number, maxAge: number, reducer: unknown) {
   if (!isObject(body) || body.status !== 'success' || !isObject(body.data)) throw Error('Monitoring query failed');
   const { data } = body;
@@ -156,7 +146,12 @@ function measurement(body: unknown, window: Window | undefined, end: number, max
     }
     return last;
   });
-  if (reducer !== 'each') return reduce(values, reducer);
+  if (reducer !== 'each') {
+    if (values.length > 1 && !reducer) throw Error('Multiple monitoring series require a reducer');
+    const reduced = reduceSeries(values, reducer);
+    if (!Number.isFinite(reduced)) throw Error('Invalid monitoring aggregate');
+    return reduced;
+  }
   return monitorSeries(
     values.map((value, index) => {
       const labels = (result[index] as { metric: Record<string, string> }).metric;

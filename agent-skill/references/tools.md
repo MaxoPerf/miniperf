@@ -236,8 +236,8 @@ Inputs · `schemaVersion*`, `path*`
 
 Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Sessions close with this server.
 
-Inputs · `action*`, `browser`, `headed`, `leaseMs`, `session`
-<!-- contract 7bc502ba7684bd86dfd52d64727b712d606c98b521f54cfa77847a0d9d144215 -->
+Inputs · `action*`, `browser`, `headed`, `cdp`, `leaseMs`, `session`
+<!-- contract a3fdb3544f20d5a192cb97ad4c30a652c82002d35f6dd4960521c436f0c30f03 -->
 
 ### `journey_debug_control`
 

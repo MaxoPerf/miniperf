@@ -115,7 +115,7 @@ Each request counts against `calls`, including failed ones, and uses your agent 
 
 ## Register with MaxoPerf
 
-`--register` records the session in your MaxoPerf account, so it can be revoked there. `--run RUN_ID` also binds it to one run and closes it when the run ends. Set `MAXOPERF_API_KEY` and `MAXOPERF_ACCOUNT_ID`, and `MAXOPERF_WORKSPACE_ID` to bind a workspace.
+`--register` records the session in your MaxoPerf account, so it can be revoked there. `--run RUN_ID` also binds it to one run and closes it when the run ends. Set `MAXOPERF_API_KEY` and `MAXOPERF_ACCOUNT_ID`, and `MAXOPERF_WORKSPACE_ID` to bind a workspace. A session registered without `--run` can be bound later, once, to an unfinished run of the same workspace with `maxoperf connect-session bind CONNECT_SESSION_ID RUN_ID --yes`; it then closes when that run ends.
 
 ```sh
 miniperf connect connect.yaml --allow library --publish library --register --run RUN_ID

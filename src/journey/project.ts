@@ -93,7 +93,7 @@ export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
 // A misspelt modifier on a known browser action must not be dropped silently.
 const stepKeys=['action','id','label','headers','hooks','save','sensitive'];
 const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
-  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition',
+  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
   'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
 export function checkBrowserKeys(step:Fields,scenario='journey') {
   const shorthand=step.action===undefined;

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {closeSync,constants,fstatSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
+import {closeSync,constants,fstatSync,openSync,readFileSync,readSync,realpathSync,statSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -109,6 +109,39 @@ export function referencedToolNamespaces(project:Fields,scenario:Fields,steps:un
   return names;
 }
 
+// Tool packages are loaded with import(), so an entry published only for "import" must resolve
+// too. createRequire applies the "require" conditions and refuses such a package.
+export function packageEntry(base:string,name:string):string {
+  const require=createRequire(join(base,'package.json'));
+  try { return require.resolve(name); }
+  catch(error) {
+    if((error as NodeJS.ErrnoException).code!=='ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+    for(const modules of require.resolve.paths(name)??[]) {
+      const directory=join(modules,name);
+      let manifest:unknown;
+      try { manifest=JSON.parse(readFileSync(join(directory,'package.json'),'utf8')); }
+      catch { continue; }
+      const exported=own(manifest,'exports');
+      const target=importTarget(own(exported,'.')??exported);
+      if(target?.startsWith('./')&&!relative(directory,resolve(directory,target)).startsWith('..'))
+        return realpathSync(resolve(directory,target));
+      throw error;
+    }
+    throw error;
+  }
+}
+
+function importTarget(value:unknown):string|undefined {
+  if(typeof value==='string') return value;
+  if(!record(value)) return;
+  // Condition order in the manifest decides, as it does in Node.js.
+  for(const [condition,next] of Object.entries(value)) {
+    if(condition!=='node'&&condition!=='import'&&condition!=='default') continue;
+    const target=importTarget(next);
+    if(target) return target;
+  }
+}
+
 /** Snapshot only the expanded scenario. No imports, subprocesses or network discovery. */
 export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknown[],use?:(key:string,path:string)=>void):Record<string,string> {
   const base=realpathSync(root);
@@ -212,7 +245,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
         if(!/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(tool.package)) throw Error('Invalid package');
         // Pin metadata before resolving the entry, even with restricted package exports.
         pin(join('node_modules',tool.package,'package.json'));
-        const entry=createRequire(join(base,'package.json')).resolve(tool.package);
+        const entry=packageEntry(base,tool.package);
         if(!isAbsolute(entry)) throw Error('Expected installed package');
         pin(entry,'module');
       }

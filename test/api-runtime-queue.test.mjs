@@ -37,6 +37,8 @@ test('a concurrency cap queues decisions and rejects overflow without calling th
     [3,'operational_failure','RUNTIME_AI_OVERLOADED',0],
     [1,'passed','assertion_passed',1],[2,'passed','assertion_passed',1]]);
   assert.ok(receipts[2].queueMs>=40&&receipts[1].queueMs<40,JSON.stringify(receipts));
+  // Queue wait, inference and end-to-end duration are separate fields. The model calls are the cost unit.
+  for(const r of receipts)assert.ok(r.totalMs>=r.queueMs+r.aiMs-2&&r.decisions<=1,JSON.stringify(r));
 });
 
 // feature: errorCodes/RUNTIME_AI_QUEUE_TIMEOUT

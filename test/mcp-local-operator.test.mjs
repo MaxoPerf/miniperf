@@ -646,6 +646,7 @@ test('journey operator refuses projects outside the reviewed step policy without
     await writeFile(join(dir,name+'.yaml'),source);
     const message=await peer.denied('run_review',{path:name+'.yaml'});
     assert.doesNotMatch(message,/TOKEN/,name);
+    if(name==='post')assert.match(message,/\{request:\{url,status\}\}.*Rejected at scenarios\.\w+\.steps\.0\./);
   }
   assert.deepEqual(seen,[]);
 });

@@ -6,6 +6,8 @@ import {mkdtemp,readdir,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {existsSync} from 'node:fs';
+import {chromium,firefox,webkit} from 'playwright-core';
 import {BrowserSessionManager,SessionError,installedSessionProvider,downloadedSessionProvider,attachedSessionProvider} from '@maxoperf/miniperf';
 import {launchBrowser} from '../dist/journey/browser.js';
 
@@ -129,3 +131,44 @@ if(process.env.MINIPERF_TEST_CHROME&&process.env.DISPLAY) test('headed session: 
   await held;
   await s.close();
 });
+
+// feature: cliFlags/cdp
+test('a session asked for cdp hands out a DevTools endpoint that pause also holds',{skip:!chrome,timeout:60000},async t=>{
+  const m=manager();
+  t.after(()=>m.closeAll());
+  const session=await m.launch('installed',{browser:'chrome',cdp:true},never);
+  assert.equal(session.protocols.cdp,true);
+  const browser=await chromium.connectOverCDP(session.cdpEndpoint);
+  const page=await browser.contexts()[0].newPage();
+  await m.pause(session.id);
+  let done=false;
+  const held=page.evaluate(()=>1).then(value=>{done=true;return value;});
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  assert.equal(done,false,'a DevTools command ran while the session was paused');
+  await m.resume(session.id);
+  assert.equal(await held,1);
+  await m.close(session.id);
+  assert.equal(await listening(session.cdpEndpoint),false);
+  await assert.rejects(m.launch('installed',{browser:'chrome',version:'1.0',cdp:true},never),{code:'unavailable'});
+});
+
+for(const [name,engine] of [['firefox',firefox],['webkit',webkit]]) {
+  test(name+': pause holds a session until resume, takeover needs a window and there is no cdp',
+    {skip:!existsSync(engine.executablePath())&&`Playwright ${name} is not installed`,timeout:90000},async t=>{
+    const m=new BrowserSessionManager([downloadedSessionProvider()]);
+    t.after(()=>m.closeAll());
+    await assert.rejects(m.launch('downloaded',{browser:name,cdp:true},never),{code:'unsupported'});
+    const session=await m.launch('downloaded',{browser:name},never);
+    assert.deepEqual(session.protocols,{playwright:true,cdp:false,webdriver:false});
+    const browser=await engine.connect(session.endpoint);
+    const page=await browser.newPage();
+    await assert.rejects(m.takeover(session.id),{code:'unsupported'});
+    await m.pause(session.id);
+    let done=false;
+    const held=page.evaluate(()=>1).then(value=>{done=true;return value;});
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    assert.equal(done,false,'a command ran while the session was paused');
+    await m.resume(session.id);
+    assert.equal(await held,1);
+  });
+}

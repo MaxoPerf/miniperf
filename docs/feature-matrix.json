@@ -5,7 +5,9 @@
  "areas": {
   "commands": {
    "concepts": "site/ref/cli.md#Choose a command",
-   "reference": ["site/ref/cli.md"],
+   "reference": [
+    "site/ref/cli.md"
+   ],
    "owner": "CLI maintainers",
    "audience": "every user",
    "fixture": "examples/journey",
@@ -121,7 +123,9 @@
   },
   "mcpTools": {
    "concepts": "docs/assistants.md#Local assistant and MCP",
-   "reference": ["agent-skill/references/tools.md"],
+   "reference": [
+    "agent-skill/references/tools.md"
+   ],
    "owner": "Assistant and MCP maintainers",
    "audience": "agent authors",
    "fixture": "examples/mcp-result-tools",
@@ -273,8 +277,8 @@
      "test": "test/mcp-local-operator.test.mjs"
     },
     "browser_session": {
-      "doc": "docs/journeys.md",
-      "test": "test/journey-session-mcp.test.mjs"
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-mcp.test.mjs"
     },
     "journey_ai_debug_start": {
      "doc": "agent-skill/SKILL.md",
@@ -329,13 +333,18 @@
   },
   "projectKeys": {
    "concepts": "site/ref/journey.md#Project and scenario keys",
-   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "driverVersion": {"doc": "docs/journeys.md", "test": "test/api-driver-pin.test.mjs"},
     "instructions": {
      "doc": "docs/journeys.md",
      "test": "test/journey-flow-snapshots.test.mjs"
@@ -425,7 +434,11 @@
   },
   "executionKeys": {
    "concepts": "site/ref/journey.md#Execution and pacing",
-   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -485,7 +498,11 @@
   },
   "scenarioKeys": {
    "concepts": "site/ref/journey.md#Project and scenario keys",
-   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -549,7 +566,11 @@
   },
   "aiKeys": {
    "concepts": "site/ref/intent.md#Mode and guidance resolution",
-   "reference": ["site/ref/intent.md", "site/ref/journey.md", "docs/schema-fields.md"],
+   "reference": [
+    "site/ref/intent.md",
+    "site/ref/journey.md",
+    "docs/schema-fields.md"
+   ],
    "owner": "Journey schema maintainers",
    "audience": "test authors and agent authors",
    "fixture": "examples/journey",
@@ -605,7 +626,12 @@
   },
   "toolKeys": {
    "concepts": "site/ref/journey.md#Tool declarations and calls",
-   "reference": ["site/ref/journey.md", "docs/schema-fields.md", "packages/sdk/README.md", "agent-skill/references/tools.md"],
+   "reference": [
+    "site/ref/journey.md",
+    "docs/schema-fields.md",
+    "packages/sdk/README.md",
+    "agent-skill/references/tools.md"
+   ],
    "owner": "Journey schema maintainers",
    "audience": "test authors and extension authors",
    "fixture": "examples/journey",
@@ -673,7 +699,12 @@
   },
   "stepActions": {
    "concepts": "site/ref/journey.md#Control flow and conditions",
-   "reference": ["site/ref/journey.md", "site/ref/intent.md", "site/ref/browser.md", "docs/schema-fields.md"],
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/intent.md",
+    "site/ref/browser.md",
+    "docs/schema-fields.md"
+   ],
    "owner": "Journey engine maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -953,7 +984,9 @@
   },
   "pluginContributions": {
    "concepts": "packages/sdk/README.md#Contribution kinds",
-   "reference": ["packages/sdk/README.md"],
+   "reference": [
+    "packages/sdk/README.md"
+   ],
    "owner": "SDK maintainers",
    "audience": "extension authors",
    "fixture": "examples/extension",
@@ -1021,7 +1054,9 @@
   },
   "executors": {
    "concepts": "site/ref/workload.md#Execution fields",
-   "reference": ["site/ref/executors.json"],
+   "reference": [
+    "site/ref/executors.json"
+   ],
    "owner": "Executor maintainers",
    "audience": "test authors",
    "fixture": "examples/api-load",
@@ -1147,9 +1182,272 @@
    },
    "expected": "The fixture executes with exit 0 and a non-empty result table; a deliberate failure exits 1 and counts the failed sample."
   },
+  "hookEvents": {
+   "concepts": "site/ref/journey.md#Plugin hook events",
+   "reference": [
+    "site/ref/journey.md"
+   ],
+   "owner": "SDK maintainers",
+   "audience": "extension authors",
+   "fixture": "examples/reporter-panel-hook",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "expected": "A subscribed plugin hook runs at the named event, and each before event is closed by its after event.",
+   "features": {
+    "beforeLoad": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoad": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeValidate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterValidate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeCompile": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterCompile": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeResolve": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterResolve": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeSample": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterSample": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeAggregate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterAggregate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeReport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterReport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeExport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterExport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeRun": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterRun": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeWorker": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterWorker": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeUser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterUser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeIteration": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterIteration": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeScenario": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterScenario": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeTransaction": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterTransaction": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeStep": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterStep": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeRequest": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterRequest": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeTool": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterTool": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLoop": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoop": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLoopItem": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoopItem": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeBranch": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterBranch": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "teardown": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onFailure": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onCancel": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLine": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLine": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onRetry": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onSkip": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeDecision": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterDecision": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeInference": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterInference": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeQuestion": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterQuestion": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeSession": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterSession": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforePage": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterPage": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeBrowser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterBrowser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeNavigation": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterNavigation": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    }
+   }
+  },
   "modules": {
    "concepts": "site/ref/modules.md#Select modules and understand defaults",
-   "reference": ["site/ref/modules.md", "site/ref/operator.md", "site/ref/utilities.md", "site/ref/results.md"],
+   "reference": [
+    "site/ref/modules.md",
+    "site/ref/operator.md",
+    "site/ref/utilities.md",
+    "site/ref/results.md"
+   ],
    "owner": "Executor and service maintainers",
    "audience": "operators",
    "fixture": "examples/monitoring",
@@ -1249,15 +1547,23 @@
   },
   "cliFlags": {
    "concepts": "site/ref/cli.md#Workload options",
-   "reference": ["site/ref/options.json"],
+   "reference": [
+    "site/ref/options.json"
+   ],
    "owner": "CLI maintainers",
    "audience": "every user",
    "fixture": "examples/checkout",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
-    "http-port": {"doc": "docs/assistants.md", "test": "test/mcp-http.test.mjs"},
-    "http-token-env": {"doc": "docs/assistants.md", "test": "test/mcp-http.test.mjs"},
+    "http-port": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-http.test.mjs"
+    },
+    "http-token-env": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-http.test.mjs"
+    },
     "headed": {
      "doc": "docs/journeys.md",
      "test": "test/journey-session-cli.test.mjs"
@@ -1417,6 +1723,10 @@
     "browsers": {
      "doc": "docs/journeys.md",
      "test": "test/journey-free-plan.test.mjs"
+    },
+    "cdp": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-local.test.mjs"
     },
     "changed": {
      "doc": "docs/journeys.md",
@@ -1903,7 +2213,9 @@
   },
   "errorCodes": {
    "concepts": "docs/errors.md#Error codes and safe retries",
-   "reference": ["docs/errors.md"],
+   "reference": [
+    "docs/errors.md"
+   ],
    "owner": "Journey engine maintainers",
    "audience": "every user",
    "fixture": "examples/journey",

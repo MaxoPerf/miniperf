@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.21.1",
+  "$id": "urn:miniperf:journey-project:1.22.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -325,6 +325,16 @@
           "type": "object"
         }
       }
+    },
+    "driverVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+(\\.\\d+)?$",
+      "description": "Exact engine version a native API run requires. A different or unreadable version fails before traffic."
+    },
+    "driver-version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+(\\.\\d+)?$",
+      "description": "Exact engine version a native API run requires. A different or unreadable version fails before traffic."
     }
   },
   "required": [
@@ -1397,7 +1407,7 @@
                     "content"
                   ],
                   "additionalProperties": false,
-                  "description": "Send one multipart file part of literal content from a native API plan.",
+                  "description": "Send one multipart file part of literal content from a native API plan. With chooser true, click the element and give the files to the picker it opens.",
                   "allOf": [
                     {
                       "not": {
@@ -1563,7 +1573,7 @@
             "editContent": {},
             "edit-content": {},
             "drag": {
-              "description": "sourcePosition and targetPosition are points inside source and target."
+              "description": "sourcePosition and targetPosition are points inside source and target. With points, draw through each point inside source."
             },
             "wait": {},
             "waitFor": {},
@@ -1608,7 +1618,9 @@
             "script-eval": {},
             "echoString": {},
             "echo-string": {},
-            "upload": {},
+            "upload": {
+              "description": "With chooser true, click the element and give the files to the picker it opens."
+            },
             "check": {},
             "uncheck": {},
             "scroll": {},

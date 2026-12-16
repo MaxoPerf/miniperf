@@ -55,6 +55,15 @@ export async function* monitorChunks(body:ReadableStream<Uint8Array>,signal:Abor
   }
 }
 
+/** The one reduction every query source applies to several series. The caller checks the result and the reducer. */
+export function reduceSeries(values: number[], reducer: unknown): number {
+  if (values.length === 1) return values[0]!;
+  if (reducer === 'min') return Math.min(...values);
+  if (reducer === 'max') return Math.max(...values);
+  const sum = values.reduce((a, b) => a + b, 0);
+  return reducer === 'sum' ? sum : sum / values.length;
+}
+
 export type MonitorSeries = { series: string; value: number };
 export const seriesSuffix = /\{[A-Za-z0-9_.:/@=;-]{1,128}\}$/;
 

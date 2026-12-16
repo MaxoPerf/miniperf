@@ -14,6 +14,8 @@ const lanes = [
   {file:'test/dotnet-results-parity.test.mjs',min:4},
   {file:'test/mocha-parity.test.mjs',min:6},
   {file:'test/newman-parity.test.mjs',min:2},
+  {file:'test/jmeter-import-parity.test.mjs',min:2},
+  {file:'test/replay-k6-json.test.mjs',pattern:'^(native k6 JSON|the CSV of a live k6 run)',min:2},
   {file:'test/playwright-parity.test.mjs',min:5},
   {file:'test/robot-parity.test.mjs',min:4},
   {file:'test/influx-parity.test.mjs',min:4},

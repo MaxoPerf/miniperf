@@ -3,6 +3,7 @@ import {hasPortableSteps} from '../portable-executors.js';
 import {queryRows,querySource,queryTarget,type Engine as QueryEngine} from '../executors/load/query-csv.js';
 import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
+import {CriteriaEvaluator} from '../criteria.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {isDeepStrictEqual} from 'node:util';
 import {yamlOptions} from '../config.js';
@@ -216,6 +217,20 @@ export function loadTiming(row:Record<string,unknown>,engine:'jmeter'|'locust'|'
 
 // Standard load files share the portable manifest with journeys. Read only
 // explicitly referenced scripts and datasets, never the surrounding directory or a module.
+/** The only reporting that travels with a load plan: passfail rules the runner can parse. */
+function passfailOnly(reporting:unknown){
+  try {
+    if(!Array.isArray(reporting)||!reporting.length)throw 0;
+    for(const item of reporting){
+      if(!isObject(item)||item.module!=='passfail'||Object.keys(item).some(k=>k!=='module'&&k!=='criteria')||
+        !Array.isArray(item.criteria)||!item.criteria.length)throw 0;
+      new CriteriaEvaluator(item.criteria);
+    }
+  }catch{
+    throw Error('A load project accepts only reporting entries with module: passfail and a list of valid criteria.');
+  }
+}
+
 export function loadProject(source:Buffer,entry:string,read?:(path:string)=>string){
   let config,doc;
   const text=source.toString('utf8');
@@ -310,10 +325,12 @@ export function loadProject(source:Buffer,entry:string,read?:(path:string)=>stri
     for(const column of columns)all.add(column);
     datasets.set(dataset,{columns:all,engine});
   }
+  const criteria=Object.hasOwn(config,'reporting');
+  if(criteria)passfailOnly(config.reporting);
   const timedScripts=new Set<string>();
   const executions=[];
   let users=0;
-  if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios'&&k!=='modules')||
+  if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>!['execution','scenarios','modules','reporting'].includes(k))||
     !config.execution.length||config.execution.length>100)return invalid();
   for(const row of config.execution){
     const name=row?.scenario;
@@ -429,7 +446,8 @@ export function loadProject(source:Buffer,entry:string,read?:(path:string)=>stri
     }
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
-  const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
+  // Failure criteria judge the whole load, so a plan with criteria stays on one worker.
+  const maxWorkers=criteria?1:Math.min(...executions.map(e=>e.concurrency));
   return {assets,datasets,timedScripts,plan:{version:2 as const,...(jmeterRte?{jmeterRte:true as const}:{}),...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
     ...(csvEngines.has('k6')?{k6Csv:true as const}:{}),...(csvEngines.has('Gatling')?{gatlingCsv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
 }

@@ -44,6 +44,6 @@ export async function initCommand(args:string[]) {
   const source=stringify({version:1,scenarios:{smoke:{steps:[step]}}},{lineWidth:0});
   const file=resolve(values.output);
   await publish(file,source);
-  console.log(values.json?JSON.stringify({file,type:values.type}):'Created '+file+'. Review the target before running miniperf run.');
+  console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('init-result',{file,type:values.type})):'Created '+file+'. Review the target before running miniperf run.');
   return 0;
 }

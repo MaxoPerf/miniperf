@@ -13,7 +13,8 @@ import {importSiege,siegeSamples} from './import-siege.js';
 import {importSelenium} from './import-selenium.js';
 import {importRobot} from './import-robot.js';
 import {importNewman} from './import-newman.js';
-import {importMolotov} from './import-molotov.js';
+import {importMolotov,molotovSamples} from './import-molotov.js';
+import {MolotovGauge} from './load/molotov.js';
 import {importMochaIsolated} from './import-mocha.js';
 import {importMocha} from './import-mocha.js';
 import {importDotnet} from './import-dotnet.js';
@@ -27,7 +28,7 @@ import {importFunctional} from './import-functional.js';
 import {importGatling} from './import-gatling.js';
 import {grinderSamples,importGrinder} from './import-grinder.js';
 import {importLocust,locustEvents} from './import-locust.js';
-import {importTsung} from './import-tsung.js';
+import {importTsung,tsungProtocolRecords} from './import-tsung.js';
 import {importVegeta,vegetaObservation,vegetaRows} from './import-vegeta.js';
 import {randomUUID} from 'node:crypto';
 import {globSync} from 'node:fs';
@@ -128,7 +129,7 @@ export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioI
   return readers[format](data,scenarioId,scenarioRef);
 }
 
-const lineFormats=['locust-requests','vegeta-json','grinder-log','siege-csv','apiritif-ldjson','dotnet-ndjson'] as const;
+const lineFormats=['locust-requests','vegeta-json','grinder-log','siege-csv','apiritif-ldjson','dotnet-ndjson','molotov-json','selenium-ldjson','testng-tsv','tsung-log'] as const;
 type LineFormat=typeof lineFormats[number];
 const isLineFormat=(format:string):format is LineFormat=>(lineFormats as readonly string[]).includes(format);
 
@@ -140,13 +141,28 @@ async function* largeReport(format:LineFormat,file:string,id:string,ref:string|u
   await register(path,maxStreamBytes);
   async function* events(){
     const partition=randomUUID();
-    let pending=Buffer.alloc(0),header:Buffer|undefined,line=0;
+    let pending=Buffer.alloc(0),header:Buffer|undefined,line=0,complete=false;
+    const molotov={gauge:new MolotovGauge(),line:0};
     function* decode(chunk:Buffer):Iterable<SampleEvent>{
       if(format==='locust-requests'){
         yield* locustEvents(chunk,id,ref,partition,line);
         for(let at=chunk.indexOf(10);at>=0;at=chunk.indexOf(10,at+1))line++;
       }else if(format==='vegeta-json'){
         for(const row of vegetaRows(chunk))yield vegetaObservation(row,id,ref);
+      }else if(format==='molotov-json'){
+        yield* molotovSamples(chunk,id,ref,molotov);
+      }else if(format==='selenium-ldjson'){
+        yield* importSelenium(chunk,id,ref,line);
+        for(let at=chunk.indexOf(10);at>=0;at=chunk.indexOf(10,at+1))line++;
+      }else if(format==='tsung-log'){
+        yield* tsungProtocolRecords(chunk,id,ref);
+      }else if(format==='testng-tsv'){
+        // Only the file's own final marker completes the suite; lend it to earlier blocks.
+        const marked=/(^|\n)complete\r?\n$/.test(chunk.subarray(-11).toString('latin1'));
+        if(complete)throw Error('Invalid native TestNG report');
+        complete=marked;
+        if(marked && chunk.length<=10)return;
+        yield* importTestng(marked?chunk:Buffer.concat([chunk,Buffer.from('complete\n')]),id,ref);
       }else if(format==='siege-csv'){
         yield* siegeSamples(chunk,id,ref,null);
       }else if(format==='apiritif-ldjson'){
@@ -154,6 +170,7 @@ async function* largeReport(format:LineFormat,file:string,id:string,ref:string|u
       }else if(format==='dotnet-ndjson'){
         yield* importDotnet(chunk,id,ref);
       }else{
+        format satisfies 'grinder-log';
         const first=!header;
         header??=Buffer.from(chunk.subarray(0,chunk.indexOf(10)+1));
         yield* grinderSamples(first?chunk:Buffer.concat([header,chunk]),id,ref);
@@ -169,6 +186,7 @@ async function* largeReport(format:LineFormat,file:string,id:string,ref:string|u
     }
     // Readers that require a final newline still see a truncated last record and reject it.
     if(pending.length)yield* decode(pending);
+    if(format==='testng-tsv' && !complete)throw Error('Incomplete native TestNG suite');
   }
   // Preflight the whole file before publishing any partial success.
   let count=0;

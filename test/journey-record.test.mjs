@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import {mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -246,4 +247,64 @@ test('record nested and sibling frames, replay in order and refuse cross-origin 
   const denied=join(dir,'denied.yaml');
   await assert.rejects(blocked.save(denied),e=>/same-origin/.test(e.message)&&!e.message.includes('cross-origin-data'));
   await assert.rejects(stat(denied),{code:'ENOENT'});
+});
+
+// Edge adds a page target that belongs to no browser window after a download. Chrome has no such
+// target, so this refuses the window lookup Edge refuses, as in journey-browser-catalog.test.mjs.
+test('record leaves a page target without a browser window out of tab indexes and saving',{
+  skip:!executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000
+},async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.record-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const server=createServer((req,res)=>res.writeHead(200,{'content-type':'text/html'}).end(req.url==='/'
+    ? '<button onclick="window.open(\'/popup\')">Pop</button><a href=/tab>Tab</a><input id=name>'
+    : '<input id=query>'));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const {CRSession}=createRequire(import.meta.url)(resolve('node_modules/playwright-core/lib/server/chromium/crConnection.js'));
+  const session=await launchBrowser('chrome',{executablePath},new AbortController().signal);
+  t.after(()=>session.close());
+  const {page}=session, context=page.context();
+  const recording=await recordPage(page,url);
+  const cdp=await context.browser().newBrowserCDPSession();
+  const {browserContextIds}=await cdp.send('Target.getBrowserContexts');
+  const send=CRSession.prototype.send;
+  const mock=t.mock.method(CRSession.prototype,'send',function(method,params){
+    return method==='Browser.getWindowForTarget' ? Promise.reject(Error('Browser window not found')) : send.call(this,method,params);
+  });
+  const listed=context.waitForEvent('page');
+  await cdp.send('Target.createTarget',{url:'about:blank',browserContextId:browserContextIds.at(-1)});
+  const ghost=await listed;
+  mock.mock.restore();
+  assert.deepEqual([ghost.url(),await ghost.opener(),context.pages().length],['',null,2]);
+  const opened=async act=>{
+    const [tab]=await Promise.all([context.waitForEvent('page'),act()]);
+    await tab.waitForLoadState();
+    return tab;
+  };
+  const popup=await opened(()=>page.getByRole('button').click());
+  await popup.locator('#query').fill('popup');
+  await popup.close();
+  await page.locator('#name').fill('back');
+  // A tab the person opens with ctrl+click is still a window.
+  const tab=await opened(()=>page.getByRole('link').click({modifiers:['ControlOrMeta']}));
+  await tab.locator('#query').fill('tab');
+  await page.locator('#name').fill('after');
+  await tab.locator('#query').fill('again');
+  const file=join(dir,'ghost.yaml');
+  await recording.save(file);
+  const {plans:[{steps}]}=readProject(file);
+  const text=await readFile(file,'utf8');
+  assert.deepEqual(steps.flatMap(step=>['openWindow','switchWindow','closeWindow'].filter(key=>key in step).map(key=>[key,step[key]])),
+    [['switchWindow',1],['closeWindow',1],['openWindow',url+'tab'],['switchWindow',0],['switchWindow',1]],text);
+  const replay=await launchBrowser('chrome',{executablePath},new AbortController().signal);
+  t.after(()=>replay.close());
+  // The key held for ctrl+click is not recorded, so replaying that click would navigate the first tab.
+  for(const step of steps.filter(step=>step.click?.css!=='a')) await replay.execute(interpolate(step,{}));
+  assert.equal(await replay.page.locator('#query').inputValue(),'again');
+  await replay.execute({switchWindow:0});
+  assert.equal(await replay.page.locator('#name').inputValue(),'after');
+  assert.equal(replay.page.context().pages().length,2);
 });

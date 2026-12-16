@@ -53,7 +53,7 @@ const scenario:Rule={
   fields:{browser,steps,hooks},
 };
 const project:Rule={
-  aliases:aliases('variablesLifetime','headerRules'),
+  aliases:aliases('variablesLifetime','headerRules','driverVersion'),
   fields:{
     browser,hooks,scenarios:{values:scenario},tools:{values:timeout},
     mcp:{fields:{servers:{values:server}}},

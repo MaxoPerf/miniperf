@@ -90,3 +90,30 @@ for (const isRemote of [false, true]) test((isRemote ? 'remote' : 'local') + ' r
       if (isRemote) assert.deepEqual(journal.flatMap(row=>read(row,mode)).map(x=>x.label),labels);
     }
   });
+
+test('a saved Playwright report imports the cases the live run measured', {skip: (!command || process.platform === 'win32') && 'Set MINIPERF_TEST_PLAYWRIGHT on a POSIX host', timeout: 60000}, async t => {
+  const {functionalExecutors} = await import('../dist/executors/functional.js');
+  const {readNativeReport} = await import('../dist/executors/import-snapshot.js');
+  const cwd = await mkdtemp(join(tmpdir(), 'pw-import-'));
+  t.after(() => rm(cwd, {recursive:true, force:true}));
+  await writeFile(join(cwd, 'shop.spec.cjs'), `
+    const {test, expect} = require('@playwright/test');
+    test('browse', async () => {});
+    test('browse again', async () => {});
+    test('pay', async () => { expect(1).toBe(2); });
+    test.skip('never', async () => {});`);
+  // The executor removes its own report, so keep a copy of the one it read.
+  const saved = join(cwd, 'saved.json'), wrapper = join(cwd, 'playwright-keep');
+  await writeFile(wrapper, '#!/bin/sh\n"' + command + '" "$@"; code=$?\ncp "$PLAYWRIGHT_JSON_OUTPUT_NAME" "' + saved + '"\nexit $code\n', {mode: 0o700});
+  const live = [], ctx = {signal: t.signal, emit: async event => live.push(event), reportFailure: () => {}};
+  const run = await functionalExecutors.playwright.create({scenarioId:'s', scenario:{script:'shop.spec.cjs'}, projectDir:cwd, moduleSettings:{command:wrapper}}, ctx);
+  try {
+    await run.prepare(ctx);
+    await run.startup(ctx);
+    await assert.rejects(async () => { while (!await run.check(ctx)) await new Promise(done => setTimeout(done, 20)); }, /native test run failed/);
+  } finally { await run.shutdown(ctx); await run.postProcess(ctx); }
+  const outcomes = events => events.filter(event => event.kind === 'observation')
+    .map(event => [event.sampleKind, event.label, event.outcome, Math.round(event.elapsedMs)]).sort();
+  assert.ok(outcomes(live).length >= 3, JSON.stringify(live));
+  assert.deepEqual(outcomes([...readNativeReport('playwright-json', await readFile(saved), 's')]), outcomes(live));
+});

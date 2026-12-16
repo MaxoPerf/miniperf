@@ -418,6 +418,31 @@ ApacheBench uses the first request and requires GET. Keep-alive defaults to enab
 
 For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](journeys.md#share-an-origin-across-requests).
 
+## Adjust a supplied JMeter test plan
+
+A scenario with `script: plan.jmx` accepts `modifications`, `properties`, `variables` and `headers`. MiniPerf edits a private copy beside the original and removes it after the run.
+
+```yaml
+execution:
+  - scenario: shop
+    concurrency: 50
+    ramp-up: 1m
+    hold-for: 5m
+scenarios:
+  shop:
+    script: plan.jmx
+    properties: { log_level.jmeter: DEBUG }
+    variables: { home_label_name: Bookshop }
+    headers: { X-Load-Test: "yes" }
+    modifications:
+      disable: [Constant Timer]
+      set-prop: { "Home page>HTTPSampler.path": /new }
+```
+
+Both generated and supplied plans accept scenario `properties`. A `data-sources` path such as `${__P(csv_file)}` resolves at preparation time when that property is configured. `modules.jmeter.system-properties` passes Java system properties, such as proxy settings, through a private file. Local runs ignore execution `locations` with a warning.
+
+`enable` and `disable` match element names with `*`, `?` and `[...]`. A name that matches nothing produces a warning. `ramp-up` and `hold-for` take whole seconds and apply to enabled standard thread groups. With either option and no `iterations`, the group loops until the schedule ends. `throughput` overrides are not supported for a supplied plan, and distributed runs take no load overrides.
+
 ## Set HTTP defaults and upload files with JMeter
 
 For a local generated workload, save a small text file named `note.txt` beside `upload.yaml`. Use a local test server that accepts a multipart POST at `/upload` and a raw PUT at `/note`. Run `miniperf -n upload.yaml`.

@@ -90,7 +90,7 @@ test('native JMX rejects ambiguous groups, unsupported controls and unresolved p
   await assert.rejects(prepare(dir,plan(group('zero',0)),{concurrency:3}),/positive count/);
   await assert.rejects(prepare(dir,input.replace('UTF-8','UTF-16'),{concurrency:3}),/UTF-8/);
   await assert.rejects(prepare(dir,input,{concurrency:3,steps:2}),/Unsupported execution options: steps/);
-  await assert.rejects(prepare(dir,input,{concurrency:3},{modifications:{disable:['small']}}),/Unsupported native scenario fields: modifications/);
+  await assert.rejects(prepare(dir,input,{concurrency:3},{'think-time':'1s'}),/Unsupported native scenario fields: think-time/);
   await assert.rejects(prepare(dir,input,{concurrency:3,moduleSettings:{plugins:['jpgc-dummy=0.5']}}),/Unsupported JMeter plugin or version/);
 });
 

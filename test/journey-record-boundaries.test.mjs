@@ -218,7 +218,8 @@ const page=`<div id=editor contenteditable>text</div>
   <div id=from draggable=true>Drag</div><div id=to ondragover="event.preventDefault()">Drop</div>
   <button id=detached onclick="const i=document.createElement('input');i.type='file';i.click()">Pick</button>
   <canvas id=canvas width=200 height=50></canvas>
-  <div id=reorder draggable=true>Reorder</div>`;
+  <div id=cancel draggable=true ondragstart="event.dataTransfer.effectAllowed='copy'">Cancel</div>
+  <div id=refuse style="height:30px" ondragover="event.preventDefault();event.dataTransfer.dropEffect='move'">Refuses</div>`;
 async function drag(p,selector,dx=80) {
   const box=await p.locator(selector).boundingBox();
   await p.mouse.move(box.x+3,box.y+box.height/2);
@@ -227,17 +228,14 @@ async function drag(p,selector,dx=80) {
   await p.mouse.up();
 }
 const refusals=[
-  [/editable content/,p=>p.locator('#editor').press('Enter')],
+  [/editable content/,async p=>{
+    await p.locator('#editor').evaluate(node=>node.onkeydown=event=>event.preventDefault());
+    await p.locator('#editor').press('Shift+Enter');
+  }],
   [/editable content/,p=>p.locator('#rich').pressSequentially('x')],
   // Text from the page is dropped, so there is no element to drag on replay.
   [/not dropped/,async p=>{await p.locator('#selected').selectText();await p.locator('#selected').dragTo(p.locator('#to'));}],
-  [/not dropped/,p=>drag(p,'#reorder')],
-  [/curved strokes/,async p=>{
-    const box=await p.locator('#canvas').boundingBox();
-    await p.mouse.move(box.x+5,box.y+40);await p.mouse.down();
-    await p.mouse.move(box.x+40,box.y+5,{steps:5});await p.mouse.move(box.x+80,box.y+40,{steps:5});await p.mouse.up();
-  }],
-  [/not on the page/,p=>p.locator('#detached').click()]
+  [/not dropped/,p=>p.locator('#cancel').dragTo(p.locator('#refuse'))]
 ];
 
 test('chrome: interactions the recorder cannot write as steps prevent saving',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:120000},async t=>{
@@ -263,13 +261,12 @@ test('chrome: interactions the recorder cannot write as steps prevent saving',{s
 });
 
 test('chrome: a refusal is printed when it happens, once',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000},async t=>{
-  const port=await serve(t,(req,res)=>res.end('<div id=many contenteditable>text</div>'));
+  const port=await serve(t,(req,res)=>res.end('<div id=many contenteditable><b>text</b></div>'));
   const {launch}=await setup(t,'chrome',{executablePath:chrome});
   const session=await launch();
   const printed=t.mock.method(console,'error',()=>{});
   await recordPage(session.page,'http://127.0.0.1:'+port+'/');
-  await session.page.locator('#many').press('Enter');
-  await session.page.locator('#many').press('Enter');
+  await session.page.locator('#many').pressSequentially('ab');
   await session.page.waitForTimeout(500);
   assert.equal(printed.mock.callCount(),1);
   assert.match(printed.mock.calls[0].arguments[0],/will not be saved.*editable content/);
@@ -484,4 +481,92 @@ for(const [name,options,skip] of browsers) {
     assert.equal(await replay.page.locator('#name').inputValue(),'after');
     assert.equal(replay.page.context().pages().length,1);
   });
+}
+
+// feature: stepActions/upload stepActions/drag stepActions/editContent stepActions/press
+const late=`<div id=note contenteditable style="line-height:20px">old</div>
+  <div id=chat contenteditable></div><output id=sent></output>
+  <button id=pick>Pick</button><output id=picked></output>
+  <canvas id=canvas width=200 height=60 style="border:0;display:block"></canvas><output id=ink></output>
+  <div id=cards><div id=a draggable=true style="height:30px">a</div><div id=b draggable=true style="height:30px">b</div><div id=c draggable=true style="height:30px">c</div></div>
+  <ul id=rows style="user-select:none;cursor:grab;width:200px;padding:0;list-style:none">
+    <li id=r1 style="height:30px">one</li><li id=r2 style="height:30px">two</li><li id=r3 style="height:30px">three</li></ul>
+  <script>
+    chat.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sent.textContent+=chat.textContent+';';chat.textContent='';}};
+    pick.onclick=()=>{const i=document.createElement('input');i.type='file';i.multiple=true;
+      i.onchange=()=>picked.textContent=[...i.files].map(f=>f.name+':'+f.size).join();i.click();};
+    const trace=[];let drawing=false;
+    canvas.onpointerdown=e=>{drawing=true;trace.length=0;};
+    canvas.onpointermove=e=>{if(drawing) trace.push(Math.round(e.offsetX)+','+Math.round(e.offsetY));};
+    canvas.onpointerup=()=>{drawing=false;ink.textContent=trace.join(' ');};
+    let card;
+    cards.ondragstart=e=>{card=e.target;e.dataTransfer.setData('text/plain',card.id);};
+    // Reorders while dragging and never accepts a drop.
+    cards.ondragover=e=>{const to=e.target.closest('[draggable]');if(to&&to!==card) to.after(card);};
+    let row;
+    rows.onpointerdown=e=>{row=e.target.closest('li');e.preventDefault();};
+    addEventListener('pointermove',e=>{if(!row) return;const to=document.elementFromPoint(e.clientX,e.clientY)?.closest('#rows li');
+      if(to&&to!==row) rows.insertBefore(row,row.compareDocumentPosition(to)&Node.DOCUMENT_POSITION_FOLLOWING?to.nextSibling:to);});
+    addEventListener('pointerup',()=>row=null);
+  </script>`;
+const lateState=page=>page.evaluate(()=>({
+  // Markup differs between typing and replay, so compare the words and the rendered line count.
+  note:document.querySelector('#note').innerText.split(/\n+/).filter(Boolean).join(),lines:document.querySelector('#note').offsetHeight/20,sent:document.querySelector('#sent').textContent,
+  picked:document.querySelector('#picked').textContent,ink:document.querySelector('#ink').textContent,
+  cards:[...document.querySelectorAll('#cards > div')].map(n=>n.id).join(),
+  rows:[...document.querySelectorAll('#rows li')].map(n=>n.id).join()}));
+async function center(p,selector) {
+  const box=await p.locator(selector).boundingBox();
+  return [box.x+box.width/2,box.y+box.height/2,box];
+}
+for(const [name,options,skip] of browsers) {
+  for(const [what,act,actions,check] of [
+    ['multi-line editable text and an Enter the page takes',async p=>{
+      await p.locator('#note').press('End');
+      await p.locator('#note').press('Enter');
+      await p.locator('#note').pressSequentially('two');
+      await p.locator('#note').press('Enter');
+      await p.locator('#note').press('Enter');
+      await p.locator('#note').pressSequentially('four');
+      await p.locator('#chat').pressSequentially('hi');
+      await p.locator('#chat').press('Enter');
+    },['editContent','editContent','press'],state=>{assert.equal(state.note,'old,two,four');assert.equal(state.lines,4);assert.equal(state.sent,'hi;');}],
+    ['a picker on an input that is not on the page',async(p,dir)=>{
+      await writeFile(join(dir,'pick.txt'),'four');
+      const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#pick').click()]);
+      await chooser.setFiles(join(dir,'pick.txt'));
+    },['upload'],state=>assert.equal(state.picked,'pick.txt:4')],
+    ['a curved stroke on a canvas',async p=>{
+      const [,,box]=await center(p,'#canvas');
+      await p.mouse.move(box.x+10,box.y+50);await p.mouse.down();
+      await p.mouse.move(box.x+60,box.y+5,{steps:4});await p.mouse.move(box.x+120,box.y+50,{steps:4});await p.mouse.up();
+    },['drag'],state=>{assert.match(state.ink,/60,5/);assert.match(state.ink,/120,50$/);}],
+    ['a native drag that reorders live and is never dropped',p=>p.locator('#a').dragTo(p.locator('#c')),
+      ['drag'],state=>assert.equal(state.cards,'b,c,a')],
+    ['a pointer list that reorders while dragging',async p=>{
+      const [x,y]=await center(p,'#r1'),[,to]=await center(p,'#r3');
+      await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x,to,{steps:10});await p.mouse.up();
+    },['drag'],state=>assert.equal(state.rows,'r2,r3,r1')]
+  ]) {
+    test(name+': '+what+' is recorded and replays',{skip:!options&&skip,timeout:100000},async t=>{
+      const port=await serve(t,(req,res)=>res.end(late));
+      const {dir,launch}=await setup(t,name,{...options,timeout:'30s'});
+      const session=await launch();
+      const recording=await recordPage(session.page,'http://127.0.0.1:'+port+'/',false,name);
+      await act(session.page,dir);
+      await session.page.waitForTimeout(300);
+      const recorded=await lateState(session.page);
+      check(recorded);
+      const file=join(dir,'late.yaml');
+      const {secrets}=await recording.save(file);
+      const {plans:[{steps}]}=readProject(file);
+      assert.deepEqual(steps.slice(1).map(step=>Object.keys(step)[0]),actions);
+      if(what.includes('picker')||what.includes('stroke'))
+        assert.equal(inferVersion('journey-project',{version:1,scenarios:{recorded:{steps}}}),'1.21.2');
+      const replay=await launch({},dir);
+      const values=Object.fromEntries(secrets.map(key=>[key,join(dir,'pick.txt')]));
+      for(const step of steps) await replay.execute(interpolate(step,{secret:values}));
+      assert.deepEqual(await lateState(replay.page),recorded);
+    });
+  }
 }

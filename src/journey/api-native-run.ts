@@ -15,6 +15,7 @@ import {jmeterApiLaunch} from '../executors/load/jmeter-api-launch.js';
 import {gatlingApiLaunch} from '../executors/load/gatling-api-launch.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compileNativeShard,apiRequestIds} from './api-native-export.js';
+import {requireDriverVersion} from './api-driver-pin.js';
 import {createTools} from './tools.js';
 import {runtimeTools} from './runtime-tools.js';
 import {randomUUID} from 'node:crypto';
@@ -144,6 +145,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       (release!==undefined&&(!Number.isSafeInteger(release)||release<=0||release>Date.now()+60000)))
     throw Error('Invalid managed native API partition');
   const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition);
+  if(plan.driverVersion)await requireDriverVersion(executor,plan.driverVersion,signal);
   if(!managed){const warning=runtimeAiMessage(summary.users,steps.length);if(warning)options.onWarning?.(warning);}
   const timeout=runDeadline(plan,bridgeTimeout,options.timeoutMs);
   const scope=managed?nativeBrokerScope(plan,managed):undefined;

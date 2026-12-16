@@ -3,6 +3,7 @@ import {readdirSync,readFileSync} from 'node:fs';
 import test from 'node:test';
 import {parse} from 'yaml';
 import {importAIInstructions} from '@maxoperf/miniperf';
+import {parseProject} from '../dist/journey/project.js';
 import {AI_DIRECTIVES,MAX_BLOCK_DEPTH,linesToText,parseAiStepLines} from '@maxoperf/miniperf/compiler';
 
 const imported=text=>Object.values(parse(importAIInstructions(text).yaml).scenarios)
@@ -47,6 +48,15 @@ test('every single-line directive example imports as one authored instruction or
     assert.equal(steps.length,1,id);
     assert.equal(steps[0].ai?.instruction??steps[0].use,example,id);
   }
+});
+
+test('the refused examples have a documented form that needs no model guess',()=>{
+  const [step]=Object.values(parse(importAIInstructions('Type ${secret.LOGIN_PASSWORD} into the password field').yaml).scenarios)[0].steps;
+  assert.equal(step.ai.instruction,'Type ${secret.LOGIN_PASSWORD} into the password field');
+  const yaml=['version: 1','scenarios:','  main:','    steps:','      - go: https://shop.example.com','      - {clearCookies: true}',
+    '      - setCookie: {cookie: session_id, value: abc}','      - storeCookie: session_id',''].join('\n');
+  assert.doesNotThrow(()=>parseProject(yaml,'cookies.yaml'));
+  assert.throws(()=>parseProject(yaml.replace('clearCookies','clearCookie'),'cookies.yaml'));
 });
 
 test('the compiler subpath loads no Node or third-party module',()=>{

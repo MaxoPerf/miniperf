@@ -679,7 +679,43 @@ function release1211Schema(){
   })(schema);
   return schema;
 }
+function release1212Schema(){
+  const schema=structuredClone(release1211Schema());
+  schema.$id='urn:miniperf:journey-project:1.21.2';
+  const seen=new Set<object>();
+  (function describe(node:unknown){
+    if(!node||typeof node!=='object'||seen.has(node))return;
+    seen.add(node);
+    const properties=(node as {properties?:Record<string,{description?:string}>}).properties;
+    for(const [key,text] of [['upload','With chooser true, click the element and give the files to the picker it opens.'],
+      ['drag','With points, draw through each point inside source.']]as const){
+      const property=properties?.[key];
+      if(property&&property.description!==undefined)property.description+=' '+text;
+      else if(property&&!Object.keys(property).length)properties![key]={description:text};
+    }
+    Object.values(node).forEach(describe);
+  })(schema);
+  return schema;
+}
+function release122Schema(){
+  const schema=structuredClone(release1212Schema());
+  schema.$id='urn:miniperf:journey-project:1.22.0';
+  const pin={type:'string',pattern:'^\\d+\\.\\d+(\\.\\d+)?$',
+    description:'Exact engine version a native API run requires. A different or unreadable version fails before traffic.'};
+  Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.22.0' as const,
+    changes:'Pin the exact engine version of a native API run with execution driverVersion.',
+    schema:release122Schema(),
+  },
+  {
+    kind:'project', version:'1.21.2' as const,
+    changes:'Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points.',
+    schema:release1212Schema(),
+  },
   {
     kind:'project', version:'1.21.1' as const,
     changes:'Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition.',

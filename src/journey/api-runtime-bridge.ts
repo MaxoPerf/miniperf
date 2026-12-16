@@ -49,7 +49,9 @@ export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'b
   dedupe?:boolean;
   onReceipt?:(receipt:BridgeReceipt)=>void;
 }
-export type BridgeReceipt=Identity&(ApiRuntimeReceipt|{observationId:string;outcome:'skipped';reasonCode:'RUNTIME_AI_SAMPLED_OUT';decisions:0;aiMs:0})&{deduplicated?:true};
+export type BridgeReceipt=Identity&(ApiRuntimeReceipt|{observationId:string;outcome:'skipped';reasonCode:'RUNTIME_AI_SAMPLED_OUT';decisions:0;aiMs:0})&{deduplicated?:true;
+  /** End to end inside the bridge: request received to answer ready, so queue wait and inference are parts of it. */
+  totalMs?:number};
 function bounded(x:number,max:number){return Number.isSafeInteger(x)&&x>=1&&x<=max;}
 const key=(...parts:(string|number)[])=>JSON.stringify(parts);
 
@@ -134,6 +136,8 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     });
   }
   async function handle(req:IncomingMessage,res:ServerResponse){
+    const received=performance.now();
+    const total=()=>Math.round(performance.now()-received);
     const attemptsSent=req.headersDistinct['x-miniperf-attempt'];
     const attempt=attemptsSent?.[0];
     const reply=(status:number,answer?:Record<string,string>)=>{
@@ -176,11 +180,11 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
       if(attempt)attempts.add(attempt);
       if(skip){
         options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,
-          outcome:'skipped',reasonCode:'RUNTIME_AI_SAMPLED_OUT'});
+          outcome:'skipped',reasonCode:'RUNTIME_AI_SAMPLED_OUT',totalMs:total()});
         return reply(200,{outcome:'skipped'});
       }
       options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,
-        outcome:known!.outcome,reasonCode:known!.reasonCode,deduplicated:true});
+        outcome:known!.outcome,reasonCode:known!.reasonCode,deduplicated:true,totalMs:total()});
       return reply(200,{outcome:known!.outcome==='passed'?'pass':'fail'});
     }
     if(seen.size>=maxCalls||budget.remaining<1)return reply(429);
@@ -196,7 +200,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     const calls=key(user,identity.stepId);
     if(grant.allow&&(spent.get(calls)??0)>=grant.allow.calls){
       options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,
-        outcome:'operational_failure',reasonCode:'RUNTIME_AI_CALL_BUDGET_EXCEEDED'});
+        outcome:'operational_failure',reasonCode:'RUNTIME_AI_CALL_BUDGET_EXCEEDED',totalMs:total()});
       return reply(429);
     }
     const disconnect=new AbortController();
@@ -213,7 +217,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
         if(!refusal){active--;waiting[0]?.();}
         const reasonCode=refusal??'RUNTIME_AI_QUEUE_TIMEOUT';
         options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,queueMs,
-          outcome:'operational_failure',reasonCode});
+          outcome:'operational_failure',reasonCode,totalMs:total()});
         if(released.signal.aborted)return reply(200,{outcome:'stop'});
         return reply(reasonCode==='RUNTIME_AI_OVERLOADED'?503:reasonCode==='RUNTIME_AI_QUEUE_TIMEOUT'?504:502);
       }
@@ -257,7 +261,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     if(digest!==undefined&&!choice&&settled.size<10000&&
        (done.outcome==='passed'||done.outcome==='assertion_failed'))
       settled.set(digest,{outcome:done.outcome,reasonCode:done.reasonCode});
-    options.onReceipt?.({...identity,...done,...(queueMs!==undefined&&{queueMs})});
+    options.onReceipt?.({...identity,...done,...(queueMs!==undefined&&{queueMs}),totalMs:total()});
     if(released.signal.aborted&&done.outcome==='operational_failure')return reply(200,{outcome:'stop'});
     if(done.outcome==='operational_failure')return reply(done.reasonCode==='RUNTIME_AI_TIMEOUT'?504:502);
     reply(200,answer);

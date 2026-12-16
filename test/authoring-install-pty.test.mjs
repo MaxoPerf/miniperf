@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -323,5 +323,61 @@ test('a clean install previews cost, diffs a compile, tries and adds a tool, str
     const compiled=await run('project activate first.json ask.yaml --scenario shop --show-source');
     assert.match(compiled,/"before"[\s\S]*#second|"before"[\s\S]*"second"/,compiled);
     assert.match(compiled,/first/);
+  }
+});
+
+test('a clean install asks a real model to diagnose a saved failing run after an approved preview, in 80x24 and 160x48',
+  {skip:skip||!assistant&&'Needs MINIPERF_TEST_ASSISTANT (an installed, signed-in agent CLI)',timeout:300000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-diagnose-'));
+  const server=createServer((req,res)=>{res.statusCode=req.url==='/orders'?503:200;res.end(req.url==='/orders'?'PRIVATE-BODY':'ok');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true});});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const bin=await cleanInstall(dir);
+  const model=process.env.MINIPERF_TEST_ASSISTANT_MODEL;
+  await writeFile(join(dir,'run.yaml'),`version: 1
+scenarios:
+  orders:
+    steps:
+      - request: {url: ${origin}/health, method: GET, status: 200}
+      - request: {url: ${origin}/orders, method: GET, status: 200}
+`);
+  for(const [cols,rows] of [[80,24],[160,48]]) {
+    const run=async args=>{
+      const child=spawn('script',['-qec',`stty cols ${cols} rows ${rows}; "${bin}" ${args}`,'/dev/null'],{cwd:dir,env:{...process.env,NO_COLOR:'1'}});
+      let out='';
+      child.stdout.on('data',chunk=>out+=chunk);
+      const [code]=await once(child,'close');
+      return {code,out:out.replaceAll('\r','')};
+    };
+    const art=`art${cols}`;
+    const failed=await run(`run run.yaml --output ${art} --plain`);
+    assert.ok(existsSync(join(dir,art)),failed.out);
+    const kpis=(await readdir(join(dir,art))).filter(name=>/^maxoperf-kpis.*\.ldjson$/.test(name));
+    assert.equal(kpis.length,1,kpis.join(' '));
+    const saved=(await readFile(join(dir,art,kpis[0]),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+    const total=outcome=>saved.filter(row=>row.label!=='COMBINED'&&row.sample_kind==='transaction'&&row.outcome===outcome).reduce((sum,row)=>sum+row.count,0);
+    const ask=`assistant diagnose --results ${art}/${kpis[0]} --include-result-summary --provider ${assistant}${model?` --model ${model}`:''} --prompt "Which failure category does this run show, and how many samples failed? Answer in one sentence."`;
+    const preview=await run(ask);
+    assert.equal(preview.code,0,preview.out);
+    // The figures shown before sending are the saved ones, and no response body is part of the request.
+    const results=JSON.parse(preview.out.slice(0,preview.out.indexOf('\n'))).results.explanation;
+    assert.equal(results.all.count,total('all'));
+    assert.equal(results.passed.count,total('passed'));
+    assert.equal(results.knownFailures,total('all')-total('passed'));
+    assert.doesNotMatch(preview.out,/PRIVATE-BODY/);
+    const digest=/"digest":"(sha256:[a-f0-9]+)"/.exec(preview.out)?.[1];
+    assert.ok(digest,preview.out);
+    const refused=await run(`${ask} --send`);
+    assert.notEqual(refused.code,0,refused.out);
+    assert.match(refused.out,/--approve-digest/);
+    const sent=await run(`${ask} --send --approve-digest ${digest}`);
+    assert.equal(sent.code,0,sent.out);
+    const reply=sent.out.split('\n').slice(2).join('\n').trim();
+    t.diagnostic(`${cols}x${rows} reply: ${reply}`);
+    // The body-free summary carries the category and counts, never the request path.
+    assert.match(reply,/assertion/i);
+    assert.match(reply,/\b(1|one)\b/i);
   }
 });

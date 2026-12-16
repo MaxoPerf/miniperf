@@ -100,6 +100,7 @@
   "break": "Pause a local run with one user before this step.",
   "browser-cdp": "Run Chromium steps on the CDP endpoint URL held by this environment variable.",
   "browser-endpoint": "Run browser steps on the Playwright browser server named by this environment variable.",
+  "cdp": "Also open a DevTools endpoint for a Chrome, Edge or Chromium session.",
   "changed": "Recompile only the changed steps.",
   "check-free": "With plan, check the MaxoPerf allowance without sending the project.",
   "compile-api-key-env": "Environment variable holding the compiler provider key.",

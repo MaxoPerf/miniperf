@@ -358,7 +358,7 @@ export async function exchangeCommand(args:string[]){
   }
   if(action==='diff'&&path&&!output){
     const changes=await diffJourneyBundle(local??entry,path);
-    console.log(JSON.stringify(changes,null,values.json?0:2));
+    console.log(JSON.stringify((await import('../schemas/index.js')).published('project-bundle-diff',changes),null,values.json?0:2));
     return 0;
   }
   const summary=action==='pack'?
@@ -370,7 +370,7 @@ export async function exchangeCommand(args:string[]){
     if(missing.length) throw Error('miniperf project unpack needs '+missing.join(' and ')+'. Usage: miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256');
   }
   if(!summary) throw Error(help);
-  if(values.json) console.log(JSON.stringify(summary));
+  if(values.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('project-bundle-summary',summary)));
   else {
     console.log(summary.entry+' · '+summary.revision);
     for(const asset of summary.assets) console.log('  '+asset.path+' · '+asset.size+' bytes');

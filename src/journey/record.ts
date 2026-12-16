@@ -6,7 +6,7 @@ import {parseArgs} from '../cli-options.js';
 import type {Frame,Page} from 'playwright-core';
 import {stringify} from 'yaml';
 import {z} from 'zod';
-import {launchBrowser,downloadName} from './browser.js';
+import {launchBrowser,downloadName,journeyWindows} from './browser.js';
 
 const help = `miniperf record URL --output FILE [--browser NAME] [--executable PATH]
   Record clicks, right clicks, typing, Enter, selections, sliders, drag and drop,
@@ -15,10 +15,11 @@ const help = `miniperf record URL --output FILE [--browser NAME] [--executable P
   Interactions in cross-origin frames prevent saving unless --frame-origin ORIGIN
   names the one child origin you trust. It is saved as browser.frameOrigin.
   Answer confirm and prompt dialogs in the browser. A picked file is saved as a
-  secret reference: store its path before replay. A pointer drag keeps only its two
-  ends, so a curved stroke on a canvas or SVG prevents saving. Native drags that are
-  not dropped and Enter or formatted text in editable content cannot be recorded
-  yet. The terminal says so as soon as one happens. Add those steps by hand.
+  secret reference: store its path before replay. A pointer drag keeps its two
+  ends, or every point of a curved stroke on a canvas or SVG. Editable content is
+  saved as plain lines. Formatted text there, and a native drag cancelled over a
+  drop target, cannot be recorded. The terminal says so as soon as one happens.
+  Add those steps by hand.
   Keep credentials out of the URL. Ordinary field values are saved in the project.
   Use --private to replace all typed values with named secret references.
   Private frame inputs pin the origin and require a journey-project 1.18.0 reader.
@@ -98,13 +99,21 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     }
     return (current as unknown as Bindings)[binding]({path,documentId,event});
   }
+  // Text of an editable element made only of text, div lines and line breaks.
+  const lines=(node:Node):string=>Array.from(node.childNodes,child=>
+    child.nodeType===3 ? child.textContent??'' :
+    child.nodeName==='BR' ? (child.nextSibling?'\n':'') :
+    (child.previousSibling?'\n':'')+lines(child)).join('');
   const textField=(element:Element)=>element instanceof HTMLElement && element.isContentEditable || element.matches(
     'textarea,input:not([type=button],[type=submit],[type=reset],[type=image],[type=color],[type=checkbox],[type=radio])');
   // The source of a native drag, and whether that drag was recorded as dropped.
-  let dragged:{source:ReturnType<typeof describe>}|undefined, dropped=false;
+  let dragged:{element:Element;source:ReturnType<typeof describe>;x:number;y:number;left:number;top:number}|undefined, dropped=false;
+  // The last element a native drag moved over, named before a list reorders under it.
+  let over:{element:Element;target:ReturnType<typeof describe>;left:number;top:number;event:DragEvent}|undefined;
   // Sortable lists, sliders and canvases drag with pointer events and never fire drop.
   let press:{x:number;y:number;element:Element;selection:string;selects:boolean;moved:boolean;
-    source:ReturnType<typeof describe>;left:number;top:number;points:[number,number][]}|undefined;
+    source:ReturnType<typeof describe>;left:number;top:number;points:[number,number][];
+    surface?:{element:Element;target:ReturnType<typeof describe>;left:number;top:number}}|undefined;
   // The click that ends a recorded pointer drag is produced again by replaying the drag.
   let draggedClick=false;
   const offset=(x:number,y:number,box:{left:number;top:number})=>({x:Math.round(x-box.left),y:Math.round(y-box.top)});
@@ -125,6 +134,11 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       press={x:event.clientX,y:event.clientY,element,selection:selection(),
         selects:['auto','text'].includes(getComputedStyle(element).cursor),moved:false,
         source:select(element),left:box.left,top:box.top,points:[]};
+      const surface=element.closest('canvas,svg');
+      if (surface) {
+        const {left,top}=surface.getBoundingClientRect();
+        press.surface={element:surface,target:select(surface),left,top};
+      }
       return;
     }
     if (!press) return;
@@ -141,9 +155,18 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
   }
   function release(x:number,y:number,from:NonNullable<typeof press>) {
     const dx=x-from.x, dy=y-from.y, length=Math.hypot(dx,dy)||1;
-    // Replay moves in a straight line, which would silently change a drawing.
-    if (from.element.closest('canvas,svg') &&
-      from.points.some(([px,py])=>Math.abs(dy*(px-from.x)-dx*(py-from.y))/length>8)) {void send('stroke');return;}
+    // A straight replay would silently change a curved drawing, so keep every point of it.
+    const surface=from.surface;
+    if (surface && from.points.some(([px,py])=>Math.abs(dy*(px-from.x)-dx*(py-from.y))/length>8)) {
+      if (from.points.length>=2000) {void send('stroke');return;}
+      draggedClick=true;
+      void emit({kind:'drag',source:surface.target,target:surface.target,
+        points:[[from.x,from.y],...from.points,[x,y]]
+          .filter(([px,py],i,all)=>i===0 || px!==all[i-1][0] || py!==all[i-1][1])
+          .map(([px,py])=>offset(px,py,surface))});
+      if (!surface.target) void send('shadow');
+      return;
+    }
     const root=from.element.getRootNode() as Document|ShadowRoot;
     const box=from.element.getBoundingClientRect();
     // An element that follows the pointer is not where it was dropped.
@@ -170,7 +193,10 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
   // An input that is not on the page reports nothing the recorder can name.
   const openPicker=HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click=function() {
-    if (this.type==='file' && !this.isConnected) void send('file');
+    // Its change event never reaches the window, so listen on the input itself.
+    if (this.type==='file' && !this.isConnected) this.addEventListener('change',event=>{
+      if (event.isTrusted) void emit({kind:'upload',target:{css:'html'},count:this.files?.length??0,chooser:true});
+    },{once:true});
     openPicker.call(this);
   };
   // A page that closes its own window does so again on replay.
@@ -193,8 +219,20 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       element instanceof HTMLElement && element.isContentEditable;
     if (event.type==='dragstart') {
       // Dragged text and files from outside the page have no element to replay from.
-      dragged=element.matches('[draggable=true],a[href],img') ? {source:select(element)} : undefined;
+      const box=element.getBoundingClientRect(), {clientX:x=0,clientY:y=0}=event as DragEvent;
+      dragged=element.matches('[draggable=true],a[href],img') ?
+        {element,source:select(element),x,y,left:box.left,top:box.top} : undefined;
+      over=undefined;
       dropped=false;
+      return;
+    }
+    if (event.type==='dragenter' || event.type==='dragover') {
+      // The source itself can move under the pointer. That is not where it is heading.
+      if (!dragged || dragged.element.contains(element)) return;
+      if (over?.element!==element) {
+        const {left,top}=element.getBoundingClientRect();
+        over={element,target:select(element),left,top,event:event as DragEvent};
+      } else over.event=event as DragEvent;
       return;
     }
     if (event.type==='drop') {
@@ -207,7 +245,14 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     }
     // A custom list can reorder while dragging and never take a drop.
     if (event.type==='dragend') {
-      if (!dropped && element.closest('[draggable=true]')) void send('drop');
+      if (!dropped && element.closest('[draggable=true]')) {
+        // Replay repeats a drag nothing accepted. One cancelled over a drop target would drop on replay.
+        if (dragged?.source && over && !over.event.defaultPrevented) {
+          void emit({kind:'drag',source:dragged.source,target:over.target,
+            sourcePosition:offset(dragged.x,dragged.y,dragged),targetPosition:offset(over.event.clientX,over.event.clientY,over)});
+          if (!over.target) void send('shadow');
+        } else void send('drop');
+      }
       dragged=undefined;
       dropped=false;
       return;
@@ -220,10 +265,22 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     // Replay fills plain text, so markup or a newline would be lost.
     if (editable && (event.type==='input' || event instanceof KeyboardEvent && event.key==='Enter')) {
       while (element.parentElement?.isContentEditable) element=element.parentElement;
-      if (event.type!=='input' || element.childElementCount) {void send('editable');return;}
+      if (event instanceof KeyboardEvent) {
+        // A new line shows up as input. An Enter the page takes for itself, such as to send, does not.
+        const host=select(element), modified=event.shiftKey||event.ctrlKey||event.altKey||event.metaKey;
+        setTimeout(()=>{
+          if (!event.defaultPrevented) return;
+          if (modified) void send('editable');
+          else void emit({kind:'press',target:host});
+        });
+        return;
+      }
+      // Plain lines are the only structure fill reproduces.
+      if (Array.from(element.querySelectorAll('*')).some(node=>node.localName!=='br' &&
+        (node.localName!=='div' || node.attributes.length>0))) {void send('editable');return;}
       const hidden=sensitive(element);
       void emit({kind:'editContent',target:select(element),
-        ...(hidden?{secret:'PRIVATE_INPUT'}:{value:element.textContent??''})});
+        ...(hidden?{secret:'PRIVATE_INPUT'}:{value:lines(element)})});
       return;
     }
     if (event.type==='click' || event.type==='dblclick' || event.type==='contextmenu') {
@@ -248,7 +305,7 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       void emit({kind:'type',target:select(element),...(sensitive(element)?{secret:element.type==='password'?'PASSWORD':'PRIVATE_INPUT'}:{value:element.value})});
     }
   }
-  for(const name of ['click','dblclick','contextmenu','dragstart','drop','dragend','keydown','input','change']) window.addEventListener(name,capture,true);
+  for(const name of ['click','dblclick','contextmenu','dragstart','drop','dragenter','dragover','dragend','keydown','input','change']) window.addEventListener(name,capture,true);
   for(const name of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture']) window.addEventListener(name,pointer,true);
 }
 
@@ -258,9 +315,10 @@ const value=z.string().max(65536);
 const point=z.strictObject({x:z.number().int(),y:z.number().int()});
 const recorded=z.union([
   z.strictObject({kind:z.enum(['click','doubleClick','contextClick','press']),target}),
-  z.strictObject({kind:z.literal('drag'),source:target,target,sourcePosition:point.optional(),targetPosition:point.optional()}),
+  z.strictObject({kind:z.literal('drag'),source:target,target,sourcePosition:point.optional(),targetPosition:point.optional(),
+    points:z.array(point).min(2).max(2002).optional()}),
   z.strictObject({kind:z.literal('select'),target,values:z.array(value).max(1000)}),
-  z.strictObject({kind:z.literal('upload'),target,count:z.number().int().min(0).max(100)}),
+  z.strictObject({kind:z.literal('upload'),target,count:z.number().int().min(0).max(100),chooser:z.literal(true).optional()}),
   z.strictObject({kind:z.literal('dialog'),target,mode:z.enum(['accept','dismiss']),value:value.optional(),
     secret:z.literal('PRIVATE_INPUT').optional()}),
   z.strictObject({kind:z.enum(['type','editContent','select']),target,value}),
@@ -271,9 +329,8 @@ const bound=z.strictObject({documentId:text,event:recorded});
 const unsupportedFrame='Recording requires same-origin frames. Retry without interacting with the unsupported frame, or trust one child origin with --frame-origin.';
 const refused=new Map(Object.entries({
   shadow:'Recording cannot follow closed shadow roots. Retry without interacting inside them.',
-  drop:'drags that are not dropped on an element',stroke:'curved strokes on a canvas or SVG',
-  editable:'Enter or formatted text in editable content',
-  file:'file picks from an input that is not on the page'
+  drop:'drags that are cancelled or not dropped on an element',stroke:'curved strokes of more than 2000 pointer moves',
+  editable:'formatted text or modified Enter in editable content'
 }).map(([key,value])=>[key,key==='shadow' ? value :
   'Recording cannot save '+value+' yet. Retry without them and add those steps by hand.']));
 
@@ -340,9 +397,10 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
     secrets.push(name);
     return name;
   }
-  function moveTo(tab:Page) {
+  async function moveTo(tab:Page) {
     if (tab===current) return;
-    append({switchWindow:tabs.indexOf(tab)});
+    // Replay numbers only journey windows.
+    append({switchWindow:(await journeyWindows(tabs)).indexOf(tab)});
     current=tab;
     activeDocument='';
     insideFrame=false;
@@ -390,7 +448,16 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       steps.push(trigger);
       return;
     }
-    moveTo(tab);
+    await moveTo(tab);
+    if (event.kind==='upload' && event.chooser) {
+      // Like a download, the click that opened the picker becomes the step that answers it.
+      const trigger=steps[steps.length-1].click as Record<string,string>|undefined;
+      if (!trigger) {fail('Only a file picker opened by a click can be recorded.');return;}
+      previous='';
+      append({upload:{...trigger,chooser:true,
+        files:Array.from({length:event.count},()=>'${secret.'+secretName('UPLOAD_FILE')+'}')}},true);
+      return;
+    }
     if (event.kind==='doubleClick') {
       // The two clicks before it are already steps. One doubleClick replays both and dblclick.
       // If the first click moved the target they stay as two clicks.
@@ -423,7 +490,8 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       const files=Array.from({length:event.count},()=>'${secret.'+secretName('UPLOAD_FILE')+'}');
       step={...selector,files};
     } else if (event.kind==='drag') step={source:literalSelector(event.source),target:selector,
-      ...(event.sourcePosition?{sourcePosition:event.sourcePosition,targetPosition:event.targetPosition}:{})};
+      ...(event.sourcePosition?{sourcePosition:event.sourcePosition,targetPosition:event.targetPosition}:{}),
+      ...(event.points?{points:event.points}:{})};
     else if ('values' in event) step={...selector,value:event.values.map(literal)};
     else if ('secret' in event && event.secret) {
       if (replace) return;
@@ -462,11 +530,11 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       if (dialog.type()==='confirm' || dialog.type()==='prompt') return;
       void dialog.accept().catch(()=>{});
     });
-    tab.on('close',()=>{if (tab!==page) enqueue(()=>{
-      const index=tabs.indexOf(tab);
-      if (stopped || failure || index<0 || context.pages().length===0) return;
-      if (!selfClosed.has(tab)) append({closeWindow:index});
-      tabs.splice(index,1);
+    tab.on('close',()=>{if (tab!==page) enqueue(async()=>{
+      if (stopped || failure || !tabs.includes(tab) || (await journeyWindows(context.pages())).length===0) return;
+      const index=(await journeyWindows(tabs)).indexOf(tab);
+      if (index>=0 && !selfClosed.has(tab)) append({closeWindow:index});
+      tabs.splice(tabs.indexOf(tab),1);
       if (current===tab) {
         current=selfClosed.has(tab) ? undefined : tabs[0];
         activeDocument='';
@@ -488,7 +556,7 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
         let timer:ReturnType<typeof setTimeout>|undefined;
         try {
           const barrier=(name:string)=>(window as unknown as Record<string,(event:null)=>Promise<void>>)[name](null);
-          const framed=context.pages().flatMap(tab=>tab.frames().filter(f=>
+          const framed=(await journeyWindows(context.pages())).flatMap(tab=>tab.frames().filter(f=>
             f!==page.mainFrame() && (f===tab.mainFrame() || URL.parse(f.url())?.origin===trusted)));
           await Promise.race([
             Promise.all([page.evaluate(barrier,binding),...framed.map(f=>f.evaluate(barrier,binding).catch(()=>{}))])

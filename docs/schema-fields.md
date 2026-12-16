@@ -1,6 +1,53 @@
 # Schema fields
 
-Generated from `schemas/catalog.json` by `node scripts/schema-fields.mjs --write`. Do not edit. Each section covers the newest version of one schema. The change history lists every version, oldest first. See [the schema catalog](schemas.md) for digests and owners.
+Generated from `schemas/catalog.json` by `node scripts/schema-fields.mjs --write`. Do not edit. Each section covers the newest version of one schema. The change history lists every version, oldest first, with the migration from the one before it, computed by comparing the two schemas. See [the schema catalog](schemas.md) for digests and owners.
+
+## `ai-discovery`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `providers` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the ai discover --json output.
+
+## `ai-probe`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `provider` | string | yes | none |  |
+| `check` | string | yes | none |  |
+| `maxTurns` | integer | yes | none | minimum 0 |
+| `data` | string | yes | none |  |
+| `estimate` | object | yes | none |  |
+| `status` | string | yes | none |  |
+| `elapsedMs` | integer | no | none | minimum 0 |
+| `toolCalled` | boolean | no | none |  |
+| `credentialRequired` | boolean | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the ai probe --json output.
+
+## `ai-settings`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `file` | string | yes | none |  |
+| `reset` | `true` | no | none |  |
+| `compile` | object | no | none |  |
+| `runtime` | object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the ai use --json output.
 
 ## `cloud-review-file`
 
@@ -34,7 +81,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial explicit control configuration
-- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper.
+- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `compiled-plan`
 
@@ -90,6 +137,22 @@ Version 1.0.0, owner miniperf-sdk. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial SDK contract
+
+## `doctor-report`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `ok` | boolean | yes | none |  |
+| `checks` | array of object | yes | none |  |
+| `providers` | array of object | yes | none |  |
+| `browsers` | array of object | yes | none |  |
+| `estimate` | object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the doctor --json output.
 
 ## `editor-check`
 
@@ -150,8 +213,8 @@ Version 1.2.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial numeric v1 evidence format
-- 1.1.0: Add optional per-side body availability
-- 1.2.0: Add optional native sample tier and step label to exchange roles.
+- 1.1.0: Add optional per-side body availability Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Add optional native sample tier and step label to exchange roles. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `external-report`
 
@@ -231,7 +294,20 @@ Version 1.1.0, owner miniperf-sdk. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget.
-- 1.1.0: Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations.
+- 1.1.0: Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+
+## `init-result`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `file` | string | yes | none |  |
+| `type` | `"api"` or `"browser"` | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the init --json output.
 
 ## `inspect-summary`
 
@@ -250,9 +326,9 @@ Version 1.3.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial saved run inspection output
-- 1.1.0: Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0.
-- 1.2.0: Add an optional selected sample tier. The wire discriminator remains 1.0.0.
-- 1.3.0: Add an optional original CLI verdict. The wire discriminator remains 1.0.0.
+- 1.1.0: Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Add an optional selected sample tier. The wire discriminator remains 1.0.0. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
+- 1.3.0: Add an optional original CLI verdict. The wire discriminator remains 1.0.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 
 ## `journey-bundle`
 
@@ -329,9 +405,25 @@ Version 1.3.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Compiled actions, source and output hashes, dependency pins, inactive actions and live selections.
-- 1.1.0: Allow ordered locator alternatives on generated clicks, typing and text assertions.
-- 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator.
-- 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario.
+- 1.1.0: Allow ordered locator alternatives on generated clicks, typing and text assertions. Migrating from 1.0.0: check the value of `#__schema2`.
+- 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator. Migrating from 1.1.0: check the value of `#__schema1.actions`.
+- 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
+
+## `journey-native-groups`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `executor` | string | yes | none |  |
+| `mode` | `"concurrent"` | yes | none |  |
+| `groups` | array of object | yes | none |  |
+| `totals` | object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the plan and compile --executor --json output.
 
 ## `journey-native-summary`
 
@@ -389,7 +481,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.21.1, owner miniperf. Unknown fields are rejected.
+Version 1.22.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -416,6 +508,8 @@ Version 1.21.1, owner miniperf. Unknown fields are rejected.
 | `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `header-rules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `monitors` | object | no | none | Signals polled by one worker during the run, with failure criteria on them. |
+| `driverVersion` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
+| `driver-version` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 
 Defaults declared anywhere in the schema:
 
@@ -424,28 +518,30 @@ Defaults declared anywhere in the schema:
 Changes:
 
 - 1.0.0: Initial offline structural completion and validation for native journey YAML.
-- 1.1.0: Allow ordered compiled actions with optional child IDs and repeated assertions.
-- 1.2.0: Allow timed journeys to start below their reserved concurrency and resize live.
-- 1.3.0: Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping.
-- 1.4.0: Require an ordered action list for a generated AI instruction when ai.action is an array.
-- 1.5.0: Replay reviewed navigation, key presses and waits alongside other compiled AI actions.
-- 1.6.0: Bind approved public fixture data to generated form fields by CSS ID.
-- 1.7.0: Allow explicit generation of synthetic public form data at compile time.
-- 1.8.0: Mix inline guidance and file references in directives.
-- 1.9.0: Allow bounded retries for specified transient HTTP statuses on bodyless GET and HEAD requests.
-- 1.10.0: Default omitted runtime AI actions to assert, including shorthand instructions and inherited runtime mode.
-- 1.11.0: Fetch required tool results before runtime AI decisions.
-- 1.12.0: Bind a named method to a fixed MCP text resource.
-- 1.13.0: Bind MCP servers to named tunnel origins and fixed paths.
-- 1.14.0: Allow reviewed waits and key presses to use ordered locator lists or named page elements.
-- 1.15.0: Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling.
-- 1.16.0: Set rampWorkers to ramp HTTP users independently per worker and reserve each first iteration.
-- 1.17.0: Reference a complete header mapping at project or scenario scope.
-- 1.18.0: Pin child frame text inputs to an exact HTTP(S) origin with browser.frameOrigin.
-- 1.19.0: Set browser on each execution to assign different user counts to the same scenario.
-- 1.20.0: Extract HTTP response values with the keys extract-regexp, extract-xpath and extract-css-jquery. Add websocket and grpc steps. Mask saved step and hook results with sensitive: true. Sign HTTP requests with request.sign. Share cookies between an API request and the browser with request.cookieTransfer. Limit headers to an origin and path with headerRules, for browser and HTTP requests. Save a file from a click with the download action. Poll monitor sources during a journey run and fail it on their criteria. Let HTTP runtime AI and HTTP compilation send requests to destinations listed under ai.allow. Pin pauses and literal page scripts in ai.compiled and compile one script with action scriptEval. Wait after HTTP journey requests with thinkTime on a scenario or request. Add project hooks around scenarios, workers, navigation and inference, and for skipped blocks and retries.
-- 1.21.0: Upload a multipart file part with request.upload and run a final step after a failure with request.cleanup in native API plans.
-- 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition.
+- 1.1.0: Allow ordered compiled actions with optional child IDs and repeated assertions. Migrating from 1.0.0: check the value of `#ai.compiled`.
+- 1.2.0: Allow timed journeys to start below their reserved concurrency and resize live. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
+- 1.3.0: Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Require an ordered action list for a generated AI instruction when ai.action is an array. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
+- 1.5.0: Replay reviewed navigation, key presses and waits alongside other compiled AI actions. Migrating from 1.4.0: check the value of `#ai.compiled`.
+- 1.6.0: Bind approved public fixture data to generated form fields by CSS ID. Migrating from 1.5.0: no declared field was removed, newly required or retyped.
+- 1.7.0: Allow explicit generation of synthetic public form data at compile time. Migrating from 1.6.0: no declared field was removed, newly required or retyped.
+- 1.8.0: Mix inline guidance and file references in directives. Migrating from 1.7.0: check the value of `directives`, `workspace.directives`, `#scenario.directives`, `#ai.directives`.
+- 1.9.0: Allow bounded retries for specified transient HTTP statuses on bodyless GET and HEAD requests. Migrating from 1.8.0: no declared field was removed, newly required or retyped.
+- 1.10.0: Default omitted runtime AI actions to assert, including shorthand instructions and inherited runtime mode. Migrating from 1.9.0: no declared field was removed, newly required or retyped.
+- 1.11.0: Fetch required tool results before runtime AI decisions. Migrating from 1.10.0: check the value of `#ai.tools`.
+- 1.12.0: Bind a named method to a fixed MCP text resource. Migrating from 1.11.0: no declared field was removed, newly required or retyped.
+- 1.13.0: Bind MCP servers to named tunnel origins and fixed paths. Migrating from 1.12.0: check the value of `#server`.
+- 1.14.0: Allow reviewed waits and key presses to use ordered locator lists or named page elements. Migrating from 1.13.0: check the value of `#ai.compiled`.
+- 1.15.0: Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling. Migrating from 1.14.0: check the value of `execution`.
+- 1.16.0: Set rampWorkers to ramp HTTP users independently per worker and reserve each first iteration. Migrating from 1.15.0: no declared field was removed, newly required or retyped.
+- 1.17.0: Reference a complete header mapping at project or scenario scope. Migrating from 1.16.0: check the value of `headers`, `#scenario.headers`.
+- 1.18.0: Pin child frame text inputs to an exact HTTP(S) origin with browser.frameOrigin. Migrating from 1.17.0: no declared field was removed, newly required or retyped.
+- 1.19.0: Set browser on each execution to assign different user counts to the same scenario. Migrating from 1.18.0: no declared field was removed, newly required or retyped.
+- 1.20.0: Extract HTTP response values with the keys extract-regexp, extract-xpath and extract-css-jquery. Add websocket and grpc steps. Mask saved step and hook results with sensitive: true. Sign HTTP requests with request.sign. Share cookies between an API request and the browser with request.cookieTransfer. Limit headers to an origin and path with headerRules, for browser and HTTP requests. Save a file from a click with the download action. Poll monitor sources during a journey run and fail it on their criteria. Let HTTP runtime AI and HTTP compilation send requests to destinations listed under ai.allow. Pin pauses and literal page scripts in ai.compiled and compile one script with action scriptEval. Wait after HTTP journey requests with thinkTime on a scenario or request. Add project hooks around scenarios, workers, navigation and inference, and for skipped blocks and retries. Migrating from 1.19.0: check the value of `#step`, `#ai.action`, `#ai.compiled`.
+- 1.21.0: Upload a multipart file part with request.upload and run a final step after a failure with request.cleanup in native API plans. Migrating from 1.20.0: no declared field was removed, newly required or retyped.
+- 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition. Migrating from 1.21.0: no declared field was removed, newly required or retyped.
+- 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
+- 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 
 ## `live-control-config`
 
@@ -465,7 +561,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial explicit control configuration
-- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper.
+- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `locust-live-control-config`
 
@@ -491,7 +587,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial explicit control configuration
-- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper.
+- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-apply-input`
 
@@ -547,7 +643,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool output.
-- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0.
+- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-cancel-input`
 
@@ -676,7 +772,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool input.
-- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0.
+- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-preview-output`
 
@@ -718,7 +814,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool output.
-- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0.
+- 1.1.0: Share, claim and add evidence to stored reports with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-review-input`
 
@@ -732,9 +828,9 @@ Version 1.3.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool input.
-- 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0.
-- 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0.
-- 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0.
+- 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
+- 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-review-output`
 
@@ -759,9 +855,9 @@ Version 1.3.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool output.
-- 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0.
-- 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0.
-- 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0.
+- 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
+- 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-run-input`
 
@@ -834,7 +930,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool input.
-- 1.1.0: Opt in to the managed load capture decision with schemaVersion 1.1.0.
+- 1.1.0: Opt in to the managed load capture decision with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-status-output`
 
@@ -850,7 +946,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in cloud transfer tool output.
-- 1.1.0: Opt in to the managed load capture decision with schemaVersion 1.1.0.
+- 1.1.0: Opt in to the managed load capture decision with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-free-runtime-allowance-input`
 
@@ -880,6 +976,16 @@ Version 1.0.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the opt-in local operator tool output.
+
+## `mcp-import`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+This schema has no fixed top-level fields; see `schemas/catalog.json`.
+
+Changes:
+
+- 1.0.0: Initial version of the project import-mcp --json output.
 
 ## `mcp-journey-ai-debug-control-input`
 
@@ -1313,7 +1419,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version 1 recording of monitoring checks and samples.
-- 1.1.0: Add optional gap reason, which recordings already carried.
+- 1.1.0: Add optional gap reason, which recordings already carried. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `native-control-registration`
 
@@ -1326,7 +1432,7 @@ Version 1.1.0, owner miniperf-sdk. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial capability declaration
-- 1.1.0: Add optional direction restriction
+- 1.1.0: Add optional direction restriction Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `panel-selection`
 
@@ -1369,7 +1475,7 @@ Version 1.1.0, owner miniperf-sdk. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial SDK contract
-- 1.1.0: Add optional optionalCapabilities: host capabilities a plugin can run without, negotiated at load instead of refusing the plugin.
+- 1.1.0: Add optional optionalCapabilities: host capabilities a plugin can run without, negotiated at load instead of refusing the plugin. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `portable-capture`
 
@@ -1380,6 +1486,39 @@ This schema has no fixed top-level fields; see `schemas/catalog.json`.
 Changes:
 
 - 1.0.0: Initial version 1. A capture file is NDJSON: a header line {"format":"miniperf-capture","version":1}, then one sample per line.
+
+## `project-bundle-diff`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `local` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `bundle` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `added` | array of any | yes | none |  |
+| `removed` | array of any | yes | none |  |
+| `changed` | array of any | yes | none |  |
+| `bindings` | object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project diff --json output.
+
+## `project-bundle-summary`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `version` | integer | yes | none | minimum 1 |
+| `entry` | string | yes | none |  |
+| `bindings` | object | yes | none |  |
+| `assets` | array of object | yes | none |  |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+
+Changes:
+
+- 1.0.0: Initial version of the project pack, inspect and unpack --json output.
 
 ## `result-manifest`
 
@@ -1453,8 +1592,8 @@ Version 1.2.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial numeric v1 scenario result
-- 1.1.0: Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1.
-- 1.2.0: Document the native tier and step dimension on measured error frequencies.
+- 1.1.0: Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Document the native tier and step dimension on measured error frequencies. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `scenario-kpi`
 
@@ -1494,11 +1633,11 @@ Version 1.5.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial numeric v1 scenario result
-- 1.1.0: Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows.
-- 1.2.0: Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1.
-- 1.3.0: Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations.
-- 1.4.0: Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups.
-- 1.5.0: Add optional complete native response-code frequencies to measured populations and outcomes.
+- 1.1.0: Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
+- 1.3.0: Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
+- 1.5.0: Add optional complete native response-code frequencies to measured populations and outcomes. Migrating from 1.4.0: no declared field was removed, newly required or retyped.
 
 ## `scenario-kpi-untimed`
 
@@ -1544,6 +1683,50 @@ Changes:
 
 - 1.0.0: Initial version 1 record of the verdict a replayed run carried over from its source run.
 
+## `tool-add`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `written` | boolean | yes | none |  |
+| `namespace` | string | yes | none |  |
+| `declaration` | object | yes | none |  |
+| `project` | string | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project tools add --json output.
+
+## `tool-catalog`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `connected` | boolean | yes | none |  |
+| `tools` | array of object | yes | none |  |
+| `server` | object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project tools --json output.
+
+## `tool-try`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `tool` | string | yes | none |  |
+| `result` | any | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project tools try --json output.
+
 ## `vegeta-cohort-control-config`
 
 Version 1.1.0, owner miniperf. Extra fields are allowed.
@@ -1563,4 +1746,4 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial explicit control configuration
-- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper.
+- 1.1.0: Allow camelCase and kebab-case in the MiniPerf control wrapper. Migrating from 1.0.0: no declared field was removed, newly required or retyped.

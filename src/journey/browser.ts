@@ -302,7 +302,7 @@ export function validateBrowser(name:string,options:Spec) {
 // After a download Edge adds a page target that belongs to no browser window. Playwright lists it
 // but never initializes or resumes it, so it shifts window indexes and every call on it, including
 // close, hangs. It has no URL and no opener. A popup can lack a URL until it commits, but has an opener.
-async function journeyWindows(pages:Page[]):Promise<Page[]> {
+export async function journeyWindows(pages:Page[]):Promise<Page[]> {
   const openers=await Promise.all(pages.map(tab => tab.opener()));
   return pages.filter((tab,i) => tab.url() !== '' || openers[i]);
 }
@@ -777,6 +777,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           return {x:Number(position.x),y:Number(position.y)};
         };
         const sourcePosition=point(spec.sourcePosition),targetPosition=point(spec.targetPosition);
+        if(spec.points!==undefined) {
+          requireInput(Array.isArray(spec.points)&&spec.points.length>1&&spec.points.length<=2002,'expected drag points as a list of x and y');
+          const [first,...rest]=(spec.points as unknown[]).map(value=>point(value??null)!);
+          dispatch();
+          // A stroke follows its own path inside source, so it needs the raw mouse.
+          await source.hover({...opts,position:first});
+          const box=(await source.boundingBox())!,mouse=frame.page().mouse;
+          await mouse.down();
+          try {for(const {x,y} of rest) await mouse.move(box.x+x,box.y+y);}
+          finally {await mouse.up();}
+          return;
+        }
         dispatch();
         // Libraries that start a drag after a few pixels need more than one move.
         return source.dragTo(target,{...opts,...(sourcePosition||targetPosition?{sourcePosition,targetPosition,steps:10}:{})});
@@ -853,6 +865,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'type': case 'typeSecret': case 'editContent': {
         const text=string(spec.by ? spec.text : spec.value ?? spec.text);
         if(config.frameOrigin && frame!==page.mainFrame())return fillFrame(el,config.frameOrigin,firstOrigin,text,opts.timeout);
+        // Firefox fills newlines into editable content as spaces unless it keeps white space, so type the line breaks.
+        if(action==='editContent'&&text.includes('\n')&&await (el as {evaluate(read:(node:HTMLElement)=>boolean):Promise<boolean>}).evaluate(node=>node.isContentEditable)) {
+          const [first,...rest]=text.split('\n');
+          await el.fill(first,opts);
+          // Shift+Enter breaks the line without submitting where Enter sends.
+          for(const line of rest) {await el.press('Shift+Enter',opts);if(line)await page.keyboard.insertText(line);}
+          return;
+        }
         return el.fill(text,opts);
       }
       case 'keys': case 'press': return el.press(string(spec.key),opts);
@@ -860,7 +880,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const chosen=spec.option ?? spec.value;
         return el.selectOption(Array.isArray(chosen) ? chosen.map(string) : string(chosen),opts);
       }
-      case 'upload': return el.setInputFiles(Array.isArray(spec.files) ? spec.files.map(string) : string(spec.file ?? spec.path),opts);
+      case 'upload': {
+        const files=Array.isArray(spec.files) ? spec.files.map(string) : string(spec.file ?? spec.path);
+        if(spec.chooser!==true) return el.setInputFiles(files,opts);
+        // The input is not on the page: click what opens the picker and answer it.
+        const [chooser]=await Promise.all([frame.page().waitForEvent('filechooser',{timeout:opts.timeout}),el.click(opts)]);
+        return chooser.setFiles(files,opts);
+      }
       case 'storeValue': return el.inputValue(opts);
       case 'storeText': return el.innerText(opts);
       case 'storeAttribute': return el.getAttribute(string(spec.attribute),opts);

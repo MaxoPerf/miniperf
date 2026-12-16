@@ -41,16 +41,18 @@ const importFile=async(dir,name,file,format)=>{
   return totals(dir,name);
 };
 
-for(const format of ['siege-csv','apiritif-ldjson','dotnet-ndjson'])
+for(const format of ['siege-csv','apiritif-ldjson','dotnet-ndjson','molotov-json','tsung-log'])
   test(format+' over 16 MiB is read in blocks with the same outcomes as the small file',{timeout:240000},async t=>{
     const dir=await folder(t);
     const {file}=rows.find(row=>row.format===format);
     const native=await readFile(new URL(file,root),'utf8');
-    assert.ok(native.endsWith('\n'));
+    if(format!=='molotov-json')assert.ok(native.endsWith('\n'));
     // Pad each record, keeping its meaning, so 16 MiB needs thousands of rows instead of hundreds of thousands.
     // Siege drops the URL query from labels; JSON ignores whitespace before the closing brace.
-    const small=Buffer.from(native.split('\n').map(line=>!line?line:format==='siege-csv'
+    const small=Buffer.from(native.replace(/\r/g,'').replace(/\n?$/,'\n').split('\n').map(line=>!line?line:format==='siege-csv'
       ?line.replace(/(HTTP\/1\.[01],[^,]+,[^,]+,[^,]+,[^,]+?)(,\d+,\d{4}-)/,(_,head,tail)=>head+(head.includes('?')?'&':'?')+'p='+'x'.repeat(6000)+tail)
+      // Tsung drops the URL query too.
+      :format==='tsung-log'?line.replace(/^((?:[^;]*;){5}[^;?]*)/,(_,head)=>head+'?p='+'x'.repeat(6000))
       :line.slice(0,-1)+' '.repeat(6000)+'}').join('\n'));
     const times=Math.ceil(16.1*1024*1024/small.length);
     await writeFile(join(dir,'small'),small);
@@ -134,3 +136,37 @@ test('a writer appending during a manifest import fails it before anything is pu
   assert.equal(emitted.length,0);
   assert.ok(writes);
 });
+
+// Selenium rows are numbered and TestNG ends with a marker, so a large file cannot be a repeated copy.
+const pad=' '.repeat(6000),b64=text=>Buffer.from(text).toString('base64');
+const numbered={
+  'selenium-ldjson':{rows:n=>Array.from({length:n},(_,index)=>JSON.stringify({index,label:'Browse',start:1736257100000+index,
+    end:1736257100055+index,elapsed:55,assertion:false,error:index%2?'Boom':null}).slice(0,-1)+pad+'}\n').join(''),
+    // A repeated index after the first block.
+    broken:text=>text+text.slice(text.lastIndexOf('\n',text.length-2)+1)},
+  'testng-tsv':{rows:n=>Array.from({length:n},(_,index)=>[index%2?'failed':'passed',1705000000000+index,1,b64('observe'),
+    b64('Shop.observe'),'false',index%2?b64('x'.repeat(4500)):'',''].join('\t')+'\n').join('')+'complete\n',
+    broken:text=>text.slice(0,-'complete\n'.length)},
+};
+for(const [format,{rows:make,broken}] of Object.entries(numbered))
+  test(format+' over 16 MiB is read in blocks and keeps its ordering and completion rules',{timeout:240000},async t=>{
+    const dir=await folder(t);
+    const text=make(6000);
+    assert.ok(text.length>16*1024*1024);
+    await writeFile(join(dir,'large'),text);
+    const read=async file=>{
+      const reader=createNativeImport(format,{scenarioId:'s','data-file':file,projectDir:dir},{},async()=>{});
+      const seen={};
+      const ctx={signal:new AbortController().signal,emit:async event=>{
+        const key=event.sampleKind+' '+event.outcome;seen[key]=(seen[key]??0)+1;}};
+      try{while(!await reader.check(ctx));}finally{await reader.shutdown();}
+      return seen;
+    };
+    const seen=await read('large');
+    assert.equal(Object.values(seen).reduce((a,b)=>a+b,0)>=6000,true);
+    // Every row is one transaction, half passing; nothing is lost or repeated at a block edge.
+    const transactions=Object.entries(seen).filter(([key])=>key.startsWith('transaction ')).map(([,n])=>n);
+    assert.deepEqual(transactions,[3000,3000],JSON.stringify(seen));
+    await writeFile(join(dir,'broken'),broken(text));
+    await assert.rejects(read('broken'));
+  });

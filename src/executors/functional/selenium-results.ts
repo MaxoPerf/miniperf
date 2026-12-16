@@ -18,10 +18,10 @@ export async function readSeleniumTransactions(path: string, labels: string[], s
 
 // Each completed transaction is flushed with a newline. Only a known failed
 // live worker can leave an interrupted tail that is safe to discard.
-export function* parseSeleniumTransactions(data: Buffer, live?: {labels: string[]; successfulExit: boolean}): Iterable<SeleniumResult> {
+export function* parseSeleniumTransactions(data: Buffer, live?: {labels: string[]; successfulExit: boolean}, first = 0): Iterable<SeleniumResult> {
   if (data.length > limit) throw new Error('Selenium transaction report exceeds processing budget');
   const decoder = new TextDecoder('utf-8', {fatal:true});
-  let index = 0;
+  let index = first;
   for (let offset = 0; offset < data.length;) {
     const end = data.indexOf(10, offset);
     if (end < 0) {

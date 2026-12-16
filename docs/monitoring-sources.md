@@ -34,8 +34,20 @@ source.
 
 Monitor queries run beside the workload. Their duration is never added to request latency or request counts.
 
-Distributed runs poll from worker 0 only. There is no leader replacement: if that worker is lost, treat the
-run as failed.
+Distributed runs poll from worker 0 only, once for the whole run. There is no leader replacement: if that
+worker is lost, treat the run as failed. No other worker samples, so two owners never write the same signal
+and clocks are never merged across workers. Ages are judged by worker 0's clock, and a plugin sample dated
+more than 5 s ahead of it is refused. A `label.metric` pair can be defined once.
+
+A monitoring block accepts up to 256 signals. Each has at most one poll in flight, a `timeout` of at most
+2 minutes and no queue: a poll that is still running is counted as `dropped`. A replay recording stops at
+16 MiB or 100,000 observations and then fails the run. In one local measurement, 20 one-second Prometheus
+signals beside 5,000 requests added about 0.5 CPU seconds to 6.7 and dropped no polls.
+
+A command runs with no shell, from `/`, with only `PATH` and `LC_ALL` set. Exit status other than 0, output
+over 64 KiB, output that is not the expected number and a run past `timeout` are all failed polls, and the
+process group is killed. Standard error is discarded. MiniPerf cannot tell whether a command changes
+anything, so allow only commands you know to be read-only. Planning and packing a project run no monitor.
 
 See the monitoring guide on the MiniPerf site for criteria, templates and replay.
 
@@ -156,3 +168,13 @@ compared with the clock of the polling worker, and a plugin sample more than 5 s
 | Elasticsearch | 8.15.3 | `window` must be whole seconds |
 | Datadog, Dynatrace, New Relic | simulated responses only | not yet verified against a live vendor account |
 | Command, SSH | POSIX, OpenSSH 10.2 | not available on Windows |
+
+## Terminal recordings
+
+Each recording runs one failing `queue.lag` check and shows the sample that broke it. Play one with
+`asciinema play docs/recordings/monitors/loki.cast`. The Datadog, Dynatrace and New Relic recordings run
+against local stand-ins that answer like the vendor API, not against the vendor service.
+
+| Real server | Local stand-in |
+| --- | --- |
+| [command](recordings/monitors/command.cast), [SSH](recordings/monitors/ssh.cast), [Prometheus](recordings/monitors/prometheus.cast), [Mimir](recordings/monitors/mimir.cast), [Loki](recordings/monitors/loki.cast), [Elasticsearch](recordings/monitors/elasticsearch.cast), [InfluxDB](recordings/monitors/influxdb.cast) | [Datadog](recordings/monitors/datadog.cast), [Dynatrace](recordings/monitors/dynatrace.cast), [New Relic](recordings/monitors/new-relic.cast) |

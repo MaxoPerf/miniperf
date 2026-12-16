@@ -1,0 +1,888 @@
+[
+  {
+    "id": "init-result",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "init --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:init-result:1.0.0",
+      "title": "Starter project result",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "api",
+            "browser"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "type"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:93feae7b5218511eca0382178d7a69016a648f41b9ba29a2c5f8491b6ec699a1",
+    "changes": "Initial version of the init --json output."
+  },
+  {
+    "id": "tool-add",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project tools add --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:tool-add:1.0.0",
+      "title": "Project tool declaration preview or write",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "declaration": {
+          "type": "object"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "written",
+        "namespace",
+        "declaration",
+        "project"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:40d28e327e11411588c55ac07703e0c3260f9b2d11d009a586287565fa129953",
+    "changes": "Initial version of the project tools add --json output."
+  },
+  {
+    "id": "tool-try",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project tools try --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:tool-try:1.0.0",
+      "title": "One project tool call result",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "result": {}
+      },
+      "required": [
+        "schemaVersion",
+        "tool",
+        "result"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:c8643303d45a7cda539ee60a84d7e2395c93fb36a0d031ced8c7386e9c1a9b06",
+    "changes": "Initial version of the project tools try --json output."
+  },
+  {
+    "id": "tool-catalog",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project tools --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:tool-catalog:1.0.0",
+      "title": "Declared project tools",
+      "type": "object",
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "namespace": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "permissions": {
+                "type": "object"
+              },
+              "page": {
+                "type": "boolean"
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "dynamic": {
+                "type": "boolean"
+              },
+              "methods": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "namespace",
+              "source",
+              "effects",
+              "permissions",
+              "page",
+              "timeoutMs",
+              "dynamic",
+              "methods"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "server": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "connected",
+        "tools"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:2d3b57104b161d609812efd122188611ff29d333c90cd0ef6331caeeb6ee5f51",
+    "changes": "Initial version of the project tools --json output."
+  },
+  {
+    "id": "ai-settings",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "ai use --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:ai-settings:1.0.0",
+      "title": "Saved AI provider settings",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "reset": {
+          "const": true
+        },
+        "compile": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "additionalProperties": true
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:a4a2d542df13b92d8c42e1f68d12558d93fe96abe82b0cf82a51ff0f7a32fff0",
+    "changes": "Initial version of the ai use --json output."
+  },
+  {
+    "id": "ai-discovery",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "ai discover --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:ai-discovery:1.0.0",
+      "title": "Detected AI providers",
+      "type": "object",
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "installed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "visual": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "installed",
+              "visual",
+              "detail"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "providers"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:068468fb39254193e89831164116f5a1d198be3b16acae9983f8255514abc527",
+    "changes": "Initial version of the ai discover --json output."
+  },
+  {
+    "id": "ai-probe",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "ai probe --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:ai-probe:1.0.0",
+      "title": "Provider capability probe preview or result",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "check": {
+          "type": "string"
+        },
+        "maxTurns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "type": "string"
+        },
+        "estimate": {
+          "type": "object",
+          "properties": {
+            "maxRequests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxCostUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "maxRequests",
+            "maxCostUsd"
+          ],
+          "additionalProperties": true
+        },
+        "status": {
+          "type": "string"
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toolCalled": {
+          "type": "boolean"
+        },
+        "credentialRequired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "check",
+        "maxTurns",
+        "data",
+        "estimate",
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:1ec5d7b5bf2d886829df78af267c0d62321b8618401cf6f43eb7d238ed0f206a",
+    "changes": "Initial version of the ai probe --json output."
+  },
+  {
+    "id": "doctor-report",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "doctor --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:doctor-report:1.0.0",
+      "title": "Local readiness report",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warning",
+                  "error"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "status",
+              "detail"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "installed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "visual": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "installed",
+              "visual",
+              "detail"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "browsers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "installed"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "estimate": {
+          "type": "object",
+          "properties": {
+            "concurrentUsers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxRequests": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "maxCostUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "concurrentUsers",
+            "maxRequests",
+            "maxCostUsd"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "checks",
+        "providers",
+        "browsers"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:ec313b8150d0661ea0f8ad1f68f58d200c3897a53b7b6b9b520a6de4b0df0a22",
+    "changes": "Initial version of the doctor --json output."
+  },
+  {
+    "id": "mcp-import",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project import-mcp --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:mcp-import:1.0.0",
+      "title": "MCP server list or import preview",
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "servers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "enum": [
+                      "mcp-stdio",
+                      "mcp-http",
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "supported",
+                  "source"
+                ],
+                "additionalProperties": true
+              }
+            }
+          },
+          "required": [
+            "servers"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "mcp-stdio",
+                "mcp-http"
+              ]
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "methods": {
+              "type": "array"
+            },
+            "ai": {
+              "const": false
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "applied": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "server",
+            "source",
+            "namespace",
+            "methods",
+            "ai",
+            "revision",
+            "applied"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "digest": "sha256:da3155bee43f14c665376a0e2e5808bae9eacdb914488261d9d07d9f7c5f97a0",
+    "changes": "Initial version of the project import-mcp --json output."
+  },
+  {
+    "id": "project-bundle-summary",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project pack, inspect and unpack --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-bundle-summary:1.0.0",
+      "title": "Portable project bundle summary",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "type": "string"
+        },
+        "bindings": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "env": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "secret",
+            "env"
+          ],
+          "additionalProperties": true
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "size",
+              "sha256"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "version",
+        "entry",
+        "bindings",
+        "assets",
+        "revision"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:3f6f9cd1e0fcfa67325a30afc277fbc82f10d515d472bb742cce947f69859f4b",
+    "changes": "Initial version of the project pack, inspect and unpack --json output."
+  },
+  {
+    "id": "project-bundle-diff",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project diff --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-bundle-diff:1.0.0",
+      "title": "Bundle to project difference",
+      "type": "object",
+      "properties": {
+        "local": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "bundle": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "added": {
+          "type": "array"
+        },
+        "removed": {
+          "type": "array"
+        },
+        "changed": {
+          "type": "array"
+        },
+        "bindings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "local",
+        "bundle",
+        "added",
+        "removed",
+        "changed",
+        "bindings"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:622f6448a23b5fb60722cb8d3d6e9d26171ef2666bef3a3395285a7c40b4d4b5",
+    "changes": "Initial version of the project diff --json output."
+  },
+  {
+    "id": "journey-native-groups",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "plan and compile --executor --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-native-groups:1.0.0",
+      "title": "Concurrent native execution group plan",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "mode": {
+          "const": "concurrent"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "startsAtMs": {
+                "const": 0
+              },
+              "users": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rampUpMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "requests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runtimeCalls": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "startsAtMs",
+              "users",
+              "iterations",
+              "rampUpMs",
+              "requests",
+              "runtimeCalls"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "groups": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "users": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "runtimeCalls": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "groups",
+            "users",
+            "requests",
+            "runtimeCalls"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "executor",
+        "mode",
+        "groups",
+        "totals"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:816f8416b79eecdf497fedfab171d4822c27144d5ab6669cceec7ed0f6ec8984",
+    "changes": "Initial version of the plan and compile --executor --json output."
+  }
+]

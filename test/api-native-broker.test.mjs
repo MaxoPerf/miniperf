@@ -23,7 +23,7 @@ const native=engine=>({skip:process.platform!=='linux'||!engines[engine],timeout
 const instruction='Is this edition available?';
 const ids=[1,3].map(i=>runtimeNode('books','steps['+i+']','assert','http').stepId);
 
-async function fixture(t,concurrency=1,iterations=1){
+async function fixture(t,concurrency=1,iterations=1,driverVersion){
   const root=await mkdtemp(join(tmpdir(),'mp-b-'));
   const broker={path:join(root,'s'),handshake:randomBytes(32).toString('hex')};
   const samples=[],traffic=[],frames=[],receipts=[],origins=[];
@@ -75,7 +75,7 @@ async function fixture(t,concurrency=1,iterations=1){
     {id:'lookup'+i,request:{url:origin+'/test',status:200}},
     {id:'check'+i,ai:{mode:'runtime',action:'assert',instruction}}
   ]);
-  const yaml=stringify({version:1,execution:[{scenario:'books',executor:'http',concurrency,iterations}],
+  const yaml=stringify({version:1,...(driverVersion&&{driverVersion}),execution:[{scenario:'books',executor:'http',concurrency,iterations}],
     scenarios:{books:{steps}}});
   const run=(engine,maxCalls=2,assignment={})=>runBrokeredNativeApi(yaml,engine,{
     signal:t.signal,runId:'run',runnerId:'worker',broker,maxCalls,...assignment,sample:row=>samples.push(row),onReceipt:r=>receipts.push(r)
@@ -186,6 +186,18 @@ test('managed native shards reject missing barriers, impossible placements and u
     await assert.rejects(run('k6',6,{partition,releasedAtUnixMs}),/Invalid managed native API grant/);
     assert.deepEqual({frames,traffic},{frames:[],traffic:[]});
   });
+
+for(const engine of Object.keys(engines)){
+  test(engine+' refuses a mismatched driver pin on both native shards before traffic',native(engine),async t=>{
+    const workers=await Promise.all([fixture(t,3,2,'0.0.1'),fixture(t,3,2,'0.0.1')]);
+    const releasedAtUnixMs=Date.now()+250;
+    for(const [index,{run,traffic,frames}] of workers.entries()){
+      await assert.rejects(run(engine,index?4:8,{partition:{index,count:2},releasedAtUnixMs}),
+        new RegExp('Driver mismatch: the project pins '+engine+' 0\\.0\\.1'));
+      assert.deepEqual({traffic,frames},{traffic:[],frames:[]});
+    }
+  });
+}
 
 for(const engine of Object.keys(engines)){
   test(engine+' preserves global user IDs and exact budgets across unequal native shards',native(engine),async t=>{

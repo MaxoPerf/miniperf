@@ -2,32 +2,241 @@
  "schema_version": "1.0.0",
  "scope": "where each beginner-to-advanced topic is taught; a topic with no guide is listed under gaps so the omission is explicit",
  "paths": {
-  "install": {"level": "beginner", "doc": "docs/distribution.md", "heading": "Build and install an offline bundle"},
-  "offline-setup": {"level": "intermediate", "doc": "docs/distribution.md", "heading": "Prewarm and verify k6"},
-  "update": {"level": "beginner", "doc": "docs/distribution.md", "heading": "Upgrade and uninstall"},
-  "first-anonymous-run": {"level": "beginner", "doc": "docs/maxoperf.md", "text": "The report is uploaded anonymously"},
-  "one-file-and-multi-file-projects": {"level": "beginner", "doc": "docs/editor.md", "heading": "Start a project"},
-  "cli": {"level": "beginner", "doc": "docs/cli-boundaries.md", "text": "miniperf"},
-  "keyboard-accessible-tui": {"level": "intermediate", "doc": "docs/terminal.md", "text": "Open keyboard help"},
-  "screen-reader-and-plain-output": {"level": "intermediate", "doc": "docs/terminal.md", "text": "screen reader"},
-  "ide": {"level": "intermediate", "doc": "docs/editor.md", "heading": "Language server"},
-  "recording": {"level": "intermediate", "doc": "docs/journeys.md", "text": "miniperf record"},
-  "debugging": {"level": "intermediate", "doc": "docs/editor.md", "heading": "Breakpoints"},
-  "watch-mode": {"level": "intermediate", "doc": "docs/editor.md", "heading": "Check and watch"},
-  "replay": {"level": "intermediate", "doc": "docs/distribution.md", "heading": "Replay the bundled checkout in a container"},
-  "ci-json-and-exit-codes": {"level": "intermediate", "doc": "docs/terminal.md", "heading": "Piped and CI output"},
-  "legacy-import": {"level": "advanced", "doc": "docs/converters.md", "text": "jmx2yaml"},
-  "import-results": {"level": "advanced", "doc": "site/guides/import-results.md", "text": "import"},
-  "filtered-percentiles": {"level": "intermediate", "doc": "docs/result-diagnosis.md", "heading": "Read a filtered percentile"},
-  "ldjson-replay": {"level": "intermediate", "doc": "docs/result-diagnosis.md", "heading": "Replay functional LDJSON"},
-  "failed-exchange-diagnosis": {"level": "intermediate", "doc": "docs/result-diagnosis.md", "heading": "Find out why a request failed"},
-  "case-isolation": {"level": "advanced", "doc": "docs/isolation-and-timing.md", "heading": "Isolate independent cases"},
-  "local-vs-cloud-timing": {"level": "advanced", "doc": "docs/isolation-and-timing.md", "heading": "Compare local and cloud timing"},
-  "contributor-internals": {"level": "advanced", "doc": "docs/internals.md", "heading": "From command to artifacts"},
-  "ai-negative-journeys": {"level": "advanced", "doc": "docs/ai-negative-journeys.md", "heading": "Recover from a stale lock"},
-  "schema-field-reference": {"level": "advanced", "doc": "docs/schema-fields.md", "text": "Schema fields"}
+  "install": {
+   "level": "beginner",
+   "doc": "docs/distribution.md",
+   "heading": "Build and install an offline bundle",
+   "proof": [
+    "test/offline-bundle.test.mjs"
+   ]
+  },
+  "offline-setup": {
+   "level": "intermediate",
+   "doc": "docs/distribution.md",
+   "heading": "Prewarm and verify k6",
+   "proof": [
+    "test/offline-bundle.test.mjs"
+   ]
+  },
+  "update": {
+   "level": "beginner",
+   "doc": "docs/distribution.md",
+   "heading": "Upgrade and uninstall"
+  },
+  "first-anonymous-run": {
+   "level": "beginner",
+   "doc": "docs/maxoperf.md",
+   "text": "The report is uploaded anonymously"
+  },
+  "one-file-and-multi-file-projects": {
+   "level": "beginner",
+   "doc": "docs/editor.md",
+   "heading": "Start a project"
+  },
+  "cli": {
+   "level": "beginner",
+   "doc": "docs/cli-boundaries.md",
+   "text": "miniperf"
+  },
+  "keyboard-accessible-tui": {
+   "level": "intermediate",
+   "doc": "docs/terminal.md",
+   "text": "Open keyboard help"
+  },
+  "screen-reader-and-plain-output": {
+   "level": "intermediate",
+   "doc": "docs/terminal.md",
+   "text": "screen reader"
+  },
+  "ide": {
+   "level": "intermediate",
+   "doc": "docs/editor.md",
+   "heading": "Language server"
+  },
+  "recording": {
+   "level": "intermediate",
+   "doc": "docs/journeys.md",
+   "text": "miniperf record"
+  },
+  "debugging": {
+   "level": "intermediate",
+   "doc": "docs/editor.md",
+   "heading": "Breakpoints"
+  },
+  "watch-mode": {
+   "level": "intermediate",
+   "doc": "docs/editor.md",
+   "heading": "Check and watch",
+   "proof": [
+    "test/editor.test.mjs"
+   ]
+  },
+  "replay": {
+   "level": "intermediate",
+   "doc": "docs/distribution.md",
+   "heading": "Replay the bundled checkout in a container"
+  },
+  "ci-json-and-exit-codes": {
+   "level": "intermediate",
+   "doc": "docs/terminal.md",
+   "heading": "Piped and CI output",
+   "proof": [
+    "test/exit-codes.test.mjs"
+   ]
+  },
+  "legacy-import": {
+   "level": "advanced",
+   "doc": "docs/converters.md",
+   "text": "jmx2yaml"
+  },
+  "import-results": {
+   "level": "advanced",
+   "doc": "site/guides/import-results.md",
+   "text": "import"
+  },
+  "filtered-percentiles": {
+   "level": "intermediate",
+   "doc": "docs/result-diagnosis.md",
+   "heading": "Read a filtered percentile"
+  },
+  "ldjson-replay": {
+   "level": "intermediate",
+   "doc": "docs/result-diagnosis.md",
+   "heading": "Replay functional LDJSON"
+  },
+  "failed-exchange-diagnosis": {
+   "level": "intermediate",
+   "doc": "docs/result-diagnosis.md",
+   "heading": "Find out why a request failed"
+  },
+  "case-isolation": {
+   "level": "advanced",
+   "doc": "docs/isolation-and-timing.md",
+   "heading": "Isolate independent cases"
+  },
+  "local-vs-cloud-timing": {
+   "level": "advanced",
+   "doc": "docs/isolation-and-timing.md",
+   "heading": "Compare local and cloud timing"
+  },
+  "contributor-internals": {
+   "level": "advanced",
+   "doc": "docs/internals.md",
+   "heading": "From command to artifacts"
+  },
+  "ai-negative-journeys": {
+   "level": "advanced",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Recover from a stale lock"
+  },
+  "schema-field-reference": {
+   "level": "advanced",
+   "doc": "docs/schema-fields.md",
+   "text": "Schema fields"
+  },
+  "profiles": {
+   "level": "intermediate",
+   "doc": "site/ref/journey.md",
+   "heading": "Configuration, profiles and value scopes",
+   "proof": [
+    "test/journey-variables.test.mjs"
+   ]
+  },
+  "ai-source-and-locks": {
+   "level": "beginner",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Source and lock"
+  },
+  "ai-incremental-compilation": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Diagnose and compile incrementally"
+  },
+  "ai-answers": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Answer an ambiguous click during live compilation"
+  },
+  "ai-pinning": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Pin a scenario to a reviewed flow version"
+  },
+  "ai-visual-steps": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Require evidence for a visual check"
+  },
+  "ai-runtime-modes": {
+   "level": "intermediate",
+   "doc": "site/ref/intent.md",
+   "heading": "Mode and guidance resolution"
+  },
+  "ai-page-maps": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Share and edit a page map"
+  },
+  "ai-nested-flows": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Return API values from nested flows"
+  },
+  "ai-directives": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Trace shared instructions and AI mode"
+  },
+  "ai-guest-limits": {
+   "level": "intermediate",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Privacy and guest limits"
+  },
+  "ai-privacy": {
+   "level": "intermediate",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Privacy and guest limits"
+  },
+  "ai-provider-selection": {
+   "level": "intermediate",
+   "doc": "site/ref/intent.md",
+   "heading": "Provider selection and environment"
+  },
+  "ai-installed-agents": {
+   "level": "beginner",
+   "doc": "docs/local-agents.md",
+   "heading": "1. Connect your CLI"
+  },
+  "ai-vision": {
+   "level": "advanced",
+   "doc": "docs/inference-providers.md",
+   "heading": "Diagnose a provider before relying on it"
+  },
+  "ai-tool-calling": {
+   "level": "advanced",
+   "doc": "docs/journeys.md",
+   "heading": "Let AI consult a tool"
+  },
+  "ai-recover-stale-lock": {
+   "level": "advanced",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Recover from a stale lock"
+  },
+  "ai-recover-uncertain-action": {
+   "level": "advanced",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Recover from an uncertain action"
+  },
+  "ai-recover-missing-capability": {
+   "level": "advanced",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Missing capability"
+  },
+  "ai-recover-quota": {
+   "level": "advanced",
+   "doc": "docs/ai-negative-journeys.md",
+   "heading": "Recover from quota exhaustion"
+  }
  },
- "gaps": {
-  "profiles": "The CLI has no named-profile feature to document. Revisit if TASK-1944 or TASK-1946 adds one."
- }
+ "gaps": {}
 }

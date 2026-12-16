@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -73,4 +73,44 @@ test('both dialects name an undefined scenario and send nothing',async t=>{
     assert.match(r.stdout+r.stderr,/'absent'|"absent"/,file);
   }
   assert.deepEqual(hits,[]);
+});
+
+const requests=[{method:'POST',url:'http://127.0.0.1:9/a',headers:{'X-A':'1'},body:'hi'},{url:'http://127.0.0.1:9/b'}];
+const legacyProject=(execution,list=requests)=>stringify({settings:{'artifacts-dir':'art','check-updates':false},
+  execution:[{scenario:'shop',executor:'k6',...execution}],scenarios:{shop:{requests:list}}});
+const nativeProject=(execution,list=requests)=>stringify({version:1,execution:[{scenario:'shop',...execution}],
+  scenarios:{shop:{steps:list.map(request=>({request}))}}});
+
+test('both dialects plan the same users, iterations and requests for the same project',async t=>{
+  const {dir}=await fixture(t);
+  const execution={concurrency:3,iterations:2};
+  await writeFile(join(dir,'legacy.yml'),legacyProject(execution));
+  await writeFile(join(dir,'native.yml'),nativeProject(execution));
+  await run(dir,'legacy.yml','-o','modules.k6.path=absent-k6');
+  const legacy=JSON.parse(await readFile(join(dir,'art','effective.json'),'utf8'));
+  const native=await run(dir,'plan','native.yml','--json');
+  assert.equal(native.code,0,native.stderr);
+  const [planned]=JSON.parse(native.stdout).scenarios;
+  const [item]=legacy.execution;
+  assert.deepEqual([planned.name,planned.concurrency,planned.iterations,planned.steps],
+    [item.scenario,item.concurrency,item.iterations,legacy.scenarios.shop.requests.length]);
+});
+
+test('both dialects reject the same invalid input with status 1 and name the setting',async t=>{
+  const {dir}=await fixture(t);
+  for(const [label,execution,list,legacyMessage,nativeMessage] of [
+    ['concurrency',{concurrency:-1,iterations:1},requests,/concurrency must be/,/concurrency must be/],
+    ['unknown option',{extra:1,iterations:1},requests,/Unsupported execution options: extra/,/unsupported option extra/],
+    ['missing URL',{iterations:1},[{}],/Request URL must be a string/,/at url/],
+    ['method type',{iterations:1},[{url:'http://127.0.0.1:9/',method:5}],/Invalid request method/,/at method/],
+    ['ramp-up',{iterations:1,'ramp-up':'abc'},requests,/ramp-up/,/rampUp/],
+  ]){
+    await writeFile(join(dir,'legacy.yml'),legacyProject(execution,list));
+    await writeFile(join(dir,'native.yml'),nativeProject(execution,list));
+    for(const [file,message] of [['legacy.yml',legacyMessage],['native.yml',nativeMessage]]){
+      const result=await run(dir,file);
+      assert.equal(result.code,1,label+' '+file);
+      assert.match(result.stdout+result.stderr,message,label+' '+file);
+    }
+  }
 });

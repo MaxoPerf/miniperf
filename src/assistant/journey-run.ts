@@ -30,11 +30,13 @@ const source=z.strictObject({
     duration:z.string().regex(/^[1-9]\d{0,4}(ms|s)$/),arrivalRate:z.number().positive().max(100)})])
 });
 const shape='A reviewed journey run has one scenario of request, go, click, storeText or assertText steps and one execution with concurrency, initialConcurrency, duration and arrivalRate.';
+// An agent sees only this text, so a refused file also names the step forms and where the file differs.
+const forms=' A step is {request:{url,status}}, {go:URL}, {click:{css}}, {storeText:{css},save} or {assertText:{css,expected}}.';
 
 export function reviewJourney(root:string,file:{path:string;text:string},origin:string){
   const doc=parseDocument(file.text,{prettyErrors:false});
   const parsed=source.safeParse(normalizeProjectKeys(doc.toJS({maxAliasCount:0})));
-  if(!parsed.success) throw Error(shape);
+  if(!parsed.success) throw Error(shape+forms+' Rejected at '+(parsed.error.issues[0].path.join('.')||'the top level')+'.');
   const project=parsed.data;
   const [row]=project.execution;
   const names=Object.keys(project.scenarios);

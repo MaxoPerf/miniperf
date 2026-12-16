@@ -24,6 +24,18 @@ To start a run with failed transactions excluded, use `miniperf --exclude-failed
 
 For a screen reader or an append-only terminal transcript, run `miniperf -o modules.console.mode=plain test.yml`. It prints the rows and summary described above. A saved run supports `miniperf inspect DIR --plain --exclude-failed-transactions`. Include `--show-evidence` to print retained exchanges for the selected failure population. Plain mode leaves the keyboard and terminal screen under the caller’s control.
 
+### Exit codes and JSON in CI
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The command finished and no failure criterion triggered. Observed errors below a threshold still exit 0. |
+| 1 | The run or command could not complete, for example a failed journey step or an unreadable project. |
+| 2 | Invalid command line arguments. Nothing was run. In the form without a subcommand, an unknown `--name` is read as a configuration alias and exits 1. |
+| 3 | A failure criterion triggered. |
+| 130 | An interrupted run that had to be forced to stop. |
+
+Branch on the code, not on the printed text. With `run --json`, a run that fails to complete writes `{"schemaVersion":"1.0.0","error":"..."}` to standard output.
+
 ## Compare the latest second with the whole run
 
 `miniperf inspect DIR --plain` includes both transaction summaries.

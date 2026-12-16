@@ -8,6 +8,13 @@ const list = (items: Schema, minItems: number, maxItems: number) => ({type:'arra
 const count = {type:'integer', minimum:0};
 const sha256 = {type:'string', pattern:'^[a-f0-9]{64}$'};
 
+// CLI reports are extensible: an added field stays readable by an older consumer.
+const open = (required: string[], properties: Schema) => object(required, properties, {additionalProperties:true});
+const every = (items: Schema) => ({type:'array', items});
+const provider = open(['name','installed','visual','detail'], {name:text, command:text, installed:{type:['boolean','null']},
+  visual:{type:'boolean'}, detail:text});
+const bindings = open(['secret','env'], {secret:every(text), env:every(text)});
+
 const worker = object(['worker'], {
   worker:{type:'string', pattern:'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$'}, format:text,
   file:text, files:list(text, 1, 256), pattern:text,
@@ -96,4 +103,45 @@ export const dataFormats = [
     changes:'Initial version of the flow extraction preview and write result.',
     shape:object(['schemaVersion','written','flow','content','project'], {schemaVersion:{const:'1.0.0'}, written:{type:'boolean'},
       flow:{type:'string'}, content:{type:'string'}, project:{type:'string'}})},
+  ...([
+    ['init-result', 'Starter project result', 'init --json CLI', open(['file','type'], {file:text, type:{enum:['api','browser']}})],
+    ['tool-add', 'Project tool declaration preview or write', 'project tools add --json CLI',
+      open(['schemaVersion','written','namespace','declaration','project'], {schemaVersion:{const:'1.0.0'}, written:{type:'boolean'},
+        namespace:text, declaration:{type:'object'}, project:text})],
+    ['tool-try', 'One project tool call result', 'project tools try --json CLI',
+      open(['schemaVersion','tool','result'], {schemaVersion:{const:'1.0.0'}, tool:text, result:{}})],
+    ['tool-catalog', 'Declared project tools', 'project tools --json CLI', open(['connected','tools'], {connected:{type:'boolean'},
+      tools:every(open(['namespace','source','effects','permissions','page','timeoutMs','dynamic','methods'], {namespace:text, source:text,
+        effects:every(text), permissions:{type:'object'}, page:{type:'boolean'}, timeoutMs:count, dynamic:{type:'boolean'},
+        methods:every(open(['name'], {name:text}))})), server:{type:'object'}})],
+    ['ai-settings', 'Saved AI provider settings', 'ai use --json CLI',
+      open(['file'], {file:text, reset:{const:true}, compile:open(['provider'], {provider:text}), runtime:open(['provider'], {provider:text})})],
+    ['ai-discovery', 'Detected AI providers', 'ai discover --json CLI', open(['providers'], {providers:every(provider)})],
+    ['ai-probe', 'Provider capability probe preview or result', 'ai probe --json CLI',
+      open(['provider','check','maxTurns','data','estimate','status'], {provider:text, check:text, maxTurns:count, data:text,
+        estimate:open(['maxRequests','maxCostUsd'], {maxRequests:count, maxCostUsd:{type:['number','null']}}), status:text,
+        elapsedMs:count, toolCalled:{type:'boolean'}, credentialRequired:{type:'boolean'}})],
+    ['doctor-report', 'Local readiness report', 'doctor --json CLI', open(['ok','checks','providers','browsers'], {ok:{type:'boolean'},
+      checks:every(open(['name','status','detail'], {name:text, status:{enum:['ok','warning','error']}, detail:text})),
+      providers:every(provider), browsers:every(open(['name','installed'], {name:text, installed:{type:'boolean'}})),
+      estimate:open(['concurrentUsers','maxRequests','maxCostUsd'], {concurrentUsers:count, maxRequests:{type:['integer','null']},
+        maxCostUsd:{type:['number','null']}})})],
+    ['mcp-import', 'MCP server list or import preview', 'project import-mcp --json CLI', {type:'object', anyOf:[
+      open(['servers'], {servers:every(open(['name','supported','source'], {name:text, supported:{type:'boolean'},
+        source:{enum:['mcp-stdio','mcp-http',null]}}))}),
+      open(['server','source','namespace','methods','ai','revision','applied'], {server:text, source:{enum:['mcp-stdio','mcp-http']},
+        namespace:text, methods:{type:'array'}, ai:{const:false}, revision:sha256, applied:{type:'boolean'}})]}],
+    ['project-bundle-summary', 'Portable project bundle summary', 'project pack, inspect and unpack --json CLI',
+      open(['version','entry','bindings','assets','revision'], {version:{type:'integer', minimum:1}, entry:text, bindings,
+        assets:every(open(['path','size','sha256'], {path:text, size:count, sha256})), revision:sha256})],
+    ['project-bundle-diff', 'Bundle to project difference', 'project diff --json CLI',
+      open(['local','bundle','added','removed','changed','bindings'], {local:sha256, bundle:sha256, added:{type:'array'},
+        removed:{type:'array'}, changed:{type:'array'}, bindings:{type:'object'}})],
+    ['journey-native-groups', 'Concurrent native execution group plan', 'plan and compile --executor --json CLI',
+      open(['schemaVersion','executor','mode','groups','totals'], {schemaVersion:{const:'1.0.0'}, executor:text, mode:{const:'concurrent'},
+        groups:every(open(['name','startsAtMs','users','iterations','rampUpMs','requests','runtimeCalls'], {name:text, startsAtMs:{const:0},
+          users:count, iterations:count, rampUpMs:count, requests:count, runtimeCalls:count})),
+        totals:open(['groups','users','requests','runtimeCalls'], {groups:count, users:count, requests:count, runtimeCalls:count})})],
+  ] as [string, string, string, Schema][]).map(([id, title, producer, shape]) => ({id, title, producers:[producer],
+    consumers:['local automation','agents'], changes:'Initial version of the '+producer.replace(' CLI','')+' output.', shape})),
 ];

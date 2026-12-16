@@ -150,11 +150,11 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     if(values.reset){
       const {rmSync}=await import('node:fs');
       rmSync(file,{force:true});
-      console.log(values.json?JSON.stringify({reset:true,file}):'Removed '+file);
+      console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{reset:true,file})):'Removed '+file);
       return 0;
     }
     const config=readConfig(env);
-    if(values.json)console.log(JSON.stringify({file,...config}));
+    if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{file,...config})));
     else if(!Object.keys(config).length)console.log('No saved AI settings ('+file+'). Autodetect: '+(detectAgent(env)??'no agent command on PATH')+'. Run: miniperf ai use PROVIDER');
     else for(const role of ['compile','runtime'] as const){
       const s=config[role];
@@ -175,6 +175,6 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
   if(!values['runtime-only'])config.compile=row;
   if(!values['compile-only'])config.runtime=row;
   writeConfig(env,config);
-  console.log(values.json?JSON.stringify({file,...config}):'Saved '+provider+' for '+(values['compile-only']?'compile':values['runtime-only']?'run':'compile and run')+' in '+file);
+  console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{file,...config})):'Saved '+provider+' for '+(values['compile-only']?'compile':values['runtime-only']?'run':'compile and run')+' in '+file);
   return 0;
 }

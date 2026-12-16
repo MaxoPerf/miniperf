@@ -23,6 +23,7 @@ test('every required topic has a guide heading and a project that MiniPerf accep
     const [doc,heading]=guide.split('#');
     assert.ok(read(doc).split('\n').some(line=>/^#{2,4} /.test(line)&&line.replace(/^#+ /,'')===heading),topic+': '+guide);
     assert.ok(projects.length,topic+' needs a project');
+    assert.ok(proof.length,topic+' needs a test that executes its project');
     for(const file of projects)await assert.doesNotReject(async()=>load(file),topic+': '+file);
     for(const file of proof)assert.ok(projects.some(project=>read(file).includes(basename(project))),
       topic+': '+file+' does not use the project');

@@ -59,6 +59,8 @@ A MaxoPerf test has one load profile, so executions that differ in any of the th
 
  A failed failure-criteria verdict exits 3, another failure or cancellation exits 1. Interrupting a run that is not detached stops it. `final-stats` prints the totals of the finished run and can export them with `dump-csv` and `dump-xml`.
 
+A load project keeps `reporting` entries with `module: passfail`, and the runner evaluates them. Such a plan runs on one worker, so each rule judges the whole load. Other reporting modules are refused. Rules use the `transaction` tier unless they set `tier`, so a plan of plain requests needs `tier: request`.
+
 ### Local results
 
 Results upload after the run, with per-second buckets, and the console link of the report is printed. With an API key no `account` setting is needed: the key names its account. No project source is uploaded. Local artifacts, logs and error bodies stay local unless you attach evidence.

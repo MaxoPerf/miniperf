@@ -432,5 +432,12 @@
     "read": "Three tools declare a python file, a command and an http URL. The journey passes each result to the next and asserts the last one.",
     "verify": "Start a server on port 41418 that returns the cents it receives. The run passes when the reserved amount is 240 and fails otherwise.",
     "command": "miniperf run tool-sources.yaml --trust-tools"
+  },
+  "examples/guided/secrets.yaml": {
+    "title": "Send a token without writing it into the project",
+    "why": "Keep the value out of the project file and the saved results.",
+    "read": "The Authorization header names ${secret.API_TOKEN}. The --secret flag reads the environment variable of that name for this run.",
+    "verify": "Set LIBRARY_URL to a server that requires the bearer token at /api/books. The run passes with the token and stops before any request without it.",
+    "command": "miniperf run secrets.yaml --env LIBRARY_URL --secret API_TOKEN"
   }
 }

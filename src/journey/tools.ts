@@ -1,6 +1,5 @@
 import {randomUUID} from 'node:crypto';
 import {realpathSync} from 'node:fs';
-import {createRequire} from 'node:module';
 import {isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {types} from 'node:util';
@@ -10,6 +9,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport,StreamableHTTPError} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {z} from 'zod';
 import {callExternal,toolFile} from './tool-external.js';
+import {packageEntry} from './tool-pins.js';
 
 import {origin,tunnelToken} from './tunnels.js';
 import {toolSchema,serverSchema} from './declarations.js';
@@ -54,11 +54,14 @@ function own(value:unknown, key:string):unknown {
 
 function moduleUrl(tool:Tool, root:string) {
   if(tool.package) {
-    const file = createRequire(join(root,'package.json')).resolve(tool.package);
+    const file = packageEntry(root,tool.package);
     if(!isAbsolute(file)) throw Error('Expected an installed tool package');
     return pathToFileURL(file).href;
   }
-  return pathToFileURL(toolFile(root,tool.module!)).href;
+  const file = toolFile(root,tool.module!);
+  if(/\.[cm]?ts$/.test(file) && !process.features.typescript)
+    throw Error('TypeScript tool modules need Node.js 22.18 or later. Upgrade Node.js or point the tool at compiled JavaScript.');
+  return pathToFileURL(file).href;
 }
 
 async function localTool<T>(name:string,work:()=>T|Promise<T>):Promise<T> {

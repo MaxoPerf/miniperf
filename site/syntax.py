@@ -7,7 +7,7 @@ from pygments.token import Token as T
 
 LANGUAGES = {
     'mjs':'js', 'cjs':'js', 'js':'js', 'ts':'ts', 'py':'python', 'java':'java', 'h':'c', 'sh':'bash',
-    'svg':'xml', 'jmx':'xml', 'jtl':'xml', 'patch':'diff', 'json':'json', 'ldjson':'json',
+    'svg':'xml', 'jmx':'xml', 'jtl':'xml', 'patch':'diff', 'json':'json', 'ldjson':'json', 'cast':'json',
     'csv':'csv', 'conf':'nginx', 'txt':'text', 'yaml':'yaml', 'yml':'yaml'
 }
 

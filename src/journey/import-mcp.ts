@@ -116,7 +116,7 @@ function supported(value: unknown, root: string) {
   return server;
 }
 
-export function importMcp(args: string[]) {
+export async function importMcp(args: string[]) {
   const flag = { type: 'boolean' } as const;
   const str = { type: 'string' } as const;
   const { values: v, positionals } = parseArgs({
@@ -170,7 +170,7 @@ export function importMcp(args: string[]) {
   const name = v.server;
   if (name === undefined) {
     if (v.method || v.as !== undefined || v.apply) throw Error(help);
-    if (v.json) console.log(JSON.stringify({ servers: list }));
+    if (v.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('mcp-import',{ servers: list })));
     else
       for (const entry of list)
         console.log(entry.name + ' · ' + (entry.source ?? 'manual review required'));
@@ -256,7 +256,7 @@ export function importMcp(args: string[]) {
     revision,
     applied: !!v.apply,
   };
-  if (v.json) console.log(JSON.stringify(result));
+  if (v.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('mcp-import',result)));
   else
     console.log(
       [

@@ -246,13 +246,13 @@ miniperf plan recorded.yaml
 
 Recording captures the initial URL, clicks, right clicks, text, Enter, selections, sliders, drag and drop, pointer drags, file picks, `confirm` and `prompt` answers, new tabs and downloads, including open shadow roots and nested same-origin frames. Shadow targets are saved as `host >> target` selectors. Manual address changes in a tab the page opened are outside the recording. A double click, or two quick clicks on one element, is saved as `doubleClick`. A right click is saved as `contextClick`, a drop as `drag`, plain text typed into editable content as `editContent`, and a slider or color value as `type`.
 
-- A pointer drag, as on a sortable list, custom slider or canvas, is saved as `drag` with `sourcePosition` and `targetPosition`. Replay moves in a straight line between the two points, so a curved stroke on a canvas or SVG prevents saving. A list that reorders while you drag can replay differently. Check the result.
+- A pointer drag, as on a sortable list, custom slider or canvas, is saved as `drag` with `sourcePosition` and `targetPosition`. Replay moves in a straight line between the two points. A curved stroke on a canvas or SVG is saved with `points`, each relative to that surface, and replayed through every one. A list that reorders while you drag can replay differently. Check the result.
 - A picked file is saved as `upload` with a `${secret.UPLOAD_FILE_1}` reference, because the browser hides local paths. Store the path with `miniperf secret set UPLOAD_FILE_1` before replay.
 - Several options picked in a list are saved as `select` with a list `value`.
 - Answer `confirm` and `prompt` in the browser window. The answer is saved as a `dialog` step ahead of the action that raised it.
 - A new tab is saved as `switchWindow`, a tab you close as `closeWindow`.
 
-A native drag that is never dropped, Enter or formatted text in editable content and a file picker on an input that is not on the page cannot be recorded yet. Selecting text is ignored. The terminal reports one of these as soon as it happens, and saving fails. A press that moves more than a few pixels counts as a drag, so start again if your hand slipped. Add those steps to the saved project by hand. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Review the URL, selectors and selections for private data before sharing. Pick the browser to record in with `--browser NAME`, or point at a binary with `--executable PATH`.
+Editable content is saved as plain lines, replayed with Shift+Enter between them. An Enter that the page takes for itself, as to send a message, is saved as `press`. A native drag that ends without a drop is saved as `drag` to the last element it moved over. A file picker on an input that is not on the page is saved as `upload` with `chooser: true`, which clicks the element and answers the picker it opens. Formatted text or a modified Enter that the page takes in editable content, and a native drag cancelled over a drop target, cannot be recorded. Selecting text is ignored. The terminal reports one of these as soon as it happens, and saving fails. A press that moves more than a few pixels counts as a drag, so start again if your hand slipped. Add those steps to the saved project by hand. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Review the URL, selectors and selections for private data before sharing. Pick the browser to record in with `--browser NAME`, or point at a binary with `--executable PATH`.
 
 To try a frame, repeat the example with `/frames` in place of `/record`. Type a sample name in **Reader**, click **Reserve book** inside the frame, then click **Finish** outside it. Check the saved steps for `switchFrame` with `css: "#library"` before typing and `switchFrame: default` before Finish. If you interact inside a closed shadow root or a cross-origin frame, saving fails.
 
@@ -807,6 +807,8 @@ miniperf project tools inventory.yaml --json
 ```
 
 Look for `inventory.lookup(sku)`, a 10-second timeout and AI eligibility. In JSON, `inventory.lookup` lists `["compile", "runtime"]` under `aiPhases`. An empty list means no AI access. Page objects with `ai: true` list only `runtime` because a compiler consultation has no live page. You can still [schedule a future call](#compile-a-tool-call-for-replay) from a compile instruction. The offline catalog reads declarations only. You can inspect a project before installing its modules, starting a browser or supplying credentials. The [local agent](assistants.md#inspect-a-project-before-editing) can read the same catalog.
+
+A `module` tool can be a plain JavaScript or TypeScript file, with no SDK import. TypeScript needs Node.js 22.18 or later and may use type annotations only, so `enum` and other syntax that needs compiling fails. A `package` tool names an installed npm package. MiniPerf loads its `require` entry, or its `import` entry when the package has no other.
 
 Use `--json` to check `effects` and `permissions` on each namespace. For `inventory`, `start-process` means that even connected discovery can start the warehouse command. The offline listing starts nothing.
 
@@ -1394,7 +1396,7 @@ await sessions.close(session.id);
 
 `installedSessionProvider()` starts the Chrome or Edge on this machine. `downloadedSessionProvider()` starts Playwright builds and can `install` them. `attachedSessionProvider(browser, endpoint)` uses a browser someone else runs and leaves it running on close. A session launched by either of the first two supports `pause`, `takeover` and `resume`. Pause holds everything clients send, so their commands wait until `resume` and can time out if the pause outlasts their timeout. The browser and its pages keep running. Takeover holds clients the same way while you use the window, so it needs `headless: false`. An attached browser refuses both, because MiniPerf does not own its connections.
 
-Each session reports `protocols`. A launched session speaks the Playwright protocol only. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. No local session offers WebDriver. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. MiniPerf ships no fleet or third-party provider. Implement `BrowserSessionProvider` to add one.
+Each session reports `protocols`. A launched session speaks the Playwright protocol. Ask a Chrome, Edge or Chromium launch for `cdp: true` (`--cdp` on `browser serve`) to get a `cdpEndpoint` for `browser.cdp` as well. Pause holds both. The browser then also listens on a loopback debugging port that other local processes can find, so leave it off unless you need it. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. No local session offers WebDriver. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. MiniPerf ships no fleet or third-party provider. Implement `BrowserSessionProvider` to add one.
 
 Anyone who reaches an endpoint controls that browser. Do not log it on a shared host or forward its port.
 
@@ -1757,6 +1759,18 @@ Cookie values, and values whose variable, header or field name looks like a cred
 
 In a browser step, runtime AI gets a screenshot and element names. MiniPerf blacks out the page text that holds a masked value, including text split across elements, and redacts element names that contain it. It cannot find a value drawn in an image, canvas or video, added by CSS, shown in a different format or placed in a closed shadow root. Mark such elements with `data-runtime-ai-redact`. Secret and environment values under four characters are not blacked out unless you mark them with `sensitive: true`.
 
+
+## Pin the engine version
+
+Add `driverVersion` at the top of a native API project (or `driver-version`) to require an exact k6, JMeter, Locust or Gatling version:
+
+```yaml
+version: 1
+driverVersion: "0.54.0"
+```
+
+MiniPerf reads the installed version before any traffic, on every worker shard. A different or unreadable version fails the run. For Gatling the version is the one MiniPerf writes into the build. Portable exports refuse a pinned project, because the receiving host cannot enforce the pin.
+
 ## Give each native API user its own data
 
 Declare `datasets` to bind CSV or inline rows into query parameters of a k6, JMeter, Locust or Gatling run. Add `rampUp` to stagger user starts. Save this as `catalog.yaml`, with `items.csv` beside it holding a `sku` header and four rows. Check it offline with `miniperf plan catalog.yaml --executor k6`.
@@ -1781,7 +1795,7 @@ scenarios:
 
 Planning fails when the rows run out. Set `exhaustion: reuse` to start again from the first row. Row values are copied into the generated files, so use public test data only. `rampUp` lasts at most one hour, and JMeter requires whole seconds. Portable load projects and managed native drivers reject datasets. Portable projects also reject `rampUp`.
 
-The SDK can cap how many runtime assertions call your provider at once. Pass `concurrency` and, optionally, `queueLimit` in the `runtime` options of `runNativeApi`. Waiting counts against the decision deadline and appears as `queueMs` on each receipt. A full queue records `RUNTIME_AI_OVERLOADED` and the run fails.
+The SDK can cap how many runtime assertions call your provider at once. Pass `concurrency` and, optionally, `queueLimit` in the `runtime` options of `runNativeApi`. Waiting counts against the decision deadline and appears as `queueMs` on each receipt. A full queue records `RUNTIME_AI_OVERLOADED` and the run fails. Each receipt also reports `aiMs` (model time), `totalMs` (end to end inside the bridge) and `decisions` (model calls, which is the cost unit).
 
 Pass `sampleRate` (0 to 1, exclusive of 0) to evaluate only a share of assertion decisions. The choice depends on the user, iteration and step, so a replay samples the same checks. Only an engine plugin that sends `X-MiniPerf-Skippable: 1` can be skipped. It receives `{"outcome":"skipped"}`, the receipt records `RUNTIME_AI_SAMPLED_OUT` and `runtime.skipped` counts it. A skipped check is never a pass. Act, type and tool steps are always evaluated, and an engine that did not declare support is evaluated in full. Pass `dedupe: true` to reuse a settled passed or failed assertion for identical status and body of the same step. A reused decision makes no provider call, spends no budget and carries `deduplicated: true`. An operational failure or uncertain decision is never reused.
 

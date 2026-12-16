@@ -80,7 +80,7 @@ scenarios:
 });
 
 // Output of projectHttpJourney (MaxoPerf packages/test-config/src/miniperf-http.ts) for one
-// request per builder method, using every InteractiveHttpRequest field except urlBase.
+// request per builder method, using every InteractiveHttpRequest field except urlBase (last test).
 const builder=`version: 1
 scenarios:
   builder:
@@ -173,4 +173,29 @@ test('the projected status and JSON checks fail the run when the response differ
   });
   await assert.rejects(run(t,builder.replaceAll('__BASE__',base)),/HTTP assertion failed/);
   assert.equal(calls.length,1);
+});
+
+test('projected urlBase chips reach the bound tunnel and virtual service origins',async t=>{
+  const tunnel=await serve(t,(_,res)=>res.end('ok'));
+  const service=await serve(t,(_,res)=>res.end('ok'));
+  // projectHttpJourney output for one tunnel and one virtual_service urlBase chip.
+  const text=`
+version: 1
+scenarios:
+  main:
+    steps:
+      - label: /orders
+        request:
+          method: GET
+          url: \${tunnel.APP}/orders
+      - label: /stock
+        request:
+          method: GET
+          url: \${env.MAXOPERF_VS_SHOP_URL}/stock
+`;
+  const env={MAXOPERF_VS_SHOP_URL:service.base};
+  await assert.rejects(run(t,text,{env}),/Missing tunnel APP/);
+  assert.equal(tunnel.calls.length+service.calls.length,0);
+  await run(t,text,{env,tunnels:{APP:tunnel.base}});
+  assert.deepEqual([tunnel.calls.map(c=>c.path),service.calls.map(c=>c.path)],[['/orders'],['/stock']]);
 });

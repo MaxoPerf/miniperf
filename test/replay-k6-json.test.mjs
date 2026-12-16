@@ -308,3 +308,37 @@ test('the documented offline replay accepts both YAML spellings and fails closed
     assert.equal(total.fail,1);
   }
 });
+
+test('the CSV of a live k6 run imports with the live request outcomes, labels and codes',
+  {skip:(!process.env.MINIPERF_K6_PATH||process.platform==='win32') && 'requires native k6 on a POSIX host'},async t=>{
+  const {dir}=await fixture(t);
+  const server=createServer((req,res)=>{
+    res.writeHead(req.url==='/accepted'?418:req.url==='/unavailable'?503:200);
+    res.end('books');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  // Ask the same native run for a CSV next to the JSON MiniPerf reads live.
+  const wrapper=join(dir,'k6-with-csv');
+  await writeFile(wrapper,'#!/bin/sh\ncase " $* " in *" run "*) exec "'+process.env.MINIPERF_K6_PATH+'" "$@" --out "csv='+join(dir,'native.csv')+'";; esac\nexec "'+process.env.MINIPERF_K6_PATH+'" "$@"\n',{mode:0o700});
+  const cli=resolve('dist/cli.js');
+  async function run(name,execution,scenario){
+    const out=join(dir,name),config=join(dir,name+'.json');
+    await writeFile(config,JSON.stringify({settings:{artifactsDir:out,captureErrorBodies:false},
+      execution:[{scenario:'books',...execution}],scenarios:{books:scenario}}));
+    await promisify(execFile)(process.execPath,[cli,'-n',config],{cwd:dir,env:{...process.env,MINIPERF_K6_PATH:wrapper},timeout:60000});
+    const totals={};
+    for(const line of (await readFile(join(out,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n')){
+      const row=JSON.parse(line);
+      const key=[row.label,row.sample_kind,row.outcome,row.response_code??row.rc??''].join(' ');
+      const sum=totals[key]??={count:0,fail:0};
+      sum.count+=row.count;sum.fail+=row.fail;
+    }
+    return totals;
+  }
+  const live=await run('live',{executor:'k6',env:{TARGET:'http://127.0.0.1:'+server.address().port}},{script:resolve('test/fixtures/k6/gauge-phases.js')});
+  server.closeAllConnections();
+  await new Promise(done=>server.close(done));
+  assert.ok(Object.keys(live).length);
+  assert.deepEqual(await run('csv',{executor:'external-results-loader','data-file':'native.csv','data-format':'k6-csv'},{}),live);
+});

@@ -71,6 +71,8 @@ export function createMonitoringService(spec:Record<string,unknown>, input:Monit
         if(!object(config))throw Error('Invalid monitor definition');
         const id=JSON.stringify([config.label,config.metric]);
         if(series.has(id))throw Error('Duplicate monitor label and metric');
+        // Each signal is its own query loop, so their number bounds concurrency and memory.
+        if(series.size>=256)throw Error('Monitoring accepts up to 256 signals');
         series.add(id);
         sources.push(createSignalClient(name,config,options));
       }

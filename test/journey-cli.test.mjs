@@ -517,6 +517,8 @@ test('native projects cannot silently consume overlay aliases, unsupported versi
   for(const args of [['one.yaml','extra.yml'],['one.yaml','-lint'],['one.yaml','-o','execution.0.iterations=2'],['-lint','one.yaml'],['extra.yml','one.yaml']]){
     await assert.rejects(cli(...args),/only one native project|Unknown option|Expected one project file/);
   }
+  for(const args of [['one.yaml','-o','execution.0.iterations=2'],['run','one.yaml','-oexecution.0.iterations=2']])
+    await assert.rejects(cli(...args),e=>/Native projects do not take configuration overrides/.test(e.stdout+e.stderr));
   assert.equal(traffic.length,0);
 });
 

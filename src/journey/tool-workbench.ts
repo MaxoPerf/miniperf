@@ -48,7 +48,7 @@ async function tryTool(argv:string[]){
     if(Buffer.byteLength(text)>256*1024)throw Error('Tool result exceeds 256 KiB');
     for(const secret of secrets)if(secret)text=text.replaceAll(JSON.stringify(secret).slice(1,-1),'***');
     const result=JSON.parse(text);
-    console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',tool:name,result}):JSON.stringify(result,null,2));
+    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('tool-try',{schemaVersion:'1.0.0',tool:name,result})):JSON.stringify(result,null,2));
     return 0;
   }finally{
     try{await tools.close();}
@@ -56,7 +56,7 @@ async function tryTool(argv:string[]){
   }
 }
 
-function addTool(argv:string[]){
+async function addTool(argv:string[]){
   const {values:v,positionals}=parseArgs({args:argv,allowPositionals:true,options:{module:str,package:str,python:str,
     command:str,arg:many,http:str,function:many,write:flag,json:flag}});
   const [namespace,path='miniperf.yaml',...extra]=positionals;
@@ -92,7 +92,7 @@ function addTool(argv:string[]){
     writeFileSync(temporary,project,{flag:'wx'});
     renameSync(temporary,file);
   }
-  console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',written:!!v.write,namespace,declaration,project}):
+  console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('tool-add',{schemaVersion:'1.0.0',written:!!v.write,namespace,declaration,project})):
     (v.write?'Added '+namespace+' to '+path:'Preview. Add --write to save')+'\n'+project);
   return 0;
 }

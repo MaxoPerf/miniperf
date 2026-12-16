@@ -1,6 +1,6 @@
 {
   "comment": "One browser-parity decision per key the native API plan accepts. shared: browser journeys accept the same capability. different: journeys cover it another way. api-only: no journey equivalent, on purpose or not yet. test/api-browser-parity.test.mjs fails when the parser accepts a key with no decision.",
-  "project": {"version": "shared", "execution": "shared", "scenarios": "shared", "headers": "shared", "datasets": "shared", "tools": "shared", "mcp": "shared"},
+  "project": {"version": "shared", "execution": "shared", "scenarios": "shared", "headers": "shared", "datasets": "shared", "tools": "shared", "mcp": "shared", "driverVersion": "api-only", "driver-version": "api-only"},
   "row": {"executor": "different", "scenario": "shared", "concurrency": "shared", "iterations": "shared", "rampUp": "shared", "ramp-up": "shared"},
   "source": {"steps": "shared", "headers": "shared", "thinkTime": "shared", "think-time": "shared"},
   "spec": {"method": "shared", "url": "shared", "status": "shared", "cookies": "shared", "followRedirects": "different", "extract-jsonpath": "shared", "extract": "shared", "params": "different", "query": "different", "headers": "shared", "body": "shared", "json": "shared", "thinkTime": "shared", "think-time": "shared", "retry": "shared", "upload": "different", "cleanup": "api-only"},

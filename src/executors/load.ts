@@ -21,6 +21,7 @@ import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import {jmeterConcurrency} from './load/jmeter-concurrency.js';
 import {jmeterIterations} from './load/jmeter-iterations.js';
+import {jmeterScenarioOverrides} from './load/jmeter-overrides.js';
 import { urlWorkload, type LocalUrlFeedback } from './load/jmeter-url-shorthand.js';
 import { jmeterThroughputPlugin, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
 import { randomUUID } from 'node:crypto';
@@ -152,6 +153,7 @@ async def record(event, **info):
 class NativeLoad implements LifecycleInstance {
   private child?: ChildProcess;
   private jmeterProperties?:string;
+  private jmeterSystemProperties?:string;
   private servers:string[]=[];
   private done = false;
   private code: number | null = null;
@@ -207,11 +209,15 @@ class NativeLoad implements LifecycleInstance {
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths','functionalMode','distributed');
+    accepted.push('locations','locations-weighted');
     if (this.id === 'k6') accepted.push('steps','load-source','load-segment','k6-version','files');
     if (this.id === 'locust') accepted.push('master','workers');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
+    // Cloud placement has no meaning for a local engine. The reference ignores it; say so.
+    if (this.config.locations !== undefined) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,severity:'warning',
+      message:'Cloud locations are ignored for a local run. All load comes from this machine.'});
 
     const env=mapping(this.config.env,'execution env');
     for (const [key,value] of Object.entries(env)) {
@@ -266,23 +272,33 @@ class NativeLoad implements LifecycleInstance {
       if (process.env.MAXOPERF_RUN_ID) checkManagedK6Flags({moduleSettings:settings});
     }
     const propertyLines:string[] = [];
+    const systemLines:string[] = [];
+    let jmeterDefined:Obj = {};
     if (this.id === 'jmeter') {
-      allowedSettings.push('plugins','properties');
+      allowedSettings.push('plugins','properties','system-properties');
       this.servers=jmeterServers(this.config.distributed);
       let properties={...mapping(settings.properties,'JMeter properties')};
-      if (this.servers.length) {
-        if (this.config['live-control']!==undefined || urlProfile?.feedback) throw Error('Distributed JMeter does not support local live control');
+      if (this.servers.length && (this.config['live-control']!==undefined || urlProfile?.feedback)) throw Error('Distributed JMeter does not support local live control');
+      if (!urlProfile) {
         properties={...properties,...mapping(scenario.properties,'JMeter scenario properties')};
         delete scenario.properties;
       }
+      jmeterDefined=properties;
       for (const [key,value] of Object.entries(properties)) {
         if (urlProfile && (key === 'concurrencyCap' || key === 'throughput')) continue;
-        if (!Object.hasOwn(defaultJmeterProperties,key) && (!this.servers.length || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(key) ||
+        if (!Object.hasOwn(defaultJmeterProperties,key) && (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(key) ||
             /^(?:server\.|client\.|jmeter|remote_hosts|mode$|sample_sender|user\.|search_paths|plugin_dependency_paths|beanshell|system\.)/i.test(key))) throw new Error(`Unsupported JMeter property: ${key}`);
-        if (typeof value !== 'string' && typeof value !== 'boolean') throw new Error(`JMeter property ${key} requires a string or boolean`);
+        if (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number') throw new Error(`JMeter property ${key} requires a string or boolean`);
         // A properties file preserves empty strings; JMeter removes an empty -J value.
         const escaped = String(value).replace(/[^a-zA-Z0-9._-]/g, c => '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
         propertyLines.push(`${key}=${escaped}`);
+      }
+      for (const [key,value] of Object.entries(mapping(settings['system-properties'],'JMeter system-properties'))) {
+        if (this.servers.length) throw Error('Distributed JMeter does not support system-properties');
+        if (!/^[a-zA-Z_][a-zA-Z0-9_.-]*$/.test(key) || /^(?:java\.(?:class|library|home|security)|jdk\.|sun\.|user\.dir|log4j)/i.test(key) ||
+            !['string','number','boolean'].includes(typeof value)) throw Error(`Unsupported JMeter system property: ${key}`);
+        // Proxy passwords stay in a private file instead of the process arguments.
+        systemLines.push(`${key}=${String(value).replace(/[^a-zA-Z0-9._-]/g, c => '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}`);
       }
     }
     let protocolHandlers: string[] | undefined;
@@ -329,6 +345,10 @@ class NativeLoad implements LifecycleInstance {
     if (propertyLines.length) {
       this.jmeterProperties = join(this.dir,'native.properties');
       await writeFile(this.jmeterProperties,propertyLines.join('\n')+'\n',{mode:0o600});
+    }
+    if (systemLines.length) {
+      this.jmeterSystemProperties = join(this.dir,'system.properties');
+      await writeFile(this.jmeterSystemProperties,systemLines.join('\n')+'\n',{mode:0o600});
     }
     if(this.id==='jmeter') this.rampBinding=await bindRampJmeter(this.owner.signal,this.dir);
     if(this.servers.length && this.rampBinding) throw Error('Distributed JMeter cannot use a local jmx-rampup controller');
@@ -399,9 +419,10 @@ class NativeLoad implements LifecycleInstance {
     }
     if (script !== undefined) {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
-      const extra = Object.keys(scenario).filter(key => key !== 'script' && !(this.id === 'molotov' && key === 'think-time'));
+      const planFields = this.id === 'jmeter' ? ['modifications','variables','headers','properties'] : [];
+      const extra = Object.keys(scenario).filter(key => key !== 'script' && !planFields.includes(key) && !(this.id === 'molotov' && key === 'think-time'));
       if (extra.length) throw new Error(`Unsupported native scenario fields: ${extra.join(', ')}`);
-      if (this.id === 'jmeter' && (['hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined) || (this.servers.length && this.config.concurrency !== undefined))) throw new Error('Native script load overrides are unsupported; configure the native script directly');
+      if (this.id === 'jmeter' && (this.config.throughput !== undefined || (this.servers.length && ['concurrency','hold-for','ramp-up'].some(k => this.config[k] !== undefined)))) throw new Error('Native script load overrides are unsupported; configure the native script directly');
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       const source = await readFile(this.script);
@@ -449,15 +470,29 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       if (this.id === 'jmeter') {
         const {iterations,concurrency}=this.config;
         let modified:string|undefined;
-        if(iterations!==undefined || concurrency!==undefined) {
+        const seconds=(key:'ramp-up'|'hold-for')=>{
+          if(this.config[key]===undefined)return undefined;
+          const value=durationMs(this.config[key])/1000;
+          if(!Number.isSafeInteger(value)||value>2147483647)throw new Error('JMeter ramp and hold must use whole seconds within the 32-bit duration limit');
+          return value;
+        };
+        const ramp=seconds('ramp-up'),hold=seconds('hold-for');
+        const edited=['modifications','variables','headers'].some(key=>scenario[key]!==undefined);
+        if(iterations!==undefined || concurrency!==undefined || ramp!==undefined || hold!==undefined || edited) {
           modified=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
+          if(edited) {
+            const warnings:string[]=[];
+            modified=jmeterScenarioOverrides(modified,scenario,message=>warnings.push(message));
+            for(const message of warnings)await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'jmeter',severity:'warning',message});
+          }
           if(concurrency!==undefined) {
             const result=jmeterConcurrency(modified,concurrency);
             modified=result.xml;
             if(result.total!==concurrency) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'jmeter',
               severity:'warning',message:`JMeter concurrency requested ${concurrency} threads, independent group rounding assigned ${result.total}`});
           }
-          if(iterations!==undefined) modified=jmeterIterations(modified,integer(iterations,1,'iterations'));
+          if(iterations!==undefined || ramp!==undefined || hold!==undefined)
+            modified=jmeterIterations(modified,iterations===undefined?undefined:integer(iterations,1,'iterations'),ramp,hold);
         }
         await this.prepareJmeterPlugins('',settings,[],modified ?? source.toString('utf8'));
         if(modified!==undefined) {
@@ -481,7 +516,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
     }
     if (this.id === 'molotov') throw new Error(`${this.id} requires a native scenario script`);
     const ordinaryJmeter = this.id === 'jmeter' && !urlProfile && !this.jmeterControl;
-    if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile && (!ordinaryJmeter || this.servers.length))) throw new Error('Unsupported generated load setting');
+    if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile && (!ordinaryJmeter || this.servers.length))) throw new Error(`Unsupported generated load setting: ${this.config['ramp-up'] !== undefined && !ordinaryJmeter ? 'ramp-up' : 'throughput'} is not available for ${this.id}`);
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const timer=ordinaryJmeter && this.config.throughput!==undefined ? generatedTimer(this.config) : undefined;
     const concurrency = ordinaryJmeter ? generatedJmeterConcurrency(this.config.concurrency)
@@ -511,6 +546,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       let samplers = await prepareJmeterRequestTree(rootScenario,catalog,{
         mqttMinimumChecks:this.mqttChecks,
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
+        properties:jmeterDefined,
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
         requireGrpcDescriptor:!grpcCompilerBundled() && (settings['downloads-disabled']===true || downloadsDisabled({...process.env,...this.executionEnv})),
       });
@@ -584,6 +620,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
     if (this.generatedDns)
       args.push('-Dsun.net.inetaddr.ttl=0');
     if (this.jmeterProperties) args.push('-q',this.jmeterProperties);
+      if (this.jmeterSystemProperties) args.push('-S',this.jmeterSystemProperties);
     if (this.servers.length) {
       args.push('-R'+this.servers.join(','),'-Jclient.continue_on_fail=false','-Jjmeter.save.saveservice.hostname=true');
       if (this.jmeterProperties) args.push('-G',this.jmeterProperties);

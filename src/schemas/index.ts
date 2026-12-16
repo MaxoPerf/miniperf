@@ -375,7 +375,8 @@ function entryFor(id: string, version: string) {
 }
 /** Producer gate: return the value only when it matches the 1.0.0 schema published for it. */
 export function published<T>(id: string, value: T): T {
-  const errors = validate(id, '1.0.0', value);
+  // Validate what is printed: JSON drops undefined fields.
+  const errors = validate(id, '1.0.0', JSON.parse(JSON.stringify(value)));
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
 }
@@ -439,6 +440,12 @@ const uses1211=[(scope:Record<string,unknown>)=>{
   return !!select&&typeof select==='object'&&(Array.isArray(select.value)||Array.isArray(select.option))||
     !!drag&&typeof drag==='object'&&('sourcePosition' in drag||'targetPosition' in drag);
 }];
+// 1.21.2: a picker answered after a click, and a stroke through points.
+const uses1212=[(scope:Record<string,unknown>)=>{
+  const spec=(action:string)=>(scope.action===action?scope:scope[action]) as Record<string,unknown>|undefined;
+  const upload=spec('upload'),drag=spec('drag');
+  return !!upload&&typeof upload==='object'&&'chooser' in upload||!!drag&&typeof drag==='object'&&'points' in drag;
+}];
 // One detector for each 1.20.0 addition. Each sees the project, every scenario and every step.
 const addedKebab=addedProjectEvents.map(name=>name.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase()));
 const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
@@ -462,7 +469,7 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 ];
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
@@ -477,6 +484,7 @@ function hasJourneyFeature(project:unknown,field:'release1211'|'release121'|'rel
   }
   if(field==='rampWorkers')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&(Object.hasOwn(row,'rampWorkers')||Object.hasOwn(row,'ramp-workers')));
+  if(field==='release122')return record(project)&&(project.driverVersion!==undefined||project['driver-version']!==undefined);
   if(field==='driver')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&isNativeApiEngine(row.driver));
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
@@ -485,7 +493,7 @@ function hasJourneyFeature(project:unknown,field:'release1211'|'release121'|'rel
     tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
       spec=>record(spec)&&Object.hasOwn(spec,'resource')));
   const added=(scope:Record<string,unknown>)=>field==='release120'&&uses120.some(uses=>uses(scope))||field==='release121'&&uses121.some(uses=>uses(scope))||
-    field==='release1211'&&uses1211.some(uses=>uses(scope));
+    field==='release1211'&&uses1211.some(uses=>uses(scope))||field==='release1212'&&uses1212.some(uses=>uses(scope));
   if(record(project)&&added(project))return true;
   const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
   if(files(project)||(record(project)&&files(project.workspace)))return true;
@@ -573,6 +581,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release122'))return '1.22.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'release1212'))return '1.21.2';
   if(id==='journey-project'&&hasJourneyFeature(value,'release1211'))return '1.21.1';
   if(id==='journey-project'&&hasJourneyFeature(value,'release121'))return '1.21.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release120'))return '1.20.0';

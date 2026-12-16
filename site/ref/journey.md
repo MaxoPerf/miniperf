@@ -53,6 +53,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
 | `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
 | `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
+| `driverVersion` | Project | Exact engine version a native API run requires. |
 | `datasets` | Project | Named row sources assigned to users or visits. |
 | `variables`, `variablesLifetime` | Project or scenario | Declared values and persistence policy. Scenario settings override project defaults. |
 | `headers` | Project, scenario, transaction | Inherited headers. Override an API request inside `request.headers`. |
@@ -357,3 +358,17 @@ Each `hooks` entry maps an event to a list of `{call, with, save}` mappings. Onl
 Project phase endings, scenario `after` and loop `afterEach` run during cleanup even on failure. Other local `after` calls follow successful work. Cleanup attempts remaining calls after a failure and reports errors. Use `teardown` for unconditional local cleanup.
 
 A `beforeRequest` hook can return a header mapping via `save: step.headers`. The request specification has already resolved at that point. Use a step’s `before` hook to supply variables referenced in its URL or body. For response values created by extraction, use the step’s `after` hook. Project `afterRequest` runs before extraction writes reach the variable scope.
+
+## Plugin hook events
+
+A packed extension subscribes a hook to events by name. Plugin hooks see every project phase above and the host phases that project YAML cannot hook. Unknown names are rejected at load. Each `before` event is closed by its `after` event, also when the phase fails. See the reporter, panel and hook example in `examples/reporter-panel-hook`.
+
+| Group | Events | When |
+| --- | --- | --- |
+| Run and user | `beforeRun`, `afterRun`, `beforeWorker`, `afterWorker`, `beforeUser`, `afterUser`, `beforeIteration`, `afterIteration`, `beforeScenario`, `afterScenario` | Around the journey run, each worker, user, iteration and scenario. |
+| Steps | `beforeTransaction`, `afterTransaction`, `beforeStep`, `afterStep`, `beforeLoop`, `afterLoop`, `beforeLoopItem`, `afterLoopItem`, `beforeBranch`, `afterBranch`, `beforeRequest`, `afterRequest`, `beforeTool`, `afterTool` | Around each transaction, step, loop, pass, branch, request and tool call. |
+| AI and browser | `beforeDecision`, `afterDecision`, `beforeInference`, `afterInference`, `beforeBrowser`, `afterBrowser`, `beforeNavigation`, `afterNavigation` | Around each runtime AI decision and model call, browser and page load. |
+| Project processing | `beforeLoad`, `afterLoad`, `beforeValidate`, `afterValidate`, `beforeResolve`, `afterResolve`, `beforeCompile`, `afterCompile`, `beforeLine`, `afterLine`, `beforeQuestion`, `afterQuestion` | Around loading, validating, resolving and compiling the project, each AI line and compile question. |
+| Session and results | `beforeSession`, `afterSession`, `beforePage`, `afterPage`, `beforeSample`, `afterSample`, `beforeAggregate`, `afterAggregate`, `beforeReport`, `afterReport`, `beforeExport`, `afterExport` | Around each browser session and opened page, each sample, aggregation, reporting and export. |
+| Failure and cleanup | `onFailure`, `onCancel`, `teardown` | After a failed step, after a cancelled run and once at the end. |
+| Retry and skip | `onRetry`, `onSkip` | Before a retried request and when a condition skips a branch. |

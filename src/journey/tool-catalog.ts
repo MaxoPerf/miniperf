@@ -255,7 +255,7 @@ export async function toolCommand(args: string[]) {
   const text = await readFile(path, 'utf8');
   const result = v.connect ? await discover(text, dirname(path), v.connect, v.tunnel, v.descriptions) : toolCatalog(text, v.descriptions);
   const server = result.connected ? result.server : undefined;
-  if (v.json) console.log(JSON.stringify(result));
+  if (v.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('tool-catalog',result)));
   else {
     if (!result.tools.length) console.log('No project tools declared.');
     for (const t of result.tools) {

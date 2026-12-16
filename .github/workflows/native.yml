@@ -195,6 +195,10 @@ jobs:
           skip=()
           if [ "$(uname -m)" = aarch64 ]; then skip=(--test-skip-pattern='^functional (selenium|wdio):'); fi
           TMPDIR="$RUNNER_TEMP/native-tmp" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=1 "${skip[@]}" test/functional-outcome-matrix.test.mjs
+      - name: Remote and replay outcome matrix (five remote adapters, no skips)
+        if: matrix.k6_arch == 'amd64'
+        shell: bash
+        run: TMPDIR="$RUNNER_TEMP/native-tmp" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=1 test/remote-outcome-matrix.test.mjs
       - name: Check HTTP exports, assertion plugins and SSH monitors
         run: |
           bash scripts/ci/install-ubuntu.sh openssh-server
@@ -208,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           docker pull eclipse-temurin:21-jre
-          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-checkout-parity.test.mjs test/api-correlation-ai-engines.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-checkout-parity.test.mjs test/api-correlation-ai-engines.test.mjs test/api-runtime-faults.test.mjs test/api-driver-pin.test.mjs
       - name: Run native scheduling, dataset, retry and queue tests on k6 and JMeter without skips
         shell: bash
         run: |

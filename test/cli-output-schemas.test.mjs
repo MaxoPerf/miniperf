@@ -27,3 +27,42 @@ test('run --json failures, check --json and flow extract --json match their cata
   assert.equal(extracted.code, 0, extracted.stderr);
   assert.deepEqual(validate('editor-flow-extract', '1.0.0', extracted.value), []);
 });
+
+test('project, AI and bundle --json outputs match their cataloged schemas', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-report-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const seen = [];
+  const run = (id, args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {cwd:dir, encoding:'utf8',
+      env:{...process.env, HOME:dir, XDG_CONFIG_HOME:join(dir, '.config')}, timeout:60000});
+    assert.equal(result.status, 0, args.join(' ') + ': ' + result.stderr);
+    const value = JSON.parse(result.stdout.trim().split('\n').at(-1));
+    assert.deepEqual(validate(id, '1.0.0', value), [], args.join(' ') + ': ' + result.stdout);
+    seen.push({id, version:'1.0.0', value});
+    return value;
+  };
+  run('init-result', ['init', '--json']);
+  await writeFile(join(dir, 'tools.mjs'), 'export function hello(name) { return {hi:name}; }\n');
+  run('tool-add', ['project', 'tools', 'add', 'greet', 'miniperf.yaml', '--module', './tools.mjs', '--function', 'hello:name', '--write', '--json']);
+  run('tool-catalog', ['project', 'tools', 'miniperf.yaml', '--json']);
+  run('tool-try', ['project', 'tools', 'try', 'greet.hello', 'miniperf.yaml', '--args', '{"name":"x"}', '--trust-tools', '--json']);
+  run('ai-settings', ['ai', 'use', 'openai', '--model', 'm', '--api-key-env', 'OPENAI_KEY', '--json']);
+  run('ai-settings', ['ai', 'use', '--show', '--json']);
+  run('ai-settings', ['ai', 'use', '--reset', '--json']);
+  run('ai-discovery', ['ai', 'discover', '--json']);
+  run('ai-probe', ['ai', 'probe', '--provider', 'openai', '--check', 'compile', '--model', 'm', '--json']);
+  await writeFile(join(dir, '.mcp.json'), JSON.stringify({mcpServers:{a:{url:'http://127.0.0.1:9/mcp'}}}));
+  run('mcp-import', ['project', 'import-mcp', 'miniperf.yaml', '--from', '.mcp.json', '--json']);
+  run('mcp-import', ['project', 'import-mcp', 'miniperf.yaml', '--from', '.mcp.json', '--server', 'a', '--method', 'ping', '--json']);
+  const packed = run('project-bundle-summary', ['project', 'pack', 'miniperf.yaml', '--json']);
+  run('project-bundle-summary', ['project', 'pack', 'miniperf.yaml', '--output', 'b.mpb', '--revision', packed.revision, '--json']);
+  run('project-bundle-summary', ['project', 'inspect', 'b.mpb', '--json']);
+  run('project-bundle-summary', ['project', 'unpack', 'b.mpb', '--output', 'unpacked', '--revision', packed.revision, '--json']);
+  run('project-bundle-diff', ['project', 'diff', 'b.mpb', 'miniperf.yaml', '--json']);
+  run('doctor-report', ['doctor', 'miniperf.yaml', '--json']);
+  const request = name => `  ${name}:\n    steps:\n      - request:\n          url: http://127.0.0.1:9/${name}\n          status: 200\n`;
+  await writeFile(join(dir, 'api.yaml'), 'version: 1\nscenarios:\n' + request('a') + request('b') +
+    'execution:\n' + ['a', 'b'].map(name => `  - executor: http\n    scenario: ${name}\n    concurrency: 1\n    iterations: 1\n`).join(''));
+  run('journey-native-groups', ['plan', 'api.yaml', '--executor', 'k6', '--json']);
+  if (process.env.DUMP_FIXTURES) await writeFile(process.env.DUMP_FIXTURES, JSON.stringify(seen));
+});

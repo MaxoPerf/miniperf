@@ -177,7 +177,7 @@ function responseExtractors(fields: Obj, keys: Set<string>) {
   return checks;
 }
 
-const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','store-cookie','use-dns-cache-mgr','variables','timeout','data-sources','retrieve-resources','retrieve-resources-regex'];
+const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','store-cookie','use-dns-cache-mgr','variables','timeout','data-sources','retrieve-resources','retrieve-resources-regex','concurrent-pool-size'];
 
 function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, stack: string[]):
     Generator<{request:Obj, base:unknown, owner:Obj}> {
@@ -316,6 +316,7 @@ export async function generateGatlingSimulation(scenario: Obj, execution: Obj, f
     protocolHeaders += `.header(${literal(name)}, ${expression(value)})`;
   }
   const cache = flag(scenario['store-cache'] ?? true, 'store-cache');
+  const pool = scenario['concurrent-pool-size'] === undefined ? undefined : integer(scenario['concurrent-pool-size'], 'concurrent-pool-size', 1);
   const users = integer(execution.concurrency ?? 1, 'concurrency', 1);
   const ramp = duration(execution['ramp-up'], 'ramp-up');
   const total = ramp + duration(execution['hold-for'], 'hold-for');
@@ -350,7 +351,7 @@ public class MiniperfSimulation extends Simulation {
   {
     ChainBuilder journey = ${chain};
     ScenarioBuilder users = scenario("Miniperf")${variables}.${loop}.on(journey);
-    setUp(users.injectOpen(${inject})).protocols(http${protocolHeaders}${resources ? '.inferHtmlResources()' : ''}${cache ? '' : '.disableCaching()'})${throttle}${total ? `.maxDuration(Duration.ofMillis(${total}L))` : ''};
+    setUp(users.injectOpen(${inject})).protocols(http${protocolHeaders}${resources ? '.inferHtmlResources()' : ''}${resources && pool ? `.maxConnectionsPerHost(${pool})` : ''}${cache ? '' : '.disableCaching()'})${throttle}${total ? `.maxDuration(Duration.ofMillis(${total}L))` : ''};
   }
 }\n`;
 }

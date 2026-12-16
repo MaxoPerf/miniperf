@@ -68,3 +68,11 @@ test('Gatling sets literal scenario variables before the first iteration and ref
   assert.match(source,/scenario\("Miniperf"\)\.exec\(session -> session\.set\(.*\)\)\.repeat\(1\)/);
   await assert.rejects(simulation({id:'${__UUID()}'}),/only literal values/);
 });
+
+test('generated Gatling bounds resource downloads by the converted pool size',async()=>{
+  const {generateGatlingSimulation}=await import('../dist/executors/classic/gatling-generated.js');
+  const simulation=extra=>generateGatlingSimulation({requests:['http://127.0.0.1/a'],...extra},{iterations:1},[],{});
+  assert.match(await simulation({'retrieve-resources':true,'concurrent-pool-size':10}),/\.inferHtmlResources\(\)\.maxConnectionsPerHost\(10\)/);
+  assert.doesNotMatch(await simulation({'retrieve-resources':false,'concurrent-pool-size':10}),/maxConnectionsPerHost/);
+  await assert.rejects(simulation({'concurrent-pool-size':0}),/concurrent-pool-size/);
+});

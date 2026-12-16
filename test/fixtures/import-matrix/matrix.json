@@ -108,6 +108,7 @@
   },
   {
    "format": "jmeter-csv",
+   "parity": {"file": "test/jmeter-import-parity.test.mjs", "test": "the JTL of a live native JMeter run imports as "},
    "file": "jmeter-csv.jtl",
    "expect": {
     "samples": 2,
@@ -123,6 +124,7 @@
   },
   {
    "format": "jmeter-xml",
+   "parity": {"file": "test/jmeter-import-parity.test.mjs", "test": "the JTL of a live native JMeter run imports as "},
    "file": "jmeter-xml.jtl",
    "expect": {
     "samples": 2,
@@ -153,6 +155,7 @@
   },
   {
    "format": "k6-csv",
+   "parity": {"file": "test/replay-k6-json.test.mjs", "test": "the CSV of a live k6 run imports with the live request outcomes, labels and codes"},
    "file": "k6-csv.csv",
    "expect": {
     "samples": 2,
@@ -258,6 +261,7 @@
   },
   {
    "format": "molotov-json",
+   "parity": {"file": "test/import-molotov.test.mjs", "test": "real Molotov replay matches request and scenario results after the target stops"},
    "file": "molotov-json.jsonl",
    "expect": {
     "samples": 3,
@@ -273,6 +277,7 @@
   },
   {
    "format": "newman-json",
+   "parity": {"file": "test/newman-parity.test.mjs", "test": "native Newman labels, response sizes and failures survive live reads and replay with capture on and off"},
    "file": "newman-json.json",
    "expect": {
     "samples": 3,
@@ -304,6 +309,7 @@
   },
   {
    "format": "playwright-json",
+   "parity": {"file": "test/playwright-parity.test.mjs", "test": "a saved Playwright report imports the cases the live run measured"},
    "file": "playwright-json.json",
    "expect": {
     "samples": 3,
@@ -334,6 +340,7 @@
   },
   {
    "format": "selenium-ldjson",
+   "parity": {"file": "test/import-selenium.test.mjs", "test": "generated Selenium report imports after Chrome and the target stop"},
    "file": "selenium-ldjson.ldjson",
    "expect": {
     "samples": 2,
@@ -379,6 +386,7 @@
   },
   {
    "format": "trx",
+   "parity": {"file": "test/import-trx.test.mjs", "test": "TRX import has native functional/KPI parity and preserves recorded sub-millisecond timing"},
    "file": "trx.trx",
    "expect": {
     "samples": 1,
@@ -393,6 +401,7 @@
   },
   {
    "format": "tsung-log",
+   "parity": {"file": "test/import-tsung.test.mjs", "test": "live Tsung drain and offline import agree on one protocol dump with an empty companion"},
    "file": "tsung-log.dump",
    "expect": {
     "samples": 2,

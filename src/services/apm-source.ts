@@ -1,4 +1,4 @@
-import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
 import { apmPreset } from './apm-presets.js';
@@ -159,13 +159,10 @@ function observations({ to }: Window, maxAge: number) {
         check(point.ts >= oldest, 'Stale APM observation');
         return point.value;
       });
-      if (values.length === 1) return values[0];
-      check(reducer, 'Multiple APM series require a reducer');
-      if (reducer === 'max') return Math.max(...values);
-      if (reducer === 'min') return Math.min(...values);
-      const sum = values.reduce((a, b) => a + b, 0);
-      check(Number.isFinite(sum), 'APM reduction overflow');
-      return reducer === 'mean' ? sum / values.length : sum;
+      check(values.length === 1 || reducer, 'Multiple APM series require a reducer');
+      const reduced = reduceSeries(values, reducer);
+      check(Number.isFinite(reduced), 'APM reduction overflow');
+      return reduced;
     },
   };
 }

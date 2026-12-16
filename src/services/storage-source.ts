@@ -1,4 +1,4 @@
-import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
 import {z} from 'zod';
 import {parseCsvRows} from '../csv.js';
 import {durationMs, isObject} from '../plan.js';
@@ -93,12 +93,8 @@ function unique(seen:Set<string>,key:string){
 function reduce(values:number[],reducer?:string){
   check(values.length,'Empty storage series');
   check(values.length<=maxSeries,'Storage series limit exceeded');
-  if(values.length===1)return values[0]!;
-  check(reducer,'Multiple storage series require a reducer');
-  if(reducer==='min')return Math.min(...values);
-  if(reducer==='max')return Math.max(...values);
-  const sum=values.reduce((a,b)=>a+b,0);
-  return sample(reducer==='mean'?sum/values.length:sum);
+  check(values.length===1||reducer,'Multiple storage series require a reducer');
+  return sample(reduceSeries(values,reducer));
 }
 
 function elasticPoll(c:z.infer<typeof elastic>,base:string,window:number){

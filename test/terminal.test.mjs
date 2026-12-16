@@ -235,3 +235,25 @@ test('m shows the managed handoff commands for this project without sending anyt
   const other=attachTerminal({aggregator:aggregate(),input:bare,output:plain});
   other.finish('completed'); bare.emit('data',Buffer.from('m')); assert.doesNotMatch(plain.text,/MaxoPerf/); other.dispose();
 });
+
+test('sample refreshes are bounded: at most one frame per 100 ms, and a slow frame backs off to a fifth of the time', t => {
+  let clock = 1000, writeCost = 0, frames = 0;
+  t.mock.method(performance, 'now', () => clock);
+  class Input extends EventEmitter { isTTY = true; setRawMode() {} resume() {} pause() {} }
+  class Output extends EventEmitter { isTTY = true; columns = 80; rows = 24; write() { frames++; clock += writeCost; return true; } }
+  const aggregator = new ResultAggregator(), output = new Output();
+  const ui = attachTerminal({aggregator, input: new Input(), output, onStop() {}});
+  t.after(() => ui.dispose());
+  // Every call follows a new sample, so an unthrottled refresh would always repaint.
+  const repaints = () => { const before = frames; aggregator.add(sample(10, 'passed')); ui.refresh(); return frames - before; };
+  assert.equal(repaints(), 1);
+  for (let i = 0; i < 200; i++) assert.equal(repaints(), 0);
+  clock += 99; assert.equal(repaints(), 0);
+  clock += 1;
+  writeCost = 50;
+  assert.equal(repaints(), 1);
+  writeCost = 0;
+  // The slow write already moved the clock 50 ms past the start of that refresh.
+  clock += 199; assert.equal(repaints(), 0);
+  clock += 1; assert.equal(repaints(), 1);
+});

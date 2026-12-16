@@ -52,7 +52,7 @@ export async function discoverCommand(args:string[]):Promise<number> {
   const {values}=parseArgs({args,options:common});
   if (values.help) {console.log('miniperf ai discover [--json]');return 0;}
   const items=await providers();
-  if (values.json) console.log(JSON.stringify({providers:items}));
+  if (values.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('ai-discovery',{providers:items})));
   else providerHelp(items);
   return 0;
 }
@@ -218,7 +218,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
     } catch {check('provider','error',selected.installed===null?selected.detail:'Check agent options. Omit --endpoint and use installed credentials.');}
   }
   const ok=!checks.some(c=>c.status==='error');
-  if (v.json) console.log(JSON.stringify({ok,checks,providers:items,browsers,estimate}));
+  if (v.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('doctor-report',{ok,checks,providers:items,browsers,estimate})));
   else {
     for (const c of checks) console.log('['+c.status+'] '+c.name+'  '+c.detail);
     console.log('Installed browser defaults: '+(browsers.filter(b=>b.installed).map(b=>b.name).join(', ')||'none detected'));

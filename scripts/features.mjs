@@ -65,6 +65,8 @@ export async function areas(){
     ],
     pluginContributions:[...block('packages/sdk/src/index.ts','interface PluginContributions {','\n}').matchAll(/^\s+(\w+)\?:/gm)].map(m=>m[1]),
     executors,
+    // Every event a plugin hook can subscribe to, taken from the built host list.
+    hookEvents:[...(await import('../dist/plugin-hooks.js')).pluginHookEvents],
     // Service and reporting modules. `maxoperf` is matched by its uploader suffix, not by a class name.
     modules:[...new Set([...[...block('src/builtin-modules.ts','builtinClassNames:Readonly<Record<string,string>> = {','\n};')
       .matchAll(/:'([a-z0-9-]+)'/g)].map(m=>m[1]),'maxoperf'])].filter(name=>!executors.includes(name)),

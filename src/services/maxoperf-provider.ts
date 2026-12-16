@@ -529,11 +529,15 @@ export function createMaxoPerfCloudProvisioner(input:Row,options:MaxoPerfCloudOp
           const run=await session.call('/v1/runs','POST',{testId},{'Idempotency-Key':launchKey},AbortSignal.timeout(30000));
           if(/^run-[a-f0-9]{10}$/.test(String(run.runId))) runId=String(run.runId);
         } catch(error) {
-          // A definitive rejection means no run exists; the startup error already says why.
-          if(refused(error)) return;
-          throw Error('The interrupted launch could not be resolved; check the MaxoPerf console for a run of test '+testId+' and cancel it',{cause:error});}
+          // A definitive rejection means no run exists; the startup error already says why. A refused
+          // key or a rate limit on the replay says nothing about the request whose reply was lost.
+          if(refused(error)&&![401,403,429].includes((error as HostedError).status)) return;
+          const unresolved='The interrupted launch could not be resolved; check the MaxoPerf console for a run of test '+testId+' and cancel it';
+          link(unresolved);throw Error(unresolved,{cause:error});}
       }
-      if(runId&&!ended&&settings.detach!==true) await session.call(`/v1/runs/${runId}/cancel`,'POST',{},undefined,AbortSignal.timeout(30000));
+      // Printed here because only the first error of a failed run is reported.
+      if(runId&&!ended&&settings.detach!==true) try {await session.call(`/v1/runs/${runId}/cancel`,'POST',{},undefined,AbortSignal.timeout(30000));}
+      catch(error) {link(`MaxoPerf: run ${runId} was not cancelled and may still be running; cancel it at ${session.console}/runs/${runId}`);throw error;}
     },
   };
 }

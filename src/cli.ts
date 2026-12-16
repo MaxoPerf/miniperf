@@ -158,5 +158,6 @@ try {
     process.stdout.write(JSON.stringify(published('run-error', {schemaVersion:'1.0.0', error:message})) + '\n');
   }
   // A failed criterion is a verdict (3), not a tool failure.
-  process.exitCode = error instanceof CliArgumentError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
+  const usageError = error instanceof CliArgumentError || String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS');
+  process.exitCode = usageError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
 }
