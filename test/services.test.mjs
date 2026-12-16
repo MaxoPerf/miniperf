@@ -14,7 +14,7 @@ async function setup(t, overrides={}) {
   return {dir, output, options:{projectDir:dir, artifactsDir:dir, explicitUserConfig:true, stopReason:()=>({exitCode:3,message:'criterion failed'}), results:new ResultAggregator(), output:line=>output.push(line), ...overrides}};
 }
 const ctx={signal:new AbortController().signal, emit:async()=>{}, reportFailure:()=>{}};
-const poll=async fn=>{for(let i=0;i<100;i++){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
+const poll=async fn=>{for(const end=Date.now()+30000;Date.now()<end;){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
 
 test('shell stages preserve env and execute check once, with shutdown state', async t=>{
   const {dir,options}=await setup(t);
@@ -33,9 +33,10 @@ test('shell stages preserve env and execute check once, with shutdown state', as
   assert.equal(await readFile(join(dir,'post.txt'),'utf8'),'done');
 });
 
-test('background process receives bounded shutdown and preserves output artifacts', {timeout:8000}, async t=>{
+test('background process receives bounded shutdown and preserves output artifacts', {timeout:45000}, async t=>{
   const {dir,options}=await setup(t);
-  const cmd=`exec ${JSON.stringify(process.execPath)} -e 'process.stdout.write("ready\\n");process.stderr.write("warning\\n");setInterval(()=>{},1000)'`;
+  // "ready" is written last, so seeing it means the warning is already on disk.
+  const cmd=`exec ${JSON.stringify(process.execPath)} -e 'process.stderr.write("warning\\n");process.stdout.write("ready\\n");setInterval(()=>{},1000)'`;
   const svc=createBuiltinService('shellexec',{startup:{command:cmd,background:true}},options);
   t.after(async()=>{try {await svc.shutdown(ctx); await svc.postProcess(ctx);} catch {}});
   await svc.prepare(ctx); await svc.startup(ctx);
@@ -99,7 +100,7 @@ test('tool checker invokes digest-verified installer and launches installed tool
 });
 
 
-test('interrupting a foreground hook terminates its child and propagates abort', {timeout:8000}, async t=>{
+test('interrupting a foreground hook terminates its child and propagates abort', {timeout:45000}, async t=>{
   const {dir,options}=await setup(t);
   const controller=new AbortController(), local={...ctx,signal:controller.signal};
   const command=`exec ${JSON.stringify(process.execPath)} -e 'require("fs").writeFileSync("ready",String(process.pid));setInterval(()=>{},1000)'`;

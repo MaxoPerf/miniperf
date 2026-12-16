@@ -46,9 +46,9 @@ for (const size of [[80, 24], [160, 48]]) {
       {key:'a', expect:['All runners']},
       {key:'3', expect:['Fleet target: 3']},
       {key:'\r', expect:['3 planned']},
-      {key:'y', expect:['y']},
-      {key:'y', expect:['y']},
-      {key:'y', expect:['1 of 3 applied', 'one: applied', 'two: partial', 'one worker draining', 'three: rejected', 'capacity limited']},
+      // One write: repeated confirms reach the pending sheet. Unchanged frames are never redrawn,
+      // so waiting between them can consume the receipts before they are asked for.
+      {key:'yyy', expect:['1 of 3 applied', 'one: applied', 'two: partial', 'one worker draining', 'three: rejected', 'capacity limited']},
       {key:'\x1b', expect:['RUNNING', 'cart']},
       stop,
     ]});
