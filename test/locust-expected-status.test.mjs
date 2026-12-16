@@ -16,7 +16,7 @@ const execute = promisify(execFile);
 // Owner decision 2026-12-15: a scenario assertion that expects 404 but receives 200 is a recorded
 // failure, and the Locust run exits zero like the reference (which never passed --exit-code-on-error).
 // Connection and HTTP error failures still exit non-zero.
-async function run(t, requests, scenarioExtra = {}) {
+async function run(t, requests, scenarioExtra = {}, planExtra = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'miniperf-locust-404-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const hits = [];
@@ -29,7 +29,7 @@ async function run(t, requests, scenarioExtra = {}) {
   await writeFile(join(directory, 'plan.json'), JSON.stringify({
     settings: { 'artifacts-dir': artifacts },
     execution: [{ executor: 'locust', scenario: 's', iterations: 2, concurrency: 1 }],
-    scenarios: { s: { requests: requests(base), ...scenarioExtra } },
+    scenarios: { s: { requests: requests(base), ...scenarioExtra } }, ...planExtra,
   }));
   let code = 0;
   try { await execute(process.execPath, [cli, '-n', 'plan.json'], { cwd: directory, env: { ...process.env, HOME: directory }, timeout: 100000 }); } catch (error) { code = error.code; }
@@ -55,4 +55,13 @@ test('a real HTTP error status still fails the run', { skip, timeout: 120000 }, 
   const result = await run(t, base => [{ url: base + '/bad' }]);
   assert.equal(result.code, 1);
   assert.equal(result.summary.outcomes.passed, 0);
+});
+
+test('a default failure criterion fails the run on assertions alone', { skip, timeout: 120000 }, async t => {
+  for (const criterion of ['fail>0', 'fail>0%']) {
+    const requests = base => [{ url: base + '/ok', assert: ['absent'] }];
+    const result = await run(t, requests, {}, { reporting: [{ module: 'passfail', criteria: [criterion] }] });
+    assert.equal(result.code, 3, criterion);
+    assert.deepEqual(result.summary.outcomes, { passed: 0, failed_error_code: 0, failed_assertion: 2 });
+  }
 });

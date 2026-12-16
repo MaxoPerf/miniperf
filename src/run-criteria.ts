@@ -24,6 +24,10 @@ export function localScenarioId(name: unknown, spec: Record<string,unknown>, ind
   if (typeof id !== 'string' || !id) throw new TypeError('Scenario ID must be a nonempty string');
   return id;
 }
+// Locust measures requests only. For a transaction rule, the default, each request is its own
+// transaction. Without this `fail>0` passes a Locust run whose every assertion failed.
+const locustTransactions = <T extends {executor?:string}>(items:readonly T[], isRequest:(item:T)=>boolean, asTransaction:(item:T)=>T) =>
+  items.filter(item=>item.executor==='locust' && isRequest(item)).map(asTransaction);
 class CriterionPopulation extends ResultAggregator {
   constructor(private readonly countedWithoutConnect: WeakSet<MeasuredObservation>) { super(); }
   protected override countUnmeasuredConnect(sample: MeasuredObservation): boolean {
@@ -63,10 +67,15 @@ export class RunCriteria {
     if (countWithoutConnect) this.countedWithoutConnect.add(sample);
     for (const scope of this.scopes) {
       if (scope.id && scope.id !== sample.scenarioId) continue;
-      if (!scope.evaluator.usesTier(sample.sampleKind)) { scope.unread.add(sample.sampleKind); continue; }
-      scope.measured.add(sample.sampleKind);
-      if (sample.outcome === 'unclassified') scope.data.addHistorical(sample);
-      else scope.data.add(sample);
+      const copies = scope.evaluator.usesTier('transaction')
+        ? locustTransactions([sample], s=>s.sampleKind==='request', s=>({...s, sampleKind:'transaction' as const})) : [];
+      for (const copy of copies) if (countWithoutConnect) this.countedWithoutConnect.add(copy);
+      for (const view of [sample, ...copies]) {
+        if (!scope.evaluator.usesTier(view.sampleKind)) { scope.unread.add(view.sampleKind); continue; }
+        scope.measured.add(view.sampleKind);
+        if (view.outcome === 'unclassified') scope.data.addHistorical(view);
+        else scope.data.add(view);
+      }
     }
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {
@@ -77,8 +86,11 @@ export class RunCriteria {
         (used ? scope.measured : scope.unread).add(kind);
         return used;
       };
-      scope.data.addHistoricalRows(rows.filter(selected), errors.filter(selected));
-      scope.data.addUntimedRows(sidecar.filter(selected));
+      const withLocust = <T extends HistoricalKpiRow | HistoricalErrorRow | UntimedKpiRow>(items:readonly T[]):readonly T[] =>
+        scope.evaluator.usesTier('transaction')
+          ? [...items, ...locustTransactions<T>(items, row=>row.sample_kind==='request', row=>({...row, sample_kind:'transaction'}))] : items;
+      scope.data.addHistoricalRows(withLocust(rows).filter(selected), withLocust(errors).filter(selected));
+      scope.data.addUntimedRows(withLocust(sidecar).filter(selected));
     }
   }
   closeSecond(time:number) {

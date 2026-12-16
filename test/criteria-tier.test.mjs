@@ -47,6 +47,27 @@ test('each closed-second and cumulative rule selects exactly one scoped tier liv
   assert.throws(()=>parseCriterion(rule('all','hits',1)),/tier/);
 });
 
+test('a rule without a tier judges Locust requests, live and in saved rows',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'criteria-locust-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const failing={subject:'fail',condition:'>',threshold:0,stop:false};
+  const plan={services:[],executions:[],reporting:[{module:'passfail',criteria:[
+    failing,{...failing,threshold:'0%'},{...failing,tier:'request'},{...failing,tier:'step'}]}]};
+  const live=new RunCriteria(plan,()=>{});
+  const out=await createRunOutput(dir,{},live,'worker',true);
+  await out.accept({...observed('one','request','failed_assertion','200'),executor:'locust'});
+  await out.finish();
+  assert.throws(()=>live.finish(),{exitCode:3});
+  assert.deepEqual(live.reports().map(r=>[r.triggered,r.unavailable]),[[true,false],[true,false],[true,false],[false,true]]);
+  const saved=new RunCriteria(plan,()=>{});
+  saved.addHistoricalRows((await readFile(out.writer.kpiPath,'utf8')).trim().split('\n').map(JSON.parse),[]);
+  assert.throws(()=>saved.finish(),{exitCode:3});
+  // Other executors keep the documented behaviour: their requests are not transactions.
+  const other=new RunCriteria({...plan,reporting:[{module:'passfail',criteria:['fail>0']}]},()=>{});
+  other.add({...observed('one','request','failed_error_code','503'),executor:'vegeta',timestampMs:1000});
+  assert.doesNotThrow(()=>other.finish());
+});
+
 test('transaction p100 uses the native HDR lower bound and other tiers use their measured millisecond bin',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'criteria-hdr-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

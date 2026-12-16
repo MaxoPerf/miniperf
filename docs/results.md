@@ -175,7 +175,7 @@ reporting:
         message: Checkout request failed
 ```
 
-The supported tiers are `transaction`, `step` and `request`. Each rule counts its selected tier once across the matching KPI labels. A `label` selects the recorded KPI label. Execution and scenario criteria also select the scenario ID. The same selection applies to cumulative rules and closed-second windows during a run or replay. Display filters do not change these populations. A missing tier or missing measurement is unavailable. A measured population with zero matching failures has a failure count of zero.
+The supported tiers are `transaction`, `step` and `request`. Each rule counts its selected tier once across the matching KPI labels. A `label` selects the recorded KPI label. Execution and scenario criteria also select the scenario ID. The same selection applies to cumulative rules and closed-second windows during a run or replay. Display filters do not change these populations. Locust measures requests only, so a transaction rule, including one without a `tier`, judges each Locust request as its own transaction. A missing tier or missing measurement is unavailable. A measured population with zero matching failures has a failure count of zero.
 
 ## Native response codes in saved results
 
