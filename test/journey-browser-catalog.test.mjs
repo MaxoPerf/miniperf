@@ -38,6 +38,9 @@ async function fixture(t) {
   return {url: 'http://127.0.0.1:' + server.address().port, dir};
 }
 
+// The test runner drops the message of a DOMException, which is what an expired browser step throws.
+const readable = error => { throw error instanceof DOMException ? new Error(`${error.name}: ${error.message}\n${error.stack}`) : error; };
+
 for (const [name, options, skip] of [
   ['chrome', {executablePath: chrome}, !chrome && 'Set MINIPERF_TEST_CHROME'],
   ['firefox', {}, process.env.MINIPERF_TEST_FIREFOX === '0' && 'Firefox disabled'],
@@ -47,9 +50,9 @@ for (const [name, options, skip] of [
 ]) {
   test(`${name}: dialog, upload, download, screenshot, shadow root, settling, tabs`, {skip, timeout: 170000}, async t => {
     const {url, dir} = await fixture(t);
-    const s = await launchBrowser(name, {...options, timeout: name !== 'chrome' ? '60s' : '15s', viewport: {width: 800, height: 600}, locale: 'de-DE', timezone: 'Asia/Tokyo'}, new AbortController().signal, dir);
+    const s = await launchBrowser(name, {...options, timeout: name !== 'chrome' ? '60s' : '15s', viewport: {width: 800, height: 600}, locale: 'de-DE', timezone: 'Asia/Tokyo'}, new AbortController().signal, dir).catch(readable);
     t.after(() => s.close());
-    const {execute} = s;
+    const execute = step => s.execute(step).catch(readable);
     await execute({go: url});
     // options applied
     assert.equal(await s.page.evaluate(() => navigator.language), 'de-DE');

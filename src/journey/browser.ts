@@ -668,10 +668,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         requireInput(Number.isInteger(index) && pages[index],'window not found');
         if (action === 'closeWindow') {
           requireInput(pages.length > 1,'cannot close last window');
+          stage=' while closing the window';
           await pages[index].close();
           if (page === pages[index]) page = session.pages()[0];
         } else page = pages[index];
         frame = page.mainFrame();
+        stage=' while bringing the window to the front';
         await page.bringToFront();
         return;
       }
@@ -897,7 +899,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new Error('Journey headers cannot follow a browser redirect in '+browser.browserType().name()+
       '. The redirected request was blocked. Use a Chromium browser or open the destination directly.');
   }
+  // Names the unbounded call that is running, so an expired deadline says which one hung.
+  let stage='';
   async function execute(step:Spec,scope?:Spec):Promise<unknown> {
+    stage='';
     signal.throwIfAborted();
     requireInput(!closing,'browser session closed');
     const names = Object.keys(step).filter(k => actions.has(k));
@@ -934,7 +939,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           timer = setTimeout(() => {
             expired=true;
             cancel();
-            reject(new BrowserInputError('deadline exceeded, session closed'));
+            reject(new BrowserInputError('deadline exceeded'+stage+', session closed'));
           },budget);
         })
       ]);
