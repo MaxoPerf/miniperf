@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -27,7 +28,9 @@ test('a driver pin is exact, reaches every shard and is never dropped by a porta
   await assert.rejects(compilePortableApi(yaml,'k6'),/cannot be enforced by a portable export/);
 });
 
-const engines={k6:['K6_PATH','0.54.0'],jmeter:['JMETER_PATH','5.6.3'],locust:['LOCUST_PATH','2.48.0'],gatling:['GATLING_PROJECT','3.13.5']};
+// The Locust release this repository installs.
+const locust=(await readFile(new URL('../scripts/ci/load-python.txt',import.meta.url),'utf8')).match(/^locust==([\d.]+)/m)[1];
+const engines={k6:['K6_PATH','0.54.0'],jmeter:['JMETER_PATH','5.6.3'],locust:['LOCUST_PATH',locust],gatling:['GATLING_PROJECT','3.13.5']};
 for(const [engine,[variable,version]] of Object.entries(engines)){
   const skip=!process.env['MINIPERF_'+variable]&&!(engine==='gatling'&&process.env.MINIPERF_GATLING_PATH);
   test(engine+' runs on the pinned driver and refuses any other before traffic',{skip,timeout:120000},async t=>{

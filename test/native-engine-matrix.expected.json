@@ -260,11 +260,11 @@
   }
  },
  "jmeter authored x ramp-iteration-budget": {
-  "code": 1,
-  "served": 0,
-  "kpi": 0,
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
   "outcomes": {
-   "passed": 0,
+   "passed": 27,
    "failed_error_code": 0,
    "failed_assertion": 0
   }
