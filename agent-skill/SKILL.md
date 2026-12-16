@@ -482,7 +482,9 @@ Review every target and action in the start form.
 - **Journey load** — `run_review` also takes a journey with GET `request`, `go`,
   `click`, `storeText` and `assertText` steps and one execution with `concurrency`,
   `initialConcurrency`, `duration` and `arrivalRate`. Read the reviewed steps and
-  request ceiling first. Pages run with scripts disabled.
+  request ceiling first. Pages run with scripts disabled. A file that
+  `project_preview` accepts can still be refused here, so call `run_review` after
+  an edit and before telling the user it can run.
 - **k6 failures** — Check worker status even when every request succeeded. MiniPerf
   exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
   phase in worker details. Never infer the exit code from script console output.

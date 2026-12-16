@@ -6,7 +6,8 @@ import test from 'node:test';
 const base=new URL('./',import.meta.url);
 const {rows}=JSON.parse(await readFile(new URL('fixtures/import-matrix/matrix.json',base),'utf8'));
 // Known gaps. This list may only shrink: a new reader must arrive with parity evidence.
-const withoutParity=['ab-tsv', 'functional-ldjson', 'gatling-binary', 'gatling-text', 'junit-xml', 'miniperf-capture', 'miniperf-report', 'nunit-xml', 'xunit-xml'];
+// NUnit and xUnit XML have no live reader in MiniPerf and need a .NET engine to compare.
+const withoutParity=['nunit-xml', 'xunit-xml'];
 
 test('new readers must register live-versus-import parity evidence',async()=>{
   assert.deepEqual(rows.filter(row=>!row.parity).map(row=>row.format).sort(),withoutParity);

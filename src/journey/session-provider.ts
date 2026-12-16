@@ -13,11 +13,15 @@ export interface ProviderCapabilities {
 export interface DiscoveredBrowser {browser:string;version?:string;path?:string;installed:boolean}
 export interface LaunchRequest {browser:string;version?:string;headless?:boolean;leaseMs?:number;
   /** Also open a Chrome DevTools endpoint. Chromium family only. */
-  cdp?:boolean}
+  cdp?:boolean;
+  /** Also start chromedriver for WebDriver clients. Chromium family only. Implies `cdp`. */
+  webdriver?:boolean}
 /** Which automation protocols the session's endpoint speaks. */
 export interface SessionProtocols {playwright:boolean;cdp:boolean;webdriver:boolean}
-export interface ProviderSession {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;leaseMs?:number;protocols?:SessionProtocols}
-export interface SessionInfo {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;protocols?:SessionProtocols;state:SessionState;leaseExpiresAt?:number}
+/** A WebDriver server for the session's browser. A client creates its WebDriver session with these capabilities. */
+export interface WebDriverAccess {endpoint:string;capabilities:{browserName:string;[option:string]:unknown}}
+export interface ProviderSession {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;webdriver?:WebDriverAccess;leaseMs?:number;protocols?:SessionProtocols}
+export interface SessionInfo {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;webdriver?:WebDriverAccess;protocols?:SessionProtocols;state:SessionState;leaseExpiresAt?:number}
 export interface BrowserSessionProvider {
   readonly kind:SessionProviderKind;readonly id:string;
   capabilities():ProviderCapabilities;
@@ -78,6 +82,7 @@ export class BrowserSessionManager {
   #info(held:Held):SessionInfo {
     return {id:held.session.id,browser:held.session.browser,...(held.session.endpoint?{endpoint:held.session.endpoint}:{}),
       ...(held.session.cdpEndpoint?{cdpEndpoint:held.session.cdpEndpoint}:{}),
+      ...(held.session.webdriver?{webdriver:held.session.webdriver}:{}),
       ...(held.session.protocols?{protocols:held.session.protocols}:{}),state:held.state,
       ...(held.expiresAt!==undefined?{leaseExpiresAt:held.expiresAt}:{})};
   }

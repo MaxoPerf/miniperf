@@ -156,3 +156,22 @@ test('cloud register and run show the exact resource digest and reject CLI overr
   assert.deepEqual(state.requests.map(r=>r.action),['tests','review']);
   assert.equal(state.requests[0].body.resourceSha256,resourceSha256);
 });
+
+test('a tunnel token secret is reviewed with its alias, shown for approval and requires a pinned resource',async t=>{
+  const {state,sdk,review}=await fixture(t);
+  const tunnelRefs={APP:{...input.tunnelRefs.APP,tokenSecretId:'sec-0123456789'}};
+  state.saved={...registered,tunnelRefs};
+  const saved=await sdk.register({...input,tunnelRefs});
+  assert.deepEqual(saved.test.tunnelRefs,tunnelRefs);
+  assert.deepEqual(state.requests[0].body.tunnelRefs,tunnelRefs);
+  assert.notEqual(sdk.preview(saved,key).confirm,sdk.preview(review,key).confirm);
+  assert.match(JSON.stringify(sdk.preview(saved,key)),/sec-0123456789/);
+  const sent=state.requests.length;
+  for(const bad of [
+    {...input,tunnelRefs,resourceSha256:undefined},
+    {...input,tunnelRefs:{APP:{...tunnelRefs.APP,tokenSecretId:'token-value'}}},
+    {...input,tunnelRefs:{APP:{...tunnelRefs.APP,extra:1}}},
+    {...input,tunnelRefs:{'my-app':tunnelRefs.APP}}
+  ])await assert.rejects(sdk.register(bad));
+  assert.equal(state.requests.length,sent);
+});

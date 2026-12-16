@@ -62,6 +62,12 @@ def qualify(image):
         lock = read("package-lock.json") + "\n"
         if receipt["runtimeLockSha256"] != hashlib.sha256(lock.encode()).hexdigest():
             raise ValueError("Production lock does not match the receipt")
+        check = Path("scripts/ci/image-licenses.mjs").read_text() + (
+            "\nconsole.log(JSON.stringify(packagesWithoutLicense("
+            "['/opt/runtime/node_modules','/usr/local/lib/node_modules'],'/opt/licenses/third-party')))")
+        unlicensed = json.loads(docker(*options, "--entrypoint", "node", image, "--input-type=module", "-e", check))
+        if unlicensed:
+            raise ValueError("Image packages without a license text: " + ", ".join(unlicensed))
         installed = json.loads(read("node_modules/.package-lock.json"))["packages"]
         cli = "node_modules/@maxoperf/miniperf"
         sdk = cli + "/node_modules/@maxoperf/miniperf-sdk"

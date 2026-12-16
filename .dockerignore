@@ -5,6 +5,8 @@
 !LICENSE
 !third-party-licenses/
 !third-party-licenses/**
+!image-licenses/
+!image-licenses/**
 !src/
 !src/**
 !schemas/

@@ -39,7 +39,7 @@ function authored(engine, url, forever, load) {
   }
   if (engine === 'tsung') {
     const { hostname, port, pathname } = new URL(url);
-    return ['scenario.xml', '<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "/usr/share/tsung/tsung-1.0.dtd"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text">' +
+    return ['scenario.xml', '<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "' + (process.env.MINIPERF_TSUNG_DTD ?? '/usr/share/tsung/tsung-1.0.dtd') + '"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text">' +
       '<clients><client host="localhost" use_controller_vm="true" maxusers="100"/></clients><servers><server host="' + hostname + '" port="' + port + '" type="tcp"/></servers>' +
       '<load><arrivalphase phase="1" duration="1" unit="second"><users arrivalrate="1" unit="second"/></arrivalphase></load>' +
       '<sessions><session name="s" probability="100" type="ts_http"><request><http url="' + pathname + '" method="GET" version="1.1"/></request></session></sessions></tsung>'];

@@ -124,6 +124,10 @@ datadog:
     query-key-env: DD_APP_KEY
 ```
 
+`reducer: each` keeps every series apart, named as the MaxoPerf chart names it (`host:web-1`, a New Relic
+facet, or Dynatrace dimensions). Characters outside letters, digits and `_.:/@=;-` become `_`, and a criterion
+applies to each series on its own. `min`, `max`, `sum` and `mean` return one number without a label.
+
 The preset sets the unit. Latency is `seconds` (Datadog, New Relic) or `milliseconds` (Dynatrace, converted
 from microseconds, so a number you compare with it is 1000 times smaller than in the console).
 `error_rate` and `cpu` are `percent`. Datadog and Dynatrace `memory` are bytes, reported as `unspecified`.

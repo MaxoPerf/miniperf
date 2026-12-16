@@ -441,6 +441,221 @@ Failure recovery: `docs/errors.md`.
 | `onSkip` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees onRetry inside the retried request and onSkip inside the branch that skips |
 | `teardown` | `site/ref/journey.md` | `test/plugin-hook-matrix.test.mjs` | a packed plugin sees every phase pair opened and closed in nesting order, then teardown last |
 
+## workloadKeys
+
+Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.
+
+Concepts: `site/ref/workload.md#Module and setting fields`. Reference: `site/ref/workload.md`, `site/ref/modules.md`, `site/ref/utilities.md`, `site/ref/results.md`, `site/ref/browser.md`.
+
+Failure recovery: `docs/errors.md`.
+
+| Feature | How-to | Fixture | Expected result |
+| --- | --- | --- | --- |
+| `account-id` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `additional-args` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `additional-classpath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `api-key-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `apiritif` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `artifacts-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `at-least` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `at-most` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `auto-assert-ok` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `auto-install` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `autodetect-xml` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `body-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `bridge-token` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `bridge-url` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cache-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `calibration-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `calibration-step-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `captureErrorBodies` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `caseIsolation` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `check-interval` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `chromeBinary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cli` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cli-aliases` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cloud` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cloud-mode` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `cohort-control` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `compile-target-java` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `concurrent-pool-size` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `console-jar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `consoleJar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `content-encoding` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `criteria` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-address` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-file-pattern` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-format` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-format-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-offset` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-source` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `data-sources` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `datadog` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `dedicated-ips` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `default-address` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `default-empty` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `default-executor` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `default-location` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `delete-test-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `disable-native-api` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `downloads-disabled` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `driverPath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `dump-csv` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `dump-locations` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `dump-xml` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `duplicates` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `dynatrace` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `elasticsearch` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `entity-selector` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `errors-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `exclude-categories` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `execution` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `exposure` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `extract-boundary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `fail-on-error` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `failed-labels` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `firefoxBinary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `follow-redirects` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `force-parent-sample` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `from-variable` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `gatling` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `gatling-groups` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `geckodriverPath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `generate-flow-markers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `group-by` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `hold-for` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `http-defaults` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `ignored-warnings` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `include-categories` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `include-timers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `included-configs` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `influxdb` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `install-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `jar-name` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `java-home` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `java-path` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `jmeter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `junit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `junit-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `k6` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `k6-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `known-hosts` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `launch-existing-test` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `lint-and-exit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `linter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `live-control` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `load-segment` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `load-source` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `locations-weighted` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `locust` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `loki` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `master-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `match-no` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maven-repository` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `max-age` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `max-gap` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `max-vus` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maxoperf` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maxoperf-auto-wait` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maxoperf-sensitive-variables` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maxoperf-start-variable-names` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `maxoperf-variables-lifetime` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `mime-type` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `mimir` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `miniperf-read-body-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `mocha` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `modules` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `molotov` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `new-relic` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `newman` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `noSandbox` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `nunit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `orphan-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `password-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `phantom-full-log` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `playwright` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `plugin-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `plugins-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `prepare-only` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `print-stacktrace` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `private-datacenter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `prometheus` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `protocol-handlers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `proxy2jmx` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `public-report` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `python-path` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `query-key-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `ramp-up` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `ramp-up-exclude` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `random-order` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `rc-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `recorder` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-jmeter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-junit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-os` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-playwright` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remote-selenium` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `report-exclude-prefix` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `report-granularity` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `report-tests` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `reporting` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `requests` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `results-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `retrieve-resources` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `retrieve-resources-regex` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `reveal` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `robot` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `rte-config` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `rte-protocol` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `rte-server` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `run-at` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `run-items` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `sample-listeners` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `scenario` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `scenario-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `scenario-ref` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `scenarios` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `selenium` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `send-data` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `send-report-email` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `server-agent` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `services` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `session-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `settings` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `simple-output` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `skip-on-failure` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `smart-output` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `ssh` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `start-at` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `start-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `store-cache` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `store-cookie` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `summary-labels` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `test-case` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `test-duration` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `test-id` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `test-type` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `testClass` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `testFilter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `testng` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `testng-xml` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `testngClasspath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `think-time` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `time-field` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `token-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `upload-artifacts` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `upload-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `use-dns-cache-mgr` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `username-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `variable-names` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `vegeta` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `wait-for-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `working-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `xunit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+
 ## modules
 
 The fixture run reports the module output; a missing prerequisite fails with the install hint.
@@ -642,6 +857,7 @@ Failure recovery: `docs/errors.md`.
 | `until` | `docs/journeys.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
 | `url` | `docs/journeys.md` | `test/journey-cli.test.mjs` | a positional v1 step project uses the native run path and accepts run flags |
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
+| `webdriver` | `docs/journeys.md` | `test/journey-session-local.test.mjs` | a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it |
 | `worker-groups` | `site/guides/k6.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
 | `worker-partition` | `docs/journey-internals.md` | `test/journey-managed.test.mjs` | timed worker rejects missing, stale and invalid release clocks before traffic |
 | `workers` | `docs/journeys.md` | `test/journey-locust-csv.test.mjs` | Locust CLI packs data-sources, inspects uneven workers and unpacks without disclosing CSV cells |

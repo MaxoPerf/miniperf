@@ -16,7 +16,9 @@ declare function it(name:string, run:(this:{timeout(ms:number):void})=>Promise<v
 
 it('scheduled suites',async function() {
   this.timeout(0);
-  const Mocha=require.main!.require('mocha');
+  const loaded=require('node:module').createRequire(process.argv[1]!)('mocha');
+  // Mocha 12 is an ES module, so requiring it yields a namespace object.
+  const Mocha=loaded.default??loaded;
   const dir=process.env.MINIPERF_REPORT_DIR!;
   const {files,iterations,holdMs}=JSON.parse(readFileSync(join(dir,'mocha-iterations.json'),'utf8'));
   const retained=new Set(Object.keys(require.cache));

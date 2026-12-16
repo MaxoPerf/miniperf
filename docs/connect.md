@@ -158,7 +158,7 @@ A write or tool call that was cut off is reported as `uncertain`. It may have ta
 - Without `--register`, a session is not tied to a MaxoPerf workspace or run.
 - WebSocket upgrades are refused unless the app sets `websocket: true`. An upgrade must be a `GET`. MiniPerf passes bytes through only after the target accepts the WebSocket, and answers 502 otherwise. A model server on loopback HTTP can be declared as an `app`.
 - Managed cloud journeys cannot use a `browser` endpoint.
-- Managed cloud workers can send an app credential from a workspace secret to a published named tunnel. They cannot yet use a local MCP server or a local browser. A session bound to a run with `--run` refuses to start when you allow an MCP, browser or agent capability, and names the capability. A managed worker sends no session credential to an MCP server, so resource reads are refused too. Allow only app capabilities for a run-bound session, or run the journey on your machine.
+- Managed cloud workers can send an app credential from a workspace secret to a published named tunnel, and can read MCP resources from a published capability with a token secret. Save the capability's token as a workspace secret and name it as `tokenSecretId` on that alias in [the tunnel references](journeys.md#send-a-token-to-a-local-mcp-server). Workers call no MCP tools and cannot use a local browser or agent. A session bound to a run with `--run` refuses to start when you allow a browser, agent or tool-only MCP capability, and names the capability. You can also bind a session to its run after the run exists.
 - Request bodies are limited to 10 MiB for apps and 1 MiB for MCP, with 32 concurrent requests per capability.
 
 ## Manifest schema and crash cleanup

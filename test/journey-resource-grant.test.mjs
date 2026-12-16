@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {createServer} from 'node:https';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {readdir} from 'node:fs/promises';
 import {promisify} from 'node:util';
 import {join,resolve} from 'node:path';
 import {once} from 'node:events';
@@ -89,6 +90,62 @@ test('the supervisor can grant only the reviewed fixed MCP reads over HTTPS',asy
   assert.equal(JSON.parse(stdout).completed,1);
   assert.equal(reads,2);
   assert.doesNotMatch(stdout+stderr,/Reserve only books|warehouse:|MAXOPERF_MCP_RESOURCE_GRANT/);
+});
+
+test('a reviewed tunnel token secret authorizes the MCP read and stays out of output and results',async t=>{
+  const {root,file,assignment,grant}=await fixture(t);
+  const cert=join(root,'server.crt'),key=join(root,'server.key');
+  await exec('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
+    '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert]);
+  const token='mcp-token-canary-7f3a';
+  let reads=0,current=token;
+  const app=createMcpExpressApp();
+  app.post('/mcp',async(req,res)=>{
+    if(req.headers.authorization!=='Bearer '+current){res.status(401).end();return;}
+    const server=new McpServer({name:'warehouse',version:'1.0.0'});
+    server.registerResource('stock-policy','warehouse://books/policy',{},async uri=>{
+      reads++;
+      return {contents:[{uri:uri.href,text:'Reserve only books in stock.'}]};
+    });
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});
+    res.on('close',()=>server.close());
+    await server.connect(transport);
+    await transport.handleRequest(req,res,req.body);
+  });
+  const listener=createServer({key:await readFile(key),cert:await readFile(cert)},app);
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  t.after(()=>{listener.closeAllConnections();listener.close()});
+  grant.origins={stock:'https://127.0.0.1:'+listener.address().port};
+  // The worker supervisor hands secrets over on descriptor 3, never in the environment.
+  const invoke=async secrets=>{
+    const child=spawn(process.execPath,[resolve('dist/cli.js'),'run',file,'--frozen','--json'],{cwd:root,
+      stdio:['ignore','pipe','pipe','pipe'],timeout:30000,
+      env:{...process.env,NODE_EXTRA_CA_CERTS:cert,MAXOPERF_RUN_ID:assignment.runId,MAXOPERF_RUNNER_ID:assignment.runnerId,
+        MAXOPERF_SCENARIO_MANIFEST:assignment.manifestPath,MAXOPERF_TUNNEL_ORIGINS:JSON.stringify(grant.origins),
+        MAXOPERF_MCP_RESOURCE_GRANT:JSON.stringify(grant),MAXOPERF_SECRET_FD:'3'}});
+    let output='';
+    for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>output+=chunk);
+    child.stdio[3].on('error',()=>{});
+    child.stdio[3].end(JSON.stringify(secrets));
+    const [code]=await once(child,'close');
+    assert.ok(!output.includes(token),'token in worker output');
+    return {code,output};
+  };
+  const foreign=await invoke({PASS:token});
+  assert.notEqual(foreign.code,0);
+  assert.match(foreign.output,/resource grant/i);
+  const wrong=await invoke({stock:'wrong-token'});
+  assert.notEqual(wrong.code,0);
+  current='revoked';
+  assert.notEqual((await invoke({stock:token})).code,0);
+  assert.equal(reads,0);
+  current=token;
+  const ok=await invoke({stock:token});
+  assert.equal(ok.code,0,ok.output);
+  assert.equal(reads,2);
+  for(const entry of await readdir(root,{recursive:true,withFileTypes:true}))
+    if(entry.isFile())assert.ok(!(await readFile(join(entry.parentPath,entry.name),'utf8')).includes(token),entry.name);
 });
 
 test('a resource grant cannot activate AI evidence, unused commands or project hooks',async t=>{

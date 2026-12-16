@@ -2,6 +2,7 @@
  "rows": [
   {
    "format": "ab-tsv",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "live ab executor and offline ab-tsv import agree on one exchange table"},
    "file": "ab-tsv.tsv",
    "expect": {
     "samples": 0,
@@ -46,6 +47,7 @@
   },
   {
    "format": "functional-ldjson",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "tailed "},
    "file": "functional-ldjson.ldjson",
    "expect": {
     "samples": 3,
@@ -62,6 +64,7 @@
   },
   {
    "format": "gatling-binary",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "live Gatling binary decoder and offline import agree on one simulation log"},
    "file": "gatling-binary.log",
    "expect": {
     "samples": 4,
@@ -77,6 +80,7 @@
   },
   {
    "format": "gatling-text",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "tailed "},
    "file": "gatling-text.log",
    "expect": {
     "samples": 2,
@@ -140,6 +144,7 @@
   },
   {
    "format": "junit-xml",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "live JUnit cases and the imported JUnit XML of the same classes agree"},
    "file": "junit-xml.xml",
    "expect": {
     "samples": 2,
@@ -202,6 +207,7 @@
   },
   {
    "format": "miniperf-capture",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "live ab executor and offline ab-tsv import agree on one exchange table"},
    "file": "miniperf-capture.ndjson",
    "expect": {
     "samples": 4,
@@ -216,6 +222,7 @@
   },
   {
    "format": "miniperf-report",
+   "parity": {"file": "test/import-live-parity.test.mjs", "test": "a live HTTP run and the import of its portable report agree"},
    "file": "miniperf-report.json",
    "expect": {
     "samples": 4,

@@ -14,6 +14,8 @@ miniperf browser serve NAME [options]     Keep a browser open for journeys to co
   --headed           Show the browser window
   --cdp              Also open a DevTools endpoint (chrome, edge, chromium). The browser
                      then listens on a loopback debugging port that local processes can reach
+  --webdriver        Also start chromedriver (chrome, chromium; msedgedriver for edge) for
+                     WebDriver clients. Implies --cdp. MINIPERF_CHROMEDRIVER names the binary
 While serving, type a command and press Enter:
   inspect            Print the session
   pause              Hold everything clients send until resume
@@ -24,7 +26,7 @@ While serving, type a command and press Enter:
 export async function browserCommand(argv:string[]):Promise<number> {
   if(!argv.length||argv.some(arg=>['--help','-help','-h'].includes(arg))) {process.stdout.write(usage+'\n');return 0;}
   let parsed;
-  try {parsed=parseArgs({args:argv,allowPositionals:true,options:{lease:{type:'string'},version:{type:'string'},headed:{type:'boolean'},cdp:{type:'boolean'}}});}
+  try {parsed=parseArgs({args:argv,allowPositionals:true,options:{lease:{type:'string'},version:{type:'string'},headed:{type:'boolean'},cdp:{type:'boolean'},webdriver:{type:'boolean'}}});}
   catch(error) {throw new CliArgumentError((error as Error).message+'\n'+usage);}
   const {values,positionals:[action,name,extra]}=parsed;
   const serving=action==='serve';
@@ -47,7 +49,7 @@ export async function browserCommand(argv:string[]):Promise<number> {
   const onSignal=()=>stop.abort();
   process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);
   try {
-    const session=await manager.launch(provider,{browser:name!,leaseMs,version:values.version,headless:!values.headed,cdp:values.cdp},stop.signal);
+    const session=await manager.launch(provider,{browser:name!,leaseMs,version:values.version,headless:!values.headed,cdp:values.cdp,webdriver:values.webdriver},stop.signal);
     process.stdout.write(JSON.stringify(session)+'\n');
     const commands=createInterface({input:process.stdin});
     commands.on('line',line=>{void (async()=>{

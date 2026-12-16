@@ -27,6 +27,12 @@ test('help, mistyped commands, missing options and invalid steps explain themsel
   assert.match(check.stdout, /reqest[^\n]*\n[^\n]*\^{6}\n[^\n]*did you mean "request"\?/);
   assert.doesNotMatch(check.stdout, /must have required property/);
   assert.ok(JSON.parse(run('check', '--json').stdout).diagnostics.length > 3, 'JSON keeps every diagnostic');
+
+  // Browser actions come last among the step alternatives; a cap on messages used to drop them.
+  await writeFile(join(cwd, 'miniperf.yaml'), 'scenarios:\n  shop:\n    steps:\n      - assertTxt: {css: h1, expected: Ready}\nexecution:\n  - scenario: shop\n');
+  const action = run('check').stdout;
+  assert.match(action, /needs one of: .*\bgo\b.*\bassertText\b/);
+  assert.match(action, /did you mean "assertText"\?/);
 });
 
 test('a piped run prints measured rows and a sectioned summary without escapes', async t => {

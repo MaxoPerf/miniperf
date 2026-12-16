@@ -1,3 +1,5 @@
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -15,6 +17,20 @@ const settings = [
   'assertions=false', 'assertion_results=none', 'assertion_results_failure_message=false',
   'subresults=false', 'autoflush=true',
 ].map(value => '-Jjmeter.save.saveservice.' + value);
+
+// SIGTERM closes the results file while users still send requests. JMeter's own
+// shutdown message lets them finish first. It only accepts loopback senders.
+async function shutdownPort() {
+  const socket = createSocket('udp4').bind(0);
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  await new Promise<void>(done => socket.close(done));
+  return port;
+}
+function askShutdown(port: number) {
+  const socket = createSocket('udp4');
+  return new Promise<void>(done => socket.send('Shutdown', port, '127.0.0.1', () => socket.close(() => done())));
+}
 
 export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCounts> {
   const { signal, summary } = host;
@@ -59,6 +75,7 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
   }
   const read = appendedBytes(path, signal), decoder = new StringDecoder('utf8');
   const next = () => read(chunk => consume(decoder.write(chunk)));
+  const port = await shutdownPort();
   let run: Awaited<ReturnType<typeof whileRunning>>;
   try {
     run = await whileRunning(host.run(process.env.MINIPERF_JMETER_PATH || 'jmeter', [
@@ -66,7 +83,8 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
       // Record the end of each request regardless of local JMeter preferences.
       ...(host.sample ? ['-Jsampleresult.timestamp.start=false',
         '-Jjmeter.save.saveservice.label=true', '-Jjmeter.save.saveservice.response_code=true'] : []),
-    ], { grant }), next);
+      '-Jjmeterengine.nongui.port=' + port, '-Jjmeterengine.nongui.maxport=' + port,
+    ], { grant, stop: () => askShutdown(port), flushed: true }), next);
   } catch {
     signal.throwIfAborted();
     throw Error('JMeter launch failed. Check MINIPERF_JMETER_PATH and JAVA_HOME');

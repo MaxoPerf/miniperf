@@ -222,9 +222,12 @@ A runtime AI step takes a fresh masked viewport and DOM/ARIA observation, asks t
 | `RUNTIME_AI_ASSERTION_FALSE` | assertion failed | The page does not match the instruction. Fix the application or the instruction. |
 | `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | operational failure | The screenshot could not be captured or exceeded 2 MiB. Reduce the viewport or page weight. No provider call is made. |
 | `RUNTIME_AI_PROVIDER_UNAVAILABLE` | operational failure | The provider failed or returned an invalid decision. Check credentials and provider status. |
+| `RUNTIME_AI_PROVIDER_REFUSED` | operational failure | The provider declined to answer. No action ran. Change the instruction or provider. |
 | `RUNTIME_AI_TARGET_CHANGED` | operational failure | The page changed or a reference came from an older observation. Nothing was clicked. |
 | `RUNTIME_AI_ACTION_UNCERTAIN` | operational failure | A click or type may have applied. It is never replayed. Check the application state. |
 | `RUNTIME_AI_CANCELLED` | operational failure | The run stopped before the decision finished. |
+
+[Error codes](errors.md) lists every other runtime AI code, including uncertain verdicts, budgets and limits.
 
 ## Run pytest with multiple workers
 

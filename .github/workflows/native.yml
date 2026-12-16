@@ -212,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           docker pull eclipse-temurin:21-jre
-          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-checkout-parity.test.mjs test/api-correlation-ai-engines.test.mjs test/api-runtime-faults.test.mjs test/api-driver-pin.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-checkout-parity.test.mjs test/api-correlation-ai-engines.test.mjs test/api-runtime-faults.test.mjs test/api-runtime-samples.test.mjs test/api-driver-pin.test.mjs
       - name: Run native scheduling, dataset, retry and queue tests on k6 and JMeter without skips
         shell: bash
         run: |

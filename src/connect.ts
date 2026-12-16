@@ -247,11 +247,14 @@ export async function startBridge(options:BridgeOptions){
   for(const label of allow)if(!Object.hasOwn(manifest.capabilities,label))throw Error('Undeclared capability '+label);
   for(const label of publish)if(!allow.includes(label))throw Error('--publish requires --allow '+label);
   if(options.managedRun){
-    // A cloud worker sends no session credential to an MCP server and has no path to a browser endpoint or agent.
-    // Refuse before anything is exposed.
-    const refused=allow.filter(label=>!('app' in manifest.capabilities[label]));
+    // A cloud worker reaches an app, or reads MCP resources with a reviewed token secret. It calls no tools
+    // and has no path to a browser endpoint or agent. Refuse before anything is exposed.
+    const refused=allow.filter(label=>{
+      const capability=manifest.capabilities[label];
+      return !('app' in capability||'mcp' in capability&&capability.resources?.length);
+    });
     if(refused.length)throw Error('Managed workers cannot use '+refused.map(label=>label+' ('+kindOf(manifest.capabilities[label])+')').join(', ')+
-      ' yet. A run-bound session serves only app capabilities; allow just those, or run the journey on this machine.');
+      ' yet. A run-bound session serves only app capabilities and MCP resources; allow just those, or run the journey on this machine.');
   }
   for(const label of Object.keys(options.publishTokens??{}))
     if(!publish.has(label))throw Error('--publish-token requires --publish '+label);

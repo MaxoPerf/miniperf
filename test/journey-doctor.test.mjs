@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile, readdir} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import {join, resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -211,7 +212,7 @@ test('doctor bounds runtime requests and cost, warns about agent capacity and va
 
 test('a missing browser names the matching Playwright version and video requires the encoder',async t=>{
   const {put,run,cwd}=await fixture(t);
-  const {version}=JSON.parse(await readFile(resolve('node_modules/playwright-core/package.json'),'utf8'));
+  const {version}=createRequire(import.meta.url)('playwright-core/package.json');
   await put('shop.yaml',{browser:{name:'firefox',recording:{video:true}},scenarios:{shop:{steps:[{go:'https://example.invalid/'}]}}});
   const {code,stdout}=await run('doctor','shop.yaml','--json');
   assert.equal(code,1);
@@ -222,7 +223,7 @@ test('a missing browser names the matching Playwright version and video requires
 });
 
 test('documented Playwright install commands pin the shipped release',async()=>{
-  const {version}=JSON.parse(await readFile(resolve('node_modules/playwright-core/package.json'),'utf8'));
+  const {version}=createRequire(import.meta.url)('playwright-core/package.json');
   const documented=[...(await readFile(resolve('docs/journeys.md'),'utf8')).matchAll(/playwright-core@(\d+\.\d+\.\d+)/g)].map(m=>m[1]);
   assert.ok(documented.length);
   assert.deepEqual([...new Set(documented)],[version]);

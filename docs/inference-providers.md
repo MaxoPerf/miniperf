@@ -69,9 +69,11 @@ The schema catalog publishes `inference-event` and `inference-failure` at 1.0.0,
 miniperf ai probe --provider codex --check parallel --json
 ```
 
-Add `--send` to run the check. The checks are `streaming`, `compile`, `vision`, `runtime-tools`, `tools`, `parallel`, `auth` and `cancel`. A provider that lacks a capability reports `unsupported_operation`, and MiniPerf never falls back to another provider. Installed agent adapters (`codex`, `claude`, `agy`, `cursor`) reject streaming, run at most four agent processes and return `rate_limited` for further simultaneous requests. A missing binary reports `unavailable`, and output that is not the expected structure reports `invalid_response`. A client that retries on its own can outlast the call deadline. Claude Code then reports `timeout` when it is offline or rate limited.
+Add `--send` to run the check. The checks are `streaming`, `compile`, `vision`, `runtime-tools`, `tools`, `parallel`, `auth` and `cancel`. A provider that lacks a capability reports `unsupported_operation`, and MiniPerf never falls back to another provider. Installed agent adapters (`codex`, `claude`, `agy`, `cursor`) reject streaming, run at most four agent processes and return `rate_limited` for further simultaneous requests. A missing binary reports `unavailable`, and output that is not the expected structure reports `invalid_response`. Claude Code is limited to two of its own retries, so a refused credential, a rate limit or an unreachable service reports that cause instead of `timeout`.
 
-Local stubs and loopback endpoints do not certify a live provider. Run `--send` against the real client and model before you rely on it. On Windows, installed-agent cleanup is not yet qualified.
+When a call ends, MiniPerf ends the agent process and its workers. On Windows, a worker started through an intermediate process that has already exited is not found and keeps running; end it from Task Manager.
+
+Local stubs and loopback endpoints do not certify a live provider. Run `--send` against the real client and model before you rely on it.
 
 ## Probe result contract
 

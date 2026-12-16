@@ -228,10 +228,6 @@ async function drag(p,selector,dx=80) {
   await p.mouse.up();
 }
 const refusals=[
-  [/editable content/,async p=>{
-    await p.locator('#editor').evaluate(node=>node.onkeydown=event=>event.preventDefault());
-    await p.locator('#editor').press('Shift+Enter');
-  }],
   [/editable content/,p=>p.locator('#rich').pressSequentially('x')],
   // Text from the page is dropped, so there is no element to drag on replay.
   [/not dropped/,async p=>{await p.locator('#selected').selectText();await p.locator('#selected').dragTo(p.locator('#to'));}],
@@ -491,7 +487,16 @@ const late=`<div id=note contenteditable style="line-height:20px">old</div>
   <div id=cards><div id=a draggable=true style="height:30px">a</div><div id=b draggable=true style="height:30px">b</div><div id=c draggable=true style="height:30px">c</div></div>
   <ul id=rows style="user-select:none;cursor:grab;width:200px;padding:0;list-style:none">
     <li id=r1 style="height:30px">one</li><li id=r2 style="height:30px">two</li><li id=r3 style="height:30px">three</li></ul>
+  <button id=open onclick="box.showModal()">Open</button><dialog id=box><button>inside</button></dialog>
+  <textarea id=area></textarea><div id=combo contenteditable style="min-height:20px"></div><input id=line><output id=taken></output>
   <script>
+    const take=(node,match,label)=>node.addEventListener('keydown',e=>{if(!match(e)) return;e.preventDefault();taken.textContent+=label()+';';});
+    take(area,e=>e.key==='Enter'&&!e.shiftKey,()=>{const text=area.value.replace('\\n','+');area.value='';return text;});
+    take(combo,e=>e.key==='Enter'&&e.ctrlKey,()=>'combo '+combo.textContent);
+    take(line,e=>e.key==='Enter'&&e.ctrlKey,()=>'line');
+    take(line,e=>e.key==='ArrowDown',()=>'down');
+    take(document,e=>e.key==='k'&&e.ctrlKey,()=>'find');
+    take(document,e=>e.key==='Escape'&&!box.open,()=>'escape');
     chat.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sent.textContent+=chat.textContent+';';chat.textContent='';}};
     pick.onclick=()=>{const i=document.createElement('input');i.type='file';i.multiple=true;
       i.onchange=()=>picked.textContent=[...i.files].map(f=>f.name+':'+f.size).join();i.click();};
@@ -512,7 +517,7 @@ const late=`<div id=note contenteditable style="line-height:20px">old</div>
 const lateState=page=>page.evaluate(()=>({
   // Markup differs between typing and replay, so compare the words and the rendered line count.
   note:document.querySelector('#note').innerText.split(/\n+/).filter(Boolean).join(),lines:document.querySelector('#note').offsetHeight/20,sent:document.querySelector('#sent').textContent,
-  picked:document.querySelector('#picked').textContent,ink:document.querySelector('#ink').textContent,
+  taken:document.querySelector('#taken').textContent,open:document.querySelector('#box').open,picked:document.querySelector('#picked').textContent,ink:document.querySelector('#ink').textContent,
   cards:[...document.querySelectorAll('#cards > div')].map(n=>n.id).join(),
   rows:[...document.querySelectorAll('#rows li')].map(n=>n.id).join()}));
 async function center(p,selector) {
@@ -531,6 +536,23 @@ for(const [name,options,skip] of browsers) {
       await p.locator('#chat').pressSequentially('hi');
       await p.locator('#chat').press('Enter');
     },['editContent','editContent','press'],state=>{assert.equal(state.note,'old,two,four');assert.equal(state.lines,4);assert.equal(state.sent,'hi;');}],
+    ['modified Enter and shortcuts the page takes',async p=>{
+      await p.locator('#area').pressSequentially('one');
+      await p.locator('#area').press('Shift+Enter');
+      await p.locator('#area').pressSequentially('two');
+      await p.locator('#area').press('Enter');
+      await p.locator('#combo').pressSequentially('go');
+      await p.locator('#combo').press('Control+Enter');
+      await p.locator('#line').press('Control+Enter');
+      await p.locator('#line').press('ArrowDown');
+      await p.locator('#line').press('ArrowLeft');
+      await p.locator('#line').blur();
+      await p.keyboard.press('Control+k');
+      await p.keyboard.press('Escape');
+      await p.locator('#open').click();
+      await p.keyboard.press('Escape');
+    },['type','press','editContent','press','press','press','press','press','click','press'],
+      state=>{assert.equal(state.taken,'one+two;combo go;line;down;find;escape;');assert.equal(state.open,false);}],
     ['a picker on an input that is not on the page',async(p,dir)=>{
       await writeFile(join(dir,'pick.txt'),'four');
       const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#pick').click()]);

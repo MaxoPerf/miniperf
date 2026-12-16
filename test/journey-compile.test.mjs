@@ -307,3 +307,18 @@ test('a partial compile whose prefix changed drops the stale tail',async t=>{
   await compileSteps([lines[0],{ai:'Edit order'},lines[2]],{...options,provider:async i=>click(i),until:'2'});
   assert.equal(parse(readFileSync(lock,'utf8')).scenarios.cart.steps.length,2);
 });
+
+test('changed recompiles a line whose directives changed, and only from that line',async t=>{
+  const {options}=setup(t);
+  const calls=[];
+  const provider=async input=>{calls.push(input);return [{click:{css:'#cart'}}];};
+  const lines=directive=>[{ai:'Sign in'},{ai:{instruction:'Go shopping',directives:[directive]}}];
+  await compileSteps(lines('Use the header'),{...options,provider});
+  calls.length=0;
+  await compileSteps(lines('Use the header'),{...options,provider,changed:true});
+  assert.deepEqual(calls,[]);
+  await assert.rejects(compileSteps(lines('Use the footer'),{...options,frozen:true}),/frozen|stale/i);
+  await compileSteps(lines('Use the footer'),{...options,provider,changed:true});
+  assert.equal(calls.length,1);
+  assert.match(JSON.stringify(calls[0]),/Go shopping/);
+});

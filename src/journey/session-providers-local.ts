@@ -1,11 +1,12 @@
 /** Local session providers. Installed, downloaded and attached browsers hand out an endpoint that a journey
  * connects to with `browser.wsEndpoint` or `browser.cdp`. Fleet and third-party providers implement the same interface. */
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {connect,createServer,type AddressInfo,type Socket} from 'node:net';
 import {dirname,join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import {chromium,firefox,webkit,type BrowserServer} from 'playwright-core';
 import {playwrightExecutable,playwrightInstallCommand} from './browser.js';
@@ -61,10 +62,29 @@ async function freePort():Promise<number> {
   return port;
 }
 
+/** chromedriver on its own loopback port. It must match the browser's major version. */
+async function chromedriver(signal:AbortSignal) {
+  const path=process.env.MINIPERF_CHROMEDRIVER||'chromedriver',port=await freePort();
+  const child=spawn(path,[`--port=${port}`],{stdio:'ignore'});
+  let failed=false;
+  child.on('error',()=>{failed=true;});
+  const endpoint=`http://127.0.0.1:${port}/`;
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(10000)]);
+  try {
+    for(;;) {
+      if(failed||child.exitCode!==null||child.signalCode!==null) break;
+      if((await fetch(`${endpoint}status`,{signal:deadline}).catch(()=>undefined))?.ok) return {endpoint,close(){child.kill();}};
+      await sleep(100,undefined,{signal:deadline});
+    }
+  } catch {signal.throwIfAborted();}
+  child.kill();
+  throw new SessionError('unavailable',`Cannot start ${path}. Set MINIPERF_CHROMEDRIVER to a chromedriver that matches the browser.`);
+}
+
 /** `installed` offers the system Chrome and Edge. `downloaded` offers Playwright builds and can install them. */
 function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionProvider {
   type Relay=Awaited<ReturnType<typeof gate>>;
-  const servers=new Map<string,{server:BrowserServer;relays:Relay[];headless:boolean}>();
+  const servers=new Map<string,{server:BrowserServer;relays:Relay[];headless:boolean;driver?:{close():void}}>();
   const held=(id:string)=>{
     const entry=servers.get(id);
     if(!entry) throw new SessionError('unknown-session',`Unknown session ${id}`);
@@ -84,20 +104,27 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
       if(!installedPath(name)) throw new SessionError('unavailable',`${name} is not installed. Run ${playwrightInstallCommand(registryId(name))}`);
       // Loopback only: anyone who reaches a browser endpoint controls that browser.
       const headless=request.headless??true;
+      if(request.webdriver&&engines[name]!==chromium) throw new SessionError('unsupported',`${name} has no WebDriver path`);
       if(request.cdp&&engines[name]!==chromium) throw new SessionError('unsupported',`${name} has no Chrome DevTools endpoint`);
       // ponytail: another process can take the free port before the browser binds it. The launch then fails below.
-      const port=request.cdp?await freePort():undefined;
+      // chromedriver attaches to the browser over its DevTools port.
+      const port=request.cdp||request.webdriver?await freePort():undefined;
       const server=await engines[name].launchServer({channel:channels[name],headless,host:'127.0.0.1',handleSIGINT:false,handleSIGTERM:false,
         ...(port?{args:[`--remote-debugging-port=${port}`]}:{})});
       const id=randomUUID(),relays:Relay[]=[];
+      let driver:Awaited<ReturnType<typeof chromedriver>>|undefined,webdriver:Relay|undefined;
       try {
         relays.push(await gate(server.wsEndpoint()));
         if(port) {
           const response=await fetch(`http://127.0.0.1:${port}/json/version`,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
           relays.push(await gate((await response.json() as {webSocketDebuggerUrl:string}).webSocketDebuggerUrl));
         }
-      } catch(error) {for(const relay of relays) relay.close();await server.close();throw error;}
-      servers.set(id,{server,relays,headless});
+        if(request.webdriver) {
+          driver=await chromedriver(signal);
+          relays.push(webdriver=await gate(driver.endpoint));
+        }
+      } catch(error) {for(const relay of relays) relay.close();driver?.close();await server.close();throw error;}
+      servers.set(id,{server,relays,headless,driver});
       if(request.version!==undefined) {
         // A browser server reports no version, so ask it over its own endpoint.
         try {
@@ -108,9 +135,12 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
         } catch(error) {await provider.close(id);throw error;}
       }
       if(signal.aborted){await provider.close(id);signal.throwIfAborted();}
-      const [relay,devtools]=relays;
+      const [relay]=relays,devtools=port?relays[1]:undefined;
       return {id,browser:name,endpoint:relay.endpoint,...(devtools?{cdpEndpoint:devtools.endpoint}:{}),
-        protocols:{playwright:true,cdp:!!devtools,webdriver:false}};
+        // debuggerAddress is for chromedriver, so it is the browser's own port. Pause holds the client at the WebDriver relay.
+        ...(webdriver?{webdriver:{endpoint:webdriver.endpoint,capabilities:{browserName:name==='edge'?'MicrosoftEdge':'chrome',
+          [name==='edge'?'ms:edgeOptions':'goog:chromeOptions']:{debuggerAddress:`127.0.0.1:${port}`}}}}:{}),
+        protocols:{playwright:true,cdp:!!devtools,webdriver:!!webdriver}};
     },
     async pause(id){for(const relay of held(id).relays) relay.hold(true);},
     async takeover(id){
@@ -123,6 +153,7 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
       const entry=servers.get(id);
       servers.delete(id);
       for(const relay of entry?.relays??[]) relay.close();
+      entry?.driver?.close();
       await entry?.server.close();
     },
   };
@@ -153,7 +184,7 @@ export function attachedSessionProvider(browser:'chromium'|'firefox'|'webkit',en
     capabilities:()=>caps,
     async discover(){return [{browser,installed:true}];},
     async launch(request){
-      if(request.cdp) throw new SessionError('unsupported','An attached browser already has the protocol its endpoint speaks');
+      if(request.cdp||request.webdriver) throw new SessionError('unsupported','An attached browser already has the protocol its endpoint speaks');
       // Whoever runs the browser chose these. Refuse rather than ignore them.
       if(request.version!==undefined||request.headless!==undefined)
         throw new SessionError('unsupported','An attached browser cannot take a version or headless option');

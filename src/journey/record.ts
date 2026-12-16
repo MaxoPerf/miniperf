@@ -9,7 +9,7 @@ import {z} from 'zod';
 import {launchBrowser,downloadName,journeyWindows} from './browser.js';
 
 const help = `miniperf record URL --output FILE [--browser NAME] [--executable PATH]
-  Record clicks, right clicks, typing, Enter, selections, sliders, drag and drop,
+  Record clicks, right clicks, typing, Enter, keys and shortcuts the page takes, selections, sliders, drag and drop,
   pointer drags, file picks, confirm and prompt answers, new tabs and downloads in
   open shadow roots and same-origin frames. Closed shadow roots prevent saving.
   Interactions in cross-origin frames prevent saving unless --frame-origin ORIGIN
@@ -206,6 +206,21 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     const hints=['type','name','id','autocomplete','placeholder','aria-label','data-testid'].map(attr=>element.getAttribute(attr)).join(' ');
     return privateValues || /password|passwd|passcode|pwd|token|secret|api.?key|credit|card|cc-|cvv|cvc|pin\b|one.time|otp|ssn|authorization/i.test(hints);
   }
+  // Enter in an input always counts, because it can submit the form. Otherwise a named key, such as an arrow
+  // or Escape, or a Control, Alt or Meta shortcut counts only when the page takes it: else its effect is recorded.
+  function shortcut(event:KeyboardEvent,element:Element,editable:boolean) {
+    const enter=event.key==='Enter', input=element instanceof HTMLInputElement;
+    if (['Control','Alt','Shift','Meta','AltGraph'].includes(event.key) || event.getModifierState('AltGraph')) return;
+    if (event.key.length===1 && !event.ctrlKey && !event.altKey && !event.metaKey) return;
+    while (editable && element.parentElement?.isContentEditable) element=element.parentElement;
+    const key=[event.ctrlKey&&'Control',event.altKey&&'Alt',event.shiftKey&&'Shift',event.metaKey&&'Meta',event.key===' '?'Space':event.key]
+      .filter(Boolean).join('+');
+    const target=select(element);
+    // Escape closes a modal dialog or an open popover by browser default, with nothing for the page to take.
+    const closes=event.key==='Escape' && (element.getRootNode() as Document|ShadowRoot).querySelector('dialog:modal,:popover-open');
+    if (enter && input || closes) return void emit({kind:'press',target,key});
+    setTimeout(()=>{if (event.defaultPrevented) void emit({kind:'press',target,key});});
+  }
   function capture(event:Event) {
     const origin=event.composedPath()[0];
     if (!event.isTrusted || !(origin instanceof Element)) return;
@@ -217,6 +232,7 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     // Saving without these would silently replay a different journey.
     let editable=!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
       element instanceof HTMLElement && element.isContentEditable;
+    if (event instanceof KeyboardEvent && !event.isComposing) shortcut(event,element,editable);
     if (event.type==='dragstart') {
       // Dragged text and files from outside the page have no element to replay from.
       const box=element.getBoundingClientRect(), {clientX:x=0,clientY:y=0}=event as DragEvent;
@@ -263,18 +279,8 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       return;
     }
     // Replay fills plain text, so markup or a newline would be lost.
-    if (editable && (event.type==='input' || event instanceof KeyboardEvent && event.key==='Enter')) {
+    if (editable && event.type==='input') {
       while (element.parentElement?.isContentEditable) element=element.parentElement;
-      if (event instanceof KeyboardEvent) {
-        // A new line shows up as input. An Enter the page takes for itself, such as to send, does not.
-        const host=select(element), modified=event.shiftKey||event.ctrlKey||event.altKey||event.metaKey;
-        setTimeout(()=>{
-          if (!event.defaultPrevented) return;
-          if (modified) void send('editable');
-          else void emit({kind:'press',target:host});
-        });
-        return;
-      }
       // Plain lines are the only structure fill reproduces.
       if (Array.from(element.querySelectorAll('*')).some(node=>node.localName!=='br' &&
         (node.localName!=='div' || node.attributes.length>0))) {void send('editable');return;}
@@ -291,9 +297,6 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       if (element instanceof HTMLLabelElement ? element.control :
         element.matches('textarea,select,option,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=reset],[type=image])')) return;
       void emit({kind:event.type==='click'?'click':event.type==='dblclick'?'doubleClick':'contextClick',target:select(element)});
-    } else if (event instanceof KeyboardEvent) {
-      if (event.key==='Enter' && element instanceof HTMLInputElement && !event.isComposing)
-        void emit({kind:'press',target:select(element)});
     } else if (element instanceof HTMLSelectElement) {
       // change does not leave a shadow root, input does.
       if(event.type===(element.getRootNode() instanceof ShadowRoot?'input':'change'))
@@ -314,7 +317,8 @@ const target=z.union([z.strictObject({css:text}),z.strictObject({testId:text})])
 const value=z.string().max(65536);
 const point=z.strictObject({x:z.number().int(),y:z.number().int()});
 const recorded=z.union([
-  z.strictObject({kind:z.enum(['click','doubleClick','contextClick','press']),target}),
+  z.strictObject({kind:z.enum(['click','doubleClick','contextClick']),target}),
+  z.strictObject({kind:z.literal('press'),target,key:z.string().min(1).max(64)}),
   z.strictObject({kind:z.literal('drag'),source:target,target,sourcePosition:point.optional(),targetPosition:point.optional(),
     points:z.array(point).min(2).max(2002).optional()}),
   z.strictObject({kind:z.literal('select'),target,values:z.array(value).max(1000)}),
@@ -330,7 +334,7 @@ const unsupportedFrame='Recording requires same-origin frames. Retry without int
 const refused=new Map(Object.entries({
   shadow:'Recording cannot follow closed shadow roots. Retry without interacting inside them.',
   drop:'drags that are cancelled or not dropped on an element',stroke:'curved strokes of more than 2000 pointer moves',
-  editable:'formatted text or modified Enter in editable content'
+  editable:'formatted text in editable content'
 }).map(([key,value])=>[key,key==='shadow' ? value :
   'Recording cannot save '+value+' yet. Retry without them and add those steps by hand.']));
 
@@ -504,7 +508,7 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       }
       fields.value='${secret.'+secretName(event.secret)+'}';
     } else if ('value' in event && event.value!==undefined) fields.value=literal(event.value);
-    else if (event.kind==='press') fields.key='Enter';
+    else if (event.kind==='press') fields.key=event.key;
     append({[event.kind]:step},replace);
   }
   await context.exposeBinding(binding,({page:tab,frame},payload:unknown)=>enqueue(()=>receive(tab,frame,payload)));

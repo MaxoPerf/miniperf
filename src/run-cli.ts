@@ -181,6 +181,9 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     // An explicit preflight must never fall through to a workload in that case.
     if (options.aliases.includes('install-tools') && !checkingTools)
       throw Error('--install-tools requires an active install-checker service');
+    // As in the reference: a local run with nothing to do is a configuration mistake, not a pass.
+    if (plan.provisioning === 'local' && !plan.executions.length && plan.services.every(service => service.module === 'monitoring'))
+      throw Error("No 'execution' is configured. Did you forget to pass config files?");
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
     const sessionId = ipcOptions?.sessionId ?? randomUUID();

@@ -45,6 +45,17 @@ function cliFlags(files){
     !flags.has(name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()))).sort();
 }
 
+async function workloadKeys(){
+  const keys=new Set();
+  (function walk(rule){
+    if(!rule)return;
+    rule.keys?.forEach(key=>keys.add(key));
+    for(const [name,child] of Object.entries(rule.fields??{})){keys.add(name);walk(child);}
+    walk(rule.values);walk(rule.items);Object.values(rule.byModule??{}).forEach(walk);
+  })((await import('../dist/workload-keys.js')).workloadGrammar());
+  return [...keys].sort();
+}
+
 export async function areas(){
   const schema=JSON.parse(read('schemas/journey-v1.schema.json'));
   // Kebab spellings are aliases of the camelCase keys.
@@ -68,6 +79,8 @@ export async function areas(){
     // Every event a plugin hook can subscribe to, taken from the built host list.
     hookEvents:[...(await import('../dist/plugin-hooks.js')).pluginHookEvents],
     // Service and reporting modules. `maxoperf` is matched by its uploader suffix, not by a class name.
+    // Every classic workload key the loader accepts in two spellings, plus module sections.
+    workloadKeys:await workloadKeys(),
     modules:[...new Set([...[...block('src/builtin-modules.ts','builtinClassNames:Readonly<Record<string,string>> = {','\n};')
       .matchAll(/:'([a-z0-9-]+)'/g)].map(m=>m[1]),'maxoperf'])].filter(name=>!executors.includes(name)),
     // `src/mcp.ts` parses its startup permissions by hand, outside `parseArgs`.
@@ -84,7 +97,8 @@ export async function areas(){
 export function mentions(area,name){
   if(area==='commands')return new RegExp((/\d.*yaml$/.test(name)?'':'miniperf ')+name+'(?![\\w-])');
   if(area==='cliFlags')return new RegExp('(?<![\\w-])--?'+name+'(?![\\w-])');
-  const spellings=[name,name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())].join('|');
+  const spellings=[name,name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),
+    ...area==='workloadKeys'?[name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]:[]].join('|');
   return new RegExp('(?<![\\w-])(?:'+spellings+')(?![\\w-])');
 }
 

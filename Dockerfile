@@ -25,6 +25,8 @@ LABEL org.opencontainers.image.title="miniperf" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /runtime/node_modules /opt/runtime/node_modules
 COPY --from=build /runtime/runtime.json /runtime/package-lock.json /opt/runtime/
+# Texts for installed packages that ship none, checked by scripts/ci/qualify-standalone.py.
+COPY third-party-licenses image-licenses /opt/licenses/third-party/
 RUN ln -s /opt/runtime/node_modules/@maxoperf/miniperf /opt/miniperf && \
     mkdir /work && chown node:node /work && \
     for name in miniperf jmx2yaml swagger2yaml soapui2yaml; do ln -s /opt/runtime/node_modules/.bin/$name /usr/local/bin/$name; done

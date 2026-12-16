@@ -739,14 +739,14 @@ test('a run-bound session refuses capabilities a managed worker cannot use, befo
     {cwd:dir,timeout:20000}),error=>/Managed workers cannot use stock \(mcp\)/.test(error.stderr+error.stdout));
 });
 
-test('a run-bound session refuses a resource-only MCP capability, because managed workers send it no credential',async t=>{
+test('a run-bound session serves an MCP capability with resources, which a worker reads with a token secret',async t=>{
   const {dir,file,start}=await setup(t);
   const manifest=JSON.parse(await readFile(file,'utf8'));
   delete manifest.capabilities.stock.tools;
   manifest.capabilities.stock.resources=['warehouse://books/policy'];
   await writeFile(file,JSON.stringify(manifest));
-  await assert.rejects(start({managedRun:true}),/Managed workers cannot use stock \(mcp\) yet/);
-  await assert.rejects(readdir(join(dir,'tokens')),{code:'ENOENT'});
+  const {bridge}=await start({managedRun:true});
+  assert.deepEqual(bridge.capabilities.map(c=>c.name).sort(),['shop','stock']);
 });
 
 test('audit and diagnostics never carry credentials, tool arguments, results or request data',async t=>{

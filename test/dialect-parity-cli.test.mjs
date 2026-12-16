@@ -96,6 +96,59 @@ test('both dialects plan the same users, iterations and requests for the same pr
     [item.scenario,item.concurrency,item.iterations,legacy.scenarios.shop.requests.length]);
 });
 
+test('both dialects plan the same ramp-up and total duration',async t=>{
+  const {dir}=await fixture(t);
+  const execution={concurrency:4,'ramp-up':'2s','hold-for':'3s'};
+  await writeFile(join(dir,'legacy.yml'),legacyProject(execution));
+  await writeFile(join(dir,'native.yml'),nativeProject(execution));
+  await run(dir,'legacy.yml','-o','modules.k6.path=absent-k6');
+  const [item]=JSON.parse(await readFile(join(dir,'art','effective.json'),'utf8')).execution;
+  const native=await run(dir,'plan','native.yml','--json');
+  assert.equal(native.code,0,native.stderr);
+  const [planned]=JSON.parse(native.stdout).scenarios;
+  const ms=value=>Number(/^(\d+)s$/.exec(value)[1])*1000;
+  assert.deepEqual([planned.concurrency,planned.rampMs,planned.durationMs],
+    [item.concurrency,ms(item['ramp-up']),ms(item['ramp-up'])+ms(item['hold-for'])]);
+});
+
+test('both dialects send the same method, path, declared headers and body',{skip:!process.env.MINIPERF_K6_PATH&&'requires MINIPERF_K6_PATH'},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-dialect-wire-'));
+  const hits=[];
+  const server=createServer((q,r)=>{let body='';q.on('data',c=>body+=c);q.on('end',()=>{
+    hits.push([q.method,q.url,q.headers['x-a']??null,q.headers['content-type']??null,body]);r.end('ok');});});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const list=[{method:'POST',url:base+'/a?q=1',headers:{'X-A':'1','Content-Type':'application/json'},body:'{"k":"v"}'},
+    {method:'PUT',url:base+'/b',headers:{'X-A':'2'},body:'hi'},{url:base+'/c'}];
+  await writeFile(join(dir,'legacy.yml'),legacyProject({iterations:1,concurrency:1},list));
+  await writeFile(join(dir,'native.yml'),nativeProject({iterations:1,concurrency:1},list));
+  const sent={};
+  for(const file of ['legacy.yml','native.yml']){
+    const r=await run(dir,file);
+    assert.equal(r.code,0,file+': '+r.stdout+r.stderr);
+    sent[file]=hits.splice(0);
+  }
+  assert.equal(sent['legacy.yml'].length,3);
+  // The one known difference: a native step follows fetch and labels an untyped string body; k6 does not.
+  const expected=structuredClone(sent['legacy.yml']);
+  assert.equal(expected[1][3],null);
+  expected[1][3]='text/plain;charset=UTF-8';
+  assert.deepEqual(sent['native.yml'],expected);
+});
+
+// The reference refuses a local run with nothing to execute; an empty run must not report COMPLETED.
+test('a local run with no execution and no service fails and says what is missing',async t=>{
+  const {dir}=await fixture(t);
+  await writeFile(join(dir,'empty.yml'),stringify({settings:{'artifacts-dir':join(dir,'art'),'check-updates':false},execution:[]}));
+  for(const args of [['empty.yml'],['-o','settings.check-updates=false']]){
+    const r=await run(dir,...args);
+    assert.equal(r.code,1,r.stdout+r.stderr);
+    assert.match(r.stdout+r.stderr,/No 'execution' is configured/);
+    assert.doesNotMatch(r.stdout+r.stderr,/COMPLETED/);
+  }
+});
+
 test('both dialects reject the same invalid input with status 1 and name the setting',async t=>{
   const {dir}=await fixture(t);
   for(const [label,execution,list,legacyMessage,nativeMessage] of [

@@ -544,3 +544,33 @@ test('a slow AI tool stopped by its own timeout stays uncertain, cached attempts
   for(let i=0;i<2;i++)await assert.rejects(access.call('shop.write',{}),{name:'UncertainError',message:/AI tool/});
   assert.equal(state.count,1);
 });
+
+test('compilation queries a local stdio MCP server only after tools are trusted',async t=>{
+  const {compileJourney}=await import('../dist/index.js');
+  const {readFile}=await import('node:fs/promises');
+  const root=await workspace(t), file=join(root,'shop.yaml'), calls=join(root,'calls');
+  await writeFile(join(root,'server.mjs'),`
+    import {appendFileSync} from 'node:fs';
+    import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+    import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
+    const server=new McpServer({name:'fixture',version:'1'});
+    server.registerTool('quantity',{},()=>{appendFileSync('calls','q');return {content:[{type:'text',text:'3 books'}]}});
+    await server.connect(new StdioServerTransport());
+  `);
+  await writeFile(file,JSON.stringify({
+    mcp:{servers:{local:{command:process.execPath,args:['server.mjs'],expectedVersion:'1'}}},
+    tools:{stock:{mcp:'local',functions:{quantity:{ai:true}}}},
+    scenarios:{demo:{steps:[{ai:{instruction:'Check book availability',tools:['stock.quantity']}}]}},
+  }));
+  let answer;
+  const compiler={async compile(_,access){
+    answer=await access.call('stock.quantity',{});
+    return [{assertText:{css:'h1',expected:'Books'}}];
+  }};
+  const options={compileProvider:compiler,signal:t.signal};
+  await assert.rejects(compileJourney(file,options),/trust-tools/);
+  await assert.rejects(readFile(calls),{code:'ENOENT'});
+  await compileJourney(file,{...options,trustTools:true});
+  assert.equal(answer,'3 books');
+  assert.equal(await readFile(calls,'utf8'),'q');
+});

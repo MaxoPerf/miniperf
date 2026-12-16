@@ -348,6 +348,9 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
     const credential=command==='codex'?'CODEX_API_KEY':command==='claude'?'ANTHROPIC_API_KEY':command==='cursor-agent'?'CURSOR_API_KEY':undefined;
     const key=options.apiKey??(credential&&options.inheritAgentKey!==false?process.env[credential]:undefined);
     if(credential&&key) env[credential]=key;
+    // Claude Code retries a refused, limited or unreachable service until the call deadline and hides the
+    // cause as a timeout. Two retries still ride out a blip.
+    if(command==='claude') env.CLAUDE_CODE_MAX_RETRIES='2';
     // Windows npm installs are shims. Elsewhere spawn resolves the name on PATH itself.
     const launch=process.platform==='win32'?await cliLauncher(command,env.PATH??''):{command,args:[]};
     if(!launch) throw new InferenceFailure('unavailable');

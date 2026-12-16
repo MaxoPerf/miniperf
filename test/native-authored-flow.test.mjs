@@ -138,7 +138,7 @@ public class Flow extends Simulation {{
 const tsung = (origin, directory) => {
   const { port } = new URL(origin);
   const request = (path, extra) => `<request subst="true">${extra}<http url="${path}" method="GET" version="1.1"/></request>`;
-  return `<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "/usr/share/tsung/tsung-1.0.dtd"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text">
+  return `<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd'}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text">
 <clients><client host="localhost" use_controller_vm="true" maxusers="10"/></clients><servers><server host="127.0.0.1" port="${port}" type="tcp"/></servers>
 <load><arrivalphase phase="1" duration="20" unit="second"><users maxnumber="${users.length}" arrivalrate="1" unit="second"/></arrivalphase></load>
 <options><option name="file_server" id="users" value="${join(directory, 'rows.txt')}"/></options>

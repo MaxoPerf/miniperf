@@ -66,7 +66,7 @@ Validation returns these before any traffic. Fix the file and validate again.
 | <a id="invalid_action_sequence"></a>`invalid_action_sequence` | The action list of an instruction names an unknown or misplaced action. |
 | <a id="invalid_runtime_action"></a>`invalid_runtime_action` | A runtime AI step asks for something its mode does not allow. |
 | <a id="conflicting_yaml_keys"></a>`conflicting_yaml_keys` | One mapping uses both spellings of a key. |
-| <a id="dataset_exhausted"></a>`dataset_exhausted` | A dataset has too few rows for the planned users. |
+| <a id="dataset_exhausted"></a>`dataset_exhausted` | A dataset has too few rows for the planned users, or ran out of rows during the run. |
 | <a id="free_exhausted"></a>`free_exhausted` | The free runtime allowance is used up. |
 
 ## Inference provider failures

@@ -17,6 +17,7 @@ const model = claude ? 'claude-sonnet-4-6' : 'gpt-5.4';
 const root = await mkdtemp(resolve('.agent-provider-'));
 const tools = new Set();
 let turns = 0;
+let drop = false;
 const server = createServer(async (req, res) => {
   try {
     if (claude && req.url.split('?')[0] !== '/v1/messages') return res.writeHead(404).end();
@@ -24,6 +25,7 @@ const server = createServer(async (req, res) => {
     else assert.equal(req.url, '/v1/responses');
     const parts = [];
     for await (const chunk of req) parts.push(chunk);
+    if (drop) return req.socket.destroy();
     const body = JSON.parse(Buffer.concat(parts));
     assert.equal(body.model, model);
     for (const entry of body.tools ?? []) {
@@ -164,6 +166,17 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
     console.log(check, 'passed');
   }
   assert.equal(turns, 11);
+  if (claude) {
+    // Unbounded client retries outlast the call deadline and report a lost connection as `timeout`.
+    drop = true;
+    const failed = await exec(
+      process.execPath,
+      [cli, 'ai', 'probe', '--provider', provider, '--api-key-env', 'FIXTURE_KEY', '--model', model, '--check', 'compile', '--send', '--json'],
+      { env, cwd: root, timeout: 30000 },
+    ).catch((e) => e);
+    assert.equal(JSON.parse(failed.stdout || '{}').status, 'unavailable');
+    console.log('disconnect reported as unavailable');
+  }
   assert.deepEqual(await readdir(join(root, '.cache/miniperf/agents')), []);
   assert.deepEqual(
     [...tools].filter((name) => name !== 'request_user_input'),

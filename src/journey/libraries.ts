@@ -110,7 +110,7 @@ export async function addLibrary(args:string[]){
     }finally{await rm(staged,{recursive:true,force:true});}
   }
   const result={name,...source,directory:'libraries/'+name,files:listed,revision,applied:!!v.apply};
-  if(v.json)console.log(JSON.stringify(result));
+  if(v.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('library-add',result)));
   else console.log([(v.apply?'Added':'Preview')+' libraries/'+name,...listed.map(file=>'  '+file.path),'Revision '+revision,
     'Declare a tool such as: tools: {'+name+': libraries/'+name+'/FILE}'].join('\n'));
   return 0;

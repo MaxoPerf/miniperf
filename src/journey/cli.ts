@@ -148,7 +148,7 @@ export async function journeyCommand(command:string,args:string[]) {
     if(!assignment||!v.frozen||Object.keys(v).some(name=>!allowed.includes(name)))
       throw Error('Managed capture, public environment, secret bindings, tunnel origins or runtime broker require an isolated frozen assignment');
     if(resourceGrant){
-      if(secretFd||broker||!tunnelOrigins)throw Error('Incompatible managed MCP resource grant');
+      if(broker||!tunnelOrigins)throw Error('Incompatible managed MCP resource grant');
       assignment.resourceGrant=resourceGrant;
     }
     if(broker)assignment.broker=broker;
@@ -265,6 +265,13 @@ export async function journeyCommand(command:string,args:string[]) {
       let needed=false;
       try{needed=(await import('./api-intent.js')).previewApiIntent(expandNativeApi(source,dirname(file)).yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
       applyAiDefaults(v,{role:'compile',needed:needed&&!v.frozen,managed:false,detect:true});
+    }
+    // Written native files run outside MiniPerf, where nothing checks the pin. Refuse before any provider call.
+    if(command==='compile'&&!v.portable){
+      const {parse}=await import('yaml');
+      const top=parse(source,{maxAliasCount:50,logLevel:'error'}) as Record<string,unknown>|null;
+      if(top?.driverVersion!==undefined||top?.['driver-version']!==undefined)
+        throw Error('driverVersion cannot be enforced by written native files. Remove it or run with MiniPerf.');
     }
     const config=role('compile-');
     if(apiExecutionCount(source)>1){
@@ -600,7 +607,7 @@ export async function journeyCommand(command:string,args:string[]) {
       console.log('Run stopped before it finished. Results: '+directory);
       return 1;
     }
-    console.log(v.json?JSON.stringify(result):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
+    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
 }

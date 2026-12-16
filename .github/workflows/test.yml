@@ -123,7 +123,7 @@ jobs:
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps ffmpeg firefox webkit
           chrome="$(command -v google-chrome)"
-          MINIPERF_TEST_WEBKIT=1 MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
+          MINIPERF_CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" MINIPERF_TEST_WEBKIT=1 MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
           MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs
       # The hosted Ubuntu image ships Microsoft Edge. A missing executable fails the step.
       - name: Qualify the browser catalog on Microsoft Edge

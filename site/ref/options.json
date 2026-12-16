@@ -142,6 +142,7 @@
   "tunnel-token": "Send the connect session credential to the named tunnel, as NAME=ENV.",
   "until": "Compile through this leaf step in one scenario.",
   "version": "Show the version and exit, or with a browser session refuse any other browser version.",
+  "webdriver": "Also start chromedriver for a Chrome, Edge or Chromium session, for WebDriver clients.",
   "worker-partition": "Managed frozen run as zero-based worker I of N.",
   "workspace": "Directory the MCP server is allowed to read.",
   "arg": "With project tools add --command, one argument for the MCP server command, as --arg=VALUE. Repeatable.",

@@ -543,6 +543,34 @@ Changes:
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 
+## `journey-run-result`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `completed` | integer | yes | none | minimum 0 |
+
+Changes:
+
+- 1.0.0: Initial version of the run --json output.
+
+## `library-add`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `name` | string | yes | none |  |
+| `directory` | string | yes | none |  |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `applied` | boolean | yes | none |  |
+| `files` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project add-library --json output.
+
 ## `live-control-config`
 
 Version 1.1.0, owner miniperf. Extra fields are allowed.
@@ -1519,6 +1547,68 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial version of the project pack, inspect and unpack --json output.
+
+## `project-flow-fetch`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `scenario` | string | yes | none |  |
+| `acquired` | integer | yes | none | minimum 0 |
+| `files` | array of object | yes | none |  |
+| `updates` | array of object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project fetch-flows --json output.
+
+## `project-flow-pin`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `scenario` | string | yes | none |  |
+| `snapshot` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `added` | array of string | yes | none |  |
+| `removed` | array of string | yes | none |  |
+| `changed` | array of string | yes | none |  |
+| `sources` | array of object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project pin-flows --json output.
+
+## `project-flow-rewrite`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `scenario` | string | yes | none |  |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `step` | string | no | none |  |
+| `flow` | string | no | none |  |
+| `steps` | integer | no | none | minimum 0 |
+
+Changes:
+
+- 1.0.0: Initial version of the project flow-detach --json output.
+
+## `project-flow-suggest`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `scenario` | string | yes | none |  |
+| `suggestions` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project flow-suggest --json output.
 
 ## `result-manifest`
 

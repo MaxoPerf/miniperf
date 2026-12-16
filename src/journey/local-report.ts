@@ -30,12 +30,15 @@ async function evidence(root:string) {
   const before=await lstat(root,{bigint:true});
   check(before.isDirectory(),'expected a results directory');
   let entries=0,hasRevision=false;
+  // Receipts a run writes beside its result pair. They are never read here.
+  const receipts=(name:string)=>name.endsWith('.ai.ldjson') || name.endsWith('.tools.ldjson') ||
+    name==='wall-times.ldjson' || name==='engine-metrics.ldjson';
   for await(const entry of await opendir(root)) {
     if(entry.name==='project.revision')hasRevision=true;
     check(++entries<=4096,'too many directory entries');
     check(!entry.isSymbolicLink(),'symlink in results directory');
     check(!entry.name.endsWith('.ldjson') || [kpis,errors].includes(entry.name) ||
-      entry.name.endsWith('.ai.ldjson'),'expected exactly one local run');
+      receipts(entry.name),'expected exactly one local run');
   }
   const snapshots=new Map<string,BigIntStats>();
   let left=maxBytes;
@@ -130,7 +133,9 @@ function *rows<T>(data:Buffer,schema:z.ZodType<T>,budget:{rows:number}) {
     // Local JSON.stringify output only. This also detects duplicate keys and rounded numbers.
     check(JSON.stringify(value)===line,'noncanonical or duplicate JSON fields');
     const parsed=schema.safeParse(value);
-    check(parsed.success,'unexpected evidence schema at row '+budget.rows);
+    check(parsed.success,(value as {outcome?:unknown}|null)?.outcome==='all'
+      ?'these results have samples without a pass or fail outcome, which a portable report cannot hold. Keep the results directory instead'
+      :'unexpected evidence schema at row '+budget.rows);
     yield parsed.data;
   }
 }

@@ -644,6 +644,8 @@ test('journey operator refuses projects outside the reviewed step policy without
   };
   for(const [name,source] of Object.entries(cases)){
     await writeFile(join(dir,name+'.yaml'),source);
+    // The general journey format is wider: editing tools accept this file, only run_review refuses it.
+    if(name==='post')assert.equal(JSON.parse((await peer.client.callTool({name:'project_validate',arguments:{path:'post.yaml'}})).content[0].text).valid,true);
     const message=await peer.denied('run_review',{path:name+'.yaml'});
     assert.doesNotMatch(message,/TOKEN/,name);
     if(name==='post')assert.match(message,/\{request:\{url,status\}\}.*Rejected at scenarios\.\w+\.steps\.0\./);

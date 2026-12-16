@@ -1,4 +1,8 @@
-import {readFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {access,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {promisify} from 'node:util';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -7,6 +11,7 @@ import {stringify} from 'yaml';
 import {runNativeApi} from '@maxoperf/miniperf';
 import {compilePortableApi,compileNativeShard} from '../dist/journey/api-native-export.js';
 
+const cli=resolve('dist/cli.js');
 const project=(url,driverVersion)=>stringify({version:1,...(driverVersion&&{driverVersion}),
   execution:[{executor:'http',scenario:'books',concurrency:2,iterations:1}],
   scenarios:{books:{steps:[{request:{url,status:200}}]}}});
@@ -44,3 +49,16 @@ for(const [engine,[variable,version]] of Object.entries(engines)){
     assert.equal(paths.length,2);
   });
 }
+
+test('compile writes no native files for a pinned project; plan still reads it',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'pin-compile-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  for(const key of ['driverVersion','driver-version']){
+    const file=join(dir,key+'.yaml'),output=join(dir,key);
+    await writeFile(file,project('https://example.test/','0.54.0').replace('driverVersion',key));
+    const run=args=>promisify(execFile)(process.execPath,[cli,...args,file,'--executor','k6'],{timeout:30000});
+    await assert.rejects(run(['compile','--output',output]),error=>/cannot be enforced by written native files/.test(error.stderr));
+    await assert.rejects(access(output),{code:'ENOENT'});
+    assert.match((await run(['plan'])).stdout,/2 users/);
+  }
+});

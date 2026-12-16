@@ -1,4 +1,4 @@
-import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,monitorSeries,reduceSeries,type MonitorSeries} from './monitor-response.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
 import { apmPreset } from './apm-presets.js';
@@ -73,7 +73,7 @@ function options(kind: string, config: Mapping) {
   const window = duration(config.window === undefined ? '5m' : config.window, 'window', 1000, 86400000);
   const maxAge = config['max-age'] === undefined ? window : duration(config['max-age'], 'max-age', 1, window);
   const { reducer } = config;
-  check(reducer === undefined || reducer === 'max' || reducer === 'min' || reducer === 'sum' || reducer === 'mean', 'Invalid APM reducer');
+  check(reducer === undefined || reducer === 'max' || reducer === 'min' || reducer === 'sum' || reducer === 'mean' || reducer === 'each', 'Invalid APM reducer');
   const common = { query, dql: preset?.dql, scale: preset?.scale ?? 1, queryKey, window, maxAge, reducer, endpoint: endpointFor(kind, config) };
   if (kind === 'datadog') return { ...common, kind, apiKey: envName(config[extra], extra) } as const;
   if (kind === 'dynatrace') {
@@ -135,15 +135,18 @@ type Request = ReturnType<typeof transport>;
 // not disappear inside an otherwise successful aggregate.
 function observations({ to }: Window, maxAge: number) {
   const latest = new Map<string, { ts: number; value: number } | null>();
+  // The series names a connector chart shows, kept for `reducer: each`.
+  const names = new Map<string, string>();
   let count = 0;
   return {
-    add(key: string, ts: unknown, value: unknown) {
+    add(key: string, ts: unknown, value: unknown, name = key) {
       check(++count <= 50000, 'APM observation limit exceeded');
       check(typeof ts === 'number' && Number.isSafeInteger(ts) && ts > 0);
       check(ts <= to, 'Invalid future APM timestamp');
       if (!latest.has(key)) {
         check(latest.size < 1024, 'APM series limit exceeded');
         latest.set(key, null);
+        names.set(key, name);
       }
       if (value === null) return;
       check(typeof value === 'number' && Number.isFinite(value));
@@ -154,11 +157,13 @@ function observations({ to }: Window, maxAge: number) {
     reduce(reducer: ReturnType<typeof options>['reducer']) {
       const oldest = Date.now() - maxAge;
       check(latest.size, 'Empty APM response');
-      const values = Array.from(latest.values(), point => {
+      const rows = Array.from(latest, ([key, point]): [string, number] => {
         check(point, 'Empty APM series');
         check(point.ts >= oldest, 'Stale APM observation');
-        return point.value;
+        return [names.get(key)!, point.value];
       });
+      if (reducer === 'each') return monitorSeries(rows);
+      const values = rows.map(row => row[1]);
       check(values.length === 1 || reducer, 'Multiple APM series require a reducer');
       const reduced = reduceSeries(values, reducer);
       check(Number.isFinite(reduced), 'APM reduction overflow');
@@ -168,16 +173,21 @@ function observations({ to }: Window, maxAge: number) {
 }
 
 type Add = ReturnType<typeof observations>['add'];
+const dimensions = (map: unknown) => Object.entries(isObject(map) ? map : {}).map(([k, v]) => k + ':' + String(v)).sort().join(';') || '*';
 
 async function datadog(request: Request, add: Add, base: string, query: string, { from, to }: Window, apiKey: string, token: string) {
   const params = new URLSearchParams({ query, from: String(Math.floor(from / 1000)), to: String(Math.floor(to / 1000)) });
   const body = await request(base + '/api/v1/query?' + params, { 'DD-API-KEY': apiKey, 'DD-APPLICATION-KEY': token });
   check(body.status === undefined || body.status === 'ok', 'Datadog query failed');
   // Each response series is already scoped by expression and tags.
-  for (const [index, raw] of list(body.series).entries()) {
-    for (const point of list(complete(raw).pointlist)) {
+  const series = list(body.series).map(complete);
+  const expression = (item: Mapping) => String(item.expression ?? '').replace(/\{[^}]*\}/g, '');
+  const several = new Set(series.map(expression)).size > 1;
+  for (const [index, item] of series.entries()) {
+    const name = String((several ? item.expression : item.scope) || '*');
+    for (const point of list(item.pointlist)) {
       check(Array.isArray(point) && point.length === 2);
-      add(String(index), point[0], point[1]);
+      add(String(index), point[0], point[1], name);
     }
   }
 }
@@ -200,17 +210,21 @@ async function newRelic(request: Request, add: Add, base: string, query: string,
     check(facets.length <= 32 && facets.every(item => typeof item === 'string' || typeof item === 'number' || item === null)
       && JSON.stringify(facets).length <= 2048, 'Invalid New Relic facet');
     let found = false;
-    for (const [name, value] of Object.entries(fields)) {
-      if (facets.includes(value)) continue; // echoed FACET columns
+    const columns = Object.entries(fields).filter(([, value]) => !facets.includes(value)); // drop echoed FACET columns
+    // `percentile()` adds one value per percentile; a single value is named by its column alone.
+    const several = columns.length > 1 || columns.some(([, value]) => isObject(value) && Object.keys(value).length > 1);
+    const facetName = facets.join(';');
+    const named = (column: string) => several ? [facetName, column].filter(Boolean).join(' ') : facetName || '*';
+    for (const [name, value] of columns) {
       check(name.length <= 1024, 'Invalid New Relic column');
       if (isObject(value)) {
         // percentile() returns a map keyed by percentile.
         check(Object.keys(value).length);
         for (const [sub, number] of Object.entries(value)) {
           check(sub.length <= 1024, 'Invalid New Relic column');
-          add(JSON.stringify([facets, name, sub]), ts, number);
+          add(JSON.stringify([facets, name, sub]), ts, number, named(Object.keys(value).length > 1 ? name + '.' + sub : name));
         }
-      } else add(JSON.stringify([facets, name]), ts, value);
+      } else add(JSON.stringify([facets, name]), ts, value, named(name));
       found = true;
     }
     check(found, 'Empty New Relic result');
@@ -225,14 +239,17 @@ async function classic(request: Request, add: Add, base: string, query: string, 
   let series = 0;
   for (let page = 0; page < 20; page++) {
     const body = await request(base + '/api/v2/metrics/query?' + params, { Authorization: 'Api-Token ' + token });
-    for (const metric of list(body.result)) {
+    const results = list(body.result);
+    for (const metric of results) {
       const result = complete(metric);
       for (const item of list(result.data)) {
         const data = complete(item);
         const timestamps = list(data.timestamps), values = list(data.values);
         check(timestamps.length === values.length);
         const key = String(series++);
-        timestamps.forEach((ts, i) => add(key, ts, values[i]));
+        const dims = dimensions(data.dimensionMap ?? {});
+        const name = results.length > 1 ? String(result.metricId) + ' ' + dims : dims;
+        timestamps.forEach((ts, i) => add(key, ts, values[i], name));
       }
     }
     const next = body.nextPageKey;
@@ -265,14 +282,16 @@ function dqlRecords(result: Mapping, add: Add) {
     check(typeof start === 'string' && (typeof interval === 'number' || typeof interval === 'string' && /^\d+$/.test(interval)));
     const first = Date.parse(start), step = Number(interval) / 1e6;
     check(Number.isSafeInteger(step) && step > 0);
-    const arrays = Object.values(fields).filter(Array.isArray);
-    check(arrays.length && arrays[0].length);
-    for (const values of arrays) {
-      check(values.length === arrays[0].length);
+    const columns = Object.entries(fields).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]));
+    check(columns.length && columns[0][1].length);
+    const dims = dimensions(Object.fromEntries(Object.entries(fields).filter(([, value]) => !Array.isArray(value))));
+    for (const [column, values] of columns) {
+      check(values.length === columns[0][1].length);
       const key = String(series++);
       values.forEach((value, i) => {
         if (typeof value === 'string') check(/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value));
-        add(key, first + i * step, typeof value === 'string' ? Number(value) : value);
+        // A preset has the one field `v`, so its series are named by their dimensions alone.
+        add(key, first + i * step, typeof value === 'string' ? Number(value) : value, column === 'v' ? dims : column + ' ' + dims);
       });
     }
   }
@@ -303,7 +322,7 @@ async function dql(request: Request, add: Add, base: string, query: string, { fr
   dqlRecords(complete(body.result), add);
 }
 
-export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) => Promise<number> {
+export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) => Promise<number | MonitorSeries[]> {
   const settings = options(kind, config);
   return async signal => {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(apmTimeoutMs)]);
@@ -326,7 +345,8 @@ export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) 
         await classic(request, add, base, settings.query, range, token, settings.entitySelector);
       }
       deadline.throwIfAborted();
-      return reduce(settings.reducer) / settings.scale;
+      const result = reduce(settings.reducer);
+      return typeof result === 'number' ? result / settings.scale : result.map(row => ({ ...row, value: row.value / settings.scale }));
     } catch (error) {
       if (deadline.aborted) {
         const timeout = deadline.reason instanceof DOMException && deadline.reason.name === 'TimeoutError';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
@@ -263,7 +263,7 @@ test('record leaves a page target without a browser window out of tab indexes an
   await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const {CRSession}=createRequire(import.meta.url)(resolve('node_modules/playwright-core/lib/server/chromium/crConnection.js'));
+  const {CRSession}=createRequire(import.meta.url)(join(dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')),'lib/server/chromium/crConnection.js'));
   const session=await launchBrowser('chrome',{executablePath},new AbortController().signal);
   t.after(()=>session.close());
   const {page}=session, context=page.context();

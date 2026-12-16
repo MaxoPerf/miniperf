@@ -37,3 +37,17 @@ for(const [name,binary] of [['codex','codex'],['claude','claude'],['agy','agy'],
     }
   });
 }
+
+test('only Claude Code is given a bounded retry count, so its failures keep their cause',{skip:process.platform==='win32'},async t=>{
+  const root=await mkdtemp(resolve('.controls-agent-'));
+  const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+  t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
+  Object.assign(process.env,{PATH:root,HOME:root});
+  const seen=join(root,'retries');
+  for(const [name,expected] of [['claude','2'],['codex','unset']]){
+    await writeFile(join(root,name),stub(join(root,'launches'),
+      `process.getBuiltinModule('fs').writeFileSync(${JSON.stringify(seen)},process.env.CLAUDE_CODE_MAX_RETRIES??'unset');process.stdout.write('{"steps":[]}');`),{mode:0o700});
+    await createProvider({provider:name,signal:AbortSignal.timeout(20000)}).compile('click #order').catch(()=>{});
+    assert.equal(await readFile(seen,'utf8'),expected,name);
+  }
+});

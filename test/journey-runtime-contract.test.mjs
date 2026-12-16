@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {evaluateRuntime} from '../dist/journey/runtime.js';
-import {runtimeNode} from '../dist/journey/runtime-step.js';
+import {runtimeNode, stepTools} from '../dist/journey/runtime-step.js';
+import {decisionClock} from '../dist/journey/decision-budget.js';
 
 const executablePath = process.env.MINIPERF_TEST_CHROME;
 const native = {skip: !executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable', timeout: 30000};
@@ -88,4 +89,50 @@ test('receipts stay actionable and redacted when no recording sink or recorder i
   assert.deepEqual([r.outcome, r.reasonCode, r.decisions], ['assertion_failed', 'RUNTIME_AI_ASSERTION_FALSE', 1]);
   for (const k of ['aiMs', 'actionMs', 'driverMs', 'appMs']) assert.equal(typeof r[k], 'number', k);
   assert.doesNotMatch(JSON.stringify(r), /secret-card|pngBase64|card 1234|Purchase/);
+});
+
+test('a disabled button is not clicked and a non-editable target is not typed into', native, async t => {
+  const page = await open(t, '<button disabled>Purchase</button><p>Total</p>');
+  const choose = name => async (_, e) => ({schemaVersion: 2, observationId: e.observationId, kind: 'action', op: 'click',
+    targetRef: e.elements.find(r => r.name === name).ref});
+  const signal = new AbortController().signal;
+  const changed = {message: 'RUNTIME_AI_TARGET_CHANGED'};
+  await assert.rejects(evaluateRuntime({action: 'act', instruction: 'buy'}, page, choose('Purchase'), signal), changed);
+  await assert.rejects(evaluateRuntime({action: 'type', instruction: 'enter', input: 'x'}, page, choose('Total'), signal), changed);
+  assert.equal(await page.locator('p').innerText(), 'Total');
+});
+
+test('a decision that carries code, a selector or a value is refused and nothing is clicked', native, async t => {
+  const page = await open(t);
+  await page.evaluate(() => { window.count = 0; document.querySelector('button').onclick = () => window.count++; });
+  for (const extra of [{script: 'window.count=9'}, {selector: 'button'}, {value: 'x'}]) {
+    await assert.rejects(evaluateRuntime({action: 'act', instruction: 'buy'}, page, async (_, e) => ({schemaVersion: 2,
+      observationId: e.observationId, kind: 'action', op: 'click', targetRef: e.elements[0].ref, ...extra}),
+    new AbortController().signal), {message: 'RUNTIME_AI_PROVIDER_UNAVAILABLE'});
+  }
+  assert.equal(await page.evaluate(() => window.count), 0);
+});
+
+test('a decision that outlives its deadline is RUNTIME_AI_TIMEOUT and aborts the provider', native, async t => {
+  const page = await open(t);
+  const clock = decisionClock();
+  const receipts = [];
+  let provider;
+  // The real limit is 20 s. Start the same clock with a shorter one.
+  await assert.rejects(evaluateRuntime({action: 'act', instruction: 'buy'}, page,
+    (_, e, signal) => { provider = signal; return new Promise(() => {}); }, new AbortController().signal,
+    {clock: {...clock, start: () => clock.start(3000)}, onReceipt: r => receipts.push(r)}),
+  {message: 'RUNTIME_AI_TIMEOUT'});
+  assert.equal(provider.aborted, true);
+  assert.deepEqual(receipts.map(r => [r.outcome, r.reasonCode, r.decisions]), [['operational_failure', 'RUNTIME_AI_TIMEOUT', 1]]);
+});
+
+test('a required lookup leaves the model only the optional tools', async () => {
+  const called = [];
+  const tools = stepTools([{call: 'shop.order'}, 'shop.hint'],
+    {names: ['shop.order', 'shop.hint'], async call(name) { called.push(name); return name; }});
+  assert.deepEqual(tools.model.names, ['shop.hint']);
+  await assert.rejects(tools.model.call('shop.order', {}), /AI tool access denied/);
+  await assert.rejects(tools.model.call('shop.delete', {}), /AI tool access denied/);
+  assert.deepEqual(called, []);
 });

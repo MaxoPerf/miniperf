@@ -24,7 +24,9 @@ export interface NativeApiHost {
   /** `stop` asks a program that loses results on SIGTERM to end itself. `run`
    *  then rejects with NativeResultsLost if the program has to be killed. */
   run(binary:string,args:string[],options?:{grant?:boolean,env?:Record<string,string>,cwd?:string,
-    stop?:()=>Promise<unknown>}):Promise<number>;
+    stop?:()=>Promise<unknown>,
+    /** Results are on disk as they finish, so a kill after `stop` loses none. */
+    flushed?:boolean}):Promise<number>;
 }
 
 export class NativeResultsLost extends Error {

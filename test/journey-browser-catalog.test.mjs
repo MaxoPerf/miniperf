@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { launchBrowser } from '../dist/journey/browser.js';
 
 // TASK-1936 AC1: tab, dialog, file upload/download, screenshot, shadow root, settling and
@@ -113,7 +113,7 @@ for (const [name, options, skip] of [
 // this refuses the window lookup Edge refuses, which leaves Playwright's page in the same state.
 test('chrome: a page target without a browser window is not a journey window', {skip: !chrome && 'Set MINIPERF_TEST_CHROME', timeout: 60000}, async t => {
   const {url, dir} = await fixture(t);
-  const {CRSession} = createRequire(import.meta.url)(join(process.cwd(), 'node_modules/playwright-core/lib/server/chromium/crConnection.js'));
+  const {CRSession} = createRequire(import.meta.url)(join(dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')),'lib/server/chromium/crConnection.js'));
   const s = await launchBrowser('chrome', {executablePath: chrome}, new AbortController().signal, dir).catch(readable);
   t.after(() => s.close());
   const execute = step => s.execute(step).catch(readable);

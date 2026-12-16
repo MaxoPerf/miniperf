@@ -79,21 +79,29 @@ function plainKeys(value:unknown){
   if(keys.length!==Reflect.ownKeys(value).length)throw Error();
   return keys;
 }
-const tunnelReferences=z.unknown().transform((value,ctx):Record<string,{id:string,origin:string}>=>{
+type TunnelReference={id:string,origin:string,tokenSecretId?:string};
+const tunnelReferences=z.unknown().transform((value,ctx):Record<string,TunnelReference>=>{
   try {
     const names=plainKeys(value);
     if(names.length>32)throw Error();
-    const ids=new Map<string,string>();
+    const ids=new Map<string,string>(),tokens=new Map<string,string>();
     const origins=parseTunnelOrigins(Object.fromEntries(names.map(name=>{
       const ref=Object.getOwnPropertyDescriptor(value,name)?.value;
-      if(plainKeys(ref).length!==2)throw Error();
+      const keys=plainKeys(ref),token=Object.getOwnPropertyDescriptor(ref,'tokenSecretId')?.value;
+      if(keys.length!==(keys.includes('tokenSecretId')?3:2))throw Error();
+      if(keys.includes('tokenSecretId')){
+        // The alias doubles as the worker's secret binding name.
+        if(typeof token!=='string'||!/^sec-[a-f0-9]{10}$/.test(token)||!/^[A-Za-z_]\w{0,63}$/.test(name))throw Error();
+        tokens.set(name,token);
+      }
       const id=Object.getOwnPropertyDescriptor(ref,'id')?.value;
       const origin=Object.getOwnPropertyDescriptor(ref,'origin')?.value;
       if(typeof id!=='string'||!/^tun-[a-f0-9]{10}$/.test(id))throw Error();
       ids.set(name,id);
       return [name,origin] as const;
     })));
-    return Object.fromEntries(Object.entries(origins).map(([name,origin])=>[name,{id:ids.get(name)!,origin}] as const));
+    return Object.fromEntries(Object.entries(origins).map(([name,origin])=>
+      [name,{id:ids.get(name)!,origin,...(tokens.has(name)&&{tokenSecretId:tokens.get(name)!})}] as const));
   } catch {
     ctx.addIssue({code:'custom',message:'Invalid managed tunnel references'});
     return z.NEVER;
@@ -106,8 +114,9 @@ const publicWarning='Public environment values are visible in plaintext in the c
 function publicSummary(values?:Record<string,string>){
   return values?[publicWarning,JSON.stringify(values)]:[];
 }
-function validResource(options:{resourceSha256?:string;tunnelRefs?:unknown;runtime?:unknown;secretRefs?:unknown},workers:number){
-  return options.resourceSha256===undefined||(
+function validResource(options:{resourceSha256?:string;tunnelRefs?:object;runtime?:unknown;secretRefs?:unknown},workers:number){
+  const token=Object.values(options.tunnelRefs??{}).some(ref=>!!(ref as TunnelReference).tokenSecretId);
+  return options.resourceSha256===undefined?!token:(
     workers===1&&!!options.tunnelRefs&&!options.runtime&&!options.secretRefs
   );
 }

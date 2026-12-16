@@ -65,6 +65,18 @@ test('a short dataset is refused before users start and its diagnostic names no 
   assert.throws(()=>prepareDatasets(project,root,[huge]),/exceeds the safe row count/);
 });
 
+test('rows that run out during a run carry the same code and name no workspace data in the diagnostic',()=>{
+  const vars=createVariables({datasets:{privateCustomers:{rows:[{token:'row-secret'}],allocation:'unique-per-iteration'}}},root);
+  const user=vars.user(1);
+  assert.equal(user(1).data.privateCustomers.token,'row-secret');
+  assert.throws(()=>user(2),error=>{
+    assert.ok(error instanceof DatasetExhausted);
+    assert.equal(error.message,'Dataset exhausted: privateCustomers');
+    assert.deepEqual(error.diagnostic,{code:'dataset_exhausted',message:'A dataset ran out of rows during the run.'});
+    return true;
+  });
+});
+
 test('shared counters and barrier sizes reject inconsistent input',async()=>{
   const {shared}=createVariables({},root);
   shared.publish('word','x');

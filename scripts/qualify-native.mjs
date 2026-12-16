@@ -29,6 +29,7 @@ const lanes = [
   {file:'test/java-archive.test.mjs',min:16,supportedJdk:true},
   {file:'test/junit-source.test.mjs',min:4,supportedJdk:true},
   {file:'test/junit-docs.test.mjs',min:1,supportedJdk:true},
+  {file:'test/import-live-parity.test.mjs',min:6,supportedJdk:true},
   {file:'test/selenium-dispatch.test.mjs',min:8,supportedJdk:true},
   {file:'test/testng-source.test.mjs',min:5},
   {file:'test/import-testng.test.mjs',pattern:'^real TestNG listener',min:1,supportedJdk:true},

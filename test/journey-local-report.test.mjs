@@ -3,11 +3,12 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,writeFile,rm,rename,symlink,truncate,link} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,rename,symlink,truncate,link,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {MockAgent,getGlobalDispatcher,setGlobalDispatcher} from 'undici';
 import {executeProject} from '../dist/journey/engine.js';
+import {runJourney} from '../dist/index.js';
 import {parseProject} from '../dist/journey/project.js';
 import {LdjsonWriter} from '../dist/ldjson.js';
 import {externalReport} from '../dist/journey/local-report.js';
@@ -77,6 +78,24 @@ test('local runner report counts each population once and omits labels, headers 
   }
   await writeFile(kpi,lines(rows.reverse()));
   assert.deepEqual(await externalReport(directory),report);
+});
+
+test('a run that called a tool still builds its report beside the tool receipts and wall times',async t=>{
+  const root=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'tool.mjs'),'export async function note(){return {ok:true};}');
+  const file=join(root,'shop.yaml');
+  await writeFile(file,JSON.stringify({tools:{shop:{module:'./tool.mjs'}},execution:[{scenario:'cart',concurrency:1,iterations:1}],
+    scenarios:{cart:{steps:[{transaction:'Shop',steps:[{call:'shop.note'}]}]}}}));
+  const directory=join(root,'results');
+  await runJourney(file,{trustTools:true,directory,signal:new AbortController().signal});
+  assert.ok((await readdir(directory)).some(name=>name.endsWith('.tools.ldjson')),'the run wrote a tool receipt');
+  for(const name of ['wall-times.ldjson','engine-metrics.ldjson']) await writeFile(join(directory,name),'{"private":1}\n');
+  const report=await externalReport(directory);
+  assert.deepEqual([report.transaction.count,report.step.count],[1,1]);
+  assert.doesNotMatch(JSON.stringify(report),/private|shop\.note/);
+  await writeFile(join(directory,'second-run.ldjson'),'{}\n');
+  await assert.rejects(externalReport(directory),/exactly one local run/);
 });
 
 test('failed requests preserve classified failures without uploading error messages',async t=>{

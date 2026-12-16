@@ -202,7 +202,9 @@ export function createEditor(schema:Schema){
       const diagnostic={range:at.range(...range),message};
       result.set(JSON.stringify(diagnostic),diagnostic);
     }
-    return [...result.values()].slice(0,20);
+    // Twenty places, not twenty messages: one unknown step alone has more alternatives than that.
+    const found=[...result.values()],places=new Set([...new Set(found.map(item=>JSON.stringify(item.range)))].slice(0,20));
+    return found.filter(item=>places.has(JSON.stringify(item.range)));
   }
 
   /** Works on half-typed documents, so the cursor path comes from indentation. */

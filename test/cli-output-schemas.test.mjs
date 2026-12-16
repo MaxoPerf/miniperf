@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { execFile, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,4 +67,39 @@ test('project, AI and bundle --json outputs match their cataloged schemas', asyn
     'execution:\n' + ['a', 'b'].map(name => `  - executor: http\n    scenario: ${name}\n    concurrency: 1\n    iterations: 1\n`).join(''));
   run('journey-native-groups', ['plan', 'api.yaml', '--executor', 'k6', '--json']);
   if (process.env.DUMP_FIXTURES) await writeFile(process.env.DUMP_FIXTURES, JSON.stringify(seen));
+});
+
+test('flow and journey run --json outputs match their cataloged schemas', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-flow-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const server = createServer((request, response) => response.end('ok'));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const env = {...process.env, HOME:dir, XDG_CONFIG_HOME:join(dir, '.config')};
+  const seen = [];
+  const run = async (id, args) => {
+    const {stdout} = await promisify(execFile)(process.execPath, [cli, ...args, '--json'], {cwd:dir, env, timeout:60000});
+    const value = JSON.parse(stdout.trim().split('\n').at(-1));
+    assert.deepEqual(validate(id, '1.0.0', value), [], args.join(' ') + ': ' + stdout);
+    seen.push({id, version:'1.0.0', value});
+    return value;
+  };
+  await mkdir(join(dir, 'flows'));
+  await writeFile(join(dir, 'flows', 'open.yaml'), 'steps: [{ai: Click Sign in}, {ai: Click Next}]\n');
+  await writeFile(join(dir, 'miniperf.yaml'), 'scenarios:\n  s:\n    steps:\n      - use: open\n      - ai: Buy it\n' +
+    '  t:\n    steps:\n      - ai: Open the shop\n      - ai: Click Sign in\n      - ai: Click Next\n');
+  const project = (id, action, ...rest) => run(id, ['project', action, 'miniperf.yaml', ...rest]);
+  await project('project-flow-fetch', 'fetch-flows', '--scenario', 's', '--offline');
+  const review = await project('project-flow-pin', 'pin-flows', '--scenario', 's');
+  await project('project-flow-pin', 'pin-flows', '--scenario', 's', '--show-source');
+  await project('project-flow-pin', 'pin-flows', '--scenario', 's', '--apply', '--revision', review.revision);
+  const {suggestions} = await project('project-flow-suggest', 'flow-suggest', '--scenario', 't');
+  assert.equal(suggestions.length, 1);
+  await project('project-flow-rewrite', 'flow-suggest', '--scenario', 't', '--apply', '--revision', suggestions[0].revision);
+  const detach = await project('project-flow-rewrite', 'flow-detach', '--scenario', 's', '--step', 'steps[0]');
+  await project('project-flow-rewrite', 'flow-detach', '--scenario', 's', '--step', 'steps[0]', '--apply', '--revision', detach.revision);
+  await writeFile(join(dir, 'run.yaml'), 'version: 1\nscenarios:\n  s:\n    steps:\n      - request:\n          url: http://127.0.0.1:' +
+    server.address().port + '/a\nexecution:\n  - {scenario: s, executor: http, concurrency: 1, iterations: 1}\n');
+  await run('journey-run-result', ['run', 'run.yaml']);
+  if (process.env.DUMP_FLOW_FIXTURES) await writeFile(process.env.DUMP_FLOW_FIXTURES, JSON.stringify(seen));
 });

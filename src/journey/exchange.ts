@@ -266,7 +266,7 @@ export async function exchangeCommand(args:string[]){
       if(!name)throw Error(help);
       return [name,origin];
     }))});
-    if(values.json)console.log(JSON.stringify(result));
+    if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('project-flow-fetch',result)));
     else{
       console.log('Fetched '+result.acquired+', '+result.files.length+' external files cached');
       for(const file of result.files)console.log(file.sha256+' '+JSON.stringify(file.path));
@@ -284,7 +284,8 @@ export async function exchangeCommand(args:string[]){
     const rewrite=await import('./flow-rewrite.js');
     const result=revision?await rewrite.applyFlowRewrite(path??entry,scenario,revision,step):
       (values['show-source']?rewrite.compareFlowRewrite:rewrite.previewFlowRewrite)(path??entry,scenario,step);
-    console.log(JSON.stringify(result,null,values.json?0:2));
+    const {published}=await import('../schemas/index.js');
+    console.log(JSON.stringify(published(action==='flow-suggest'&&!revision?'project-flow-suggest':'project-flow-rewrite',result),null,values.json?0:2));
     return 0;
   }
   if(action==='pin-flows'){
@@ -293,12 +294,13 @@ export async function exchangeCommand(args:string[]){
     const {previewFlowSnapshot,compareFlowSources,pinJourneyFlows}=await import('./pin-flows.js');
     if(values['show-source']){
       if(apply) throw Error('Review source separately before applying.');
-      console.log(JSON.stringify(compareFlowSources(path??entry,scenario,restore,only,element),null,values.json?0:2));
+      const {published}=await import('../schemas/index.js');
+      console.log(JSON.stringify(published('project-flow-pin',compareFlowSources(path??entry,scenario,restore,only,element)),null,values.json?0:2));
       return 0;
     }
     const result=revision?await pinJourneyFlows(path??entry,scenario,revision,restore,only,element):
       previewFlowSnapshot(path??entry,scenario,restore,only,element);
-    if(values.json) console.log(JSON.stringify(result));
+    if(values.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('project-flow-pin',result)));
     else{
       console.log((apply?'Pinned ':'Preview ')+JSON.stringify(scenario)+' · '+result.snapshot);
       if(result.element){

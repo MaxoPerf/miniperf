@@ -146,6 +146,12 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | run-error | 1.0.0 | miniperf | `sha256:3bd4462bf88f8e30792914484d2a8936c5954ce91dc6ffd9f242ed4f7083e575` | Initial version of the failure object a --json run prints on stdout. |
 | editor-check | 1.0.0 | miniperf | `sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9` | Initial version of the project diagnostics report. |
 | editor-flow-extract | 1.0.0 | miniperf | `sha256:2b4953c169e524cf84f6dac741f790cae53171c02787652e1c25aa7ff5a7248c` | Initial version of the flow extraction preview and write result. |
+| project-flow-fetch | 1.0.0 | miniperf | `sha256:f7d75eabbcb9de715d767a6df905f5171c1d8cec244baa7c653308c71dcf6794` | Initial version of the project fetch-flows --json output. |
+| project-flow-pin | 1.0.0 | miniperf | `sha256:525347130f6c69fabdf251922627b0366ebd8096c93da0a66632379cf31340f5` | Initial version of the project pin-flows --json output. |
+| project-flow-suggest | 1.0.0 | miniperf | `sha256:176da381e93b2a370ee273a030ad820713b5afc2adb0c5fb447c1c6b470b954e` | Initial version of the project flow-suggest --json output. |
+| project-flow-rewrite | 1.0.0 | miniperf | `sha256:7c2e159a3ef6e059a18ad48f63a0837d738807d5a5412ead48ea7f5457411403` | Initial version of the project flow-detach --json output. |
+| library-add | 1.0.0 | miniperf | `sha256:b8a1c39714abea541efa09d14656da48354f1aeb4b1c82a2d8ca6789b4e4647e` | Initial version of the project add-library --json output. |
+| journey-run-result | 1.0.0 | miniperf | `sha256:ec582201f108a6600fd1f2025c7da36762e43ccb0e49d46b04d635e3a9d08a62` | Initial version of the run --json output. |
 | init-result | 1.0.0 | miniperf | `sha256:93feae7b5218511eca0382178d7a69016a648f41b9ba29a2c5f8491b6ec699a1` | Initial version of the init --json output. |
 | tool-add | 1.0.0 | miniperf | `sha256:40d28e327e11411588c55ac07703e0c3260f9b2d11d009a586287565fa129953` | Initial version of the project tools add --json output. |
 | tool-try | 1.0.0 | miniperf | `sha256:c8643303d45a7cda539ee60a84d7e2395c93fb36a0d031ced8c7386e9c1a9b06` | Initial version of the project tools try --json output. |

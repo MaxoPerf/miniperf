@@ -266,11 +266,12 @@ export function parseDatasetCsv(text:string):Scope[]{
 
 export class DatasetExhausted extends Error {
   readonly diagnostic;
-  constructor(name:string,required:number,available:number){
-    const detail='needs '+required+' rows, found '+available;
-    super('Dataset exhausted: '+name+' '+detail);
+  constructor(name:string,required?:number,available?:number){
+    // Without counts, the rows ran out during the run.
+    const detail=required===undefined ? '' : 'needs '+required+' rows, found '+available;
+    super('Dataset exhausted: '+name+(detail && ' '+detail));
     // Dataset names and record contents belong to the workspace.
-    this.diagnostic={code:'dataset_exhausted',message:'A dataset '+detail+'.'};
+    this.diagnostic={code:'dataset_exhausted',message:'A dataset '+(detail||'ran out of rows during the run')+'.'};
   }
 }
 
@@ -307,7 +308,7 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
     const first=whole?0:start,step=whole?1:stride;
     const available=Math.ceil((rows.length-first)/step);
     if (available<=0 || (index>=available && exhaustion!=='reuse'))
-      throw new Error('Dataset exhausted: '+name);
+      throw new DatasetExhausted(name);
     return structuredClone(mapping(rows[first+(index%available)*step],'Dataset row'));
   }};
 }

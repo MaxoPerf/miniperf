@@ -509,6 +509,94 @@ Use `miniperf compile reviewed.yaml --executor locust --portable --output load-l
 
 Use `miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling` or `compilePortableGatling(yaml)`. The single `load.yaml` contains a scenario with resolved HTTP `steps`. The execution row contains `executor: gatling`, `scenario` and positive integer `concurrency` and `iterations`. Keep the default module settings and avoid schedule or execution environment overrides. Local execution generates Java and requires a trusted JDK, ready Maven executable and populated offline repository. See the [portable Gatling example](guide-native-api.html#package-the-same-test-for-gatling).
 
+## Module and setting fields
+
+Every key below has two spellings. Write either `ramp-up` or `rampUp`. Setting both in one mapping is rejected before traffic starts. Names you choose, header names, environment variables, request bodies and plugin options are never converted.
+
+### Run, service and reporter settings
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `plugin-timeout` | `settings` | How long an executor, reader or provisioner plugin check may take. Default `60s`. |
+| `simple-output`, `smart-output` | `proxy2jmx` | Project-relative paths for the two scripts the recorder writes. The paths must differ. |
+| `recorder` | `proxy2jmx` | Name or ID of an existing MaxoPerf proxy recorder. Without it one is created. |
+| `private-datacenter` | `proxy2jmx` | Selects the private datacenter for a new recorder when more than one can host it. |
+| `exposure` | `proxy2jmx` | Recorder exposure for a new recorder. Defaults to `gateway` when the site has one, otherwise `direct`. |
+| `start-timeout` | `proxy2jmx` | How long to wait for the recorder to start. Default `300s`. |
+| `reveal` | `proxy2jmx` | `true` records masked values such as `Authorization`. Needs workspace admin and is audited. |
+
+### MaxoPerf cloud settings
+
+These go under `modules.cloud` or `modules.maxoperf`.
+
+| Field | Meaning |
+| --- | --- |
+| `default-location` | Location used when an execution names none. |
+| `prepare-only` | `true` checks the account and project, then stops without running. |
+| `dump-locations` | `true` lists the available locations without running. |
+| `launch-existing-test` | `true` runs the saved MaxoPerf test. The local workload is not uploaded. |
+| `delete-test-files` | `false` keeps remote files that a local run no longer has. |
+| `public-report` | `true` creates a public report link that expires after one month. |
+| `upload-artifacts` | Not supported. Only results are uploaded, and `true` prints a warning. |
+| `data-address`, `test-type` | Accepted from older files and ignored with a message. |
+| `cloud-mode`, `dedicated-ips`, `send-report-email`, `session-id`, `master-id`, `calibration-id`, `calibration-step-id` | No MaxoPerf counterpart. Rejected, because ignoring them would change what runs remotely. |
+
+### Executor module settings
+
+These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `remote-junit`, `remote-playwright`, `remote-pytest` and `remote-selenium`.
+
+| Field | Executors | Meaning |
+| --- | --- | --- |
+| `cache-dir` | Managed tools | Directory for downloaded tools. |
+| `downloads-disabled` | Managed tools | `true` refuses to download and uses only what is installed. |
+| `java-path` | `jmeter` | Java executable to use. |
+| `python-path` | `locust`, `molotov` | Python executable used to build the run environment. |
+| `auto-install` | `locust`, `molotov` | Install the engine into a temporary environment. Default `true` for Locust only. |
+| `disable-native-api` | `k6` | `true` turns off the k6 control API that live reporting reads. |
+| `java-home` | `gatling` | Java installation. `MINIPERF_GATLING_JAVA_HOME` is the fallback. |
+| `maven-repository` | `gatling` | Repository for Gatling libraries. Not accepted with Gatling 3.9.5. |
+| `additional-classpath` | `gatling`, `junit`, `testng` | Extra JARs and class directories. |
+| `bridge-token` | `remote-*` | Token for the remote worker bridge. Keep it in the environment. |
+| `orphan-timeout` | `remote-*` | A worker that hears nothing from this CLI for this long stops and removes its run. Whole seconds, default `120s`. |
+| `remote-os` | `remote-*` | Only `linux` is accepted. `REMOTE_OS` is the fallback. |
+| `chromeBinary`, `driverPath` | `selenium` | Chrome executable and its driver. |
+| `firefoxBinary`, `geckodriverPath` | `selenium` | Firefox executable and its driver. |
+| `noSandbox` | `selenium` | `true` starts the browser without its sandbox. Use only in a container that needs it. |
+| `generate-flow-markers` | `selenium` | Adds markers that group generated steps into flows. |
+| `skip-on-failure` | `selenium`, `apiritif` | Stop the rest of the scenario after a failed step. A scenario value wins. |
+| `caseIsolation` | `playwright`, `mocha`, `pytest`, `selenium`, `apiritif` | `true` schedules each test case on its own. |
+| `consoleJar` | `junit` | JUnit console launcher JAR. |
+| `junit-version` | `junit` | `4` or `5`. |
+| `testClass` | `junit`, `testng` | Class or `class#method` to run. |
+| `testngClasspath` | `testng` | TestNG and its dependencies. |
+| `autodetect-xml` | `testng` | Finds a `testng.xml` when none is named. Set `false` to disable. |
+| `compile-target-java` | `junit`, `testng` | Java release for compiled sources. Default `1.8`. |
+| `working-dir`, `jar-name` | `junit`, `testng` | Folder and JAR name for compiled sources. Defaults `classes` and `compiled.jar`. |
+| `testFilter` | `nunit`, `xunit` | Test filter passed to the .NET runner. |
+
+### Execution and scenario fields
+
+| Field | Meaning |
+| --- | --- |
+| `load-segment` | The k6 part of a shared load that one worker runs, set when a load is split across workers. |
+| `k6-version` | `1` or `2`, for a k6 execution. |
+| `run-items` | JUnit class or `class#method` selectors. |
+| `include-categories`, `exclude-categories` | JUnit tags to run or to skip. |
+| `testng-xml` | Path to a TestNG suite file. |
+| `rc-file` | Siege resource file. |
+| `plugins-dir` | JMeter plugin directory, under `live-control` or `cohort-control`. |
+| `test-case` | SoapUI test case to run from a project file. |
+| `additional-args` | Extra pytest arguments. Needs whole-suite execution. |
+| `console-jar` | JUnit console launcher for `remote-junit`. |
+| `gatling-groups` | Groups replayed Gatling results. Needs a Gatling report. |
+| `data-format-version` | Version of the replayed result format. |
+| `duplicates` | `keep` or `skip` for repeated records in imported report shards. |
+| `auto-assert-ok` | Apiritif scenario switch for the automatic success check. |
+| `maxoperf-start-variable-names` | Selenium variables that receive values when a run starts. |
+| `maxoperf-variables-lifetime` | Only `iteration` is accepted. |
+| `maxoperf-sensitive-variables` | Selenium variable names whose values are treated as secret. |
+| `maxoperf-auto-wait` | Selenium automatic wait in seconds. |
+
 ## Verify the effective run
 
 Inspect the artifact directory printed at startup. The `merged` YAML and JSON dumps show the direct file and generated inputs. The `effective` dumps include configuration layers, aliases and overrides. Check the latest numbered dump for resolved paths and engine adjustments. When counts surprise you, check for appended execution entries, the chosen load source and inherited deadlines first.

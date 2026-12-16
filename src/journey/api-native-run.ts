@@ -65,12 +65,13 @@ function processRunner(cwd:string,signal:AbortSignal,stopping:AbortSignal,
     async function end(){
       let grace=10000;
       if(options?.stop){
+        if(options.flushed&&options.grant)release?.();
         await options.stop();
         const waiting=new AbortController();
-        lost=await Promise.race([closed.then(()=>false),
-          delay(grace,true,{signal:waiting.signal}).catch(()=>false)]);
+        const late=await Promise.race([closed.then(()=>false),
+          delay(options.flushed?5000:grace,true,{signal:waiting.signal}).catch(()=>false)]);
         waiting.abort();
-        grace=0;
+        if(!options.flushed){lost=late;grace=0;}
       }
       else if(release&&options?.grant){
         release();

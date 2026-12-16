@@ -252,7 +252,7 @@ Recording captures the initial URL, clicks, right clicks, text, Enter, selection
 - Answer `confirm` and `prompt` in the browser window. The answer is saved as a `dialog` step ahead of the action that raised it.
 - A new tab is saved as `switchWindow`, a tab you close as `closeWindow`.
 
-Editable content is saved as plain lines, replayed with Shift+Enter between them. An Enter that the page takes for itself, as to send a message, is saved as `press`. A native drag that ends without a drop is saved as `drag` to the last element it moved over. A file picker on an input that is not on the page is saved as `upload` with `chooser: true`, which clicks the element and answers the picker it opens. Formatted text or a modified Enter that the page takes in editable content, and a native drag cancelled over a drop target, cannot be recorded. Selecting text is ignored. The terminal reports one of these as soon as it happens, and saving fails. A press that moves more than a few pixels counts as a drag, so start again if your hand slipped. Add those steps to the saved project by hand. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Review the URL, selectors and selections for private data before sharing. Pick the browser to record in with `--browser NAME`, or point at a binary with `--executable PATH`.
+Editable content is saved as plain lines, replayed with Shift+Enter between them. An Enter that the page takes for itself, as to send a message, is saved as `press`. A native drag that ends without a drop is saved as `drag` to the last element it moved over. A file picker on an input that is not on the page is saved as `upload` with `chooser: true`, which clicks the element and answers the picker it opens. A named key, such as an arrow or Escape, or a Control, Alt or Meta shortcut that the page takes is saved as `press` with that key, and so is a modified Enter, and an Escape that closes a modal dialog or popover. Formatted text in editable content, and a native drag cancelled over a drop target, cannot be recorded. Selecting text is ignored. The terminal reports one of these as soon as it happens, and saving fails. A press that moves more than a few pixels counts as a drag, so start again if your hand slipped. Add those steps to the saved project by hand. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Review the URL, selectors and selections for private data before sharing. Pick the browser to record in with `--browser NAME`, or point at a binary with `--executable PATH`.
 
 To try a frame, repeat the example with `/frames` in place of `/record`. Type a sample name in **Reader**, click **Reserve book** inside the frame, then click **Finish** outside it. Check the saved steps for `switchFrame` with `css: "#library"` before typing and `switchFrame: default` before Finish. If you interact inside a closed shadow root or a cross-origin frame, saving fails.
 
@@ -1396,7 +1396,7 @@ await sessions.close(session.id);
 
 `installedSessionProvider()` starts the Chrome or Edge on this machine. `downloadedSessionProvider()` starts Playwright builds and can `install` them. `attachedSessionProvider(browser, endpoint)` uses a browser someone else runs and leaves it running on close. A session launched by either of the first two supports `pause`, `takeover` and `resume`. Pause holds everything clients send, so their commands wait until `resume` and can time out if the pause outlasts their timeout. The browser and its pages keep running. Takeover holds clients the same way while you use the window, so it needs `headless: false`. An attached browser refuses both, because MiniPerf does not own its connections.
 
-Each session reports `protocols`. A launched session speaks the Playwright protocol. Ask a Chrome, Edge or Chromium launch for `cdp: true` (`--cdp` on `browser serve`) to get a `cdpEndpoint` for `browser.cdp` as well. Pause holds both. The browser then also listens on a loopback debugging port that other local processes can find, so leave it off unless you need it. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. No local session offers WebDriver. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. MiniPerf ships no fleet or third-party provider. Implement `BrowserSessionProvider` to add one.
+Each session reports `protocols`. A launched session speaks the Playwright protocol. Ask a Chrome, Edge or Chromium launch for `cdp: true` (`--cdp` on `browser serve`) to get a `cdpEndpoint` for `browser.cdp` as well. Pause holds both. The browser then also listens on a loopback debugging port that other local processes can find, so leave it off unless you need it. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. For a WebDriver client such as Selenium, ask a Chrome or Chromium launch for `webdriver: true` (`--webdriver` on `browser serve`). MiniPerf starts `chromedriver` from `MINIPERF_CHROMEDRIVER` or `PATH`, and the session returns `webdriver.endpoint` and the `webdriver.capabilities` to create a WebDriver session with, which attaches to the same browser. The driver must match the browser's major version. Pause holds WebDriver commands too. Edge needs `msedgedriver` named by the same variable. Firefox and WebKit sessions offer no WebDriver, and journeys themselves always run over Playwright. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. MiniPerf ships no fleet or third-party provider. Implement `BrowserSessionProvider` to add one.
 
 Anyone who reaches an endpoint controls that browser. Do not log it on a shared host or forward its port.
 
@@ -1769,7 +1769,7 @@ version: 1
 driverVersion: "0.54.0"
 ```
 
-MiniPerf reads the installed version before any traffic, on every worker shard. A different or unreadable version fails the run. For Gatling the version is the one MiniPerf writes into the build. Portable exports refuse a pinned project, because the receiving host cannot enforce the pin.
+MiniPerf reads the installed version before any traffic, on every worker shard. A different or unreadable version fails the run. For Gatling the version is the one MiniPerf writes into the build. `compile --executor` and portable exports refuse a pinned project, because written native files do not check the pin. `plan` and `run` accept it.
 
 ## Give each native API user its own data
 
@@ -3237,6 +3237,16 @@ const { tunnelRefs, publicEnv, secretRefs } = preview.test;
 ```
 
 Show the reviewer all resolved destinations, public inputs and secret IDs together. If a request carries a credential, verify the service at the other end of the tunnel before approving. The launch digest covers the complete mapping.
+
+### Send a token to a local MCP server
+
+A frozen journey that [reads fixed MCP resources](#register-workspace-tunnels) can reach a server that requires a bearer token, such as a capability published with [`miniperf connect`](connect.md). Store the token as a workspace secret. Add its ID to the tunnel reference:
+
+```json
+{"stock": {"id": "tun-0123456789", "origin": "https://stock.example.com", "tokenSecretId": "sec-0123456789"}}
+```
+
+The alias must be usable as a secret name (letters, digits and underscores, not starting with a digit), and `--resource-sha256` is required. Registration shows the secret ID for approval. Each worker retrieves the current value when it starts and sends it only as the `Authorization` header to that alias. The value never appears in the project, the review file, the environment or the results. Do not declare secret bindings in the same project. A wrong, deleted or revoked token fails the run. This requires matching MaxoPerf server and worker releases.
 
 ### Recover a lost review file
 

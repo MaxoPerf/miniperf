@@ -172,3 +172,66 @@ for(const [name,engine] of [['firefox',firefox],['webkit',webkit]]) {
     assert.equal(await held,1);
   });
 }
+
+const driver=process.env.MINIPERF_CHROMEDRIVER;
+// feature: cliFlags/webdriver
+test('a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it',
+  {skip:!(chrome&&driver)&&'Set MINIPERF_TEST_CHROME and MINIPERF_CHROMEDRIVER',timeout:90000},async t=>{
+  const {url}=await target(t);
+  const m=manager();
+  t.after(()=>m.closeAll());
+  const session=await m.launch('installed',{browser:'chrome',webdriver:true},never);
+  assert.deepEqual(session.protocols,{playwright:true,cdp:true,webdriver:true});
+  const call=async(method,path,body)=>{
+    const response=await fetch(session.webdriver.endpoint+path,{method,...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})});
+    const {value}=await response.json();
+    assert.equal(response.status,200,JSON.stringify(value));
+    return value;
+  };
+  const browser=await chromium.connectOverCDP(session.cdpEndpoint);
+  const page=await browser.contexts()[0].newPage();
+  await page.goto(url);
+  const {sessionId}=await call('POST','session',{capabilities:{alwaysMatch:session.webdriver.capabilities}});
+  const handles=await call('GET',`session/${sessionId}/window/handles`);
+  const titles=[];
+  for(const handle of handles){await call('POST',`session/${sessionId}/window`,{handle});titles.push(await call('GET',`session/${sessionId}/title`));}
+  assert.ok(titles.includes('Target'),'WebDriver does not see the page Playwright opened: '+titles);
+  await m.pause(session.id);
+  let done=false;
+  const held=call('GET',`session/${sessionId}/title`).then(value=>{done=true;return value;});
+  await sleep(1000);
+  assert.equal(done,false,'a WebDriver command ran while the session was paused');
+  await m.resume(session.id);
+  await held;
+  await m.close(session.id);
+  await assert.rejects(fetch(session.webdriver.endpoint+'status',{signal:AbortSignal.timeout(5000)}));
+});
+
+test('webdriver is refused where there is no driver path, and a missing driver leaves no browser behind',{skip:!chrome&&'Set MINIPERF_TEST_CHROME',timeout:60000},async t=>{
+  const m=manager();
+  t.after(()=>m.closeAll());
+  await assert.rejects(m.launch('downloaded',{browser:'firefox',webdriver:true},never),{code:existsSync(firefox.executablePath())?'unsupported':'unavailable'});
+  const previous=process.env.MINIPERF_CHROMEDRIVER;
+  t.after(()=>{if(previous===undefined) delete process.env.MINIPERF_CHROMEDRIVER;else process.env.MINIPERF_CHROMEDRIVER=previous;});
+  process.env.MINIPERF_CHROMEDRIVER='/nonexistent/chromedriver';
+  await assert.rejects(m.launch('installed',{browser:'chrome',webdriver:true},never),{code:'unavailable'});
+});
+
+// A headed Firefox or WebKit window under takeover, listed only where there is a display and the build.
+for(const [name,engine] of [['firefox',firefox],['webkit',webkit]]) {
+  if(process.env.DISPLAY&&existsSync(engine.executablePath())) test(`headed ${name} session: takeover holds automation, resume releases it`,{timeout:90000},async t=>{
+    const m=new BrowserSessionManager([downloadedSessionProvider()]);
+    t.after(()=>m.closeAll());
+    const session=await m.launch('downloaded',{browser:name,headless:false},never);
+    const browser=await engine.connect(session.endpoint);
+    const page=await browser.newPage();
+    await m.takeover(session.id);
+    assert.equal(m.inspect(session.id).state,'takenOver');
+    let done=false;
+    const held=page.evaluate(()=>1).then(value=>{done=true;return value;});
+    await sleep(1000);
+    assert.equal(done,false,'automation ran during takeover');
+    await m.resume(session.id);
+    assert.equal(await held,1);
+  });
+}

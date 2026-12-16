@@ -109,6 +109,8 @@ The `generators`, `converters` and `providers` contribution kinds are deprecated
 
 `contributions.readers` adds a result format to `external-results-loader`. A reader is a `LifecycleModule`: `create` receives `data-file` and the module settings, and `check` emits observations with `await context.emit(...)` until it returns `true`. Select it with `dataFormat: <plugin id>:<reader id>`. The MiniPerf import guide has an example and the required fields under "Read your own format with a plugin".
 
+Check one reader against a sample file with `miniperf sdk check index.js --check-reader acme:csv --data-file results.csv`. The check runs the reader to the end and fails if it emits an invalid event, more than 8 events without awaiting them, or nothing at all. A plugin that contributes only readers needs both options.
+
 ## Monitor sources
 
 Use a CLI that lists `--monitor` under `miniperf sdk --help`. Create a file reader, review its code and check it in the new package directory.

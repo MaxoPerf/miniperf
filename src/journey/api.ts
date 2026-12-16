@@ -272,7 +272,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}) {
   // Snapshot static bindings before the first await, so the caller cannot swap a
   // reviewed origin mid-run. Managed workers must never invoke local tunnel factories.
-  const tunnels=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
+  let tunnels:TunnelBindings|undefined=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
   if(options.plugins?.length){
     if(options.assignment) throw Error('Plugin hooks cannot run in managed workers: remove plugins or run locally');
     options={...options,pluginHooks:await pluginRunner(options)} as typeof options;
@@ -316,7 +316,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
     if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
       throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
-    if(grant&&(localOverrides||assignment.broker||runtime||Object.keys(options.secrets??{}).length||
+    // With a resource grant the only secrets are reviewed MCP tunnel tokens, keyed by tunnel alias.
+    if(grant&&(localOverrides||assignment.broker||runtime||
+      Object.keys(options.secrets??{}).some(alias=>!Object.hasOwn(grant.origins,alias))||
       !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
       throw Error('Incompatible managed MCP resource grant');
     if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
@@ -325,6 +327,14 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   }
   checkRuntimeAccess(runtime);
+  if(grant&&Object.keys(options.secrets??{}).length){
+    // A token is a transport credential. It never enters the journey's binding scope.
+    if(previewJourneyBundle(path).bindings.secret.length)throw Error('Incompatible managed MCP resource grant');
+    const tokens=options.secrets!;
+    tunnels=Object.fromEntries(Object.entries(grant.origins).map(([alias,url])=>
+      [alias,Object.hasOwn(tokens,alias)?{origin:url,token:tokens[alias]}:url]));
+    options={...options,secrets:{}};
+  }
   if(assignment?.captureErrorBodies){
     const {bindings}=previewJourneyBundle(path);
     if(bindings.env.length||bindings.secret.length||bundle.plans.some(plan=>tunnelNames(bundle,plan).length))

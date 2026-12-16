@@ -90,3 +90,36 @@ for (const reducer of ['min', 'max', 'sum']) test('shared APM fixture gives the 
     }
   }
 });
+
+// Series labels: `reducer: each` names every series as the connector's chart does.
+test('shared APM fixture keeps the connector series labels under reducer each', async t => {
+  const fixture = JSON.parse(await readFile(path, 'utf8'));
+  process.env.MP_PARITY_API = 'ingest-key';
+  process.env.MP_PARITY_QUERY = 'query-key';
+  t.after(() => { delete process.env.MP_PARITY_API; delete process.env.MP_PARITY_QUERY; });
+  let labelled = 0;
+  for (const item of fixture.cases.filter(item => !item.failure && !item.endless)) {
+    let requests = 0, to;
+    const server = createServer(async (req, res) => {
+      const window = await windowOf(item.provider, req);
+      if (!window.key) to = window.to;
+      res.end(JSON.stringify(shift(item.provider, [item.response, ...(item.pages ?? [])][requests++], to)));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const {site, ...rest} = settings[item.provider];
+      const poll = apmSource(item.provider, {
+        ...rest, endpoint: 'http://127.0.0.1:' + server.address().port + '/',
+        'query-key-env': 'MP_PARITY_QUERY', window: '2m', reducer: 'each',
+      });
+      const rows = await poll(AbortSignal.timeout(3000));
+      assert.deepEqual(Object.fromEntries(rows.map(row => [row.series, row.value])), item.latest, item.name);
+      labelled++;
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+  assert.ok(labelled >= 4);
+});

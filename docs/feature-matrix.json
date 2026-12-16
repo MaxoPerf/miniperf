@@ -344,7 +344,10 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
-    "driverVersion": {"doc": "docs/journeys.md", "test": "test/api-driver-pin.test.mjs"},
+    "driverVersion": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-driver-pin.test.mjs"
+    },
     "instructions": {
      "doc": "docs/journeys.md",
      "test": "test/journey-flow-snapshots.test.mjs"
@@ -1440,6 +1443,840 @@
     }
    }
   },
+  "workloadKeys": {
+   "concepts": "site/ref/workload.md#Module and setting fields",
+   "reference": [
+    "site/ref/workload.md",
+    "site/ref/modules.md",
+    "site/ref/utilities.md",
+    "site/ref/results.md",
+    "site/ref/browser.md"
+   ],
+   "owner": "Executor and service maintainers",
+   "audience": "Authors of classic `execution` workloads",
+   "fixture": "test/workload-fields.test.mjs",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "expected": "Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.",
+   "features": {
+    "account-id": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "additional-args": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "additional-classpath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "api-key-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "apiritif": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "artifacts-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "at-least": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "at-most": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "auto-assert-ok": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "auto-install": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "autodetect-xml": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "body-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "bridge-token": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "bridge-url": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cache-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "calibration-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "calibration-step-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "captureErrorBodies": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "caseIsolation": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "check-interval": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "chromeBinary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cli": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cli-aliases": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cloud": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cloud-mode": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cohort-control": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "compile-target-java": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "concurrent-pool-size": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "console-jar": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "consoleJar": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "content-encoding": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "criteria": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-address": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-file-pattern": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-format": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-format-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-offset": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-source": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-sources": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "datadog": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dedicated-ips": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-address": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-empty": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-executor": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-location": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "delete-test-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "disable-native-api": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "downloads-disabled": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "driverPath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-csv": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-locations": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-xml": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "duplicates": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dynatrace": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "elasticsearch": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "entity-selector": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "errors-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "exclude-categories": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "execution": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "exposure": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "extract-boundary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "fail-on-error": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "failed-labels": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "firefoxBinary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "follow-redirects": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "force-parent-sample": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "from-variable": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "gatling": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "gatling-groups": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "geckodriverPath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "generate-flow-markers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "group-by": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "hold-for": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "http-defaults": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ignored-warnings": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "include-categories": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "include-timers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "included-configs": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "influxdb": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "install-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "jar-name": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "java-home": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "java-path": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "jmeter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "junit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "junit-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "k6": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "k6-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "known-hosts": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "launch-existing-test": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "lint-and-exit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "linter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "live-control": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "load-segment": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "load-source": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "locations-weighted": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "locust": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "loki": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "master-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "match-no": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maven-repository": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-age": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-gap": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-vus": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-auto-wait": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-sensitive-variables": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-start-variable-names": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-variables-lifetime": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mime-type": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mimir": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "miniperf-read-body-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mocha": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "modules": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "molotov": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "new-relic": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "newman": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "noSandbox": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "nunit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "orphan-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "password-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "phantom-full-log": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "playwright": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "plugin-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "plugins-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "prepare-only": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "print-stacktrace": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "private-datacenter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "prometheus": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "protocol-handlers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "proxy2jmx": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "public-report": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "pytest": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "python-path": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "query-key-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ramp-up": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ramp-up-exclude": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "random-order": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rc-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "recorder": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-jmeter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-junit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-os": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-playwright": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-pytest": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-selenium": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-exclude-prefix": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-granularity": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-tests": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "reporting": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "requests": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "results-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "retrieve-resources": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "retrieve-resources-regex": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "reveal": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "robot": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-config": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-protocol": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-server": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "run-at": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "run-items": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "sample-listeners": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario-ref": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenarios": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "selenium": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "send-data": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "send-report-email": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "server-agent": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "services": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "session-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "settings": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "simple-output": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "skip-on-failure": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "smart-output": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ssh": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "start-at": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "start-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "store-cache": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "store-cookie": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "summary-labels": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-case": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-duration": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-id": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-type": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testClass": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testFilter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testng": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testng-xml": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testngClasspath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "think-time": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "time-field": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "token-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "upload-artifacts": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "upload-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "use-dns-cache-mgr": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "username-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "variable-names": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "vegeta": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "wait-for-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "working-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "xunit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    }
+   }
+  },
   "modules": {
    "concepts": "site/ref/modules.md#Select modules and understand defaults",
    "reference": [
@@ -1725,6 +2562,10 @@
      "test": "test/journey-free-plan.test.mjs"
     },
     "cdp": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-local.test.mjs"
+    },
+    "webdriver": {
      "doc": "docs/journeys.md",
      "test": "test/journey-session-local.test.mjs"
     },

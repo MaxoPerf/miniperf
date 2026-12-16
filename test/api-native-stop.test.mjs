@@ -51,6 +51,24 @@ async function engine(t,variable,source){
 
 const posix={skip:process.platform==='win32',timeout:45000};
 
+// JMeter's users finish their request when asked to shut down. A SIGTERM would
+// close the results file under them.
+test('jmeter is asked to shut down and keeps the request finished after that',{...posix},async t=>{
+  await engine(t,'MINIPERF_JMETER_PATH',`const fs=require('fs');
+const port=+process.argv.join(' ').match(/nongui\\.port=(\\d+)/)[1];
+const sample='<httpSample t="5" ts="'+Date.now()+'" s="true" lb="lookup" rc="200"/>\\n';
+const socket=require('dgram').createSocket('udp4').on('message',message=>{
+  if(String(message)!=='Shutdown')return;
+  fs.appendFileSync('results.jtl',sample+'</testResults>\\n');process.exit(0);
+});
+socket.bind(port,'127.0.0.1',()=>fs.appendFileSync('results.jtl','<testResults version="1.2">\\n'+sample));
+process.on('SIGTERM',()=>process.exit(143));`);
+  const drain=new AbortController(),rows=[];
+  const result=await runNativeApi(project(),'jmeter',{allowGenerated:true,signal:t.signal,drainSignal:drain.signal,
+    sample:row=>{rows.push(row);drain.abort();}});
+  assert.deepEqual([result.drained,result.observed,rows.length],[true,{requests:2,failed:0},2]);
+});
+
 // Gatling buffers its log: the second request reaches disk only when the engine
 // stops itself. SIGTERM ends this stand-in, like Gatling, without writing it.
 async function gatlingEngine(t,{obeys=true}={}){

@@ -137,3 +137,25 @@ test('browser-families: browsers.yaml reserves a book in Firefox', { skip: !exis
   assert.equal(result.code, 0, result.output);
   assert.match(seen[0].headers['user-agent'], /Firefox\//);
 });
+
+// The guide blocks of the executors that need no tool beyond Node and the ones MiniPerf manages itself.
+for (const [executor, edits, hits] of [
+  ['external', [], 0],
+  ['k6', [], 6],
+  ['vegeta', [['holdFor: 5s', 'holdFor: 2s']], 4],
+]) test('executor guide: the ' + executor + ' project runs as written against a local server', async t => {
+  const dir = await scratch(t);
+  const { seen, origin } = await serve(t, (request, response) => response.end('atlas'));
+  let block = JSON.parse(await readFile(join(root, 'site/ref/executors.json'), 'utf8'))[executor];
+  block = (typeof block === 'string' ? block : JSON.stringify(block)).match(/```yaml\n([\s\S]*?)```/)[1]
+    .replaceAll('http://127.0.0.1:8787', origin);
+  for (const [from, to] of edits) {
+    assert.ok(block.includes(from), executor + ' guide no longer contains ' + from);
+    block = block.replace(from, to);
+  }
+  await cp(join(root, 'examples/load-lab/server.mjs'), join(dir, 'examples/load-lab/server.mjs'));
+  await writeFile(join(dir, 'project.yaml'), block);
+  const result = await cli(['project.yaml'], dir);
+  assert.equal(result.code, 0, result.output);
+  assert.equal(seen.length, hits, result.output);
+});

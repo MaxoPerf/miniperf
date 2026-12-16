@@ -464,6 +464,14 @@ execution:
 
 `create` receives the absolute `data-file` path plus any settings under `modules.acme:csv`. Await each `emit` so that a large file stays in bounded memory. Each event needs `kind: 'observation'`, an epoch `timestamp` in milliseconds, a `label`, `elapsedMs` or `null`, and an `outcome` of `passed`, `failed_assertion` or `failed_error_code`. Optional fields are `sampleKind`, `bytes`, `latencyMs`, `connectMs`, `concurrency`, `responseCode` and `error`. MiniPerf assigns the scenario and executor, redacts text and drops other fields. An invalid event, or a reader that emits nothing, fails the run. Events published before the failure remain in its results. A plugin runs with your permissions, so install only code you trust.
 
+Check the reader against a sample file before you run it:
+
+```sh
+miniperf sdk check ./index.js --check-reader acme:csv --data-file results.csv
+```
+
+The check runs the reader to the end and fails if it emits an invalid event, more than 8 events without awaiting them, or nothing at all.
+
 ## Replay a split report
 
 Choose exactly one input per worker. Use `file` for one complete report, `files` for parts in the order you list them, or `pattern` when filenames determine the order. The paths start in the directory containing the JSON index.

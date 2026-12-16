@@ -18,7 +18,7 @@ const signal = {
   logging: { type: 'boolean' },
 };
 const promql = { endpoint: string, query: string, 'token-env': environment, reducer: { enum: [...(reducers.enum as string[]), 'each'] }, 'max-age': duration, range: duration, step: duration };
-const apm = { query: string, preset: { enum: ['latency_p95', 'error_rate', 'cpu', 'memory'] }, service: string, 'query-key-env': environment, site: string, endpoint: string, window: duration, 'max-age': duration, reducer: reducers };
+const apm = { query: string, preset: { enum: ['latency_p95', 'error_rate', 'cpu', 'memory'] }, service: string, 'query-key-env': environment, site: string, endpoint: string, window: duration, 'max-age': duration, reducer: { enum: [...(reducers.enum as string[]), 'each'] } };
 const command = { command: argv, field: string, reducer: { enum: ['each'] } };
 const settings: Record<string, { properties: Schema; required: string[] }> = {
   prometheus: { properties: promql, required: ['endpoint', 'query'] },
