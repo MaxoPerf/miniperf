@@ -113,7 +113,7 @@ The `Native load engines` workflow runs three independent profiles on Linux x64 
 
 | Profile | Native tool versions | What the tests exercise | Cases per architecture |
 | --- | --- | --- | ---: |
-| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench single-response and homogeneous-population classification, pinned ApacheBench exchange-v1 mixed-status attribution and capture, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta fixed-rate results, request evidence and finite cohort resizing, and CLI execution of all four engines plus an external command | 24 |
+| Classic | ApacheBench 2.3 (apache2-utils 2.4.66-2ubuntu2, revision 1923142, and 2.4.72-1~deb12u1, no revision), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench single-response and homogeneous-population classification, pinned ApacheBench exchange-v1 mixed-status attribution and capture, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta fixed-rate results, request evidence and finite cohort resizing, and CLI execution of all four engines plus an external command | 24 |
 | Python | Locust 2.47.0 and Molotov 2.6 on CPython 3.11.15 | Native request events, failed transactions, multiprocess execution, and failed HTTP exchanges, managed budgets, cancellation, live control and both native runners through the CLI | 18 |
 | JVM | Gatling 3.13.5 and 3.9.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Generated HTTP Gatling scenarios, Java and Scala source, standalone JARs, class or resource selection, failing compilation and an instrumented Grinder script, plus both native runners through the CLI | 29 |
 
@@ -167,6 +167,10 @@ node scripts/ci/release-inventory.mjs
 The inventory step uses the local npm cache and the source lockfile. In `release/runtime.cdx.json`, the root component identifies the exact CLI archive by SHA-256. The graph includes the embedded SDK. Repeated copies share a component with one path per installation. This covers the locked production install. Other npm resolutions, system packages, browser downloads, native executors and container layers need separate inventories.
 
 `release/runtime-notices.txt` lists each installation and copies the license and notice files supplied at its package root. For a package that publishes no license file, commit the full text from its tagged upstream release as `third-party-licenses/<name>@<version>.LICENSE`, with `+` in place of `/`. Any installation without a license text fails the build. Inventory generation neither signs nor publishes the package.
+
+## Dry run a runtime plugin release
+
+`node scripts/plugin-release.mjs CHECKOUT NEW_DIR 1.0.0` writes one archive per engine plus `SHA256SUMS` from the public `load-testing-plugins` revision pinned in `scripts/runtime-plugins.rev`. It writes local files only. Tags and public releases need the maintainer's approval.
 
 ## Verify release signatures
 

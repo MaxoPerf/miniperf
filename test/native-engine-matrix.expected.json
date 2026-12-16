@@ -500,5 +500,85 @@
    "failed_error_code": 0,
    "failed_assertion": 0
   }
+ },
+ "gatling authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
  }
 }

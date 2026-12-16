@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import {parseArgs} from '../cli-options.js';
+import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE} from '../compiler/parse-lines.js';
 import { stringify } from 'yaml';
 import { condition } from './conditions.js';
 import { assertSafePrompt, literalCredential, unsafeInput } from './compile.js';
@@ -41,7 +42,7 @@ const editorLine = z.strictObject({
     .max(2000)
     .regex(/^[^\0\r\n]+$/),
   transaction: z.string().trim().min(1).max(2000).optional(),
-  depth: z.number().int().min(0).max(4).optional(),
+  depth: z.number().int().min(0).max(MAX_BLOCK_DEPTH).optional(),
   // onrun is MaxoPerf's "compiled at start" and applies to Use lines only.
   executionMode: z.enum(['auto', 'runtime', 'compiled', 'onrun']).optional(),
   guidance: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
@@ -85,7 +86,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     }
   }
   function append(text: string, depth: number, line: number, row?: AIEditorLine) {
-    if (depth > 4 || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
+    if (depth > MAX_BLOCK_DEPTH || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
     if (text.length > 8192 || lines.length >= 10000)
       fail(line, 'Split long instructions into smaller projects.');
     const body = frames[depth].body;
@@ -182,7 +183,7 @@ function convert(input: string | readonly AIEditorLine[]) {
   const queued: (Source | { heading: string; line: number })[] = [];
   function script(header: Source, body: Source[]) {
     const { depth, line, row } = header;
-    if (depth > 4 || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
+    if (depth > MAX_BLOCK_DEPTH || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
     if (!body.length) fail(line, 'Expected an indented body.');
     for (const child of [header, ...body])
       if (child.row?.pin || (child.row?.executionMode ?? 'auto') !== 'auto' || child.text.startsWith('@'))
@@ -259,7 +260,7 @@ function convert(input: string | readonly AIEditorLine[]) {
         queued.push({ heading: source.trim().replace(/^#+\s*/, ''), line });
         continue;
       }
-      const unnumbered = source.replace(/^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i, '$1');
+      const unnumbered = source.replace(NUMBER_PREFIX_RE, '$1');
       const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
       if (spaces % 2 || !unnumbered.trim())
         fail(line, 'Use two spaces per level and a nonempty instruction.');

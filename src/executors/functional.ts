@@ -15,7 +15,7 @@ import { dotnetEnvironment, prepareDotnetLoad, standaloneAssembly, usesDotnetLoa
 import {prepareJunit} from './functional/junit-source.js';
 import {prepareTestng,saveTestngReport} from './functional/testng-source.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
-import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
+import { newmanItems, readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { readMochaCases } from './import-mocha.js';
@@ -332,7 +332,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               if (executor === 'nunit' || executor === 'xunit') { const trx = join(dir, 'results.trx'); if ((await stat(trx)).size > 16 * 1024 * 1024) throw new Error('TRX report exceeds 16 MiB processing budget'); cases.push(...readTrxCases(await readFile(trx, 'utf8')));
               } else if (executor === 'testng' || executor === 'wdio') {
                 const reports = executor === 'testng' ? join(dir, 'testng', 'junitreports') : dir;
-                const files = (await readdir(reports)).filter(file => file.endsWith('.xml'));
+                // WDIO's JUnit reporter names its XML .log unless outputFileFormat is set.
+                const files = (await readdir(reports)).filter(file => file.endsWith('.xml') || (executor === 'wdio' && file.endsWith('-junit-reporter.log')));
                 const attempts: WdioAttempts | undefined = executor === 'wdio' ? new Map() : undefined;
                 for (const file of files) { const xml = join(reports, file); if ((await stat(xml)).size > 16 * 1024 * 1024) throw new Error('JUnit report exceeds 16 MiB processing budget'); cases.push(...readJUnitCases(await readFile(xml, 'utf8'), attempts)); }
               } else {
@@ -367,7 +368,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               } else if (executor === 'mocha') {
                 for (const sample of readMochaCases(report)) cases.push(sample);
               } else {
-                for (const item of report.run?.executions ?? []) {
+                for (const item of newmanItems(report.run?.executions ?? [])) {
                   const sample = readNewmanCase(item,report.run?.timings?.started ?? Date.now());
                   cases.push(sample);
                   if (execution.captureErrorBodies !== false) {

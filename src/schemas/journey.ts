@@ -661,7 +661,30 @@ function release121Schema(){
   addNativeIntentKeys(schema);
   return schema;
 }
+function release1211Schema(){
+  const schema=structuredClone(release121Schema());
+  schema.$id='urn:miniperf:journey-project:1.21.1';
+  // Both values were already open mappings. Describe what 1.21.1 readers accept in them.
+  const seen=new Set<object>();
+  (function describe(node:unknown){
+    if(!node||typeof node!=='object'||seen.has(node))return;
+    seen.add(node);
+    const properties=(node as {properties?:Record<string,Record<string,unknown>>}).properties;
+    for(const [key,text] of [['select','value or option may be a list, to select several options.'],
+      ['drag','sourcePosition and targetPosition are points inside source and target.']]as const){
+      const property=properties?.[key];
+      if(property&&!Object.keys(property).length)properties![key]={description:text};
+    }
+    Object.values(node).forEach(describe);
+  })(schema);
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.21.1' as const,
+    changes:'Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition.',
+    schema:release1211Schema(),
+  },
   {
     kind:'project', version:'1.21.0' as const,
     changes:'Upload a multipart file part with request.upload and run a final step after a failure with request.cleanup in native API plans.',

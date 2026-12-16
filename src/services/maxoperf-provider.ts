@@ -454,7 +454,7 @@ export function createMaxoPerfCloudProvisioner(input:Row,options:MaxoPerfCloudOp
   };
   if(!options.onRemoteResults&&settings.detach!==true) throw Error('Remote result consumer is required');
   const interval=durationMs(settings['check-interval']??5);
-  let session:Session,testId:string,runId:string|undefined,ended=false,next=0,misses=0;
+  let session:Session,testId:string,runId:string|undefined,ended=false,next=0,misses=0,reportMisses=0;
   // One key per launch: replaying it after a lost reply returns the run that was already created.
   const launchKey=randomUUID();let posted=false;
   return {
@@ -494,17 +494,25 @@ export function createMaxoPerfCloudProvisioner(input:Row,options:MaxoPerfCloudOp
       if(Date.now()<next) return false;
       next=Date.now()+interval;
       let status:unknown;
+      // A rejected request fails at once; a passing fault is read again at the next interval.
+      const transient=(error:unknown)=>!session.signal?.aborted&&!(error instanceof HostedError&&error.status<500&&error.status!==429&&error.status!==408);
       try {status=(await session.call('/v1/runs/'+runId)).status;misses=0;}
       catch(error) {
-        if(session.signal?.aborted||error instanceof HostedError&&error.status<500&&error.status!==429&&error.status!==408||++misses>=5) throw error;
+        if(!transient(error)||++misses>=5) throw error;
         return false;
       }
       if(typeof status!=='string'||!status) throw Error('MaxoPerf run status is unavailable');
       if(!['passed','failed','cancelled'].includes(status)) return false;
       ended=true;
       const base='/v1/runs/'+runId;
-      const summary=await session.call(base+'/executive-summary?includeShareLink=false');
-      const overview=await session.call(base+'/dashboard/overview'),errors=await session.call(base+'/dashboard/errors');
+      let summary:Row,overview:Row,errors:Row;
+      try {
+        summary=await session.call(base+'/executive-summary?includeShareLink=false');
+        overview=await session.call(base+'/dashboard/overview');errors=await session.call(base+'/dashboard/errors');
+      } catch(error) {
+        if(!transient(error)||++reportMisses>=5) throw error;
+        return false;
+      }
       const verdict=isObject(summary.criteria)?summary.criteria.verdict:undefined;
       const aggregate={requestStats:summary.requestStats,latencyBars:overview.latencyBars,
         durationMs:isObject(summary.run)?summary.run.durationMs:undefined};

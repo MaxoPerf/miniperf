@@ -5,6 +5,7 @@ import {importAIInstructions} from '../dist/index.js';
 
 // The hosted AI step parser in MaxoPerf (packages/recorder-core/src/ai-compile/parse-lines.ts) asserts the same cases
 // against fixtures/miniperf-import-ai.json. Keep both in step: a change here must change that fixture.
+// src/compiler/parse-lines.ts is the same parser, published as @maxoperf/miniperf/compiler.
 const cases={
   'numbered blocks':{text:'# Checkout\nstep1: go to https://example.com\n2: click the Buy button\n3) pay now\n\n# Payment\n4. verify "Done"',
     lines:[['Checkout','go to https://example.com'],['Checkout','click the Buy button'],['Checkout','pay now'],['Payment','verify "Done"']]},

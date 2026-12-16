@@ -1,3 +1,4 @@
+import {completeRequests,labelLimit} from '../executors/load/api-host.js';
 import {admitFreeApiRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import type {NativeApiExecutor} from '../portable-executors.js';
 import {runtimeAiMessage} from './decision-budget.js';
@@ -239,7 +240,17 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       }
     },scope);
     const requestIds=apiRequestIds(plan);
-    const remaining=new Map(requestIds.map(id=>[id,summary.users*summary.iterations]));
+    const perStep=summary.users*summary.iterations;
+    let variable:NativeApiHost['variable'];
+    if(plan.steps.some(step=>step.when||step.retry)){
+      const attempts=new Map(plan.steps.map(step=>[step.id,step.retry?.attempts??1]));
+      // A conditional step may be skipped. Every other label is sent at least once per user iteration.
+      const skippable=plan.steps.filter(step=>step.when).length;
+      variable={attempts,min:summary.requests-skippable*perStep,
+        max:summary.requests+plan.steps.reduce((n,step)=>n+((step.retry?.attempts??1)-1)*perStep,0)};
+    }
+    const bounds={summary,variable};
+    const remaining=new Map(requestIds.map(id=>[id,labelLimit(bounds,id)]));
     let observed=0,failedSamples=0;
     const sink=options.sample;
     const sample:NativeApiHost['sample']=sink?row=>{
@@ -262,7 +273,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     signal.throwIfAborted();
     const unstarted=closed.aborted;
     const counts=unstarted?{requests:0,failed:0}:await launch[executor as keyof typeof launch]({
-      cwd,summary,signal,stopping,runtimeThreshold,...(sample?{requestIds,sample}:{}),
+      cwd,summary,variable,signal,stopping,runtimeThreshold,...(sample?{requestIds,sample}:{}),
       // k6 and Gatling record a request before they ask for its decision.
       run:processRunner(cwd,signal,stopping,bridge?.environment,
         executor==='jmeter'||executor==='locust'?bridge?.release:undefined)
@@ -276,7 +287,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     // A drained run is judged on what it did.
     const drained=!!drainSignal?.aborted||unstarted;
     const ok=counts.failed===0&&failed===0&&errors===0&&
-      (drained||counts.requests===summary.requests&&passed+skipped===summary.runtimeCalls);
+      (drained||completeRequests(bounds,counts.requests)&&passed+skipped===summary.runtimeCalls);
     return {summary,observed:counts,runtime:{passed,failed,errors,...(skipped&&{skipped})},ok,...(drained&&{drained})};
   }finally{
     try{

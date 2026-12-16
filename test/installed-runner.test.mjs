@@ -34,8 +34,9 @@ test('installed runner discovers an independent plugin, schedules work and flush
           let timer;
           return {
             prepare(){record('prepare '+label)},
-            startup(){record('start '+label); timer=setInterval(()=>{},1000)},
+            startup(){record('start '+label); timer=setInterval(()=>{},1000); if(config.scenario.startFail) throw new Error('startup refused '+label)},
             async check(ctx){
+              if(config.scenario.hang) { record('inflight '+label); await new Promise(resolve=>ctx.signal.addEventListener('abort',resolve,{once:true})); return true }
               if(config.scenario.fail) throw new Error('hook refused '+label);
               await ctx.emit({kind:'case',timestamp:Date.now(),label}); return true},
             shutdown(){clearInterval(timer);record('stop '+label)},
@@ -88,4 +89,51 @@ test('installed runner discovers an independent plugin, schedules work and flush
   assert.match(failed.stdout,/ERROR: hook refused first[\s\S]*Done performing with code: 1/);
   assert.deepEqual((await readFile(join(project,'observed'),'utf8')).trim().split('\n'),
     ['prepare first','start first','stop first','post first','flush']);
+
+  const observed = async () => (await readFile(join(project,'observed'),'utf8')).trim().split('\n');
+  const assertCleanedOnce = lines => {
+    for (const label of ['first','second']) for (const step of ['stop','post'])
+      assert.equal(lines.filter(line => line === step+' '+label).length, 1, step+' '+label);
+    assert.equal(lines.filter(line => line === 'flush').length, 1);
+    assert.equal(lines.at(-1), 'flush');
+  };
+  const pair = (first, second) => stringify({...config, execution:[{executor:'instrument:case',scenario:'first'},{executor:'instrument:case',scenario:'second'}],
+    scenarios:{first:{label:'first',...first},second:{label:'second',...second}}});
+
+  // One of two overlapping children fails at startup: both are cleaned up and the first error wins.
+  await rm(join(project,'observed'));
+  await writeFile(join(project,'startup.yml'), pair({startFail:true}, {}));
+  const refused = spawnSync(executable,['-n','startup.yml'],{shell:process.platform==='win32',timeout:30000,
+    cwd:project,env:{...process.env,HOME:home,MINIPERF_EVIDENCE:project},encoding:'utf8'});
+  assert.equal(refused.status,1,refused.stdout+refused.stderr);
+  assert.match(refused.stdout,/startup refused first/);
+  assertCleanedOnce(await observed());
+
+  // Sequential mode admits the delayed second group only after the first has been checked.
+  await rm(join(project,'observed'));
+  await writeFile(join(project,'sequential.yml'), stringify({...config, modules:{local:{sequential:true}}}));
+  const ordered = spawnSync(executable,['-n','sequential.yml'],{shell:process.platform==='win32',timeout:30000,
+    cwd:project,env:{...process.env,HOME:home,MINIPERF_EVIDENCE:project},encoding:'utf8'});
+  assert.equal(ordered.status,0,ordered.stdout+ordered.stderr);
+  const order = await observed();
+  assert.ok(order.indexOf('prepare later') < order.indexOf('start first'));
+  assert.ok(order.indexOf('sample first') < order.indexOf('start later'));
+  assert.equal(order.filter(line => line === 'flush').length, 1);
+
+  // SIGINT while both children have a sample in flight: they stop before post-processing and one flush.
+  if (process.platform !== 'win32') {
+    await rm(join(project,'observed'));
+    await writeFile(join(project,'signal.yml'), pair({hang:true}, {hang:true}));
+    const running = spawn(executable,['-n','signal.yml'],{cwd:project,env:{...process.env,HOME:home,MINIPERF_EVIDENCE:project},stdio:'ignore'});
+    const closed = once(running,'close');
+    t.after(() => running.kill('SIGKILL'));
+    for (let i = 0; i < 300 && !(await observed().catch(() => [])).includes('inflight second'); i++)
+      await new Promise(resolve => setTimeout(resolve, 100));
+    running.kill('SIGINT');
+    const [signalled] = await closed;
+    assert.notEqual(signalled, 0);
+    const lines = await observed();
+    assertCleanedOnce(lines);
+    assert.ok(lines.indexOf('inflight first') < lines.indexOf('stop first'));
+  }
 });

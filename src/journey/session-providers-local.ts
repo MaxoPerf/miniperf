@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {connect,createServer,type AddressInfo,type Socket} from 'node:net';
 import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
 import {chromium,firefox,webkit,type BrowserServer} from 'playwright-core';
@@ -21,10 +22,46 @@ function installedPath(name:Name):string|undefined {
   return path&&existsSync(path)?path:undefined;
 }
 
+/** A loopback relay in front of a browser server. While held, nothing a client sends reaches the browser,
+ * so automation waits and a person can use the window. The browser and its events keep running. */
+async function gate(endpoint:string) {
+  const url=new URL(endpoint),port=Number(url.port);
+  const clients=new Map<Socket,Socket>();
+  let held=false;
+  const server=createServer(client=>{
+    const browser=connect(port,url.hostname);
+    clients.set(client,browser);
+    const end=()=>{clients.delete(client);client.destroy();browser.destroy();};
+    client.on('error',end).on('close',end);
+    browser.on('error',end).on('close',end);
+    browser.pipe(client);
+    if(!held) client.pipe(browser);
+  });
+  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  url.port=String((server.address() as AddressInfo).port);
+  return {
+    endpoint:url.href,
+    hold(value:boolean){
+      if(value===held) return;
+      held=value;
+      for(const [client,browser] of clients) if(value){client.unpipe(browser);client.pause();} else client.pipe(browser);
+    },
+    close(){
+      for(const [client,browser] of clients){client.destroy();browser.destroy();}
+      server.close();
+    },
+  };
+}
+
 /** `installed` offers the system Chrome and Edge. `downloaded` offers Playwright builds and can install them. */
 function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionProvider {
-  const servers=new Map<string,BrowserServer>();
-  const caps:ProviderCapabilities={browsers:names,install:kind==='downloaded',pause:false,takeover:false,video:true,trace:true,har:true};
+  const servers=new Map<string,{server:BrowserServer;relay:Awaited<ReturnType<typeof gate>>;headless:boolean}>();
+  const held=(id:string)=>{
+    const entry=servers.get(id);
+    if(!entry) throw new SessionError('unknown-session',`Unknown session ${id}`);
+    return entry;
+  };
+  const caps:ProviderCapabilities={browsers:names,install:kind==='downloaded',pause:true,takeover:true,video:true,trace:true,har:true};
   const provider:BrowserSessionProvider={
     kind,id:kind,
     capabilities:()=>caps,
@@ -37,9 +74,11 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
       const name=request.browser as Name;
       if(!installedPath(name)) throw new SessionError('unavailable',`${name} is not installed. Run ${playwrightInstallCommand(registryId(name))}`);
       // Loopback only: anyone who reaches a browser endpoint controls that browser.
-      const server=await engines[name].launchServer({channel:channels[name],headless:request.headless??true,host:'127.0.0.1',handleSIGINT:false,handleSIGTERM:false});
+      const headless=request.headless??true;
+      const server=await engines[name].launchServer({channel:channels[name],headless,host:'127.0.0.1',handleSIGINT:false,handleSIGTERM:false});
       const id=randomUUID();
-      servers.set(id,server);
+      const relay=await gate(server.wsEndpoint()).catch(async error=>{await server.close();throw error;});
+      servers.set(id,{server,relay,headless});
       if(request.version!==undefined) {
         // A browser server reports no version, so ask it over its own endpoint.
         try {
@@ -50,12 +89,20 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
         } catch(error) {await provider.close(id);throw error;}
       }
       if(signal.aborted){await provider.close(id);signal.throwIfAborted();}
-      return {id,browser:name,endpoint:server.wsEndpoint()};
+      return {id,browser:name,endpoint:relay.endpoint,protocols:{playwright:true,cdp:false,webdriver:false}};
     },
+    async pause(id){held(id).relay.hold(true);},
+    async takeover(id){
+      const entry=held(id);
+      if(entry.headless) throw new SessionError('unsupported','A headless session has no window to take over. Launch it headed.');
+      entry.relay.hold(true);
+    },
+    async resume(id){held(id).relay.hold(false);},
     async close(id){
-      const server=servers.get(id);
+      const entry=servers.get(id);
       servers.delete(id);
-      await server?.close();
+      entry?.relay.close();
+      await entry?.server.close();
     },
   };
   if(kind==='downloaded') provider.install=async(browser,signal)=>{
@@ -88,7 +135,9 @@ export function attachedSessionProvider(browser:'chromium'|'firefox'|'webkit',en
       // Whoever runs the browser chose these. Refuse rather than ignore them.
       if(request.version!==undefined||request.headless!==undefined)
         throw new SessionError('unsupported','An attached browser cannot take a version or headless option');
-      return {id:randomUUID(),browser,endpoint};
+      // An HTTP endpoint is a Chrome DevTools address. A WebSocket one is taken to be a Playwright server.
+      const cdp=endpoint.startsWith('http');
+      return {id:randomUUID(),browser,endpoint,protocols:{playwright:!cdp,cdp,webdriver:false}};
     },
     async close(){},
   };

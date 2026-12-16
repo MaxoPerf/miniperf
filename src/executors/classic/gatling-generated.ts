@@ -177,7 +177,7 @@ function responseExtractors(fields: Obj, keys: Set<string>) {
   return checks;
 }
 
-const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources','retrieve-resources','retrieve-resources-regex'];
+const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','store-cookie','use-dns-cache-mgr','variables','timeout','data-sources','retrieve-resources','retrieve-resources-regex'];
 
 function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, stack: string[]):
     Generator<{request:Obj, base:unknown, owner:Obj}> {
@@ -203,8 +203,12 @@ function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, 
 }
 
 async function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog: Obj, inputs: GatlingBodyFiles) {
+  // Without a JMeter cookie manager (store-cookie: false) no cookie may reach the next request.
+  const cookies = flag(scenario['store-cookie'] ?? true, 'store-cookie');
+  // Both values resolve through the JVM's own DNS cache, so only the type is checked.
+  flag(scenario['use-dns-cache-mgr'] ?? false, 'use-dns-cache-mgr');
   const feederKeys = new Set(feeders.flatMap(feeder=>feeder.columns));
-  const keys = new Set(feederKeys);
+  const keys = new Set([...feederKeys, ...Object.keys(mapping(scenario.variables,'scenario variables'))]);
   const timeout = duration(scenario.timeout, 'timeout');
   if (scenario.timeout !== undefined && timeout === 0) throw new Error('Gatling timeout must be positive');
   const actions: string[] = [];
@@ -288,7 +292,7 @@ async function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], ca
     // Gatling expression failure on the dependent action; later actions still run.
     const required = [...used].filter(key => feederKeys.has(key)).map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
     for (const name of captures) feederKeys.delete(name);
-    actions.push([...required,`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : ''));
+    actions.push([...required,...(cookies ? [] : ['exec(flushCookieJar())']),`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : ''));
   }
   return actions.join('\n      .');
 }
@@ -326,6 +330,12 @@ export async function generateGatlingSimulation(scenario: Obj, execution: Obj, f
     const start = ramp ? `reachRps(${rate}).in(Duration.ofMillis(${ramp}L))` : `jumpToRps(${rate})`;
     throttle = `.throttle(${start}, holdFor(Duration.ofMillis(${total}L)))`;
   }
+  // JMeter user-defined variables: set once per user, before the first iteration.
+  const variables = Object.entries(mapping(scenario.variables,'scenario variables')).map(([name,value]) => {
+    if (!['string','number','boolean'].includes(typeof value) || String(value).includes('${'))
+      throw new Error(`Unsupported Gatling variable ${name}: only literal values are supported`);
+    return `.exec(session -> session.set(${literal(name)}, ${literal(String(value))}))`;
+  }).join('');
   return `import io.gatling.javaapi.core.*;
 import static io.gatling.javaapi.core.CoreDsl.*;
 import static io.gatling.javaapi.http.HttpDsl.*;
@@ -339,7 +349,7 @@ public class MiniperfSimulation extends Simulation {
   }
   {
     ChainBuilder journey = ${chain};
-    ScenarioBuilder users = scenario("Miniperf").${loop}.on(journey);
+    ScenarioBuilder users = scenario("Miniperf")${variables}.${loop}.on(journey);
     setUp(users.injectOpen(${inject})).protocols(http${protocolHeaders}${resources ? '.inferHtmlResources()' : ''}${cache ? '' : '.disableCaching()'})${throttle}${total ? `.maxDuration(Duration.ofMillis(${total}L))` : ''};
   }
 }\n`;

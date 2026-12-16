@@ -57,17 +57,17 @@ function launch(t,args,cwd,env){
   return run;
 }
 
-test('two runner processes apply socket revisions to browser and HTTP users with exact shares, survivor state, drain and cleanup',
+test('two runner processes apply socket revisions to browser and HTTP users with exact shares, cookie, variable and data state, drain and cleanup',
   {skip:(!chrome||process.platform!=='linux')&&'Set MINIPERF_TEST_CHROME on Linux',timeout:90000},async t=>{
   const root=await mkdtemp(join(tmpdir(),'two-'));
   await chmod(root,0o700);
   const hits=[];
   const server=createServer((req,res)=>{
     if(req.url==='/favicon.ico'){res.writeHead(204).end();return;}
-    const [,scenario,id,iteration]=req.url.split('/');
+    const [,scenario,id,iteration,token,row]=req.url.split('/');
     res.setHeader('Content-Type','text/html');
     res.setHeader('Set-Cookie','session='+scenario+'-'+id+'; Path=/');
-    const hit={scenario,id:Number(id),iteration:Number(iteration),cookie:req.headers.cookie,res,aborted:false,done:false};
+    const hit={scenario,id:Number(id),iteration:Number(iteration),cookie:req.headers.cookie,token,row,res,aborted:false,done:false};
     res.on('close',()=>{if(!res.writableEnded)hit.aborted=true;});
     hits.push(hit);
   });
@@ -75,10 +75,12 @@ test('two runner processes apply socket revisions to browser and HTTP users with
   t.after(async()=>{server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});});
   const names=['api','web'];
   const url=name=>'http://127.0.0.1:'+server.address().port+'/'+name+'/${user.id}/${iteration.id}';
+  const apiUrl=url('api')+'/${token}/${data.readers.name}';
   const file=join(root,'project.yaml'),manifest=join(root,'assignment.json');
   await writeFile(file,stringify({browser:{executablePath:chrome,timeout:'30s'},
     execution:[{scenario:'api',concurrency:4,initialConcurrency:2,duration:'60s'},{scenario:'web',concurrency:2,initialConcurrency:2,duration:'60s'}],
-    scenarios:{api:{steps:[{request:{url:url('api'),timeout:'30s'}}]},web:{steps:[{go:url('web')}]}}}));
+    datasets:{readers:{rows:Array.from({length:32},(_,n)=>({name:'row'+n}))}},
+    scenarios:{api:{variablesLifetime:'virtualUser',variables:{token:'none'},steps:[{request:{url:apiUrl,timeout:'30s',extract:{token:'$.token'}}}]},web:{steps:[{go:url('web')}]}}}));
   await writeFile(manifest,JSON.stringify({version:1,scenarios:names.map((scenarioRef,executionIndex)=>({
     scenarioId:'scn-000000000'+(executionIndex+1),scenarioRef,executor:'journey',executionIndex,artifactStem:'0'+executionIndex+'-scn-000000000'+(executionIndex+1)}))}));
   const socket=index=>join(root,'w'+index+'.sock');
@@ -87,7 +89,12 @@ test('two runner processes apply socket revisions to browser and HTTP users with
     {MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-'+index,MAXOPERF_SCENARIO_MANIFEST:manifest,MAXOPERF_RUN_START_RELEASED_AT:released,MINIPERF_CONTROL_SOCKET:socket(index),MINIPERF_CONTROL_TOKEN:token}));
   const failed=()=>runs.map(r=>r.stderr).join('\n').slice(-2000);
   const waitHits=n=>until(()=>{assert.ok(runs.every(r=>r.child.exitCode===null),'early exit '+failed());return hits.length>=n;},'hit '+n+' '+failed()).then(()=>assert.equal(hits.length,n));
-  const release=(...items)=>items.forEach(hit=>{hit.done=true;hit.res.end('ok');});
+  // Each API reply hands its user a token which the next visit must send back.
+  const release=(...items)=>items.forEach(hit=>{
+    hit.done=true;
+    if(hit.scenario==='api')hit.res.setHeader('Content-Type','application/json');
+    hit.res.end(hit.scenario==='api'?JSON.stringify({token:'kept-'+hit.id}):'ok');
+  });
   await waitHits(4);
   const targets=async index=>Object.fromEntries((await send(socket(index),{op:'targets'})).targets.map(row=>[row.scenarioId,row]));
   const revisions=[0,0];
@@ -105,11 +112,17 @@ test('two runner processes apply socket revisions to browser and HTTP users with
   const api=()=>hits.filter(hit=>hit.scenario==='api'),web=()=>hits.filter(hit=>hit.scenario==='web');
   assert.equal(new Set(api().map(h=>h.id)).size,2,'partitions must not repeat a user');
 
+  const rows=new Map(api().map(h=>[h.id,h.row]));
+  assert.equal(new Set(rows.values()).size,2,'each user holds its own data row');
+  assert.ok(api().every(h=>h.token==='none'));
+
   // Grow scenario api on both runners. The sibling browser scenario is untouched.
   const grown=await Promise.all([resize(0,2),resize(1,2)]);
   assert.deepEqual(grown.map(r=>[r.receipt.status,r.receipt.observed.active]),[['applied',2],['applied',2]]);
   await waitHits(6);
   assert.equal(new Set(api().map(h=>h.id)).size,4);
+  for(const hit of api())rows.set(hit.id,hit.row);
+  assert.equal(new Set(rows.values()).size,4,'growth adds rows without taking a held one');
   assert.deepEqual([(await observed(0,'scn-0000000002')).active,(await observed(1,'scn-0000000002')).active],[1,1]);
   // Duplicate delivery returns the same receipt; a stale revision changes nothing.
   const replay=await message(0,2,'w0-1',1,0);
@@ -128,6 +141,8 @@ test('two runner processes apply socket revisions to browser and HTTP users with
   assert.equal(survivor.scenario,'api');
   assert.equal(survivor.iteration,2);
   assert.equal(survivor.cookie,'session=api-'+survivor.id,'survivor keeps its cookie');
+  assert.equal(survivor.token,'kept-'+survivor.id,'survivor keeps its extracted variable');
+  assert.equal(survivor.row,rows.get(survivor.id),'survivor keeps its data row');
 
   // Drain to zero, then restart with a fresh user.
   const zero=resize(0,0);
@@ -141,6 +156,8 @@ test('two runner processes apply socket revisions to browser and HTTP users with
   assert.equal(hits[7].scenario,'api');
   assert.equal(hits[7].iteration,1);
   assert.equal(hits[7].cookie,undefined,'restarted user has fresh state');
+  assert.equal(hits[7].token,'none','restarted user has fresh variables');
+  assert.ok(![...rows].some(([id,row])=>id!==hits[7].id&&row===hits[7].row),'restarted user takes no other user\'s data row');
 
   // The browser users kept their state throughout; finish one iteration of each.
   const first=web();

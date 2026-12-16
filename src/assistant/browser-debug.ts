@@ -28,7 +28,7 @@ const target=z.union([element,fallback]);
 const variable=z.string().regex(/^[A-Za-z]\w{0,47}$/);
 type DebugAI={origin:string;model:string};
 const instruction=z.string().trim().min(1).max(512);
-const step=z.union([
+export const reviewedStep=z.union([
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.enum(['act','assert']).default('assert')})}),
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('read')}),save:variable.optional()}),
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('type'),input:z.string().max(128).regex(/^[^$]*$/)})}),
@@ -53,13 +53,13 @@ const pinned=z.strictObject({
 // independently pass the same narrow fixture policy as a handwritten step.
 function expand(steps:unknown[]){
   const ids=new Set<string>();
-  const reviewed:z.infer<typeof step>[]=[];
+  const reviewed:z.infer<typeof reviewedStep>[]=[];
   const positions:number[]=[];
   const pins:{step:number;parent:string;child:string|number}[]=[];
   for(const [index,raw] of steps.entries()){
     const parsed=pinned.safeParse(raw);
     if(!parsed.success){
-      reviewed.push(step.parse(raw));
+      reviewed.push(reviewedStep.parse(raw));
       positions.push(index);
       continue;
     }
@@ -68,7 +68,7 @@ function expand(steps:unknown[]){
     if(!children||ids.has(id)||reviewed.length+children.length>20)throw Error();
     ids.add(id);
     for(const [i,child] of children.entries()){
-      reviewed.push(step.parse(save===undefined?child.action:{...child.action,save}));
+      reviewed.push(reviewedStep.parse(save===undefined?child.action:{...child.action,save}));
       positions.push(index);
       pins.push({step:reviewed.length,parent:id,child:child.id??i+1});
     }
@@ -87,7 +87,7 @@ type AIStatus=z.infer<typeof aiDebugSchemas.journey_ai_debug_status.output>;
 type Status=Omit<AIStatus,'receipts'>&Partial<Pick<AIStatus,'receipts'>>;
 type Structure=z.infer<typeof debugSchemas.journey_debug_snapshot.output>;
 type Control=z.infer<typeof debugSchemas.journey_debug_control.input>;
-function action(s:z.infer<typeof step>):Status['action']{
+function action(s:z.infer<typeof reviewedStep>):Status['action']{
   return 'ai'in s?'ai':'request'in s?'request':'go'in s?'go':'click'in s?'click':'storeText'in s?'storeText':'assertText';
 }
 
@@ -128,19 +128,8 @@ async function inspectPage(page:import('playwright-core').Page,selector:string|u
   }finally{await cdp.detach().catch(()=>{});}
 }
 
-async function review(service:AssistantService,path:string,origin:string,assets?:readonly string[],ai?:DebugAI){
-  try{
-    const file=await service.debugSource(path);
-    const doc=parseDocument(file.text,{prettyErrors:false});
-    if(doc.errors.length||doc.warnings.length)throw Error();
-    // Reject source references before resolving any project dependencies.
-    const project=source.parse(normalizeProjectKeys(doc.toJS({maxAliasCount:0})));
-    if(Object.keys(project.scenarios).length!==1)throw Error();
-    const [scenario]=Object.values(project.scenarios);
-    const {reviewed,positions,pins}=expand(scenario.steps);
-    const maxStepAttempts=reviewed.reduce((n,s)=>n+('request' in s?s.request.retry?.attempts??1:1),0);
-    if(maxStepAttempts>20)throw Error();
-    scenario.steps=reviewed;
+// The one reviewed-step policy, shared by the paused debugger and the load operator.
+export function checkSteps(reviewed:z.infer<typeof reviewedStep>[],origin:string,ai:boolean){
     const names=new Set<string>();
     let opened=false;
     for(const s of reviewed){
@@ -165,6 +154,22 @@ async function review(service:AssistantService,path:string,origin:string,assets?
       }
       if(names.size>32)throw Error();
     }
+    return names;
+}
+async function review(service:AssistantService,path:string,origin:string,assets?:readonly string[],ai?:DebugAI){
+  try{
+    const file=await service.debugSource(path);
+    const doc=parseDocument(file.text,{prettyErrors:false});
+    if(doc.errors.length||doc.warnings.length)throw Error();
+    // Reject source references before resolving any project dependencies.
+    const project=source.parse(normalizeProjectKeys(doc.toJS({maxAliasCount:0})));
+    if(Object.keys(project.scenarios).length!==1)throw Error();
+    const [scenario]=Object.values(project.scenarios);
+    const {reviewed,positions,pins}=expand(scenario.steps);
+    const maxStepAttempts=reviewed.reduce((n,s)=>n+('request' in s?s.request.retry?.attempts??1:1),0);
+    if(maxStepAttempts>20)throw Error();
+    scenario.steps=reviewed;
+    const names=checkSteps(reviewed,origin,!!ai);
     const digest=createHash('sha256').update(JSON.stringify([file.path,file.text,origin,assets,ai])).digest('hex');
     const bundle=parseProject(JSON.stringify(project),file.path);
     bundle.plans[0].scenario.browser={name:'chrome',timeout:'5s'};

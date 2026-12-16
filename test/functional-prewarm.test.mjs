@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -28,20 +28,36 @@ test('Robot prewarm cannot silently substitute another tool or accept conflictin
   for (const interpreter of [false, '', '  ']) await assert.rejects(check({interpreter}), /interpreter/);
 });
 
+const windows = process.platform === 'win32';
+const hostPython = process.env.MINIPERF_TEST_ROBOT_PYTHON ?? (windows ? 'python' : 'python3');
+const scripts = windows ? 'Scripts' : 'bin';
+const exe = windows ? '.exe' : '';
+
 test('configured Python launcher probes run from the project with the same relative imports as execution', {
-  skip: process.platform === 'win32',
+  timeout: 60000,
 }, async t => {
-  const dir = await workspace(t);
+  const dir = await realpath(await workspace(t));
   const work = join(dir,'scratch');
   await mkdir(work);
+  // A pip console launcher is a real program on every platform (an .exe on Windows) and, like the
+  // Robot launcher, starts its interpreter with site imports. Python finds sitecustomize only
+  // through the relative PYTHONPATH entry, so it loads only when the probe runs from the project.
+  await exec(hostPython,['-m','venv',join(dir,'venv')]);
+  const command = 'configured' + exe;
+  await copyFile(join(dir,'venv',scripts,'pip'+exe), join(dir,command));
+  await chmod(join(dir,command), 0o700);
   await writeFile(join(dir,'version.txt'), 'Robot Framework 7.3 (Python 3.11)\n');
-  await writeFile(join(dir,'configured.cjs'), `#!${process.execPath}
-if(process.argv[2]!=='--version') throw Error('unexpected invocation');
-process.stdout.write(require('node:fs').readFileSync('version.txt'));
-process.exitCode=251;
-`, {mode:0o700});
-  const result = await resolveFunctionalTool('robot', {command:'./configured.cjs','downloads-disabled':true}, work, t.signal, dir);
-  assert.deepEqual(result, {source:'configured', path:join(dir,'configured.cjs'), version:'7.3'});
+  await writeFile(join(dir,'sitecustomize.py'), `import os, sys
+if sys.argv[1:] != ['--version']: raise SystemExit('unexpected invocation')
+sys.stdout.write(open('version.txt').read())
+sys.stdout.flush()
+os._exit(251)
+`);
+  const previous = process.env.PYTHONPATH;
+  t.after(() => { if (previous === undefined) delete process.env.PYTHONPATH; else process.env.PYTHONPATH = previous; });
+  process.env.PYTHONPATH = '.';
+  const result = await resolveFunctionalTool('robot', {command:'./'+command,'downloads-disabled':true}, work, t.signal, dir);
+  assert.deepEqual(result, {source:'configured', path:join(dir,command), version:'7.3'});
 });
 
 test('Python wrappers with opaque launchers cannot inherit another run’s temporary packages', async t => {
@@ -60,18 +76,38 @@ test('Python wrappers with opaque launchers cannot inherit another run’s tempo
   assert.equal(env.PYTHONPATH,[customer,...packages].join(delimiter));
 });
 
+// Windows finds a pip console launcher's python.exe beside it, POSIX reads the shebang. A POSIX
+// host also checks the Windows layout with a script standing in for python.exe.
 test('a launcher finds its interpreter through a PATH entry relative to the child directory', {
-  skip: process.platform === 'win32',
+  timeout: 60000,
 }, async t => {
-  const dir = await workspace(t);
-  await mkdir(join(dir,'bin'));
-  await writeFile(join(dir,'bin','python3'), '#!/bin/sh\necho 3.11.0\n', {mode:0o700});
-  await writeFile(join(dir,'launcher'), '#!/usr/bin/env python3\n', {mode:0o700});
-  const packages = ['3.11.0','3.12.0'].map(version => join(dir,version));
-  for (const path of packages) t.after(registerPythonTarget(path));
-  const env = {PATH:'bin', PYTHONPATH:packages.join(delimiter)};
-  const child = await pythonChildEnvironment(join(dir,'launcher'), dir, env, t.signal);
-  assert.equal(child.PYTHONPATH, packages[0]);
+  for (const layout of windows ? ['pip console launcher'] : ['shebang launcher', 'pip console launcher']) {
+    await t.test(layout, async t => {
+      const dir = await realpath(await workspace(t));
+      const bin = join('venv',scripts);
+      let version = '3.11.0';
+      if (windows) {
+        await exec(hostPython,['-m','venv','--without-pip',join(dir,'venv')]);
+        version = (await exec(join(dir,bin,'python.exe'),['-c','import sys; print(sys.version.split()[0])'])).stdout.trim();
+        await copyFile(join(dir,bin,'python.exe'), join(dir,bin,'launcher.exe'));
+      } else {
+        await mkdir(join(dir,bin),{recursive:true});
+        const pip = layout === 'pip console launcher';
+        if (pip) {
+          const platform = Object.getOwnPropertyDescriptor(process,'platform');
+          Object.defineProperty(process,'platform',{...platform,value:'win32'});
+          t.after(() => Object.defineProperty(process,'platform',platform));
+        }
+        await writeFile(join(dir,bin,pip ? 'python.exe' : 'python3'), '#!/bin/sh\necho 3.11.0\n', {mode:0o700});
+        await writeFile(join(dir,bin,pip ? 'launcher.exe' : 'launcher'), pip ? 'MZ' : '#!/usr/bin/env python3\n', {mode:0o700});
+      }
+      const packages = [version,'3.0.0'].map(name => join(dir,name));
+      for (const path of packages) t.after(registerPythonTarget(path));
+      const env = {PATH:bin, PYTHONPATH:packages.join(delimiter)};
+      const child = await pythonChildEnvironment('launcher', dir, env, t.signal);
+      assert.equal(child.PYTHONPATH, packages[0]);
+    });
+  }
 });
 
 const robot = process.env.MINIPERF_TEST_ROBOT;

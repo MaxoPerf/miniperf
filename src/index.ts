@@ -49,6 +49,9 @@ export {previewJourneyFreeze,freezeJourney} from './journey/freeze.js';
 
 export type {MonitorSourceFactory,MonitorPoll} from '@maxoperf/miniperf-sdk';
 export type {MonitoringSample,MonitoringOptions} from './services/monitoring.js';
+export {replayMonitoring,evaluateMonitoring} from './monitor-replay.js';
+export {monitorSourceRegistry,type MonitorSourceDescription} from './monitor-registry.js';
+export type {MonitorBreach} from './monitor-criteria.js';
 export {evaluateApiRuntime,type ApiRuntimeEvidence,type ApiRuntimeOptions,type ApiRuntimeProvider,type ApiRuntimeReceipt,type ApiRuntimeResponse} from './journey/api-runtime.js';
 export {k6RuntimePlugin} from './executors/load/k6-runtime-plugin.js';
 export {startApiRuntimeBridge,type ApiBridgeOptions,type BridgeReceipt} from './journey/api-runtime-bridge.js';

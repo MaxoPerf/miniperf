@@ -11,4 +11,5 @@ test('the engine outcome matrix and the pytest cohort run in no-skip CI lanes',a
     .map(l=>new RegExp(l.match(/--test-name-pattern='([^']+)'/)[1]));
   for(const engine of ['jmeter','k6','locust','gatling','vegeta'])assert.ok(patterns.some(p=>p.test(`${engine}: `)),engine);
   assert.match(await read('scripts/qualify-native.mjs'),/file:'test\/functional-cohort\.test\.mjs',min:4/);
+  assert.match(await read('scripts/qualify-native.mjs'),/file:'test\/jmeter-markup-extractors\.test\.mjs',min:2/);
 });

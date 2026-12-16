@@ -182,6 +182,10 @@ function safeNewmanText(text: string) {
   );
 }
 
+/** Newman's JSON report repeats an item once per request its scripts send, all with the same content. */
+export function newmanItems<T>(executions:T[]):T[] {
+  return executions.filter((row:any,i) => !row.cursor?.ref || row.cursor.ref !== (executions[i-1] as any)?.cursor?.ref);
+}
 export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
   const failures = (item.assertions ?? []).filter((entry:any) => entry.error);
   const runtime = item.requestError ?? item.error ?? item.prerequestScript?.[0]?.error ?? item.testScript?.[0]?.error;

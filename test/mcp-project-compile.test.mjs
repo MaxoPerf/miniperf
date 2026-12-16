@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {access,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {access,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
@@ -64,4 +64,36 @@ test('project_compile is write-gated, digest-bound, approval-gated and writes on
   assert.equal(JSON.parse(done.content[0].text).revision,manifest.revision);
   assert.ok(models()>0);
   await access(join(workspace,'shop.lock.yaml'));
+});
+
+const chrome=process.env.MINIPERF_TEST_CHROME;
+test('project_compile puts an ambiguous live target to the client and writes only the answered choice',{skip:!chrome,timeout:60000},async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'mini-answer-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const url=await listen(t,(_,res)=>{res.setHeader('content-type','text/html');res.end('<button id="first">Duplicate</button><button id="second">Duplicate</button>');});
+  await writeFile(join(workspace,path),JSON.stringify({scenarios:{shop:{browser:{timeout:'4s'},
+    steps:[{go:url},{id:'pick',ai:'Click Duplicate'}]}}}));
+  const server=await createMcpServer({workspace,allowWrites:true});
+  const client=new Client({name:'compile-answer-test',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  const questions=[];
+  let answer=false;
+  client.setRequestHandler(ElicitRequestSchema,async({params})=>{
+    const choices=params.requestedSchema.properties.option?.oneOf;
+    if(!choices)return {action:'accept',content:{confirm:true}};
+    questions.push(choices);
+    return answer?{action:'accept',content:{option:choices[1].const}}:{action:'decline'};
+  });
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await server.connect(a);await client.connect(b);
+  t.after(async()=>{await client.close();await server.close();});
+  const manifest=JSON.parse((await client.callTool({name:'project_manifest',arguments:{path}})).content[0].text);
+  const compile=()=>client.callTool({name:'project_compile',arguments:{path,revision:manifest.revision,live:true}});
+  assert.equal((await compile()).isError,true);
+  assert.equal(questions.length,1);
+  await assert.rejects(access(join(workspace,'shop.lock.yaml')));
+  answer=true;
+  const done=await compile();
+  assert.ok(!done.isError,JSON.stringify(done));
+  assert.ok(questions[1].length>=2);
+  assert.match(await readFile(join(workspace,'shop.lock.yaml'),'utf8'),/Duplicate/);
 });

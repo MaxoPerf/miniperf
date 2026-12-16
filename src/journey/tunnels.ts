@@ -36,7 +36,9 @@ function tunnelClient(loader:TunnelLoader=installed){
 }
 export function publicTunnel(port:number,{token,onEvent,loader}:
   {token?:string;loader?:TunnelLoader;onEvent?:(event:{type:string;reconnected?:boolean})=>void}={}):JourneyTunnel{
-  return tunnelClient(loader).runTunnelClient!({port,host:'127.0.0.1',server:'app.maxoperf.com:443',maxReconnects,token,onEvent});
+  // Same override as the @maxoperf/tunnel CLI, for preview and self-hosted gateways.
+  const server=process.env.MAXOPERF_TUNNEL_SERVER||'app.maxoperf.com:443';
+  return tunnelClient(loader).runTunnelClient!({port,host:'127.0.0.1',server,maxReconnects,token,onEvent});
 }
 
 const valid=/^[a-zA-Z_][a-zA-Z0-9_-]{0,62}$/;

@@ -3,6 +3,7 @@ import {basename,delimiter,dirname,isAbsolute,join} from 'node:path';
 import {gatlingPom} from '../classic/gatling-generated.js';
 import {gatlingBinaryReader,parseGatlingBinary} from '../classic/gatling-log.js';
 import {NativeResultsLost,type NativeApiHost,type NativeApiCounts} from './api-host.js';
+import {completeRequests,labelLimit,mostRequests} from './api-host.js';
 import {whileRunning} from './native-tail.js';
 
 async function readOutput(path:string,limit:number,signal:AbortSignal){
@@ -16,7 +17,7 @@ function liveSamples(results:string,host:NativeApiHost){
   const {signal,summary,sample,requestIds}=host;
   const parse=gatlingBinaryReader();
   const totals={requests:0,failed:0};
-  const remaining=new Map(requestIds?.map(id=>[id,summary.users*summary.iterations]));
+  const remaining=new Map(requestIds?.map(id=>[id,labelLimit(host,id)]));
   // The final read follows a clean stop, so a half-written record is an error.
   async function next(final=false){
     const entries=await readdir(results,{withFileTypes:true});
@@ -44,7 +45,7 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
   const log=await readOutput(join(results,entries[0].name,'simulation.log'),64*1024*1024,signal);
   const rows=parseGatlingBinary(log);
   const requests=rows.length,failed=rows.reduce((n,row)=>n+Number(!row.passed),0);
-  if(!requests||requests>summary.requests||(!failed&&exit===0&&requests!==summary.requests))throw Error();
+  if(!requests||requests>mostRequests(host)||(!failed&&exit===0&&!completeRequests(host,requests)))throw Error();
   if(sample){
     // Validate the entire log before publishing. The exporter names HTTP
     // actions by their authored IDs. Neither failure messages nor group names
@@ -55,7 +56,7 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
     if(totals.size!==requestIds.length)throw Error();
     for(const {label,timestampMs,elapsedMs,passed} of rows){
       const step=totals.get(label);
-      if(!step||step.seen>=perStep||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(label)||
+      if(!step||step.seen>=labelLimit(host,label)||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(label)||
          !Number.isSafeInteger(timestampMs)||timestampMs<=0||
          !Number.isSafeInteger(elapsedMs)||elapsedMs<0)throw Error();
       step.seen++;
@@ -63,7 +64,8 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
     }
     // exitBlockOnFail skips only the remaining requests in the iteration.
     // A runtime error may also terminate the whole simulation immediately.
-    if(!summary.runtimeCalls||exit===0){
+    // A branch or retry has no exact per-label count. The totals above still bound it.
+    if(!host.variable&&(!summary.runtimeCalls||exit===0)){
       let expected=perStep;
       for(const {seen,failed} of totals.values()){
         if(seen!==expected)throw Error();

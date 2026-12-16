@@ -76,10 +76,16 @@ A lifecycle module's `create(config, context)` returns an instance. The host can
 
 A manifest declares the installed package version, supported SDK semver range, JSON Schema for the config supplied to lifecycle contributions, hooks, sample kinds, controls and required host capabilities. The host checks compatibility and capabilities before registration and checks config against the schema on creation. Plugin packages must be explicitly configured and installed in the project; loading a plugin executes developer-supplied code.
 
+An executor that emits `failed-exchange` events while `captureErrorBodies` is on lists `capture:error-bodies` (`ERROR_BODY_CAPTURE_CAPABILITY`) in `optionalCapabilities`. Without it the run records a diagnostic saying capture is unavailable, and observations are unchanged.
+
 Select a custom result aggregator with `settings.aggregator` and add listeners with `settings.sample-listeners`. Each entry names an installed contribution such as `example:latency`. Set its options under `modules` using the same name. The host calls `create(config, context)`, manages the returned instance's lifecycle, and awaits its `onSample(event, context)` for each result. A listener can accumulate state and write its report during post-processing. The host keeps captured HTTP bodies in the separate evidence artifact and rejects recursive emission through the callback context.
 
 A plugin provides these under `contributions.aggregators` and `contributions.listeners`.
 
+
+## Contribution kinds
+
+`contributions.services` adds services that live for a run, `contributions.reporters` adds reports, `contributions.executors` adds workload engines, `contributions.panels` adds terminal views and `contributions.inferenceProviders` adds AI providers. The sections below cover the other kinds.
 
 ## Hooks
 
@@ -216,3 +222,7 @@ scenarios:
 ```
 
 The example assumes one user and one iteration. Review local code before running with `--trust-tools`. Hook context includes `hook.scope` and `hook.event`. The optional `phase` field identifies compile or runtime model consultations. Plain calls and hooks omit it. Pass a browser page type as the third type parameter if needed. Access to an open page depends on where the host invokes the function. Runtime validation and cancellation remain the function's responsibility.
+
+## Deploy and stay compatible
+
+The deployment example in `examples/deployment` of the repository installs a packed plugin offline, checks its `sdkVersion` range and restores the previous release when the host refuses the new one.

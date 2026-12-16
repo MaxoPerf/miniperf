@@ -12,6 +12,10 @@ test('CSV JTL preserves actual statuses, timing and partial quoted records',asyn
  const events=[], reader=createReplayReader(config(dir,'in.jtl')); await reader.poll(ctx(events)); assert.equal(events.length,1); assert.equal(events[0].label,'hello, world'); assert.equal(events[0].timestampMs,1000); assert.equal(events[0].elapsedMs,25);
  appendFileSync(path,' down",false,9\n'); await reader.poll(ctx(events)); assert.equal(events[1].outcome,'failed_error_code'); assert.equal(events[1].failureObserved,true); assert.equal(events[1].error.message,'service down'); assert.equal(events[1].evidenceAvailability,'unavailable');
 });
+test('a failed JTL row with no failure message stays an HTTP error with its status',async t=>{
+ const dir=temp(t), events=[]; writeFileSync(join(dir,'in.jtl'),'timeStamp,elapsed,label,responseCode,responseMessage,success,failureMessage\n1000,25,checkout-path,503,Service Unavailable,false,\n');
+ await createReplayReader(config(dir,'in.jtl')).poll(ctx(events),true); assert.equal(events[0].outcome,'failed_error_code'); assert.equal(events[0].error.message,'Service Unavailable'); assert.equal(events[0].error.code,'503');
+});
 test('replays XML JTL assertions and ab unclassified status faithfully',async t=>{
  const dir=temp(t), events=[]; writeFileSync(join(dir,'x.xml'),'<?xml version="1.0"?><testResults><httpSample t="30" ts="1000" s="false" lb="cart &amp; pay" rc="200" rm="OK"><assertionResult><failure>true</failure><failureMessage>missing</failureMessage></assertionResult></httpSample></testResults>');
  await createReplayReader(config(dir,'x.xml')).poll(ctx(events),true); assert.equal(events[0].label,'cart & pay'); assert.equal(events[0].outcome,'failed_assertion'); assert.equal(events[0].error.message,'missing');

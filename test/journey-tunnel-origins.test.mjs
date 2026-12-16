@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
+import {createServer as httpsServer} from 'node:https';
 import {join,resolve} from 'node:path';
 import test from 'node:test';
 import {promisify} from 'node:util';
@@ -138,4 +139,40 @@ test('only frozen managed journey CLI accepts tunnel origins',async t=>{
     assert.equal(JSON.parse(stdout).completed,1);
   }
   assert.deepEqual(traffic,scenarios.map(()=>['/assigned',origin,undefined]));
+});
+
+// The managed gateway takes the write, then the tunnel drops before any reply.
+test('a managed tunnel lost mid-write reports the step as uncertain and is never replayed',{
+  skip:process.platform!=='linux',timeout:60000,
+},async t=>{
+  const root=await mkdtemp(resolve('.managed-loss-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const exec=promisify(execFile);
+  await exec('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
+    '-addext','subjectAltName=IP:127.0.0.1','-keyout','key.pem','-out','cert.pem'],{cwd:root,timeout:20000});
+  const hits=[];
+  const gateway=httpsServer({key:await readFile(join(root,'key.pem')),cert:await readFile(join(root,'cert.pem'))},
+    (req,res)=>{hits.push(req.method+' '+req.url);res.destroy();});
+  t.after(()=>{gateway.closeAllConnections();gateway.close();});
+  await new Promise(done=>gateway.listen(0,'127.0.0.1',done));
+  const tunnel='https://127.0.0.1:'+gateway.address().port;
+  const file=join(root,'shop.yaml'),manifestPath=join(root,'assignment.json');
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
+    {executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
+  ]}));
+  await writeFile(file,JSON.stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[
+    {request:{url:'${tunnel.shop-api}/reserve',method:'POST'}},
+  ]}}}));
+  await compileJourney(file,{signal:t.signal});
+  const failed=await exec(process.execPath,[resolve('dist/cli.js'),'run',file,'--frozen','--json','--output',join(root,'out')],{
+    cwd:root,timeout:30000,env:{...process.env,NODE_EXTRA_CA_CERTS:join(root,'cert.pem'),MAXOPERF_RUN_ID:'run-1',
+      MAXOPERF_RUNNER_ID:'worker-1',MAXOPERF_SCENARIO_MANIFEST:manifestPath,
+      MAXOPERF_TUNNEL_ORIGINS:JSON.stringify({'shop-api':tunnel})},
+  }).then(()=>assert.fail('the run must fail'),error=>error);
+  assert.deepEqual(hits,['POST /reserve']);
+  assert.match(failed.stderr,/delivery uncertain\. Check effects before retrying/);
+  // What a managed run uploads: the lost step, marked uncertain, with the same advice.
+  const errors=(await readFile(join(root,'out','maxoperf-errors.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual([...new Set(errors.filter(e=>e.sample_kind==='request').map(e=>[e.scenario_ref,e.step_label,e.responseCode,e.responseMessage].join('|')))],
+    ['shop|Step 1|UNCERTAIN|Journey outcome uncertain. Check effects before retrying.']);
 });

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {chmod, copyFile, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, copyFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {nativeToolManifests} from '../dist/native-tools.js';
-import {functionalCommand} from '../dist/prerequisites/functional.js';
+import {functionalCommand, resolveFunctionalTool} from '../dist/prerequisites/functional.js';
 import {createBuiltinService, ToolCheckComplete} from '../dist/services.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
@@ -190,4 +190,21 @@ test('Windows runs a configured Newman or Mocha JavaScript entrypoint through No
     assert.deepEqual(functionalCommand(tool,script,['--version']),{file:process.execPath,args:[script,'--version']});
   }
   assert.deepEqual(functionalCommand('pytest',script,['--version']),{file:script,args:['--version']});
+});
+
+test('Windows discovers an npm-installed Newman or Mocha NAME.cmd shim on PATH',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'npm-shim-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const platform=Object.getOwnPropertyDescriptor(process,'platform'), path=process.env.PATH;
+  t.after(()=>{Object.defineProperty(process,'platform',platform);process.env.PATH=path;});
+  Object.defineProperty(process,'platform',{...platform,value:'win32'});
+  process.env.PATH=dir;
+  for(const tool of ['newman','mocha']) {
+    const target=join(dir,'node_modules',tool,'bin',tool+'.js');
+    await mkdir(join(dir,'node_modules',tool,'bin'),{recursive:true});
+    await writeFile(target,"console.log('9.8.7')");
+    await writeFile(join(dir,tool+'.cmd'),'@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\'+tool+'\\bin\\'+tool+'.js" %*\r\n');
+    assert.deepEqual(await resolveFunctionalTool(tool,{'downloads-disabled':true},dir,t.signal,dir),
+      {source:'path',path:target,version:'9.8.7'});
+  }
 });

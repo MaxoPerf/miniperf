@@ -3,6 +3,7 @@ import {constants} from 'node:fs';
 import {open,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {NativeApiHost,NativeApiCounts} from './api-host.js';
+import {completeRequests,labelLimit,mostRequests} from './api-host.js';
 import {appendedBytes,whileRunning} from './native-tail.js';
 
 // Python >QdHHB: request end (epoch ms), duration (ms), step index, HTTP code and pass flag.
@@ -22,7 +23,7 @@ function liveSamples(host:NativeApiHost,file:string){
   const {requestIds,sample,summary,signal}=host;
   const read=appendedBytes(join(host.cwd,file),signal);
   const counts={requests:0,failed:0};
-  const remaining=new Map(requestIds?.map(id=>[id,summary.users*summary.iterations]));
+  const remaining=new Map(requestIds?.map(id=>[id,labelLimit(host,id)]));
   let rest=Buffer.alloc(0);
   const next=()=>read(chunk=>{
     const data=Buffer.concat([rest,chunk]);
@@ -83,7 +84,7 @@ export async function locustApiLaunch(host:NativeApiHost):Promise<NativeApiCount
   // Never reuse a previous result or combine --json-file with --json (which resets stats).
   const prefix='locust-'+randomUUID();
   const file=prefix+'.samples';
-  if(host.sample&&(!host.requestIds||summary.requests*recordSize>maxBytes))
+  if(host.sample&&(!host.requestIds||mostRequests(host)*recordSize>maxBytes))
     throw Error('Locust requires request IDs and at most 64 MiB of samples');
   const live=host.sample?liveSamples(host,file):undefined;
   const run=await whileRunning(host.run(process.env.MINIPERF_LOCUST_PATH||'locust',[
@@ -119,7 +120,7 @@ export async function locustApiLaunch(host:NativeApiHost):Promise<NativeApiCount
          !Number.isSafeInteger(count)||count<1||!Number.isSafeInteger(errors)||errors<0||errors>count)throw Error();
       seen.add(method+' '+name);
       const total=counts.get(name)??{requests:0,failed:0};
-      if(total.requests+count>perStep)throw Error();
+      if(total.requests+count>labelLimit(host,name))throw Error();
       counts.set(name,{requests:total.requests+count,failed:total.failed+errors});
       requests+=count;
       failed+=errors;
@@ -130,7 +131,7 @@ export async function locustApiLaunch(host:NativeApiHost):Promise<NativeApiCount
     throw Error('Locust did not produce valid final request counts');
   }
   // An assertion can skip the rest of an iteration. A clean run cannot be short.
-  if(!failed&&(exit!==0||requests!==summary.requests))throw Error('Locust did not complete successfully');
+  if(!failed&&(exit!==0||!completeRequests(host,requests)))throw Error('Locust did not complete successfully');
   if(host.sample)await publishSamples(host,file,requests,counts,live!.counts.requests);
   return {requests,failed};
 }

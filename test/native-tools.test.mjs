@@ -12,6 +12,10 @@ import { nativeDownloadUrls, nativeToolManifests, pathExecutable, resolveNativeT
 
 function isolateNativeOverrides(t) { for(const key of ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','JAVA_HOME']) { const value=process.env[key]; delete process.env[key]; t.after(()=>{if(value === undefined) delete process.env[key]; else process.env[key]=value;}); } }
 
+// Windows can briefly lock a program that just ran, so removal retries. A failed t.after hook also
+// skips the later ones, so the servers below are unref'd: an unclosed one must not hang the run.
+const cleanup = {recursive:true, force:true, maxRetries:10};
+
 // A shebang script cannot run on Windows. A copy of Node is a real native executable on every
 // platform, and a preload passed only to the version probe makes it print the k6 banner.
 async function fakeK6(dir,banner) {
@@ -62,7 +66,7 @@ test("a configured JMeter version probe leaves the caller's project directory em
 
 test('configured and PATH tools are probed, explicit errors do not fall back',async t=>{
  isolateNativeOverrides(t);
- const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,cleanup));
  const {file,env}=await fakeK6(dir,'k6.exe v0.54.0 (build)');
  const a=await resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,env,downloadsDisabled:true}); assert.equal(a.path,file); assert.equal(a.version,'0.54.0'); assert.equal(a.source,'path');
  await assert.rejects(resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,configuredPath:join(dir,'missing'),downloadsDisabled:true}),/configured/i);
@@ -71,11 +75,11 @@ test('configured and PATH tools are probed, explicit errors do not fall back',as
 
 test('cold mirror install, warm offline and checksum failure',async t=>{
  isolateNativeOverrides(t);
- const dir=await mkdtemp(join(tmpdir(),'native-cache-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const dir=await mkdtemp(join(tmpdir(),'native-cache-')); t.after(()=>rm(dir,cleanup));
  const payload=join(dir,'payload'); await mkdir(payload); const {file,env}=await fakeK6(payload,'k6 v0.54.0 (build)');
  // The tar package, not a `tar` program: GNU tar from Git Bash reads C: as a remote host.
  const archive=join(dir,'k6.tgz'); await tar.c({gzip:true,file:archive,cwd:payload},[basename(file)]); const bytes=await readFile(archive); const sha=createHash('sha256').update(bytes).digest('hex');
- let requests=0; const server=createServer((_,res)=>{requests++;res.end(bytes)}); server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close()});
+ let requests=0; const server=createServer((_,res)=>{requests++;res.end(bytes)}); server.listen(0,'127.0.0.1').unref(); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close()});
  const manifest={version:'0.54.0',sha256:sha,url:`http://127.0.0.1:${server.address().port}/archive`,format:'tar.gz',executable:basename(file)};
  const opts={cacheDir:join(dir,'cache'),pathEnv:join(dir,'empty'),env,manifest};
  await assert.rejects(resolveNativeTool('k6',{...opts,cacheDir:join(dir,'disabled'),downloadsDisabled:true}),/offline/i); assert.equal(requests,0);
@@ -89,9 +93,9 @@ test('cold mirror install, warm offline and checksum failure',async t=>{
 test('real pinned distributions run loopback workloads and work from offline cache', {skip: !(process.env.MINIPERF_NATIVE_K6_ARCHIVE && process.env.MINIPERF_NATIVE_JMETER_ARCHIVE && process.env.MINIPERF_NATIVE_JAVA) && 'Set the three MINIPERF_NATIVE_* fixture paths for real binary qualification'}, async t=>{
  isolateNativeOverrides(t);
  const {createReadStream}=await import('node:fs'); const {spawn}=await import('node:child_process');
- const dir=await mkdtemp(join(tmpdir(),'real-native-')); t.after(()=>rm(dir,{recursive:true,force:true})); let requests=0;
+ const dir=await mkdtemp(join(tmpdir(),'real-native-')); t.after(()=>rm(dir,cleanup)); let requests=0;
  const server=createServer((req,res)=>{if(req.url.includes('k6-v0.54.0')) createReadStream(process.env.MINIPERF_NATIVE_K6_ARCHIVE).pipe(res); else if(req.url.includes('apache-jmeter-5.6.3')) createReadStream(process.env.MINIPERF_NATIVE_JMETER_ARCHIVE).pipe(res); else {requests++;res.end('ok');}});
- server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close();}); const origin=`http://127.0.0.1:${server.address().port}`;
+ server.listen(0,'127.0.0.1').unref(); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close();}); const origin=`http://127.0.0.1:${server.address().port}`;
  const run=async(path,args,env)=>{const child=spawn(path,args,{env,stdio:'ignore'}); const [code]=await once(child,'close'); assert.equal(code,0);};
  const opts={cacheDir:join(dir,'cache'),mirror:origin,javaPath:process.env.MINIPERF_NATIVE_JAVA,pathEnv:'/usr/bin:/bin'};
  const k6=await resolveNativeTool('k6',opts); const jmeter=await resolveNativeTool('jmeter',opts);

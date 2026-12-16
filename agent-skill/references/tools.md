@@ -202,10 +202,10 @@ Inputs · `schemaVersion*`, `runId*`, `planDigest*`, `actorId*`, `registrationId
 
 ### `run_review`
 
-Review a finite loopback plan without starting traffic.
+Review a bounded loopback plan without starting traffic: a k6 GET request list, or a journey of reviewed GET and Chrome steps.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract 5f9952d5c23cdb00df749e431141df2720e4d205c17937521bbebb76763b4e68 -->
+<!-- contract f5b4686f5a0dd90c15375d4aac06664b525f189fb8b74977926f545f00b76f8d -->
 
 ### `run_start`
 
@@ -216,10 +216,10 @@ Inputs · `schemaVersion*`, `reviewId*`, `planDigest*`
 
 ### `run_status`
 
-Poll the owned CLI process and native cohort progress.
+Poll the owned local run and its native worker progress.
 
 Inputs · `schemaVersion*`, `runId*`, `planDigest*`
-<!-- contract adf970c2f401c844baffca4c17e9d5161be94214fdbf719c5879375d22d19d48 -->
+<!-- contract a89a69aa556cff4e2d46a3dbe8ad968cbf08fb6dd421afa9a58b7ea42c73a2f9 -->
 
 ## --allow-local-run --allow-http-ai
 
@@ -231,6 +231,13 @@ Inputs · `schemaVersion*`, `path*`
 <!-- contract 7b6f4392815c89fe99b45d0e62546183aad23c5ccaa776ba17e49e51d8921789 -->
 
 ## --allow-browser-debug
+
+### `browser_session`
+
+Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Sessions close with this server.
+
+Inputs · `action*`, `browser`, `headed`, `leaseMs`, `session`
+<!-- contract 7bc502ba7684bd86dfd52d64727b712d606c98b521f54cfa77847a0d9d144215 -->
 
 ### `journey_debug_control`
 

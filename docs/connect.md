@@ -135,7 +135,7 @@ The server must scope each call to the account and workspace, expire a session a
 
 ## Publish for a remote session
 
-The listeners are local unless you publish one. Install `@maxoperf/tunnel` alongside MiniPerf, then add `--publish NAME` for an allowed capability. A guest tunnel is used unless you supply a named tunnel token with `--publish-token NAME=ENV`.
+The listeners are local unless you publish one. Install `@maxoperf/tunnel` alongside MiniPerf, then add `--publish NAME` for an allowed capability. A guest tunnel is used unless you supply a named tunnel token with `--publish-token NAME=ENV`. Set `MAXOPERF_TUNNEL_SERVER` to `host:port` to use a tunnel gateway other than `app.maxoperf.com:443`, as with the tunnel CLI.
 
 ```sh
 miniperf connect connect.yaml --allow library --publish library --publish-token library=LIBRARY_TUNNEL_TOKEN

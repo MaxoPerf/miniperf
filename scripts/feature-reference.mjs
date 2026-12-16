@@ -22,9 +22,10 @@ const cell=text=>text.replace(/\|/g,'\\|');
 export function renderReference(matrix,load=read){
   const out=['# Feature reference','',
     'Generated from `docs/feature-matrix.json` and the tests it names. The fixture is the test file to run with `node --test`. The expected result is the title of the test that asserts it. A row marked gap has no asserting test yet and is not a support claim.',''];
-  for(const [area,{expected,recovery,features}] of Object.entries(matrix.areas)){
-    out.push('## '+area,'',expected,'','Failure recovery: `'+recovery+'`.','',
-      '| Feature | Document | Fixture | Expected result |','| --- | --- | --- | --- |');
+  for(const [area,{concepts,reference,expected,recovery,features}] of Object.entries(matrix.areas)){
+    out.push('## '+area,'',expected,'','Concepts: `'+concepts+'`. Reference: '+reference.map(path=>'`'+path+'`').join(', ')+'.','',
+      'Failure recovery: `'+recovery+'`.','',
+      '| Feature | How-to | Fixture | Expected result |','| --- | --- | --- | --- |');
     for(const [name,{doc,test}] of Object.entries(features).sort(([a],[b])=>a<b?-1:1)){
       const result=test?assertedResult(load(test),area+'/'+name):null;
       out.push('| `'+name+'` | `'+doc+'` | '+(test?'`'+test+'`':'gap')+' | '+

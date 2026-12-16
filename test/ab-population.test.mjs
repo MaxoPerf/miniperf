@@ -14,6 +14,7 @@ test('a homogeneous response class needs a complete run with positive equal resp
   const summary =
     'This is ApacheBench, Version 2.3 <$Revision: 1923142 $>\nDocument Length: 4 bytes\nComplete requests: 3\nFailed requests: 0\nHTML transferred: 12 bytes\n';
   assert.equal(uniformResponseClass(summary, 3), 'passed');
+  assert.equal(uniformResponseClass(summary.replace(/ <\$Revision[^>]*>/, ''), 3), 'passed');
   assert.equal(uniformResponseClass(summary + 'Non-2xx responses: 3\n', 3), 'failed_error_code');
   for (const sample of [
     summary + 'Non-2xx responses: 2\n',
@@ -25,6 +26,7 @@ test('a homogeneous response class needs a complete run with positive equal resp
     summary.replace('Failed requests: 0', 'Failed requests: 1'),
     summary + 'HTML transferred: 12 bytes\n',
     summary.replace('1923142', '999'),
+    summary.replace(/Version 2\.3[^\n]*/, 'Version 2.4'),
   ])
     assert.equal(uniformResponseClass(sample, 3), undefined);
   const dir = await mkdtemp(join(tmpdir(), 'ab-report-'));

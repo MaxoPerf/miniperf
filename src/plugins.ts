@@ -6,7 +6,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { validatePluginHook } from './plugin-hooks.js';
 import { resolvePluginTrust, verifyPluginSignature, type PluginTrust } from './plugin-trust.js';
 import { satisfies, valid, validRange } from 'semver';
-export const runtimePluginCapabilities = ['lifecycle','samples','reporter:lifecycle'] as const;
+export const runtimePluginCapabilities = ['lifecycle','samples','reporter:lifecycle','capture:error-bodies'] as const;
 // The host adds its own keys to what a contribution receives; the manifest schema describes only the plugin's options.
 const hostKeys: Partial<Record<string, readonly string[]>> = {
   executors: ['executor', 'scenario', 'scenario-ref', 'scenarioId', 'scenarioName', 'moduleSettings', 'projectDir', 'artifactsDir', 'captureErrorBodies', 'runId', 'sessionId', 'runnerId',
@@ -102,9 +102,12 @@ export async function resolvePluginPackage(projectDir: string, name: string): Pr
     return {entry, version: pkg.version, dir: base};
   }
 }
-export async function loadPlugins(options: LoadPluginsOptions): Promise<{registry: PluginRegistry; resolved: ResolvedPlugin[]}> {
+export async function loadPlugins(options: LoadPluginsOptions): Promise<{registry: PluginRegistry; resolved: ResolvedPlugin[];
+  /** Manifest option schema per plugin ID. Kept apart from `resolved`, which run output records. */
+  configSchemas: Map<string, Record<string, unknown>>}> {
   const registry = Object.fromEntries(kinds.map(kind => [kind, new Map()])) as PluginRegistry;
   const resolved: ResolvedPlugin[] = [];
+  const configSchemas = new Map<string, Record<string, unknown>>();
   const ids = new Set<string>();
   const trust = options.trust ?? await resolvePluginTrust(options.settings);
   for (const name of options.packages) {
@@ -163,7 +166,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
         const hook = kind === 'installers' ? 'install' : 'create';
         const original = contribution[hook];
         if (typeof original === 'function') {
-          map.set(key, { ...contribution, [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
+          map.set(key, { ...contribution, ...(kind === 'executors' && { capturesErrorBodies: effective.includes('capture:error-bodies') }), [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
             if (!validate(ownOptions(kind, key, config))) {
               const location = context?.provenance ? ` at ${context.provenance.source}${context.provenance.path ? `:${context.provenance.path}` : ''}` : '';
               throw new Error(`Invalid configuration for ${key}${location}: ${validate.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);
@@ -174,7 +177,8 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
       }
     }
     ids.add(m.id);
+    configSchemas.set(m.id, m.configSchema);
     resolved.push({package:name, id:m.id, version:located.version, sdkVersion:m.sdkVersion, optionalCapabilities:{granted, unavailable:optional.filter(cap => !granted.includes(cap))}});
   }
-  return {registry, resolved};
+  return {registry, resolved, configSchemas};
 }

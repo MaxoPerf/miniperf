@@ -91,6 +91,37 @@ Changes:
 
 - 1.0.0: Initial SDK contract
 
+## `editor-check`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `file` | string | yes | none |  |
+| `valid` | boolean | yes | none |  |
+| `diagnostics` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project diagnostics report.
+
+## `editor-flow-extract`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `written` | boolean | yes | none |  |
+| `flow` | string | yes | none |  |
+| `content` | string | yes | none |  |
+| `project` | string | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the flow extraction preview and write result.
+
 ## `error-body-item`
 
 Version 1.2.0, owner miniperf. Extra fields are allowed.
@@ -358,7 +389,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.21.0, owner miniperf. Unknown fields are rejected.
+Version 1.21.1, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -414,6 +445,7 @@ Changes:
 - 1.19.0: Set browser on each execution to assign different user counts to the same scenario.
 - 1.20.0: Extract HTTP response values with the keys extract-regexp, extract-xpath and extract-css-jquery. Add websocket and grpc steps. Mask saved step and hook results with sensitive: true. Sign HTTP requests with request.sign. Share cookies between an API request and the browser with request.cookieTransfer. Limit headers to an origin and path with headerRules, for browser and HTTP requests. Save a file from a click with the download action. Poll monitor sources during a journey run and fail it on their criteria. Let HTTP runtime AI and HTTP compilation send requests to destinations listed under ai.allow. Pin pauses and literal page scripts in ai.compiled and compile one script with action scriptEval. Wait after HTTP journey requests with thinkTime on a scenario or request. Add project hooks around scenarios, workers, navigation and inference, and for skipped blocks and retries.
 - 1.21.0: Upload a multipart file part with request.upload and run a final step after a failure with request.cleanup in native API plans.
+- 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition.
 
 ## `live-control-config`
 
@@ -1362,6 +1394,19 @@ Version 1.0.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version 1 manifest of worker reports.
+
+## `run-error`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `error` | string | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the failure object a --json run prints on stdout.
 
 ## `sample-event`
 

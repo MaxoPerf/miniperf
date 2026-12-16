@@ -1,4 +1,5 @@
 import type { LifecycleContext, SampleConsumerInstance } from '@maxoperf/miniperf-sdk';
+import { builtinClass } from './builtin-modules.js';
 import { mapping } from './plan.js';
 import type { PluginRegistry } from './plugins.js';
 
@@ -11,7 +12,8 @@ export async function createSampleConsumers(settings:Record<string,unknown>, mod
   if (settings.aggregator) {
     if (typeof settings.aggregator !== 'string') throw new TypeError('settings.aggregator must name a module');
     const config = mapping(modules[settings.aggregator],settings.aggregator);
-    if (!builtinAggregators.has(String(config.class ?? settings.aggregator))) selected.push({id:settings.aggregator,kind:'aggregators'});
+    const reference = String(config.class ?? settings.aggregator);
+    if (!builtinAggregators.has(builtinClass(reference) ?? reference)) selected.push({id:settings.aggregator,kind:'aggregators'});
   }
   const listeners = settings['sample-listeners'] ?? [];
   if (!Array.isArray(listeners) || listeners.some(id => typeof id !== 'string' || !id)) throw new TypeError('settings.sample-listeners must list module IDs');

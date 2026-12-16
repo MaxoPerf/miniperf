@@ -6,7 +6,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import * as tar from 'tar';
 import { cachedPackageFile, PrerequisiteError } from '../tools.js';
-import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { cliLauncher, downloadsDisabled, pathExecutable } from '../native-tools.js';
 import mochaLock from './mocha-lock.json' with { type: 'json' };
 import newmanLock from './newman-lock.json' with { type: 'json' };
 import pytestWheels from './pytest-wheels.json' with { type: 'json' };
@@ -71,6 +71,16 @@ async function probe(name: FunctionalToolName, command: string, cwd: string, sig
   const version = (name === 'robot' ? /^Robot Framework (\d+\.\d+(?:\.\d+)?)(?=\s|$)/m : /^(?:pytest\s+)?(\d+\.\d+\.\d+)\s*$/m).exec(banner)?.[1];
   if (!version) throw new PrerequisiteError(`Unrecognized ${name} version`);
   return version;
+}
+
+async function discover(name: FunctionalToolName): Promise<string | undefined> {
+  const pathEnv = process.env.PATH ?? '';
+  // npm installs Mocha and Newman on Windows as NAME.cmd, which spawn cannot start. Use the file it points to.
+  if (process.platform === 'win32' && (name === 'mocha' || name === 'newman')) {
+    const launch = await cliLauncher(name, pathEnv);
+    return launch && (launch.args[0] ?? launch.command);
+  }
+  return pathExecutable(name, pathEnv);
 }
 
 interface InstallOptions { workDir:string; cacheDir:string; offline:boolean; mirror?:string; proxy?:string; signal?:AbortSignal }
@@ -143,7 +153,7 @@ export async function resolveFunctionalTool(name: FunctionalToolName, settings: 
   if (path && command) throw new PrerequisiteError('Specify either command or path for the functional executor');
   const configured = path ?? process.env[`MINIPERF_${name.toUpperCase()}_PATH`];
   if (!command && configured !== undefined && !isAbsolute(configured)) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
-  const existing = command ? (/[/\\]/.test(command) ? resolve(projectDir, command) : command) : configured ?? await pathExecutable(name, process.env.PATH ?? '');
+  const existing = command ? (/[/\\]/.test(command) ? resolve(projectDir, command) : command) : configured ?? await discover(name);
   if (existing) {
     const cwd = command && (name === 'pytest' || name === 'robot') ? projectDir : workDir;
     const source = configured || command ? 'configured' : 'path';

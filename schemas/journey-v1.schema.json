@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.21.0",
+  "$id": "urn:miniperf:journey-project:1.21.1",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -1557,10 +1557,14 @@
             "type-secret": {},
             "keys": {},
             "press": {},
-            "select": {},
+            "select": {
+              "description": "value or option may be a list, to select several options."
+            },
             "editContent": {},
             "edit-content": {},
-            "drag": {},
+            "drag": {
+              "description": "sourcePosition and targetPosition are points inside source and target."
+            },
             "wait": {},
             "waitFor": {},
             "wait-for": {},

@@ -43,3 +43,18 @@ test('provider context requires an explicit KPI summary and preserves unavailabl
   assert.equal(stale.code,1);
   assert.match(stale.output,/differs from approved preview/);
 });
+
+test('author --describe previews the project format with the description and refuses other uses', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'assistant-describe-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  let out='', err='';
+  const io = {stdout:text=>{out+=text;},stderr:text=>{err+=text;}};
+  const base = ['--endpoint','http://127.0.0.1:1234/v1','--model','model','--describe','get /orders from https://shop.example.test/a'];
+  assert.equal(await runAssistantCommand(['author',...base],dir,io),0,err);
+  const content = JSON.parse(out).preview.request.messages[0].content;
+  assert.match(content,/MiniPerf project[\s\S]*url: TARGET\/path[\s\S]*Description: get \/orders/);
+  assert.doesNotMatch(content,/shop\.example/);
+  assert.equal(await runAssistantCommand(['explain',...base],dir,io),1);
+  assert.equal(await runAssistantCommand(['author',...base,'--prompt','x'],dir,io),1);
+  assert.match(err,/replaces --prompt/);
+});

@@ -25,7 +25,7 @@ export class AbSingleResponse {
     }
     const summary = [...counters].map(([key,value]) => key+': '+value).join('\n')+'\n';
     if (this.overflow || counters.get('Complete requests') !== 1 || counters.get('Failed requests') !== 0
-        || counters.get('Write errors') || !text.startsWith('This is ApacheBench, Version 2.3 ')) return {summary};
+        || counters.get('Write errors') || !/^This is ApacheBench, Version 2\.3\s/.test(text)) return {summary};
     const parts = text.slice(0,end).split('\nLOG: header received:\n');
     if (parts.length !== 2) return {summary}; // repeated fragments or lookalike response content
     const response = parts[1]!;

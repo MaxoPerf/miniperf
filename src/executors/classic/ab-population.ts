@@ -10,7 +10,8 @@ export function uniformResponseClass(output: string, expected: number): UniformO
   if (
     !Number.isSafeInteger(expected) ||
     expected < 2 ||
-    !output.startsWith('This is ApacheBench, Version 2.3 <$Revision: 1923142 $>')
+    // httpd 2.4.66 prints a source revision; newer releases (Debian's 2.4.72) print the bare version.
+    !/^This is ApacheBench, Version 2\.3(?: <\$Revision: 1923142 \$>)?\r?\n/.test(output)
   )
     return;
   const counters = new Map<string, number>();

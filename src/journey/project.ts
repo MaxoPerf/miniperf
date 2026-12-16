@@ -93,7 +93,7 @@ export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
 // A misspelt modifier on a known browser action must not be dropped silently.
 const stepKeys=['action','id','label','headers','hooks','save','sensitive'];
 const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
-  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target',
+  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition',
   'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
 export function checkBrowserKeys(step:Fields,scenario='journey') {
   const shorthand=step.action===undefined;
@@ -159,7 +159,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const row=fields(entry,'execution entry');
     only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution');
     const name=row.scenario;
-    if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney('Unknown or empty scenario');
+    if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
     if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
        row.duration!==undefined||timingKeys.some(key=>Object.hasOwn(row,key))))

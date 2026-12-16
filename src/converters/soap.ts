@@ -12,6 +12,9 @@ function descendants(node: Obj, tag: string): Obj[] {
   return found;
 }
 
+// The reference writes converted mappings sorted by key, which fixes the order of the query string it sends.
+function byName(params: Obj): Obj { return Object.fromEntries(Object.entries(params).sort(([a], [b]) => a < b ? -1 : 1)); }
+
 export function convertSoap(source: string, selector?: string, warnings: string[] = []): Obj {
   const root = xml(source, false, false)['soapui-project'];
   if (!root || typeof root !== 'object') throw new Error('Expected SoapUI project');
@@ -88,7 +91,7 @@ export function convertSoap(source: string, selector?: string, warnings: string[
           request = {label, url: text(config.endpoint) || null};
           if (config.request !== undefined) request.body = text(config.request);
           const params = list(config.parameters?.parameter);
-          if (params.length) request.body = Object.fromEntries(params.map(p => [text(p.name), text(p.value)]));
+          if (params.length) request.body = byName(Object.fromEntries(params.map(p => [text(p.name), text(p.value)])));
         } else {
           const service = config['@_service'], iface = byInterface.get(service);
           const base = text(list(iface?.endpoints?.endpoint)[0]) || service;
@@ -100,7 +103,7 @@ export function convertSoap(source: string, selector?: string, warnings: string[
             const template = `{${key}}`;
             if (request.url.includes(template)) { request.url = request.url.replaceAll(template, () => String(value)); delete params[key]; }
           }
-          if (Object.keys(params).length) request.body = params;
+          if (Object.keys(params).length) request.body = byName(params);
         }
         if (config['@_method'] && config['@_method'] !== 'GET') request.method = config['@_method'];
         for (const setting of descendants(config, 'setting')) {

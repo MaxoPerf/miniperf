@@ -188,3 +188,140 @@ test('a clean install records, inspects a live browser, replays a failure, repai
     assert.equal(await resumed.exit,0,resumed.out);
   }
 });
+
+// A real model drafts the project. Opt in with an installed, signed-in agent CLI, which needs the real HOME.
+const assistant=process.env.MINIPERF_TEST_ASSISTANT;
+test('a clean install creates a project from a description with a real model, reviews, applies and runs it in 80x24 and 160x48',
+  {skip:skip||!assistant&&'Needs MINIPERF_TEST_ASSISTANT (an installed, signed-in agent CLI)',timeout:400000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-describe-'));
+  let hits=[];
+  const server=createServer((req,res)=>{hits.push(`${req.method} ${req.url}`);res.end('ok');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true});});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const bin=await cleanInstall(dir);
+  const model=process.env.MINIPERF_TEST_ASSISTANT_MODEL;
+  for(const [cols,rows] of [[80,24],[160,48]]) {
+    const work=join(dir,`w${cols}`);
+    await mkdir(work);
+    const run=async args=>{
+      const child=spawn('script',['-qec',`stty cols ${cols} rows ${rows}; "${bin}" ${args}`,'/dev/null'],{cwd:work,env:{...process.env,NO_COLOR:'1'}});
+      let out='';
+      child.stdout.on('data',chunk=>out+=chunk);
+      const [code]=await once(child,'close');
+      out=out.replaceAll('\r','');
+      assert.equal(code,0,out);
+      return out;
+    };
+    await run(`init --type api --url ${origin}/`);
+    const draft=`assistant author --provider ${assistant}${model?` --model ${model}`:''} --describe "One user sends GET /health and then GET /orders once, and both must return 200."`;
+    const preview=await run(draft);
+    const digest=/"digest":"(sha256:[a-f0-9]+)"/.exec(preview)?.[1];
+    assert.ok(digest,preview);
+    const reply=await run(`${draft} --send --approve-digest ${digest}`);
+    const yaml=reply.slice(reply.indexOf('\n',reply.indexOf('"preview"'))+1).replaceAll('TARGET',origin);
+    t.diagnostic(`${cols}x${rows} draft:\n${yaml}`);
+    await writeFile(join(work,'draft.yaml'),yaml);
+    const author='assistant author --file miniperf.yaml --content "$(cat draft.yaml)"';
+    const review=await run(author);
+    const base=/"baseDigest":"([^"]+)"/.exec(review)?.[1];
+    assert.ok(base,review);
+    await run(`${author} --apply --confirm --base-digest ${base}`);
+    assert.equal(await readFile(join(work,'miniperf.yaml'),'utf8'),yaml.replace(/\n+$/,''));
+    hits=[];
+    await run('run miniperf.yaml --output art --plain');
+    assert.deepEqual(hits,['GET /health','GET /orders']);
+  }
+});
+
+test('a clean install previews cost, diffs a compile, tries and adds a tool, streams JSON progress and answers a compile question in 80x24 and 160x48',
+  {skip:skip||!chrome&&'Needs MINIPERF_TEST_CHROME',timeout:180000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-workbench-'));
+  const server=createServer((req,res)=>{
+    if(req.url==='/missing')res.statusCode=404;
+    res.setHeader('content-type','text/html');
+    res.end(req.url==='/cart'?'<h1>Cart</h1>':'<link rel="icon" href="data:,"><button id="first" onclick="location.href=\'/cart\'">Duplicate</button><button id="second" onclick="location.href=\'/cart\'">Duplicate</button>');
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const children=[];
+  t.after(async()=>{for(const child of children)child.kill();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const url='http://127.0.0.1:'+server.address().port;
+  const bin=await cleanInstall(dir);
+  for(const [cols,rows] of [[80,24],[160,48]]) {
+    const work=join(dir,`w${cols}`);
+    await mkdir(work);
+    const env={...process.env,HOME:work,NO_COLOR:'1',TERM:'xterm-256color'};
+    delete env.CI;
+    const tty=args=>{
+      const child=spawn('script',['-qec',`stty cols ${cols} rows ${rows}; "${bin}" ${args}`,'/dev/null'],{cwd:work,env});
+      children.push(child);
+      let out='';
+      child.stdout.on('data',chunk=>out+=chunk);
+      const exit=once(child,'close').then(([code])=>code);
+      const see=async pattern=>{
+        for(let i=0;i<300&&!pattern.test(out)&&child.exitCode===null;i++)await delay(100);
+        assert.match(out,pattern);
+      };
+      return {see,exit,type:keys=>child.stdin.write(keys),get out(){return out;}};
+    };
+    const run=async(args,expected=0)=>{
+      const child=tty(args);
+      assert.equal(await child.exit,expected,child.out);
+      return child.out.replaceAll('\r','');
+    };
+    const file=join(work,'miniperf.yaml');
+    const project=path=>`version: 1\nscenarios:\n  shop:\n    steps:\n      - ai: Go to ${url}${path}\n`;
+    await writeFile(file,project('/a'));
+    await writeFile(join(work,'stock.mjs'),'export const lookup=({sku}={})=>({sku,count:3});\n');
+
+    // Plan and provider cost previews send nothing.
+    assert.match(await run('plan --explain'),/No request is sent[\s\S]*initial decisions/);
+    assert.match(await run('ai probe --provider byo --check compile --endpoint https://model.invalid/v1 --model m --cost-per-request 0.01'),
+      /preview[\s\S]*at most USD 0\.01[\s\S]*Repeat with --send/);
+
+    // JSON progress, then the compile diff against a saved bundle.
+    assert.match(await run('compile --progress --json'),/^\{"scenario":"shop","path":"steps\[0\]".*"decision":"native"\}$/m);
+    const revision=JSON.parse((await run('project pack miniperf.yaml --json')).trim().split('\n').at(-1)).revision;
+    await run(`project pack miniperf.yaml --output before.json --revision ${revision}`);
+    await writeFile(file,project('/b'));
+    await run('compile');
+    const diff=await run('project diff before.json miniperf.yaml --json');
+    assert.deepEqual(JSON.parse(diff.trim()).changed,['miniperf.lock.yaml','miniperf.yaml']);
+
+    // Tool add previews, then writes; discovery lists it and try calls it.
+    const add='project tools add stock miniperf.yaml --module stock.mjs --function lookup:sku';
+    const before=await readFile(file,'utf8');
+    assert.match(await run(add),/Preview\. Add --write/);
+    assert.equal(await readFile(file,'utf8'),before);
+    await run(add+' --write');
+    assert.match(await run('project tools miniperf.yaml'),/stock\.lookup\(sku\)/);
+    assert.match(await run(`project tools try stock.lookup miniperf.yaml --args '{"sku":"book"}' --trust-tools`),/"count": 3/);
+    assert.match(await run('project schema project'),/"\$schema"/);
+
+    // A failing run streams JSON progress and exits non-zero for CI.
+    await writeFile(join(work,'failing.yaml'),`version: 1\nscenarios:\n  shop:\n    steps:\n      - if: '1 === 2'\n        then: [{assert: '1 === 1'}]\n      - request: {url: ${url}/missing, status: 200}\n`);
+    const failing=tty('run failing.yaml --progress --json --output art');
+    assert.notEqual(await failing.exit,0,failing.out);
+    assert.match(failing.out,/^\{"journeyOutcome":/m,failing.out);
+
+    // A live compile asks which of two identical buttons to click; the answer is typed.
+    // Answering differently the second time gives the compile diff to review against the saved bundle.
+    await writeFile(join(work,'ask.yaml'),stringify({version:1,scenarios:{shop:{browser:{executablePath:chrome,timeout:'4s'},
+      steps:[{go:url},{id:'choose',ai:'Click Duplicate'},{assertText:{css:'h1',expected:'Cart'}}]}}}));
+    const answer=async(id,flags='')=>{
+      const ask=tty(`compile ask.yaml --live --ask${flags} --trust-tools`);
+      await ask.see(new RegExp(`#${id}[\\s\\S]*[:>?] `));
+      ask.type(new RegExp(`(\\d+)[^\\n]*#${id}`).exec(ask.out)[1]+'\r');
+      assert.equal(await ask.exit,0,ask.out);
+    };
+    await answer('first');
+    const saved=JSON.parse((await run('project pack ask.yaml --json')).trim().split('\n').at(-1)).revision;
+    await run(`project pack ask.yaml --output first.json --revision ${saved}`);
+    await answer('second',' --step choose');
+    const compiled=await run('project activate first.json ask.yaml --scenario shop --show-source');
+    assert.match(compiled,/"before"[\s\S]*#second|"before"[\s\S]*"second"/,compiled);
+    assert.match(compiled,/first/);
+  }
+});

@@ -303,7 +303,7 @@ export function convertJmx(source:string,warnings:string[]=[]):Obj {
       requestsIn(orderedChildren(subtree),0,outer);
       if(localAddress && !/^(https?:\/\/|\$\{)/.test(scenarioDefaults['default-address']??'')) {
         scenarioDefaults['default-address']=localAddress;
-        warnings.push(`JMX samplers in "${name}" name no server: used default-address ${localAddress}, as JMeter does`);
+        warnings.push(`JMX samplers in "${name}" name no server: used default-address ${localAddress}. JMeter's default HTTP client fails such a sampler, so check the address before running`);
       }
       if (Object.hasOwn(scenarios, name)) warnings.push(`Duplicate JMX thread group "${name}" replaces the previous scenario. Both execution entries use the last group’s requests.`);
       scenarios[name]={requests,'store-cookie':cookies,'store-cache':cache,'use-dns-cache-mgr':dns,...(Object.keys(scenarioHeaders).length?{headers:scenarioHeaders}:{}),...(dataSources.length?{'data-sources':dataSources}:{}),...(variables.size?{variables:Object.fromEntries(variables)}:{}),...scenarioDefaults};
@@ -336,11 +336,12 @@ export function convertJmx(source:string,warnings:string[]=[]):Obj {
   }
   const tree=enabledOnly(orderedChildren(root));collectVariables(tree);visit(tree);if(!execution.length)throw new Error('No supported thread groups found');return {scenarios,execution};
 }
-function maskExportedValues(container: Obj): void {
+function maskExportedValues(container: Obj, masked = new Set<string>()): Set<string> {
   for (const [key, value] of Object.entries(container)) {
-    if (typeof value === 'string' && value && /(?:password|secret|token)$/i.test(key)) container[key] = '********';
-    else if (value && typeof value === 'object') maskExportedValues(value);
+    if (typeof value === 'string' && value && /(?:password|secret|token)$/i.test(key)) { container[key] = '********'; masked.add(key); }
+    else if (value && typeof value === 'object') maskExportedValues(value, masked);
   }
+  return masked;
 }
 // Device and descriptor paths name an open stream, also when a link leads to one.
 function streamPath(target:string):boolean {
@@ -448,7 +449,12 @@ export function runConverter(kind: Kind, argv: string[]): number {
         if (log) writeFileSync(log, `Warning: ${warning}\n`, {flag: 'a', mode: 0o600});
       }
     }
-    maskExportedValues(result);
+    const masked = maskExportedValues(result);
+    if (masked.size) {
+      const warning = `Warning: replaced the values of ${[...masked].join(', ')} with ********. Set them before running the result.\n`;
+      process.stderr.write(warning);
+      if (log) writeFileSync(log, warning, {flag: 'a', mode: 0o600});
+    }
     const json = parsed.has('--json'), target = parsed.get('--out') || `${input}.${json ? 'json' : 'yaml'}`;
     const dump = parsed.get('--dump-jmx');
     if (dump) writeFileSync(dump, source, {mode: 0o600});

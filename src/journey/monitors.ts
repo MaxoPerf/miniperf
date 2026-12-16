@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { LifecycleContext, MonitorSourceFactory } from '@maxoperf/miniperf-sdk';
 import { parse } from 'yaml';
-import { MonitorCriteria } from '../monitor-criteria.js';
+import { formatBreach, MonitorCriteria, monitorTimeline } from '../monitor-criteria.js';
 import { monitorRecording } from '../monitor-recording.js';
 import { instantiateMonitor, monitorInclude } from '../monitor-template.js';
 import { isObject, type RunPlan } from '../plan.js';
@@ -192,9 +192,12 @@ export async function startMonitors(monitors: Monitors, options: MonitorRunOptio
       } catch (error) {
         problems.push(error);
       }
+      const checks = criteria.reports(),
+        timeline = monitorTimeline(checks);
+      for (const breach of timeline) warning('Monitor timeline: ' + formatBreach(breach));
       await writeFile(
         join(options.directory, 'monitor-results.json'),
-        JSON.stringify({ version: 1, checks: criteria.reports(), collectors }) + '\n',
+        JSON.stringify({ version: 1, checks, collectors, timeline }) + '\n',
         { flag: 'wx', mode: 0o600 },
       );
       if (problems.length) throw problems.length === 1 ? problems[0] : new AggregateError(problems, 'Monitoring finish failed');

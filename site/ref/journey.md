@@ -67,6 +67,8 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 
 ## Execution and pacing
 
+Set `rampWorkers` on the built-in `http` executor to give each worker its own ramp.
+
 Each schedule selects one scenario. Use `--scenario browse` to select entries for just that scenario. For duration fields, bare numbers mean seconds. Explicit units include `ms`, `s`, `m`, `h` and `d`. Combine units as `1m30s`. Fields ending in `Ms` take milliseconds.
 
 | Execution key | Values and defaults |
@@ -204,6 +206,9 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 | Action | Required and optional keys |
 | --- | --- |
 | `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. When every top-level entry is a transaction, MiniPerf omits the implicit scenario transaction. |
+| `for-each` | Run nested steps once for each item of an array. |
+| `websocket`, `grpc` | [Protocol steps](../../docs/journeys.md) with the same assertions and extraction as `request`. |
+| `download` | Expect a file download from a browser step. |
 | `if` | Condition plus `then` list and optional `else` list. Only the chosen branch runs. |
 | `assert` | Boolean, expression or comparison mapping. A false result records an assertion failure. The separate `{css: ..., text: ...}` form checks a browser element. |
 | `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. |

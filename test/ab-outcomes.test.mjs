@@ -20,6 +20,9 @@ test('rejects duplicate status diagnostics, partial headers and native failure c
   const header='HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n';
   const read=text=>{ const evidence=new AbSingleResponse();evidence.append(Buffer.from(text));return evidence.finish(); };
   assert.equal(read(start+header+'ok'+end).code,'200');
+  // Releases without a source revision end the version line right after 2.3.
+  assert.equal(read(start.replace(/ <\$Revision[^>]*>/,'')+header+'ok'+end).code,'200');
+  assert.equal(read(start.replace(/Version 2\.3[^\n]*/,'Version 2.30')+header+'ok'+end).code,undefined);
   for(const sample of [start+header+'\nLOG: Response code = 200\n'+end,start+header.slice(0,-2)+end,
     start+header+end.replace('Failed requests: 0','Failed requests: 1'),start+header+end+'Write errors: 1\n',
     start+header+end.replace('code = 200','code = 201'),start+header+'x'.repeat(70000)+end]) assert.equal(read(sample).code,undefined);

@@ -2,6 +2,7 @@ import {open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 import type {NativeApiHost,NativeApiCounts} from './api-host.js';
+import {completeRequests,mostRequests} from './api-host.js';
 import {K6Results} from './k6-results.js';
 import {appendedBytes,whileRunning} from './native-tail.js';
 
@@ -120,7 +121,7 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
          check.passed!==(runtime.get(id)?.passed??0)||check.failed!==(runtime.get(id)?.failed??0)))
       throw Error('k6 exited 99');
   }
-  if(!counts.requests||counts.requests>summary.requests||(code===0&&!counts.failed&&counts.requests!==summary.requests))
+  if(!counts.requests||counts.requests>mostRequests(host)||(code===0&&!counts.failed&&!completeRequests(host,counts.requests)))
     throw Error('Unexpected k6 request count');
   return counts;
 }

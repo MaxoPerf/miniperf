@@ -1,4 +1,5 @@
 /** `miniperf browser`: the command-line surface of the local session providers. */
+import {createInterface} from 'node:readline';
 import {parseArgs} from 'node:util';
 import {CliArgumentError} from '../arguments.js';
 import {durationMs} from '../plan.js';
@@ -10,7 +11,13 @@ miniperf browser install NAME             Download a Playwright build: chromium,
 miniperf browser serve NAME [options]     Keep a browser open for journeys to connect to with browser.wsEndpoint
   --lease DURATION   Close the browser after this long, such as 10m (default: until Ctrl+C)
   --version VERSION  Refuse any other browser version
-  --headed           Show the browser window`;
+  --headed           Show the browser window
+While serving, type a command and press Enter:
+  inspect            Print the session
+  pause              Hold everything clients send until resume
+  takeover           Hold clients while you use the window (needs --headed)
+  resume             Let clients continue
+  close              Close the browser and exit`;
 
 export async function browserCommand(argv:string[]):Promise<number> {
   if(!argv.length||argv.some(arg=>['--help','-help','-h'].includes(arg))) {process.stdout.write(usage+'\n');return 0;}
@@ -40,11 +47,26 @@ export async function browserCommand(argv:string[]):Promise<number> {
   try {
     const session=await manager.launch(provider,{browser:name!,leaseMs,version:values.version,headless:!values.headed},stop.signal);
     process.stdout.write(JSON.stringify(session)+'\n');
+    const commands=createInterface({input:process.stdin});
+    commands.on('line',line=>{void (async()=>{
+      const command=line.trim();
+      if(!command) return;
+      if(command==='close') return stop.abort();
+      try {
+        if(command==='pause'||command==='takeover'||command==='resume') await manager[command](session.id);
+        else if(command!=='inspect') throw Error(`Unknown session command ${command}. Use inspect, pause, takeover, resume or close.`);
+        process.stdout.write(JSON.stringify(manager.inspect(session.id))+'\n');
+      } catch(error) {process.stderr.write((error as Error).message+'\n');}
+    })();});
+    stop.signal.addEventListener('abort',()=>commands.close(),{once:true});
     await new Promise<void>(resolve=>{
       if(stop.signal.aborted) return resolve();
       const timer=leaseMs===undefined?undefined:setTimeout(resolve,leaseMs);
       stop.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});
     });
+    commands.close();
+    // A piped stdin keeps the process alive even when paused.
+    process.stdin.destroy();
   } finally {
     process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);
     await manager.closeAll();

@@ -11,6 +11,7 @@ import { launchBrowser } from '../dist/journey/browser.js';
 // session options on real browsers. Chrome needs MINIPERF_TEST_CHROME; Firefox uses the cached
 // Playwright build and is skipped when it is absent.
 const chrome = process.env.MINIPERF_TEST_CHROME;
+const edge = process.env.MINIPERF_TEST_EDGE;
 const page = `<title>Catalog</title>
 <button id="alert" onclick="alert('hi');document.title='after-alert'">alert</button>
 <button id="confirm" onclick="document.querySelector('#out').innerText=String(confirm('sure?'))">confirm</button>
@@ -41,6 +42,8 @@ for (const [name, options, skip] of [
   ['chrome', {executablePath: chrome}, !chrome && 'Set MINIPERF_TEST_CHROME'],
   ['firefox', {}, process.env.MINIPERF_TEST_FIREFOX === '0' && 'Firefox disabled'],
   ['webkit', {}, !process.env.MINIPERF_TEST_WEBKIT && 'Set MINIPERF_TEST_WEBKIT=1 where Playwright WebKit is installed'],
+  // Listed only where an Edge executable is given, so a run that requires every test does not need Edge.
+  ...edge ? [['edge', {executablePath: edge}, false]] : [],
 ]) {
   test(`${name}: dialog, upload, download, screenshot, shadow root, settling, tabs`, {skip, timeout: 170000}, async t => {
     const {url, dir} = await fixture(t);

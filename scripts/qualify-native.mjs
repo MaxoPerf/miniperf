@@ -48,6 +48,7 @@ const lanes = [
   {file:'test/jmeter-http-defaults.test.mjs',min:3},
   {file:'test/jmeter-transaction-urls.test.mjs',min:1},
   {file:'test/jmeter-converted-extractors.test.mjs',min:4},
+  {file:'test/jmeter-markup-extractors.test.mjs',min:2},
   {file:'test/compat-k6-arguments.test.mjs',min:1},
   {file:'test/compat-k6-results.test.mjs',min:2},
   {file:'test/jmeter-portable-load.test.mjs',min:5},
@@ -103,6 +104,8 @@ const lanes = [
   {file:'test/playwright-reporting.test.mjs',min:2},
   {file:'test/playwright-metrics.test.mjs',min:4},
   {file:'test/playwright-case-cohort.test.mjs',min:5},
+  // arm64 has no pinned Chrome, so the two WDIO lifecycle cases report themselves skipped there.
+  {file:'test/functional-lifecycle-native.test.mjs',min:process.arch === 'x64' ? 11 : 9,skips:process.arch === 'x64' ? 0 : 2,supportedJdk:true},
   {file:'test/dotnet-control.test.mjs',min:3},
   {file:'test/dotnet-load.test.mjs',pattern:'^native scheduled',min:2},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},

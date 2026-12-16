@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rm, writeFile, appendFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, appendFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { summarizeKpiRows } from '../dist/kpi-rows.js';
@@ -27,8 +27,23 @@ const scenarios = {
 };
 
 // Authored input: the same traffic written in each engine's own file format instead of YAML requests.
-// Authored Gatling sources are compared in gatling-native-inputs.test.mjs; a simulation owns its injection.
-function authored(engine, url, forever) {
+// A Gatling simulation and a Tsung session file are written whole; a Siege URL file is one line per request.
+function authored(engine, url, forever, load) {
+  if (engine === 'siege') return ['urls.txt', url + '\n'];
+  if (engine === 'gatling') {
+    const users = load.concurrency ?? 1;
+    const calls = 'exec(http("GET target").get("' + url + '"))';
+    return ['layout/src/test/java/Target.java', 'import io.gatling.javaapi.core.Simulation;\nimport static io.gatling.javaapi.core.CoreDsl.*;\nimport static io.gatling.javaapi.http.HttpDsl.*;\n' +
+      'public class Target extends Simulation {{\n  setUp(scenario("s").' + (forever ? 'during(60).on(' + calls + '.pause(java.time.Duration.ofMillis(10)))' : 'repeat(' + load.iterations + ').on(' + calls + ')') +
+      '.injectOpen(' + (load['ramp-up'] ? 'rampUsers(' + users + ').during(1)' : 'atOnceUsers(' + users + ')') + '));\n}}\n'];
+  }
+  if (engine === 'tsung') {
+    const { hostname, port, pathname } = new URL(url);
+    return ['scenario.xml', '<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "/usr/share/tsung/tsung-1.0.dtd"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text">' +
+      '<clients><client host="localhost" use_controller_vm="true" maxusers="100"/></clients><servers><server host="' + hostname + '" port="' + port + '" type="tcp"/></servers>' +
+      '<load><arrivalphase phase="1" duration="1" unit="second"><users arrivalrate="1" unit="second"/></arrivalphase></load>' +
+      '<sessions><session name="s" probability="100" type="ts_http"><request><http url="' + pathname + '" method="GET" version="1.1"/></request></session></sessions></tsung>'];
+  }
   if (engine === 'molotov') return ['loadtest.py', "from molotov import scenario\n@scenario()\nasync def target(session):\n    async with session.get('" + url + "') as response:\n        assert response.status == 200\n"];
   if (engine === 'grinder') return ['script.py', "from net.grinder.script import Test\nfrom java.net import URL\ndef get():\n    code = URL('" + url + "').openConnection().getResponseCode()\n    assert code == 200\nrequest = Test(1, 'GET target').wrap(get)\nclass TestRunner:\n    def __call__(self):\n        request()\n"];
   if (engine === 'k6') return ['script.js', "import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () { sleep(0.05); http.get('" + url + "', { tags: { name: 'GET target' } }); }\n"];
@@ -50,8 +65,11 @@ async function input(directory, engine, url, mode, load) {
   if (mode === 'generated') return { scenario: { requests: [{ url, ...(engine === 'tsung' ? {} : { label: 'GET target' }) }] }, load: engine === 'gatling' ? { ...load, loadSource: 'yaml' } : load };
   // JMeter refuses load windows for an authored plan, so an open-ended run loops inside the JMX.
   const forever = load['hold-for'] !== undefined && !load['ramp-up'] && engine === 'jmeter';
-  const [file, content] = authored(engine, url, forever);
+  const [file, content] = authored(engine, url, engine === 'gatling' ? load['hold-for'] === '60s' : forever, load);
+  await mkdir(dirname(join(directory, file)), { recursive: true });
   await writeFile(join(directory, file), content);
+  // A simulation owns its injection; MiniPerf compiles a source directory with the offline bundle's wrapper.
+  if (engine === 'gatling') return { scenario: { script: 'layout' }, load: {}, modules: { gatling: { path: join(process.env.MINIPERF_GATLING_PROJECT, 'mvnw') } } };
   return { scenario: { script: file }, load: forever ? { concurrency: load.concurrency } : load };
 }
 
@@ -69,9 +87,9 @@ async function observe(engine, name, mode) {
     const port = server.address().port;
     const base = spec.path === null ? 'http://127.0.0.1:1' : 'http://127.0.0.1:' + port;
     const artifacts = join(directory, 'results');
-    const { scenario, load } = await input(directory, engine, base + (spec.path ?? '/x'), mode, loadOf(engine, spec));
+    const { scenario, load, modules } = await input(directory, engine, base + (spec.path ?? '/x'), mode, loadOf(engine, spec));
     await writeFile(join(directory, 'plan.json'), JSON.stringify({
-      settings: { 'artifacts-dir': artifacts },
+      settings: { 'artifacts-dir': artifacts }, modules,
       execution: [{ executor: engine, scenario: 's', ...load }],
       scenarios: { s: scenario },
     }));
@@ -102,9 +120,8 @@ async function observe(engine, name, mode) {
 
 const expected = JSON.parse(await readFile(new URL('native-engine-matrix.expected.json', import.meta.url), 'utf8').catch(() => '{}'));
 const modes = ['generated', 'authored'];
-// Molotov and Grinder only run authored scripts. ab, Siege and Tsung are compared with generated requests;
-// their native file formats are covered by the classic-* suites.
-const modesOf = engine => ['gatling', 'ab', 'siege', 'tsung'].includes(engine) ? ['generated'] : ['molotov', 'grinder'].includes(engine) ? ['authored'] : modes;
+// Molotov and Grinder only run authored scripts; ab has no input file.
+const modesOf = engine => engine === 'ab' ? ['generated'] : ['molotov', 'grinder'].includes(engine) ? ['authored'] : modes;
 // Tsung is duration and arrival based, Grinder has no load window.
 const loadOf = (engine, spec) => engine === 'vegeta' ? { throughput: 10, 'hold-for': '1s' }
   : engine === 'tsung' ? { concurrency: spec.concurrency, 'hold-for': '5s' }
@@ -143,10 +160,10 @@ for (const [engine, variable] of Object.entries(engines)) for (const mode of mod
     await once(server, 'listening');
     t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
     const artifacts = join(directory, 'results');
-    const { scenario, load } = await input(directory, engine, 'http://127.0.0.1:' + server.address().port + '/ok', mode,
+    const { scenario, load, modules } = await input(directory, engine, 'http://127.0.0.1:' + server.address().port + '/ok', mode,
       openEnded(engine));
     await writeFile(join(directory, 'plan.json'), JSON.stringify({
-      settings: { 'artifacts-dir': artifacts },
+      settings: { 'artifacts-dir': artifacts }, modules,
       execution: [{ executor: engine, scenario: 's', ...load }],
       scenarios: { s: scenario },
     }));
@@ -199,5 +216,28 @@ for (const engine of ['ab', 'siege', 'tsung', 'vegeta']) for (const [feature, fi
       await execute(process.execPath, [cli, '-n', 'plan.json'], { cwd: directory, env: { ...process.env, HOME: directory }, timeout: 50000 });
     } catch (error) { code = error.code; }
     assert.deepEqual({ refused: code !== 0, served }, { refused: true, served: 0 });
+  });
+}
+
+// Vegeta and Tsung schedule by rate and arrivals, so a ramp or an iteration budget must be refused too.
+for (const engine of ['tsung', 'vegeta']) for (const [feature, fields] of Object.entries({ 'ramp-up': { 'ramp-up': '1s' }, 'iteration budget': { iterations: 2 } })) {
+  test('matrix ' + engine + ' x unsupported ' + feature, { skip: !process.env[engines[engine]] && engines[engine] + ' not set', timeout: 60000 }, async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'miniperf-matrix-'));
+    let served = 0;
+    const server = createServer((request, response) => { served++; response.end('ok'); });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
+    await writeFile(join(directory, 'plan.json'), JSON.stringify({
+      settings: { 'artifacts-dir': join(directory, 'results') },
+      execution: [{ executor: engine, scenario: 's', ...loadOf(engine, scenarios.passing), ...fields }],
+      scenarios: { s: { requests: [{ url: 'http://127.0.0.1:' + server.address().port + '/ok' }] } },
+    }));
+    let code = 0, output = '';
+    try {
+      await execute(process.execPath, [cli, '-n', 'plan.json'], { cwd: directory, env: { ...process.env, HOME: directory }, timeout: 50000 });
+    } catch (error) { code = error.code; output = String(error.stdout) + String(error.stderr); }
+    assert.deepEqual({ refused: code !== 0, served }, { refused: true, served: 0 });
+    assert.match(output, new RegExp('Unsupported ' + engine + ' load options: ' + Object.keys(fields)[0]));
   });
 }

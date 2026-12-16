@@ -51,3 +51,16 @@ Runnable proof: `node --test test/journey-compile-scope.test.mjs`.
 | `compile provider failed (unauthorized)` | The provider rejected the credential | Check the API key |
 | `compile provider failed (unreachable)` | No connection to the provider | Check the endpoint and the network |
 | `compile provider failed (rate_limited)` or `(unavailable)` | The provider refused or failed the request | Compile again later |
+
+## Shared compiler pieces
+
+`@maxoperf/miniperf/compiler` exports the editor line parser (`parseAiStepLines`, `linesToText`, `normalizeLinesText`, `sourceLineDepths`, `depthSequenceError`) and the directive catalog (`AI_DIRECTIVES`). It loads no filesystem, process or network module, so a browser or a server can use it.
+
+```js
+import {parseAiStepLines, AI_DIRECTIVES} from '@maxoperf/miniperf/compiler';
+
+const lines = parseAiStepLines('1: If the banner shows: click Accept\n2: pay now');
+```
+
+The parser accepts looser text than `miniperf project import-ai`, which also checks blocks, conditions and sensitive instructions. The catalog is editor vocabulary: `project import-ai` refuses the examples for `clearCookies`, `typeSecret`, `storeCookie`, `storeStorage` and `setCookie` until they are written in the secret reference forms from [journeys](journeys.md). Page capture and the compile step itself are not part of this subpath.
+

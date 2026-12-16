@@ -40,7 +40,7 @@ refs={
  'browser':'functional-capabilities services-proxy-recorder editor','data':'schema-fields journeys journey-internals apiritif-expressions',
  'load':'live-control terminal journey-benchmark','engines':'reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand converters',
  'monitoring':'monitoring-sources monitoring-graphite monitoring-server-agent','results':'result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',
- 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect','tools':'internals services README feature-matrix feature-reference http-ai-parity'
+ 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect','tools':'internals services README feature-matrix feature-reference http-ai-parity guided-projects compatibility'
 }
 example_groups={
  'ai':'checkout browse sign-in compile-on-run live live-loop free-runtime providers mixed reviewed-form choose',
@@ -59,7 +59,7 @@ def group_for(src):
             return next((g for g,names in example_groups.items() if path.stem in names.split()),'data')
         return {'extension':'tools','monitoring':'monitoring','load-lab':'engines','git-library':'tools','jvm-junit':'engines','python-pytest':'engines','mixed-load':'load',
                 'checkout':'results','functional-replay':'results','mcp-result-tools':'agents','connect':'cloud','http-runtime':'ai','api-load':'load','inference-provider':'ai','hero':'load','apachebench':'engines',
-                'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools'}[area]
+                'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}[area]
     return next(g for g,names in refs.items() if path.stem in names.split())
 
 def render(out,mp,tracked,pages,revision):
@@ -69,7 +69,7 @@ def render(out,mp,tracked,pages,revision):
     notes={}
     for file in ('example-notes','extra-notes','monitor-notes'):
         notes.update(json.loads(Path(file+'.json').read_text()))
-    sources=sorted(f for f in tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'] if not f.endswith(('.lock.yaml','docs/learning-paths.json')) and not f.startswith('docs/evidence/'))  # generated locks are not cookbook entries
+    sources=sorted(f for f in tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'] if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/'))  # generated locks are not cookbook entries
     assert set(notes)=={f for f in sources if f.endswith(('.yaml','.yml'))},'Update the YAML cookbook for every example'
     links={name:re.sub('[^a-zA-Z0-9_-]','-',name.removesuffix('.md'))+'.html' for name in sources}
     assert len(set(links.values()))==len(links)

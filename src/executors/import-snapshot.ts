@@ -9,7 +9,7 @@ import {readLocustWorkers,workerLimits} from './import-locust-workers.js';
 import {reportInventory} from './report-inventory.js';
 import {importTestng} from './import-testng.js';
 import {reportFiles,readShards,maxWorkers,maxParts,maxDirectoryEntries,sources,maxManifestBytes,maxShardBytes,maxStreamBytes,type Shard} from './import-shards.js';
-import {importSiege} from './import-siege.js';
+import {importSiege,siegeSamples} from './import-siege.js';
 import {importSelenium} from './import-selenium.js';
 import {importRobot} from './import-robot.js';
 import {importNewman} from './import-newman.js';
@@ -128,7 +128,7 @@ export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioI
   return readers[format](data,scenarioId,scenarioRef);
 }
 
-const lineFormats=['locust-requests','vegeta-json','grinder-log'] as const;
+const lineFormats=['locust-requests','vegeta-json','grinder-log','siege-csv','apiritif-ldjson','dotnet-ndjson'] as const;
 type LineFormat=typeof lineFormats[number];
 const isLineFormat=(format:string):format is LineFormat=>(lineFormats as readonly string[]).includes(format);
 
@@ -147,6 +147,12 @@ async function* largeReport(format:LineFormat,file:string,id:string,ref:string|u
         for(let at=chunk.indexOf(10);at>=0;at=chunk.indexOf(10,at+1))line++;
       }else if(format==='vegeta-json'){
         for(const row of vegetaRows(chunk))yield vegetaObservation(row,id,ref);
+      }else if(format==='siege-csv'){
+        yield* siegeSamples(chunk,id,ref,null);
+      }else if(format==='apiritif-ldjson'){
+        yield* importApiritif(chunk,id,ref);
+      }else if(format==='dotnet-ndjson'){
+        yield* importDotnet(chunk,id,ref);
       }else{
         const first=!header;
         header??=Buffer.from(chunk.subarray(0,chunk.indexOf(10)+1));
@@ -161,6 +167,7 @@ async function* largeReport(format:LineFormat,file:string,id:string,ref:string|u
         pending=Buffer.from(pending.subarray(end));
       }else if(pending.length>maxShardBytes)throw Error('Native report record exceeds 16 MiB');
     }
+    // Readers that require a final newline still see a truncated last record and reject it.
     if(pending.length)yield* decode(pending);
   }
   // Preflight the whole file before publishing any partial success.

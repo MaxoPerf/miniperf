@@ -2,6 +2,7 @@ import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { NativeApiCounts, NativeApiHost } from './api-host.js';
+import {completeRequests,mostRequests} from './api-host.js';
 import { JmeterXmlReader } from './jmeter-xml.js';
 import { appendedBytes, whileRunning } from './native-tail.js';
 
@@ -44,7 +45,7 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
   function consume(chunk: string, final = false) {
     for (const sample of reader.write(chunk, final)) {
       requests++;
-      if (!sample.httpSample || requests > summary.requests) throw Error('Unexpected JMeter sample');
+      if (!sample.httpSample || requests > mostRequests(host)) throw Error('Unexpected JMeter sample');
       if (!sample.success) failed++;
       if (host.sample) {
         const { timestampMs, elapsedMs, label, success, code } = sample;
@@ -86,6 +87,6 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
   }
   signal.throwIfAborted();
   // An assertion failure can skip the rest of the iteration.
-  if (!stopped && (!requests || (!failed && requests !== summary.requests))) throw Error('Incomplete JMeter API results');
+  if (!stopped && (!requests || (!failed && !completeRequests(host, requests)))) throw Error('Incomplete JMeter API results');
   return { requests, failed };
 }

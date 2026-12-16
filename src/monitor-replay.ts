@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { reportFiles } from './executors/import-shards.js';
 import { parseStrictJson } from './journey/strict-json.js';
-import { MonitorCriteria } from './monitor-criteria.js';
+import { MonitorCriteria, monitorTimeline } from './monitor-criteria.js';
 import { isObject } from './plan.js';
 import { inferVersion, validate as validateSchema } from './schemas/index.js';
 import { gapReasons, type GapReason, type MonitoringSample } from './services/monitoring.js';
@@ -126,7 +126,8 @@ export function evaluateMonitoring(input: unknown) {
   }
   const final = criteria.finish(input.endMs);
   const exitCode: 0 | 3 = stop || final ? 3 : 0;
-  return { exitCode, checks: criteria.reports(), observations, gaps };
+  const checks = criteria.reports();
+  return { exitCode, checks, observations, gaps, timeline: monitorTimeline(checks) };
 }
 
 export async function replayMonitoring(path: string) {

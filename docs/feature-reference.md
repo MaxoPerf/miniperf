@@ -6,9 +6,11 @@ Generated from `docs/feature-matrix.json` and the tests it names. The fixture is
 
 `miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory.
 
+Concepts: `site/ref/cli.md#Choose a command`. Reference: `site/ref/cli.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/cli-spellings.test.mjs` | CLI dispatch and nested commands agree for single and double dashes |
 | `assistant` | `docs/assistants.md` | `test/assistant-comparison.test.mjs` | comparison context is aggregate-only, distinct from selected summary and bound to approval |
@@ -41,10 +43,13 @@ Failure recovery: `docs/errors.md`.
 
 The fixture server answers each tool with the output shape in the tool schema; unknown input returns an error code from docs/errors.md.
 
+Concepts: `docs/assistants.md#Local assistant and MCP`. Reference: `agent-skill/references/tools.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
+| `browser_session` | `docs/journeys.md` | `test/journey-session-mcp.test.mjs` | MCP browser_session opens, pauses, resumes and closes a session that stops with the server |
 | `cloud_apply` | `agent-skill/SKILL.md` | `test/agent-parity.test.mjs` | default MCP serves trusted installed guidance and validates the documented example offline |
 | `cloud_cancel` | `agent-skill/SKILL.md` | `test/journey-cloud.test.mjs` | cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP |
 | `cloud_compile` | `agent-skill/SKILL.md` | `test/journey-cloud.test.mjs` | MCP cloud compilation cancellation invalidates late approval without a generation request |
@@ -98,9 +103,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture project compiles; an unknown key is rejected with the key name in the diagnostic.
 
+Concepts: `site/ref/journey.md#Project and scenario keys`. Reference: `site/ref/journey.md`, `site/ref/workload.md`, `docs/schema-fields.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/journey-import-ai.test.mjs` | numbered instructions keep grouping, source positions and distinct stable identities |
 | `browser` | `site/ref/browser.md` | `test/journey-browser-allocation.test.mjs` | one AI lock binds every authored browser choice while changes to user counts preserve it |
@@ -128,9 +135,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture execution compiles; an unsupported value is rejected before any traffic.
 
+Concepts: `site/ref/journey.md#Execution and pacing`. Reference: `site/ref/journey.md`, `site/ref/workload.md`, `docs/schema-fields.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `arrivalRate` | `docs/journeys.md` | `test/agent-parity.test.mjs` | the MCP client plans both native YAML styles and rejects conflicting keys |
 | `browser` | `site/ref/browser.md` | `test/journey-browser-allocation.test.mjs` | one AI lock binds every authored browser choice while changes to user counts preserve it |
@@ -149,9 +158,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture scenario compiles; a misspelled key is rejected with the accepted spellings.
 
+Concepts: `site/ref/journey.md#Project and scenario keys`. Reference: `site/ref/journey.md`, `site/ref/workload.md`, `docs/schema-fields.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/journey-import-ai.test.mjs` | numbered instructions keep grouping, source positions and distinct stable identities |
 | `browser` | `site/ref/browser.md` | `test/journey-browser-allocation.test.mjs` | one AI lock binds every authored browser choice while changes to user counts preserve it |
@@ -171,9 +182,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture AI block compiles and the lock records source and answers; a stale lock stops the run.
 
+Concepts: `site/ref/intent.md#Mode and guidance resolution`. Reference: `site/ref/intent.md`, `site/ref/journey.md`, `docs/schema-fields.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `action` | `agent-skill/SKILL.md` | `test/journey-compile.test.mjs` | low-level compiler rejects a null runtime action before scheduling inference |
 | `allow` | `agent-skill/SKILL.md` | `test/api-native-actions.test.mjs` | <engine> sends reviewed follow-ups, types input and reuses a read value |
@@ -191,9 +204,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture tool declaration compiles; an undeclared tool call is refused at run time.
 
+Concepts: `site/ref/journey.md#Tool declarations and calls`. Reference: `site/ref/journey.md`, `docs/schema-fields.md`, `packages/sdk/README.md`, `agent-skill/references/tools.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `args` | `packages/sdk/README.md` | `test/alias-precedence.test.mjs` | built-in aliases override files and included files, and -o overrides the alias |
 | `class` | `site/ref/journey.md` | `test/jmeter-class-alias.test.mjs` | an inline JMeter class alias rejects  |
@@ -214,9 +229,11 @@ Failure recovery: `docs/errors.md`.
 
 Each action runs in the fixture journey and records one sample; a failed action records its verdict and stops the user.
 
+Concepts: `site/ref/journey.md#Control flow and conditions`. Reference: `site/ref/journey.md`, `site/ref/intent.md`, `site/ref/browser.md`, `docs/schema-fields.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/journey-import-ai.test.mjs` | structured drafts retain original identities, explicit guidance and reviewed click locators |
 | `assert` | `docs/runtime-assertion.md` | `test/runtime-assertion.test.mjs` | requires a scoped assert decision and emits the canonical completion receipt |
@@ -290,9 +307,11 @@ Failure recovery: `docs/errors.md`.
 
 The packed plugin installs into a clean project and the host lists its contributions; a stale catalog digest fails before traffic.
 
+Concepts: `packages/sdk/README.md#Contribution kinds`. Reference: `packages/sdk/README.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `aggregators` | `packages/sdk/README.md` | `test/sample-plugins.test.mjs` | YAML selects an installed aggregator and listener and drains both before returning |
 | `executors` | `agent-skill/SKILL.md` | `test/functional-conformance.test.mjs` | capability inventory covers exactly the registered functional executors |
@@ -313,9 +332,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture executes with exit 0 and a non-empty result table; a deliberate failure exits 1 and counts the failed sample.
 
+Concepts: `site/ref/workload.md#Execution fields`. Reference: `site/ref/executors.json`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ab` | `docs/apiritif-expressions.md` | `test/ab-exchanges.test.mjs` | native AB exchange-v1 preserves mixed per-request cohorts, evidence and connection reuse |
 | `apiritif` | `docs/executors.md` | `test/apiritif-assertions.test.mjs` | CLI reports an assertion failure on HTTP 200 without persisting the expected runtime secret |
@@ -351,9 +372,11 @@ Failure recovery: `docs/errors.md`.
 
 The fixture run reports the module output; a missing prerequisite fails with the install hint.
 
+Concepts: `site/ref/modules.md#Select modules and understand defaults`. Reference: `site/ref/modules.md`, `site/ref/operator.md`, `site/ref/utilities.md`, `site/ref/results.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `android-emulator` | `docs/services.md` | `test/service-android-emulator.test.mjs` | Android emulator releases its owned processes on  |
 | `appium` | `docs/services.md` | `test/service-appium.test.mjs` | real pinned Appium serves status and stops |
@@ -382,9 +405,11 @@ Failure recovery: `docs/errors.md`.
 
 The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling.
 
+Concepts: `site/ref/cli.md#Workload options`. Reference: `site/ref/options.json`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `accept-ambiguous` | `docs/journeys.md` | `test/api-correlation-cli.test.mjs` | numbered approval rejects duplicate review and visit keys before creating any files |
 | `accept-correlation` | `site/guides/correlation.md` | `test/assistant-mcp.test.mjs` | indexed correlation metadata from stdio can be approved by CLI without exposing recorded orders |
@@ -462,6 +487,8 @@ Failure recovery: `docs/errors.md`.
 | `headed` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | browser list reports each local browser and bad usage exits 2 |
 | `help` | `site/ref/cli.md` | `test/inspect.test.mjs` | help and saved inspection do not initialize the run engine |
 | `http` | `docs/cli-boundaries.md` | `test/tool-workbench.test.mjs` | add refuses  |
+| `http-port` | `docs/assistants.md` | `test/mcp-http.test.mjs` | the MCP server answers over loopback HTTP only with the token, a local Host and no Origin |
+| `http-token-env` | `docs/assistants.md` | `test/mcp-http.test.mjs` | the MCP server answers over loopback HTTP only with the token, a local Host and no Origin |
 | `json` | `docs/journeys.md` | `test/journey-live-compile.test.mjs` | CLI answers through JSON stdin without restarting the live session |
 | `key` | `docs/journeys.md` | `test/journey-cloud.test.mjs` | register a frozen revision and approve one exact launch with an account-scoped retry key |
 | `lease` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | browser serve hands out a usable endpoint and closes it when the lease ends |
@@ -551,9 +578,11 @@ Failure recovery: `docs/errors.md`.
 
 The code appears with its retry guidance in docs/errors.md.
 
+Concepts: `docs/errors.md#Error codes and safe retries`. Reference: `docs/errors.md`.
+
 Failure recovery: `docs/errors.md`.
 
-| Feature | Document | Fixture | Expected result |
+| Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `RUNTIME_AI_ACTION_UNCERTAIN` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | an oversized follow-up response fails |
 | `RUNTIME_AI_ASSERTION_FALSE` | `docs/errors.md` | `test/api-native-broker.test.mjs` | k6 stops after a broker assertion failure and retains the failed runtime check |

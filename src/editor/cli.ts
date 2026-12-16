@@ -17,7 +17,8 @@ export async function checkCommand(argv:string[]):Promise<number>{
   const {diagnoseProject}=await import('./project.js');
   const found=diagnoseProject(readFileSync(file,'utf8'),file)
     .map(item=>({line:item.range.start.line+1,column:item.range.start.character+1,message:item.message}));
-  if(values.json)console.log(JSON.stringify({schemaVersion:'1.0.0',file,valid:!found.length,diagnostics:found}));
+  if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('editor-check',
+    {schemaVersion:'1.0.0',file,valid:!found.length,diagnostics:found})));
   else if(!found.length)console.log('OK '+file);
   else{
     const {checkReport}=await import('../terminal/check.js');
@@ -85,8 +86,8 @@ export async function flowCommand(argv:string[]):Promise<number>{
   const change=extractFlow(resolve(positionals[1]),{scenario:values.scenario,name:values.name,
     from:Number(range[1]),to:Number(range[2]??range[1])});
   if(values.write)change.write();
-  console.log(values.json?JSON.stringify({schemaVersion:'1.0.0',written:!!values.write,
-    flow:change.flow,content:change.content,project:change.project}):
+  console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('editor-flow-extract',{schemaVersion:'1.0.0',written:!!values.write,
+    flow:change.flow,content:change.content,project:change.project})):
     (values.write?'Wrote ':'Preview. Add --write to save ')+change.flow+'\n'+change.content);
   return 0;
 }

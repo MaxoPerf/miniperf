@@ -125,6 +125,13 @@ jobs:
           chrome="$(command -v google-chrome)"
           MINIPERF_TEST_WEBKIT=1 MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
           MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs
+      # The hosted Ubuntu image ships Microsoft Edge. A missing executable fails the step.
+      - name: Qualify the browser catalog on Microsoft Edge
+        run: |
+          set -euo pipefail
+          edge="$(command -v microsoft-edge)"
+          MINIPERF_TEST_EDGE="$edge" node --test --test-name-pattern='^edge: ' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-browser-catalog.test.mjs
+          MINIPERF_TEST_CHROME="$(command -v google-chrome)" xvfb-run -a node --test --test-name-pattern='^headed session' --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-session-local.test.mjs
       - name: Drain one of two mixed browser, HTTP and k6 partitions mid-iteration
         run: |
           set -euo pipefail

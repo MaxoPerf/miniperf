@@ -1,0 +1,6 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:60d14d726975a04e270851420835ca1d15ef0df7c6b73c38838c50b66576eac1
+    steps: []

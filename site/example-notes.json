@@ -418,5 +418,19 @@
     "read": "The shop tool loads ReservePage from reserve-page.mjs and passes it the journey's own page. The journey opens SHOP_URL, calls reserve with a book, saves the status text and asserts it.",
     "verify": "Set SHOP_URL to a page with a Book field, a Reserve button and a status element. The run passes when the status reads Reserved Dune and fails with STEP_FAILED otherwise.",
     "command": "SHOP_URL=http://127.0.0.1:8080 miniperf run run.yaml --env SHOP_URL --trust-tools"
+  },
+  "examples/guided/session-transfer.yaml": {
+    "title": "Hand a session cookie between HTTP and the browser",
+    "why": "Sign in once over HTTP and continue in the browser without filling in the form.",
+    "read": "The first request imports the response cookie with cookieTransfer to-browser. The page asserts the signed-in heading. The last request sends the browser cookies with from-browser.",
+    "verify": "Set SHOP_URL to a server whose /login sets a cookie. The run passes while /account shows Signed in and fails when the server rejects the cookie.",
+    "command": "SHOP_URL=http://127.0.0.1:8080 miniperf run session-transfer.yaml --env SHOP_URL"
+  },
+  "examples/guided/tool-sources.yaml": {
+    "title": "Call Python, command and HTTP functions from a journey",
+    "why": "Reuse existing functions without rewriting them in JavaScript.",
+    "read": "Three tools declare a python file, a command and an http URL. The journey passes each result to the next and asserts the last one.",
+    "verify": "Start a server on port 41418 that returns the cents it receives. The run passes when the reserved amount is 240 and fails otherwise.",
+    "command": "miniperf run tool-sources.yaml --trust-tools"
   }
 }

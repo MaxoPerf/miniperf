@@ -27,15 +27,29 @@ async function main(argv: string[]): Promise<number> {
     throw new CliArgumentError('Managed tunnel origins require a frozen journey run');
   }
   if (first === 'monitor') {
-    const usage='Usage: miniperf monitor replay FILE';
+    const usage='Usage: miniperf monitor replay FILE [--timeline]\n       miniperf monitor sources [--plugin PACKAGE]...';
     if (argv.length===2 && ['--help','-help','-h'].includes(argv[1])) {
       process.stdout.write(usage+'\n');
       return 0;
     }
-    if (argv[1]!=='replay' || argv.length!==3 || !argv[2]) throw new CliArgumentError(usage);
+    if (argv[1]==='sources') {
+      const plugins:string[]=[];
+      for (let i=2;i<argv.length;i+=2) {
+        if (!['--plugin','-plugin'].includes(argv[i]) || !argv[i+1]) throw new CliArgumentError(usage);
+        plugins.push(argv[i+1]);
+      }
+      const {monitorSourceRegistry}=await import('./monitor-registry.js');
+      process.stdout.write(JSON.stringify(await monitorSourceRegistry(process.cwd(),plugins))+'\n');
+      return 0;
+    }
+    const text=argv.length===4 && ['--timeline','-timeline'].includes(argv[3]);
+    if (argv[1]!=='replay' || (argv.length!==3 && !text) || !argv[2]) throw new CliArgumentError(usage);
     const {replayMonitoring}=await import('./monitor-replay.js');
     const report=await replayMonitoring(argv[2]);
-    process.stdout.write(JSON.stringify(report)+'\n');
+    if (text) {
+      const {formatBreach}=await import('./monitor-criteria.js');
+      process.stdout.write((report.timeline.length ? report.timeline.map(formatBreach).join('\n') : 'No monitor breaches')+'\n');
+    } else process.stdout.write(JSON.stringify(report)+'\n');
     return report.exitCode;
   }
   if (first === 'sdk') {
@@ -139,7 +153,10 @@ try {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(wrapped(process.stderr, withErrorLink(`miniperf: ${message}`)) + '\n');
   // A --json caller reads stdout: give it the failure there too.
-  if (argv[0] === 'run' && argv.includes('--json')) process.stdout.write(JSON.stringify({schemaVersion:'1.0.0', error:message}) + '\n');
+  if (argv[0] === 'run' && argv.includes('--json')) {
+    const {published} = await import('./schemas/index.js');
+    process.stdout.write(JSON.stringify(published('run-error', {schemaVersion:'1.0.0', error:message})) + '\n');
+  }
   // A failed criterion is a verdict (3), not a tool failure.
   process.exitCode = error instanceof CliArgumentError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
 }

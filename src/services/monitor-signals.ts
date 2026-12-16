@@ -9,6 +9,8 @@ import {prometheusSource} from './prometheus-source.js';
 import {storageSource} from './storage-source.js';
 import {commandSource} from './command-source.js';
 import {apmSource} from './apm-source.js';
+import {apmPreset} from './apm-presets.js';
+import {isolated} from './monitor-isolation.js';
 import type {MonitorSeries,RetryLater} from './monitor-response.js';
 
 type Config=Record<string,unknown>;
@@ -103,7 +105,7 @@ function gapReason(error:unknown,timedOut:boolean):GapReason|undefined {
 
 /** One independently paced, non-overlapping poll loop per unique signal. */
 export function createSignalClient(kind:string,input:Config,options:MonitoringOptions):LifecycleInstance&{flush(signal:AbortSignal):Promise<void>} {
-  const {label,metric,unit='unspecified',logging=false,interval='5s',timeout='5s',...settings}=input;
+  const {label,metric,unit=apmPreset(kind,input)?.unit??'unspecified',logging=false,interval='5s',timeout='5s',...settings}=input;
   const source=identifier(label,'label'),name=identifier(metric,'metric');
   if(typeof unit!=='string'||!units.has(unit)||typeof logging!=='boolean')throw Error('Invalid monitor unit or logging setting');
   const intervalMs=period(interval,86400000),timeoutMs=period(timeout,120000);
@@ -111,7 +113,7 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
   if((!builtin||kind==='command'||kind==='ssh'||Object.keys(settings).some(k=>k.endsWith('-env'))) &&
       (!Array.isArray(options.monitorPermissions)||!options.monitorPermissions.includes(kind)))throw Error('Authorize this monitor explicitly with --allow-monitor '+kind);
   if(!options.onMonitoring&&!logging)throw Error('Monitoring requires a consumer or CSV logging');
-  let poll:Poll|undefined=builtin?sources[kind](kind,settings,timeoutMs):undefined;
+  let poll:Poll|undefined=builtin?sources[kind](kind,settings.preset===undefined&&settings.service===undefined?settings:{...settings,unit},timeoutMs):undefined;
   const factory=options.monitorSources;
   if(!builtin && (!factory||!Object.hasOwn(factory,kind)||typeof factory[kind]?.create!=='function'))
     throw Error('Invalid monitor source factory');
@@ -121,6 +123,11 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
   const health:MonitorHealth={source,metric:name,polls:0,failed:0,dropped:0};
   let resumeAt=0;
   const seen=new Set<string>();
+  function crashed(){
+    health.failed++;
+    options.onMonitoringGap?.(source,name);
+    options.warning?.('Collector alert: monitor '+source+'.'+name+' threw outside a poll');
+  }
   const once=(signal:AbortSignal)=>current??=sample(signal).finally(()=>{current=undefined;});
   async function sample(signal:AbortSignal){
     if(signal.aborted)return;
@@ -140,7 +147,7 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
         pending=true;
         const work=Promise.resolve().then(()=>{
           scoped.throwIfAborted();
-          return poll!(scoped);
+          return isolated(crashed,()=>poll!(scoped));
         }).finally(()=>{pending=false;});
         value=await bounded(work,deadline,timeoutMs,scoped);
       }
@@ -199,7 +206,7 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
       if(!builtin){
         if(poll||closing)throw Error('Monitor already prepared or closed');
         try {
-          const created:unknown=factory![kind].create(settings,{timeoutMs});
+          const created:unknown=isolated(crashed,()=>factory![kind].create(settings,{timeoutMs}));
           if(typeof created!=='function'){
             if(created instanceof Promise)created.catch(()=>{});
             throw Error();

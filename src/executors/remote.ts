@@ -198,6 +198,9 @@ function executor(
           };
           const upload = (path: string, data: Buffer) => bridge.upload(remote + '/' + path, data, context.signal);
           await mkdir(remote);
+          if (object(value).captureErrorBodies === true)
+            await context.emit({kind: 'diagnostic', timestamp: Date.now(), executor: id,
+              message: 'Remote bridge results carry no failed-exchange bodies; request observations remain enabled.'});
           const { directory, scriptName } = await uploadResources(
             project,
             script,

@@ -6,6 +6,12 @@ export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
 export const SDK_VERSION = '0.1.0';
 export type Awaitable<T> = T | Promise<T>;
+/**
+ * Declare this in `manifest.optionalCapabilities` when the plugin's executors emit `failed-exchange`
+ * events while `captureErrorBodies` is on. Without it the host reports that capture is unavailable.
+ * It is optional so a host that predates it still loads the plugin.
+ */
+export const ERROR_BODY_CAPTURE_CAPABILITY = 'capture:error-bodies';
 export interface SampleEvent { kind: string; timestamp: number; [field: string]: unknown }
 /** Cohort controller supplied by the host runtime. */
 export interface CohortControlRegistration { snapshot(): unknown; command(...args: never[]): Promise<unknown> }

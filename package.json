@@ -31,6 +31,10 @@
       "types": "./dist/editor/service.d.ts",
       "import": "./dist/editor/service.js"
     },
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "import": "./dist/compiler/index.js"
+    },
     "./schemas": {
       "types": "./dist/schemas/index.d.ts",
       "import": "./dist/schemas/index.js"

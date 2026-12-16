@@ -321,6 +321,32 @@
       438
     ]
   },
+  "example-guided-session-transfer-yaml": {
+    "build": "61814ef6a0fe9014d5a9cbafadd5807bf28ddd0c",
+    "caption": "A session cookie from an HTTP sign-in reaches the browser and returns with an API call.",
+    "command": "SHOP_URL=http://127.0.0.1:41418 miniperf run session-transfer.yaml --env SHOP_URL 2>&1 | sed -n '/── Result/,/^$/p;/── Transactions/,/^$/p'",
+    "exit": 0,
+    "gif": "e5a8871abb751e3d431451086c2424032a336f2f975d51acf125b7ba8e7070df",
+    "output": "── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    p50    p90    p95    p99    max  failed  fail % p95\nvisit           1   1126   1126   1126   1126   1126   1126       0      0% ██████████████",
+    "png": "67ba7a7ff3abb4132047bac002e498404840c8426bb288c6b1c396a0b9c4c684",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "example-guided-tool-sources-yaml": {
+    "build": "e2bc9ed6628d34146da5788cd4a35f9e72597501",
+    "caption": "A journey calls a Python function, a command and an HTTP service.",
+    "command": "miniperf run tool-sources.yaml --trust-tools 2>&1 | sed -n '/── Result/,/^$/p;/── Transactions/,/^$/p'",
+    "exit": 0,
+    "gif": "0b2c52d9a6981c998aabc5962e992c7a5a0521f7f587324edce20b80e314f0fc",
+    "output": "── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    p50    p90    p95    p99    max  failed  fail % p95\norder           1    214    214    214    214    214    214       0      0% ██████████████",
+    "png": "8dc0b035cebae9a9bf59bc48f6724c47dfd8e1441438bc77130d2501bfc87900",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "example-hero-checkout-ai-yaml": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Inspect the execution plan for checkout-ai.yaml",

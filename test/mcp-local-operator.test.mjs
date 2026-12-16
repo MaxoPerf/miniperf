@@ -47,7 +47,7 @@ async function connect(t,workspace,origin,decide,tmp,flags=[]) {
     env:{PATH:process.env.PATH,...(process.env.MINIPERF_K6_PATH&&{MINIPERF_K6_PATH:process.env.MINIPERF_K6_PATH}),...(tmp&&{TMPDIR:tmp})}};
   // The stripped stdio environment left Chrome's font cache at /.cache.
   // Keep browser state writable and scoped to the disposable fixture.
-  if(flags.includes('--allow-browser-debug'))options.env.HOME=workspace;
+  if(flags.includes('--allow-browser-debug')||origin)options.env.HOME=workspace;
   const transport=tmp?eofTransport(options):new StdioClientTransport(options);
   await client.connect(transport);
   t.after(()=>client.close());
@@ -613,4 +613,121 @@ test('AI browser debug binds approval to the local vision model, isolates contro
     }
   }
   assert.deepEqual(log.trim().split('\n').slice(1),['GET /app','GET /app','GET /app']);
+});
+
+async function journeyTarget(t,handle) {
+  const seen=[];
+  const target=createServer((req,res)=>{seen.push(req.method+' '+req.url);handle(req,res,seen);});
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();return new Promise(r=>target.close(r));});
+  return {seen,origin:'http://127.0.0.1:'+target.address().port};
+}
+const journey=(steps,execution={})=>JSON.stringify({scenarios:{smoke:{steps}},
+  execution:[{scenario:'smoke',concurrency:2,initialConcurrency:1,duration:'8s',arrivalRate:4,...execution}]});
+
+test('journey operator refuses projects outside the reviewed step policy without traffic or approval',{skip:!posixGroup},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-journey-no-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const {seen,origin}=await journeyTarget(t,(_req,res)=>res.end('ok'));
+  const peer=await connect(t,dir,origin,()=>{throw Error('no approval may be requested');});
+  const get={request:{url:origin+'/api'}},go={go:origin+'/app'};
+  const cases={
+    model:journey([go,{ai:{mode:'runtime',instruction:'click it'}}]),
+    foreign:journey([{request:{url:'http://127.0.0.1:1/api'}}]),
+    post:journey([{request:{url:origin+'/api',method:'POST'}}]),
+    early:journey([{click:{css:'button'}}]),
+    browsers:journey([go],{concurrency:3}),
+    initial:journey([get],{initialConcurrency:3}),
+    long:journey([get],{duration:'31s',arrivalRate:1}),
+    budget:journey([get,get],{duration:'30s',arrivalRate:4}),
+    unbounded:JSON.stringify({scenarios:{smoke:{steps:[get]}}}),
+    env:JSON.stringify({...JSON.parse(journey([get])),env:{TOKEN:'x'}}),
+  };
+  for(const [name,source] of Object.entries(cases)){
+    await writeFile(join(dir,name+'.yaml'),source);
+    const message=await peer.denied('run_review',{path:name+'.yaml'});
+    assert.doesNotMatch(message,/TOKEN/,name);
+  }
+  assert.deepEqual(seen,[]);
+});
+
+test('operator drives a reviewed API journey through approved resize and cancel',{skip:!posixGroup,timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-journey-api-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const held=[];
+  const {seen,origin}=await journeyTarget(t,(_req,res)=>held.push(res));
+  const source=journey([{request:{url:origin+'/api'}}]);
+  await writeFile(join(dir,'api.yaml'),source);
+  let approval=true,action=()=>{};
+  const prompts=[];
+  const peer=await connect(t,dir,origin,async text=>{prompts.push(text);await action();return approval;});
+  const review=async()=>{const p=await peer.ok('run_review',{path:'api.yaml'});assert.deepEqual(p.plan.targets,[origin+'/api']);
+    assert.equal(p.plan.limits.maxRequests,33);return {reviewId:p.reviewId,planDigest:p.plan.planDigest};};
+  approval=false;await peer.denied('run_start',await review());
+  approval=true;action=()=>writeFile(join(dir,'api.yaml'),source+'\n# edited');
+  assert.match(await peer.denied('run_start',await review()),/changed/);
+  action=()=>{};await writeFile(join(dir,'api.yaml'),source);
+  assert.deepEqual(seen,[]);
+  const start=await review();const run=await peer.ok('run_start',start);
+  const scope={runId:run.runId,planDigest:start.planDigest};
+  const status=()=>peer.ok('run_status',scope);
+  const first=await until(status,s=>s.actor?.busy===1&&held.length===1);
+  assert.equal(first.actor.target,1);assert.equal(first.actor.revision,0);
+  assert.deepEqual([...first.actor.actions].sort(),['concurrency','stop']);
+  const binding=s=>({...scope,actorId:s.actor.actorId,registrationId:s.actor.registrationId,expectedRevision:s.actor.revision});
+  await peer.denied('run_control',{...binding(first),target:3});
+  approval=false;await peer.denied('run_control',{...binding(first),target:2});assert.equal(held.length,1);
+  approval=true;
+  const changed=await peer.ok('run_control',{...binding(first),target:2});
+  assert.equal(changed.receipt.status,'applied');assert.equal(changed.receipt.mechanism,'cohort');
+  const next=await until(status,s=>s.actor?.busy===2&&held.length===2);
+  await peer.denied('run_cancel',binding(first));
+  const stopping=peer.ok('run_cancel',binding(next));
+  await until(status,s=>s.state==='exited'||s.actor?.draining===2);
+  for(const res of held)res.end('ok');
+  await stopping;
+  const finished=await until(status,s=>s.state==='exited');
+  assert.equal(finished.exitCode,0);assert.equal(seen.length,2);
+  assert.ok(prompts.every(text=>text.includes(origin+'/api')&&text.includes('sha256:')&&
+    text.includes('"arrivalRate":4')&&text.includes('"request":')));
+});
+
+test('operator runs browser and mixed journeys confined to the reviewed navigations',
+  {skip:!process.env.MINIPERF_TEST_CHROME||!posixGroup,timeout:80000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-journey-web-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const other=await journeyTarget(t,(_req,res)=>res.end('other'));
+  const {seen,origin}=await journeyTarget(t,(req,res)=>{
+    if(req.url==='/app')return res.end('<h1>ready</h1><a href="/away">away</a><img src="/pixel">'+
+      `<img src="${other.origin}/pixel"><script src="/app.js"></script>`);
+    res.end('ok');
+  });
+  const go={go:origin+'/app'},ready={assertText:{css:'h1',expected:'ready'}};
+  const projects={browser:[go,ready,{click:{css:'a'}}],mixed:[{request:{url:origin+'/api',status:200}},go,ready]};
+  const peer=await connect(t,dir,origin,()=>true,null);
+  for(const [name,steps] of Object.entries(projects)){
+    seen.length=0;
+    await writeFile(join(dir,name+'.yaml'),journey(steps,{initialConcurrency:2,duration:'2s',arrivalRate:1}));
+    const review=await peer.ok('run_review',{path:name+'.yaml'});
+    const start={reviewId:review.reviewId,planDigest:review.plan.planDigest};
+    const run=await peer.ok('run_start',start);
+    const finished=await until(()=>peer.ok('run_status',{runId:run.runId,planDigest:start.planDigest}),s=>s.state==='exited',40000);
+    assert.equal(finished.exitCode,0,name);
+    assert.deepEqual([...new Set(seen)].sort(),name==='mixed'?['GET /api','GET /app']:['GET /app']);
+    assert.ok(seen.length<=review.plan.limits.maxRequests,name);
+  }
+  assert.deepEqual(other.seen,[]);
+});
+
+test('stdio EOF stops a held journey run',{skip:!posixGroup,timeout:45000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-journey-eof-')),tmp=await mkdtemp(join(tmpdir(),'mp-t-'));
+  t.after(()=>Promise.all([dir,tmp].map(d=>rm(d,{recursive:true,force:true}))));
+  let closed=false;
+  const {seen,origin}=await journeyTarget(t,(_req,res)=>res.on('close',()=>{closed=true;}));
+  await writeFile(join(dir,'api.yaml'),journey([{request:{url:origin+'/held'}}]));
+  const peer=await connect(t,dir,origin,()=>true,tmp);
+  const review=await peer.ok('run_review',{path:'api.yaml'});
+  await peer.ok('run_start',{reviewId:review.reviewId,planDigest:review.plan.planDigest});
+  await until(()=>seen.length,n=>n===1);
+  peer.endInput();
+  await until(()=>{try{process.kill(peer.pid,0);return false;}catch{return true;}},Boolean,30000);
+  assert.equal(closed,true);assert.equal(seen.length,1);
+  assert.deepEqual((await readdir(tmp)).filter(n=>n.startsWith('mp-run-')),[]);
 });

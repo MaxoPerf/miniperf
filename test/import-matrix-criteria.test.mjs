@@ -15,11 +15,12 @@ for(const row of rows)test(row.format+' keeps its outcomes under a failing and a
   const dir=await mkdtemp(join(tmpdir(),'matrix-criteria-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   await copyFile(new URL(row.file,root),join(dir,row.file));
-  const run=async(name,criterion,status)=>{
+  const run=async(name,criterion,status,monitor,allow=[])=>{
     await writeFile(join(dir,name+'.json'),JSON.stringify({settings:{'artifacts-dir':name},
       execution:[{executor:'external-results-loader','data-file':row.file,'data-format':row.format,scenario:{}}],
+      ...(monitor&&{services:[monitor]}),
       reporting:[{module:'passfail',criteria:[criterion]}]}));
-    const out=spawnSync(process.execPath,[cli,'-n',name+'.json'],{cwd:dir,encoding:'utf8',timeout:30000});
+    const out=spawnSync(process.execPath,[cli,'-n',...allow,name+'.json'],{cwd:dir,encoding:'utf8',timeout:30000});
     assert.equal(out.status,status,out.stdout+out.stderr);
     const totals={};
     for(const line of (await readFile(join(dir,name,'maxoperf-kpis.ldjson'),'utf8')).split('\n').filter(Boolean)){
@@ -34,4 +35,8 @@ for(const row of rows)test(row.format+' keeps its outcomes under a failing and a
   const tier=Object.keys(passing).some(key=>key.includes(' transaction '))?'transaction':'request';
   // ab-tsv timings are unclassified but still count as hits.
   assert.deepEqual(await run('failing',{subject:'hits',condition:'>',threshold:0,tier},3),passing);
+  // A monitoring signal alone can fail the imported run, without changing its recorded outcomes.
+  const monitor={module:'monitoring',criteria:[{source:'queue',metric:'lag',above:10}],command:[{label:'queue',metric:'lag',
+    interval:'1h',unit:'count',field:'reading',command:[process.execPath,'-e','console.log(JSON.stringify({reading:11}))']}]};
+  assert.deepEqual(await run('monitored','hits>1000000',3,monitor,['--allow-monitor','command']),passing);
 });

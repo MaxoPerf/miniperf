@@ -25,7 +25,7 @@ class Page(HTMLParser):
             if key in attrs:self.links.append(attrs[key])
 
 site=Path(sys.argv[1]).resolve()
-expected={f for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json')) and not f.startswith('docs/evidence/')}
+expected={f for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/')}
 pages={f:Page(f) for f in site.rglob('*.html')}
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}

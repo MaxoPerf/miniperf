@@ -2,6 +2,7 @@ import { redactResultText } from './ldjson.js';
 import { durationMs, isObject, type RunPlan } from './plan.js';
 import type { MonitoringSample } from './services/monitoring.js';
 import { workloadService } from './workload-keys.js';
+import { apmPreset } from './services/apm-presets.js';
 import { seriesSuffix } from './services/monitor-response.js';
 
 const operators = { above: '>', below: '<', 'at-least': '>=', 'at-most': '<=' } as const;
@@ -31,6 +32,33 @@ const units = new Set<MonitoringSample['unit']>([
 type Verdict = { rule: number; message: string };
 type Service = RunPlan['services'][number];
 
+/** What a check saw when it first failed. `ts` and `since` are seconds since the epoch. */
+export interface MonitorBreach {
+  source: string;
+  metric: string;
+  comparison: '>' | '<' | '>=' | '<=';
+  threshold: number;
+  reason: 'threshold' | 'unavailable';
+  detail: string;
+  observed?: number;
+  unit?: MonitoringSample['unit'];
+  ts?: number;
+  since?: number;
+}
+
+/** Breaches in the order they were observed. Checks that never saw a sample come last. */
+export function monitorTimeline<T extends { breach?: MonitorBreach; name: string; policy: string }>(checks: T[]) {
+  return checks
+    .flatMap(({ name, policy, breach }) => (breach ? [{ name, policy, ...breach }] : []))
+    .sort((a, b) => (a.ts ?? Infinity) - (b.ts ?? Infinity));
+}
+
+export function formatBreach(b: ReturnType<typeof monitorTimeline>[number]) {
+  const at = b.ts === undefined ? 'no sample' : new Date(Math.round(b.ts * 1000)).toISOString();
+  const seen = b.observed === undefined ? '' : ` observed ${b.observed} ${b.unit}`;
+  return `${at} [${b.policy}] ${b.source}.${b.metric}${seen} (limit ${b.comparison} ${b.threshold}) ${b.detail}`;
+}
+
 function identifier(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f]/.test(value))
     throw new TypeError('Monitor criteria require a source and metric');
@@ -55,7 +83,8 @@ function checkDeclaredUnit(service: Service, source: string, metric: string) {
     for (const config of configs) {
       if (!isObject(config) || (config.label || (key === 'local' ? 'local' : undefined)) !== source) continue;
       if (config.metric !== metric && !(Array.isArray(config.metrics) && config.metrics.includes(metric))) continue;
-      if (config.unit !== 'seconds' && config.unit !== 'milliseconds')
+      const unit = config.unit ?? apmPreset(key, config)?.unit;
+      if (unit !== 'seconds' && unit !== 'milliseconds')
         throw new TypeError('A monitor duration threshold requires a seconds or milliseconds unit');
     }
   }
@@ -124,6 +153,7 @@ interface Entry {
   since?: number;
   message?: string;
   unavailable?: boolean;
+  breach?: MonitorBreach;
   /** A rule applies to every series of a `reducer: each` signal on its own. */
   series?: Map<string, Entry>;
 }
@@ -187,9 +217,27 @@ export class MonitorCriteria {
       });
   }
 
-  private trigger(entry: Entry, reason: string, missing = false) {
-    const { config, rule } = entry;
+  private trigger(entry: Entry, reason: string, missing = false, observed?: number) {
+    const { config, rule, last } = entry;
     if (entry.message || (missing && !config.required)) return;
+    const unit = last?.unit;
+    entry.breach = {
+      source: redactResultText(config.source),
+      metric: redactResultText(config.metric),
+      comparison: operators[config.op],
+      // A duration limit is reported in the unit of the observation it is compared with.
+      threshold:
+        typeof config.threshold === 'number'
+          ? config.threshold
+          : unit === 'seconds'
+            ? config.threshold.seconds
+            : config.threshold.milliseconds,
+      reason: missing ? 'unavailable' : 'threshold',
+      detail: reason,
+      ...(last && { unit, ts: last.ts }),
+      ...(observed !== undefined && { observed }),
+      ...(!missing && entry.since !== undefined && { since: entry.since / 1000 }),
+    };
     entry.message = config.name + ': ' + reason;
     entry.unavailable = missing;
     if (config.policy === 'warn') this.warn?.(entry.message);
@@ -312,7 +360,7 @@ export class MonitorCriteria {
       return;
     }
     e.since ??= time;
-    if (time - e.since >= c.sustained) this.trigger(e, `observed ${value} ${unit} at ${ts}`);
+    if (time - e.since >= c.sustained) this.trigger(e, `observed ${value} ${unit} at ${ts}`, false, value);
   }
 
   private finishRule(e: Entry, endMs?: number) {
@@ -341,8 +389,12 @@ export class MonitorCriteria {
   }
 
   reports() {
-    return this.all().map(({ config, message, unavailable }) => ({
+    return this.all().map(({ config, message, unavailable, breach }) => ({
       name: config.name,
+      source: redactResultText(config.source),
+      metric: redactResultText(config.metric),
+      policy: config.policy,
+      ...(breach && { breach }),
       triggered: !!message,
       fail: config.policy !== 'warn',
       unavailable: !!unavailable && config.policy !== 'warn',

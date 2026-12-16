@@ -12,6 +12,8 @@ export interface NativeApiHost {
   requestIds?:readonly string[];
   sample?:(row:NativeApiSample)=>void;
   cwd:string;
+  /** Present only when a plan branches or retries, so the request count is a range and a label may repeat. */
+  variable?:{min:number;max:number;attempts:ReadonlyMap<string,number>};
   summary:ReturnType<typeof compileNativeApi>['summary'];
   signal:AbortSignal;
   /** A graceful stop or the run deadline. `run` ends the program and resolves,
@@ -33,3 +35,11 @@ export interface NativeApiCounts {
   requests:number;
   failed:number;
 }
+
+/** Most samples one label can produce. */
+export const labelLimit=(host:Pick<NativeApiHost,'summary'|'variable'>,label:string)=>
+  host.summary.users*host.summary.iterations*(host.variable?.attempts.get(label)??1);
+export const mostRequests=(host:Pick<NativeApiHost,'summary'|'variable'>)=>host.variable?.max??host.summary.requests;
+/** A clean run sends every unconditional request, and never more than the plan allows. */
+export const completeRequests=(host:Pick<NativeApiHost,'summary'|'variable'>,requests:number)=>
+  requests>=(host.variable?.min??host.summary.requests)&&requests<=mostRequests(host);

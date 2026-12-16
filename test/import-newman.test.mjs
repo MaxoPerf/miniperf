@@ -198,3 +198,13 @@ test('pre-request failures link by ref, while repeated labels still produce inde
   failures[0].cursor.ref = 'setup';
   assert.throws(() => read(report), /Newman/);
 });
+
+test('Newman imports an item once when its scripts send their own requests', () => {
+  // Stock JSON report shape: one row per request, each repeating the item and its assertions.
+  const row = { item: { name: 'status' }, cursor: { ref: 'first', httpRequestId: 'z' }, response: { code: 200, responseTime: 5 },
+    assertions: [{ assertion: 'status', error: { name: 'AssertionError', message: 'differs' } }] };
+  const report = { collection: fixture.collection, run: { timings: fixture.run.timings,
+    stats: { requests: { total: 4, failed: 0 }, assertions: { total: 2, failed: 2 } },
+    error: null, failures: [{ cursor: row.cursor, error: {} }, { cursor: { ref: 'second', httpRequestId: 'y' }, error: {} }], executions: [row, row, row, { ...row, cursor: { ref: 'second', httpRequestId: 'y' } }] } };
+  assert.equal(read(report).filter(event => event.kind === 'observation').length, 2);
+});

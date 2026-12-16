@@ -44,6 +44,18 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | <a id="runtime_ai_action_uncertain"></a>`RUNTIME_AI_ACTION_UNCERTAIN` | A click, type, follow-up request or AI tool call was sent and its result is unknown. | Check the effect first. |
 | <a id="runtime_ai_receipt_unconfirmed"></a>`RUNTIME_AI_RECEIPT_UNCONFIRMED` | A managed worker could not confirm the decision receipt. | The action may have run. Check the effect first. |
 
+## Tool call codes
+
+A failed tool call names one of these codes and never includes text from the peer. Check the tool's effect before you repeat a write.
+
+| Code | Meaning |
+| --- | --- |
+| `tool_error` | The tool reported failure. |
+| `protocol_error` | The server answered with an MCP protocol error. |
+| `disconnected` | The connection closed during the call. |
+| `timeout` | The call passed its deadline. |
+| `invalid_output` | The result did not match the declared output. |
+
 ## Project diagnostics
 
 Validation returns these before any traffic. Fix the file and validate again.

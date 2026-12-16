@@ -1,0 +1,25 @@
+# One function each from a Python file, a command and an HTTP service. The HTTP service listens on port 41418.
+version: 1
+tools:
+  price:
+    python: ./price.py
+  tax:
+    command: node
+    args: [tax.mjs]
+  stock:
+    http: http://127.0.0.1:41418/stock
+scenarios:
+  order:
+    steps:
+      - call: price.total
+        with: {quantity: 2, cents: 100}
+        save: total
+      - call: tax.add
+        with: {cents: "${total}"}
+        save: gross
+      - call: stock.reserve
+        with: {cents: "${gross}"}
+        save: reserved
+      - assert: {expression: "reserved == 240"}
+execution:
+  - scenario: order

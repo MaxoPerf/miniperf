@@ -62,3 +62,15 @@ test('both dialects reject an unreadable project before any traffic, with a diag
   }
   assert.deepEqual(hits,[]);
 });
+
+test('both dialects name an undefined scenario and send nothing',async t=>{
+  const {dir,hits}=await fixture(t);
+  await writeFile(join(dir,'legacy.yml'),stringify({settings:{'artifacts-dir':join(dir,'art-l'),'check-updates':false},execution:[{scenario:'absent'}]}));
+  await writeFile(join(dir,'native.yml'),stringify({version:1,execution:[{scenario:'absent'}],scenarios:{s:{steps:[{request:{url:'http://127.0.0.1:1/',status:200}}]}}}));
+  for(const file of ['legacy.yml','native.yml']){
+    const r=await run(dir,file);
+    assert.equal(r.code,1,file);
+    assert.match(r.stdout+r.stderr,/'absent'|"absent"/,file);
+  }
+  assert.deepEqual(hits,[]);
+});

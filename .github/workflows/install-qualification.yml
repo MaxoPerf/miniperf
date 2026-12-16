@@ -52,4 +52,6 @@ jobs:
         run: |
           reporter=spec
           if [ "$RUNNER_OS" = Linux ]; then reporter=./scripts/ci/require-all-tests.mjs; fi
-          node --test --test-concurrency=1 --test-reporter="$reporter" test/native-tools.test.mjs test/install-aliases.test.mjs test/install-preflight.test.mjs test/jmeter-baseline.test.mjs test/jmeter-explicit-plugin-prewarm.test.mjs test/jmeter-prewarm.test.mjs test/functional-prewarm.test.mjs test/offline-bundle.test.mjs
+          # A hung test or test file fails by name instead of using up the job. The limit covers a
+          # whole file too, and the slowest file takes under 4 minutes on Windows.
+          node --test --test-concurrency=1 --test-timeout=600000 --test-reporter="$reporter" test/native-tools.test.mjs test/install-aliases.test.mjs test/install-preflight.test.mjs test/jmeter-baseline.test.mjs test/jmeter-explicit-plugin-prewarm.test.mjs test/jmeter-prewarm.test.mjs test/functional-prewarm.test.mjs test/offline-bundle.test.mjs

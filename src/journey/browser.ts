@@ -658,8 +658,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         return;
       }
       case 'closeWindow': case 'switchWindow': {
-        const pages = session.pages();
         const target = spec.target ?? value;
+        // A click that opens a tab returns before the tab exists.
+        const deadline = Date.now()+limit;
+        while (typeof target !== 'boolean' && target !== undefined && !session.pages()[Number(target)] && Date.now() < deadline)
+          await delay(50,undefined,{signal});
+        const pages = session.pages();
         const index = target === true || target === undefined ? pages.indexOf(page) : Number(target);
         requireInput(Number.isInteger(index) && pages[index],'window not found');
         if (action === 'closeWindow') {
@@ -749,8 +753,15 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'drag': {
         const source = await pick(frame,spec.source,limit);
         const target=await pick(frame,spec.target,limit);
+        const point=(position:unknown)=>{
+          if(position===undefined) return undefined;
+          requireInput(isObject(position)&&Number.isFinite(position.x)&&Number.isFinite(position.y),'expected a drag position with x and y');
+          return {x:Number(position.x),y:Number(position.y)};
+        };
+        const sourcePosition=point(spec.sourcePosition),targetPosition=point(spec.targetPosition);
         dispatch();
-        return source.dragTo(target,opts);
+        // Libraries that start a drag after a few pixels need more than one move.
+        return source.dragTo(target,{...opts,...(sourcePosition||targetPosition?{sourcePosition,targetPosition,steps:10}:{})});
       }
     }
 
@@ -789,7 +800,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     // mutation may have succeeded even if its acknowledgement never arrives.
     if(!waiting && !action.startsWith('assert') && !action.startsWith('store') && action!=='read')dispatch();
     switch (action) {
-      case 'click': return el.click(opts);
+      // Firefox reports a click that closes its own window as failed. The click did happen.
+      case 'click': return el.click(opts).catch(error => { if(!page.isClosed()) throw error; });
       case 'download': {
         const started=page.waitForEvent('download',opts);
         started.catch(()=>{}); // A failed click reports its own error.
@@ -826,7 +838,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         return el.fill(text,opts);
       }
       case 'keys': case 'press': return el.press(string(spec.key),opts);
-      case 'select': return el.selectOption(string(spec.option ?? spec.value),opts);
+      case 'select': {
+        const chosen=spec.option ?? spec.value;
+        return el.selectOption(Array.isArray(chosen) ? chosen.map(string) : string(chosen),opts);
+      }
       case 'upload': return el.setInputFiles(Array.isArray(spec.files) ? spec.files.map(string) : string(spec.file ?? spec.path),opts);
       case 'storeValue': return el.inputValue(opts);
       case 'storeText': return el.innerText(opts);

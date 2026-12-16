@@ -14,6 +14,7 @@
   },
   {
    "format": "apiritif-ldjson",
+   "parity": {"file": "test/import-apiritif.test.mjs", "test": "imports real Apiritif iteration output after shutting down the target"},
    "file": "apiritif-ldjson.ndjson",
    "expect": {
     "samples": 2,
@@ -28,6 +29,7 @@
   },
   {
    "format": "dotnet-ndjson",
+   "parity": {"file": "test/import-dotnet.test.mjs", "test": "current .NET report projection matches the live normalized cases and transactions"},
    "file": "dotnet-ndjson.ndjson",
    "expect": {
     "samples": 3,
@@ -90,6 +92,7 @@
   },
   {
    "format": "grinder-log",
+   "parity": {"file": "test/import-grinder.test.mjs", "test": "offline replay matches the live reader after the real Grinder target has stopped"},
    "file": "grinder-log.log",
    "expect": {
     "samples": 3,
@@ -165,6 +168,7 @@
   },
   {
    "format": "k6-json",
+   "parity": {"file": "test/replay-k6-json.test.mjs", "test": "native k6 JSON and offline CLI replay produce identical KPI and error rows and criteria exits"},
    "file": "k6-json.jsonl",
    "expect": {
     "samples": 2,
@@ -180,6 +184,7 @@
   },
   {
    "format": "locust-requests",
+   "parity": {"file": "test/import-locust.test.mjs", "test": "offline import matches a real MiniPerf Locust run after the server stops"},
    "file": "locust-requests.jsonl",
    "expect": {
     "samples": 3,
@@ -222,6 +227,7 @@
   },
   {
    "format": "mocha-isolated-json",
+   "parity": {"file": "test/import-mocha.test.mjs", "test": "real Mocha whole-suite and isolated reporter output match live case events"},
    "file": "mocha-isolated-json.json",
    "expect": {
     "samples": 1,
@@ -236,6 +242,7 @@
   },
   {
    "format": "mocha-json",
+   "parity": {"file": "test/import-mocha.test.mjs", "test": "real Mocha whole-suite and isolated reporter output match live case events"},
    "file": "mocha-json.json",
    "expect": {
     "samples": 2,
@@ -312,6 +319,7 @@
   },
   {
    "format": "robot-xml",
+   "parity": {"file": "test/import-robot.test.mjs", "test": "real Robot schema 4 and 5 files agree with the live reader after the suite has gone"},
    "file": "robot-xml.xml",
    "expect": {
     "samples": 1,
@@ -340,6 +348,7 @@
   },
   {
    "format": "siege-csv",
+   "parity": {"file": "test/import-siege.test.mjs", "test": "real Siege live observations agree with offline replay after stopping the target"},
    "file": "siege-csv.log",
    "expect": {
     "samples": 2,
@@ -355,6 +364,7 @@
   },
   {
    "format": "testng-tsv",
+   "parity": {"file": "test/import-testng.test.mjs", "test": "real TestNG listener output replays the live cases across two suites"},
    "file": "testng-tsv.tsv",
    "expect": {
     "samples": 2,
@@ -398,6 +408,7 @@
   },
   {
    "format": "vegeta-json",
+   "parity": {"file": "test/import-vegeta.test.mjs", "test": "native Vegeta encode output replays the same observations after target shutdown"},
    "file": "vegeta-json.jsonl",
    "expect": {
     "samples": 5,

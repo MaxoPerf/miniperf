@@ -308,7 +308,7 @@ warnings. Keep the original run verdict separate. A missing or rejected recordin
 leaves replay unverified. Never rerun a workload to fill a gap in historical evidence.
 
 For an authorized local review of individual checks, use
-`miniperf monitor replay out/monitor-replay.json`. Its output may include private
+`miniperf monitor replay out/monitor-replay.json`. Add `--timeline` for breaches in time order. `miniperf monitor sources` lists every source, its version, settings schema and permission. Its output may include private
 signal names and readings. Keep those details out of agent context.
 
 ## Review browser scripts
@@ -479,6 +479,10 @@ Review every target and action in the start form.
   actor ID, registration ID and expected revision for `run_control` or graceful
   `run_cancel`. Each start, adjustment and stop needs approval. Poll for actual
   capacity or exit. A timeout leaves the effect uncertain.
+- **Journey load** — `run_review` also takes a journey with GET `request`, `go`,
+  `click`, `storeText` and `assertText` steps and one execution with `concurrency`,
+  `initialConcurrency`, `duration` and `arrivalRate`. Read the reviewed steps and
+  request ceiling first. Pages run with scripts disabled.
 - **k6 failures** — Check worker status even when every request succeeded. MiniPerf
   exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
   phase in worker details. Never infer the exit code from script console output.
@@ -495,6 +499,10 @@ Review every target and action in the start form.
   port and a local vision model. Use `journey_ai_debug_start`, `journey_ai_debug_status` and
   `journey_ai_debug_control` with the same snapshot tool. Review the endpoint and
   use public fixture data. Masked screenshots can still disclose visible content.
+
+With `--allow-browser-debug`, `browser_session` opens a local browser and returns a loopback endpoint for
+`browser.wsEndpoint`. Use `pause` or, on a headed session, `takeover` to hold automation, then `resume`.
+Close each session with `close`. Treat the endpoint as a credential.
 
 For a standalone NUnit or xUnit DLL, keep its matching `.deps.json` beside it.
 Use one invocation and inspect `case-events.ndjson`. A missing TRX file on the

@@ -33,6 +33,9 @@ function selection(values:Record<string,string>): ResultFilter {
 
 type IO = {stdout?: (text:string)=>void; stderr?: (text:string)=>void; signal?:AbortSignal; env?:NodeJS.ProcessEnv};
 /** Scriptable entrypoint; outbound requests are always preceded by a digest-bound preview. */
+// Chat providers know nothing about the project format. It is part of the previewed prompt, so the digest covers it.
+const PROJECT_FORMAT = 'Reply with one MiniPerf project as plain YAML, without code fences or commentary. Shape: version: 1; execution: [{scenario: <name>, executor: http, concurrency: 1, iterations: 1}]; scenarios: {<name>: {steps: [{request: {url: TARGET/path, method: GET, status: 200}}]}}. Web addresses are redacted, so write the literal TARGET where the scheme and host belong, for the user to replace. Description: ';
+
 export async function runAssistantCommand(argv:string[], workspace:string, io:IO = {}): Promise<number> {
   const out = io.stdout ?? (text => { process.stdout.write(text); });
   const err = io.stderr ?? (text => { process.stderr.write(text); });
@@ -40,7 +43,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     const [operation,...args] = argv;
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || longOption(operation) === '--help') {
-      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary|--include-result-comparison]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id | --provider anthropic|codex|claude|agy|cursor] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary|--include-result-comparison]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT|--describe TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id | --provider anthropic|codex|claude|agy|cursor] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       out('Use author --file PATH to validate journey actions without compiling AI instructions. Add --content YAML to preview edits.\n');
       out('Result selection: [--tier transaction|step|request] [--filter all|passed|failed_error_code|failed_assertion] [--scenario-id ID] [--scenario-ref NAME] [--executor NAME] [--label LABEL] [--step-label LABEL] [--from-ms INCLUSIVE] [--to-ms EXCLUSIVE]\n');
       out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
@@ -51,7 +54,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--include-result-comparison','--exclude-failed-transactions']);
     const allowed = operation==='freeze'
       ? new Set(['--file','--output','--revision','--apply','--confirm'])
-      : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...Object.keys(selections),...flags]);
+      : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--describe','--context','--mode','--approve-digest','--api-key-env',...Object.keys(selections),...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
       const arg=longOption(args[i]!);
@@ -66,6 +69,10 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
         if (value === undefined || (eq < 0 && value.startsWith('--'))) throw Error('Missing value for '+key);
         values[key]=value;
       }
+    }
+    if (values['--describe'] !== undefined) {
+      if (operation !== 'author' || values['--prompt'] !== undefined) throw Error('--describe drafts a new project with author and replaces --prompt');
+      values['--prompt'] = PROJECT_FORMAT + values['--describe'];
     }
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
     if(operation==='freeze'){

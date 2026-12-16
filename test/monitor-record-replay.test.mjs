@@ -80,12 +80,20 @@ for (const [name, lag, replay, code] of [
     for (const name of ['run.yaml', 'input.jtl', 'out']) await rm(path(name), { recursive: true });
     const run = () => invoke(code, 'monitor', 'replay', 'saved.json').stdout;
     const first = run();
+    const breach = code === 3 && {
+      source: 'queue', metric: 'lag', comparison: '>', threshold: 1000,
+      ...(lag === null
+        ? { reason: 'unavailable', detail: reason }
+        : { reason: 'threshold', detail: reason, unit: 'milliseconds', ts: Number(ts), observed: 1001, since: Number(ts) }),
+    };
     assert.deepEqual(JSON.parse(first), {
       exitCode: code,
+      timeline: breach ? [{ name: criterion, policy: 'fail', ...breach }] : [],
       observations: lag === null ? 0 : 2,
       gaps: lag === null ? 2 : 0,
       checks: [{
         name: criterion, triggered: code === 3, fail: true, unavailable: lag === null,
+        source: 'queue', metric: 'lag', policy: 'fail', ...(breach && { breach }),
         ...(code === 3 && { message: criterion + ': ' + reason }),
       }],
     });

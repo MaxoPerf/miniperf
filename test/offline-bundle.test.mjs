@@ -24,7 +24,9 @@ test('creates verified offline package bundle and installs in a clean project', 
    console.log(`${name} elapsed ${Math.round(performance.now()-started)} ms`);
   }
  }
- const dir=await mkdtemp(join(tmpdir(),'offline-bundle-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const dir=await mkdtemp(join(tmpdir(),'offline-bundle-'));// Windows can briefly lock a program that just ran. A failed hook also skips the later ones,
+ // so the server below is unref'd: an unclosed one must not hang the run.
+ t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:10}));
  const bundle=join(dir,'bundle'),project=join(dir,'restored project & sdk'),sourceTools=join(dir,'source-tools'),restoredTools=join(dir,'restored-tools');await mkdir(project);await mkdir(sourceTools);await writeFile(join(sourceTools,'cache-entry'),'cached bytes');
  await writeFile(join(project,'package.json'),JSON.stringify({name:'offline-consumer',version:'1.0.0',private:true}));
  const tools=[
@@ -51,7 +53,7 @@ test('creates verified offline package bundle and installs in a clean project', 
      createReadStream(archive).on('error',error=>res.destroy(error)).pipe(res);
    }else{res.writeHead(404);res.end();}
  });
- server.listen(0,'127.0.0.1');await once(server,'listening');
+ server.listen(0,'127.0.0.1').unref();await once(server,'listening');
  t.after(()=>{server.closeAllConnections();server.close()});
  const mirror='http://127.0.0.1:'+server.address().port;
  const config=join(project,'offline.json');

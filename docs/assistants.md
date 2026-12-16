@@ -51,6 +51,27 @@ For a first check, start in the package root and ask the agent to validate `exam
 
 ## Connect a client
 
+### Connect over loopback HTTP
+
+A client that connects to a URL instead of starting a process can use `--http-port` with `--http-token-env`. Put a random secret of at least 16 characters in an environment variable and name it.
+
+```sh
+export MINIPERF_MCP_TOKEN="$(openssl rand -hex 24)"
+miniperf mcp --workspace /absolute/path/to/project --http-port 8931 --http-token-env MINIPERF_MCP_TOKEN
+```
+
+The endpoint is `http://127.0.0.1:8931/mcp`. Send `Authorization: Bearer <token>`. The server listens on the loopback interface only, refuses requests with an `Origin` header and serves at most 16 sessions. The same permission flags apply as over standard input. To reach it from another machine, use a tunnel that you control and review who holds the token.
+
+### Cursor
+
+Add the server to `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project, with the JSON configuration shown below for stdio. If Cursor lists no tools, check that `command` is an absolute path, then restart the server from the MCP settings page.
+
+### Antigravity CLI (agy)
+
+Add the same `mcpServers` entry to the MCP configuration that your `agy` version reads (`agy --help` names it). If a call is refused with an eligibility or sign-in error, it comes from the agent account, not from MiniPerf. Check `miniperf mcp --help` and run the client again after signing in.
+
+Neither client has completed an independent authoring journey yet. Claude Code and Codex have.
+
 Make sure the MCP host can find the installed `miniperf` command on its `PATH`. Use an absolute workspace path in the client configuration.
 
 ```json
@@ -262,6 +283,18 @@ miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
 
 Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
+### Draft a project from a description
+
+`author --describe TEXT` sends your description with the MiniPerf project format, using the same preview, digest and `--send` approval. It takes the place of `--prompt`. Start a file, draft, then review the draft before you apply it.
+
+```bash
+miniperf init --type api --url "$TARGET_URL"
+miniperf assistant author --provider claude --describe 'One user gets /health, then /orders'
+miniperf assistant author --provider claude --describe 'One user gets /health, then /orders' --send --approve-digest "$REVIEWED_DIGEST"
+```
+
+Web addresses are redacted from provider requests, so the draft writes request URLs as `TARGET/path`. Replace `TARGET` with your address, then preview it with `--file miniperf.yaml --content "$(cat draft.yaml)"` and apply it with `--apply --confirm --base-digest`.
+
 ### Ask Claude or an installed agent
 
 The assistant also accepts `--provider anthropic`, `codex`, `claude`, `agy` or `cursor`, through the same adapters as compilation and runtime evaluation. `author`, `diagnose` and `explain` use the same preview, digest and `--send` approval. The answer is printed once when it is complete.
@@ -341,7 +374,7 @@ An index belonging to another step fails. If the file changed, list it again. A 
 
 Body text stays hidden unless the operator started the server with `--allow-evidence-details` and approved a request with `includeBody` set to true. Treat even a redacted snippet as private. See [saved results](results.md) for the corresponding CLI workflow.
 
-## Operate a local k6 fixture
+## Operate a local load fixture
 
 On Linux or macOS, add `"--allow-local-run", "http://127.0.0.1:8080"` to the stdio server arguments to enable five operator tools for that origin. Supply the port of a fixture you own. Install k6 locally and set the server’s `MINIPERF_K6_PATH` to its absolute executable path if it is outside the trusted search path. Existing read-only clients can continue using their current configuration.
 
@@ -368,7 +401,24 @@ All five tools take `schemaVersion: "1.0.0"`. Their input and output contracts a
 | `run_control` | Run ID, plan digest, actor ID, registration ID, expected revision and new worker target | The approver sees the plan, target URLs, limits and exact worker change. The tool returns the scheduler receipt. Poll status for the measured effect. |
 | `run_cancel` | Same actor and revision binding as control | After approval, the scheduler stops admitting new work and drains in-flight requests. Poll for the final process exit. |
 
-This profile runs one generated k6 finite cohort at a time. It accepts literal GETs to paths at the configured origin, with a plan maximum of eight workers, 100 requests in total and 60 seconds of wall time. It permits up to sixteen concurrency change submissions per run. A subsequent increase waits until workers from any previous decrease have drained. A stop remains available after the change budget is exhausted. Query strings, executable scripts, includes, services, custom environment, plugins and redirects are outside this launch profile.
+### API, browser and mixed journeys
+
+`run_review` also accepts a journey with one scenario of `request` (GET), `go`, `click`, `storeText` and `assertText` steps, under the same step policy as `journey_debug_start`. It needs one execution with `concurrency`, `initialConcurrency`, `duration` and `arrivalRate`:
+
+```yaml
+scenarios:
+  checkout:
+    steps:
+      - request: {url: "http://127.0.0.1:8080/api", status: 200}
+      - go: http://127.0.0.1:8080/app
+      - assertText: {css: h1, expected: ready}
+execution:
+  - {scenario: checkout, concurrency: 2, initialConcurrency: 1, duration: 8s, arrivalRate: 2}
+```
+
+The ceiling is eight virtual users without `go` steps and two with them, 30 seconds of admission, 100 requests in total (arrivals times request attempts and navigations per iteration) and 60 seconds of wall time. Each approval form lists the steps and the admission schedule. Model steps, variables, includes and plugins are refused. The journey runs inside the MCP server process. Its Chrome pages run with scripts disabled and can load only the reviewed `go` URLs, in order; every other request is aborted, so pages load without stylesheets, images or scripts. `run_status`, `run_control` and `run_cancel` work as above.
+
+The k6 profile runs one generated finite cohort at a time. It accepts literal GETs to paths at the configured origin, with a plan maximum of eight workers, 100 requests in total and 60 seconds of wall time. It permits up to sixteen concurrency change submissions per run. A subsequent increase waits until workers from any previous decrease have drained. A stop remains available after the change budget is exhausted. Query strings, executable scripts, includes, services, custom environment, plugins and redirects are outside this launch profile.
 
 The stdio session owns the child and its private control socket. Closing the connection stops the child and removes its temporary state. A newly connected client may review the workspace again. A new review and approval are required to start a new run. Prior session IDs, review tokens and control revisions cannot be reused after reconnect.
 

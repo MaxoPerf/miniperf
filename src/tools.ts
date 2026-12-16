@@ -421,6 +421,19 @@ async function cacheDirectory(path: string, create: boolean): Promise<boolean> {
   }
 }
 
+// Windows can keep a program that just ran locked for a moment (its image mapping or a virus scan),
+// which refuses a rename or removal of the directory that holds it.
+export async function renameWhenUnlocked(from: string, to: string, signal?: AbortSignal,
+  platform = process.platform, move: typeof rename = rename): Promise<void> {
+  for (let attempt = 1;; attempt++) {
+    try { return await move(from, to); }
+    catch (error) {
+      if (platform !== 'win32' || attempt > 10 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await delay(attempt * 100, undefined, {signal});
+    }
+  }
+}
+
 /** Install one digest-pinned native executable and verify it by executing its version command. */
 export async function installTool(opts: ToolInstallOptions): Promise<InstalledTool> {
   if (!validSegment(opts.name) || !validSegment(opts.version) || !validDigest(opts.sha256) || !opts.expectedVersion || !Number.isInteger(opts.retries ?? 0) || (opts.retries ?? 0) < 0 || (opts.retries ?? 0) > 10)
@@ -480,11 +493,11 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
           if (!await verifyRaw(target, opts)) throw new Error('Executable SHA-256 mismatch');
         }
         checkAbort(opts.signal);
-        await rename(staging, destination);
+        await renameWhenUnlocked(staging, destination, opts.signal);
         staging = undefined;
         return { path: binary, version: opts.expectedVersion };
       } catch (error) {
-        await rm(staging!, { recursive: true, force: true }); staging = undefined;
+        await rm(staging!, { recursive: true, force: true, maxRetries: 10 }); staging = undefined;
         checkAbort(opts.signal);
         failures.push(error instanceof Error ? describeFailure(error) : 'unknown failure');
       }
@@ -495,7 +508,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
     checkAbort(opts.signal);
     throw new PrerequisiteError(`Failed to prepare tool ${opts.name}`, { cause: error });
   } finally {
-    if (staging) await rm(staging, { recursive: true, force: true });
+    if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 10 });
     await release?.();
   }
 }

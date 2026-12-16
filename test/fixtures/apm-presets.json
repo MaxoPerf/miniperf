@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "note": "MaxoPerf APM presets. MiniPerf and MaxoPerf pin this file byte for byte.",
+  "presets": {
+    "datadog": {
+      "latency_p95": {
+        "query": "p95:trace.http.request{service:{service}}.rollup(avg, 60)",
+        "unit": "s"
+      },
+      "error_rate": {
+        "query": "sum:trace.http.request.errors{service:{service}}.as_count().rollup(sum, 60) / sum:trace.http.request.hits{service:{service}}.as_count().rollup(sum, 60) * 100",
+        "unit": "%"
+      },
+      "cpu": {
+        "query": "avg:system.cpu.user{service:{service}}.rollup(avg, 60)",
+        "unit": "%"
+      },
+      "memory": {
+        "query": "avg:system.mem.used{service:{service}}.rollup(avg, 60)",
+        "unit": "bytes"
+      }
+    },
+    "new_relic": {
+      "latency_p95": {
+        "query": "SELECT percentile(duration, 95) FROM Transaction WHERE appName = '{service}' TIMESERIES 1 minute",
+        "unit": "s"
+      },
+      "error_rate": {
+        "query": "SELECT percentage(count(*), WHERE error IS true) FROM Transaction WHERE appName = '{service}' TIMESERIES 1 minute",
+        "unit": "%"
+      },
+      "cpu": {
+        "query": "SELECT average(cpuPercent) FROM SystemSample WHERE apmApplicationNames LIKE '%|{service}|%' TIMESERIES 1 minute",
+        "unit": "%"
+      },
+      "memory": {
+        "query": "SELECT average(memoryUsedPercent) FROM SystemSample WHERE apmApplicationNames LIKE '%|{service}|%' TIMESERIES 1 minute",
+        "unit": "%"
+      }
+    },
+    "dynatrace": {
+      "latency_p95": {
+        "query": "builtin:service.response.time:percentile(95)",
+        "unit": "us",
+        "entitySelector": "type(SERVICE),entityName.equals(\"{service}\")",
+        "dql": "timeseries v = percentile(dt.service.request.response_time, 95), filter: { dt.smartscape.service in [ smartscapeNodes \"SERVICE\" | filter name == \"{service}\" | fields id ] }, interval:1m"
+      },
+      "error_rate": {
+        "query": "builtin:service.errors.total.rate:avg",
+        "unit": "%",
+        "entitySelector": "type(SERVICE),entityName.equals(\"{service}\")",
+        "dql": "timeseries { total = sum(dt.service.request.count), failed = sum(dt.service.request.failure_count, default:0) }, filter: { dt.smartscape.service in [ smartscapeNodes \"SERVICE\" | filter name == \"{service}\" | fields id ] }, interval:1m | fieldsAdd v = failed[] / total[] * 100 | fieldsRemove total, failed"
+      },
+      "cpu": {
+        "query": "builtin:tech.generic.cpu.usage:avg",
+        "unit": "%",
+        "entitySelector": "type(PROCESS_GROUP_INSTANCE),entityName.contains(\"{service}\")",
+        "dql": "timeseries v = avg(dt.process.cpu.usage), filter: { dt.smartscape.process in [ smartscapeNodes \"PROCESS\" | filter contains(name, \"{service}\") | fields id ] }, interval:1m"
+      },
+      "memory": {
+        "query": "builtin:tech.generic.mem.workingSetSize:avg",
+        "unit": "bytes",
+        "entitySelector": "type(PROCESS_GROUP_INSTANCE),entityName.contains(\"{service}\")",
+        "dql": "timeseries v = avg(dt.process.memory.working_set_size), filter: { dt.smartscape.process in [ smartscapeNodes \"PROCESS\" | filter contains(name, \"{service}\") | fields id ] }, interval:1m"
+      }
+    }
+  }
+}

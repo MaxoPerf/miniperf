@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { createRunArtifacts, createEarlyLogger, shareableText } from '../dist/artifacts.js';
+import { defaults } from '../dist/defaults.js';
 
 function fixture(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'miniperf-artifacts-'));
@@ -130,3 +131,15 @@ test('snapshot redaction keeps a URL that has nothing to redact exactly as writt
   assert.equal(shareableText('http://u:p@host.test'), 'http://redacted@host.test/');
   assert.equal(shareableText('http://host.test/a?q=1'), 'http://host.test/********?q=********');
 });
+
+test('snapshots omit shipped module classes so releases with other class spellings can re-read them', () => fixture(dir => {
+  const modules = {'final-stats': {class: defaults.modules['final-stats'].class, summary: true},
+    jmeter: {class: 'acme.modules.jmeter.JMeterExecutor'}, custom: {class: 'miniperf.modules.FinalStatus'}};
+  const artifacts = createRunArtifacts({cwd: dir, directory: 'run', effective: {modules}, merged: {modules}, console: () => {}});
+  for (const phase of ['effective', 'merged']) {
+    assert.deepEqual(JSON.parse(readFileSync(join(artifacts.directory, `${phase}.json`), 'utf8')).modules,
+      {'final-stats': {summary: true}, jmeter: modules.jmeter, custom: modules.custom});
+  }
+  assert.equal(modules['final-stats'].class, defaults.modules['final-stats'].class);
+  artifacts.close();
+}));

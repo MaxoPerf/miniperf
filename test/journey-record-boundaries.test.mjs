@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
-import {mkdtemp,readFile,readdir,rm,stat} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -213,19 +213,11 @@ test('download is a 1.20 journey action with either spelling of the step',()=>{
 });
 
 // One negative control per interaction the recorder cannot write as a step.
-const page=`<input type=file id=file><input type=range id=range>
-  <select multiple id=many><option>A</option><option>C</option></select><div id=editor contenteditable>text</div>
+const page=`<div id=editor contenteditable>text</div>
   <div id=rich contenteditable><b>bold</b></div><p id=selected>Selected words</p>
-  <button id=menu>Menu</button><div id=from draggable=true>Drag</div><div id=to ondragover="event.preventDefault()">Drop</div>
-  <button id=confirm onclick="confirm('sure?')">Confirm</button><button id=prompt onclick="prompt('name?')">Prompt</button>
-  <a id=tab href=/next target=_blank>Tab</a><a id=slow href=/slow target=_blank>Slow</a>
-  <button id=popup onclick="window.open('/next')">Window</button>
+  <div id=from draggable=true>Drag</div><div id=to ondragover="event.preventDefault()">Drop</div>
   <button id=detached onclick="const i=document.createElement('input');i.type='file';i.click()">Pick</button>
-  <div id=card style="user-select:none;cursor:grab">Card</div>
-  <div id=sortable onpointerdown="event.preventDefault()">Sortable</div>
-  <div id=captured onpointerdown="this.setPointerCapture(event.pointerId)">Captured words here</div>
   <canvas id=canvas width=200 height=50></canvas>
-  <div id=slider role=slider style="cursor:pointer;width:200px;height:20px;background:#ccc"></div>
   <div id=reorder draggable=true>Reorder</div>`;
 async function drag(p,selector,dx=80) {
   const box=await p.locator(selector).boundingBox();
@@ -235,24 +227,17 @@ async function drag(p,selector,dx=80) {
   await p.mouse.up();
 }
 const refusals=[
-  [/file picks/,p=>p.locator('#file').setInputFiles(resolve('package.json'))],
-  [/file picks/,p=>p.locator('#detached').click()],
-  [/multiple selects/,p=>p.locator('#many option').nth(1).click()],
   [/editable content/,p=>p.locator('#editor').press('Enter')],
   [/editable content/,p=>p.locator('#rich').pressSequentially('x')],
   // Text from the page is dropped, so there is no element to drag on replay.
-  [/drag and drop/,async p=>{await p.locator('#selected').selectText();await p.locator('#selected').dragTo(p.locator('#to'));}],
-  [/drag and drop/,p=>drag(p,'#reorder')],
-  [/pointer drags/,p=>drag(p,'#card')],
-  [/pointer drags/,p=>drag(p,'#sortable')],
-  [/pointer drags/,p=>drag(p,'#captured')],
-  [/pointer drags/,p=>drag(p,'#canvas')],
-  [/pointer drags/,p=>drag(p,'#slider')],
-  [/confirm or prompt/,p=>p.locator('#confirm').click()],
-  [/confirm or prompt/,p=>p.locator('#prompt').click()],
-  [/new tabs or windows/,p=>p.locator('#tab').click()],
-  [/new tabs or windows/,p=>p.locator('#popup').click()],
-  [/new tabs or windows/,p=>p.locator('#slow').click()]
+  [/not dropped/,async p=>{await p.locator('#selected').selectText();await p.locator('#selected').dragTo(p.locator('#to'));}],
+  [/not dropped/,p=>drag(p,'#reorder')],
+  [/curved strokes/,async p=>{
+    const box=await p.locator('#canvas').boundingBox();
+    await p.mouse.move(box.x+5,box.y+40);await p.mouse.down();
+    await p.mouse.move(box.x+40,box.y+5,{steps:5});await p.mouse.move(box.x+80,box.y+40,{steps:5});await p.mouse.up();
+  }],
+  [/not on the page/,p=>p.locator('#detached').click()]
 ];
 
 test('chrome: interactions the recorder cannot write as steps prevent saving',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:120000},async t=>{
@@ -278,16 +263,16 @@ test('chrome: interactions the recorder cannot write as steps prevent saving',{s
 });
 
 test('chrome: a refusal is printed when it happens, once',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000},async t=>{
-  const port=await serve(t,(req,res)=>res.end('<select multiple id=many><option>A</option><option>B</option></select>'));
+  const port=await serve(t,(req,res)=>res.end('<div id=many contenteditable>text</div>'));
   const {launch}=await setup(t,'chrome',{executablePath:chrome});
   const session=await launch();
   const printed=t.mock.method(console,'error',()=>{});
   await recordPage(session.page,'http://127.0.0.1:'+port+'/');
-  await session.page.locator('#many option').nth(0).click();
-  await session.page.locator('#many option').nth(1).click();
+  await session.page.locator('#many').press('Enter');
+  await session.page.locator('#many').press('Enter');
   await session.page.waitForTimeout(500);
   assert.equal(printed.mock.callCount(),1);
-  assert.match(printed.mock.calls[0].arguments[0],/will not be saved.*multiple selects/);
+  assert.match(printed.mock.calls[0].arguments[0],/will not be saved.*editable content/);
 });
 
 const clicky=`<p id=text>Some words to select in a paragraph of text.</p><input id=field value="words in a field">
@@ -390,3 +375,113 @@ test('chrome: --private keeps editable text out of the recording',{skip:!chrome&
 });
 
 // feature: stepActions/contextClick stepActions/drag stepActions/editContent
+
+// feature: stepActions/upload stepActions/select stepActions/dialog stepActions/drag
+const widgets=`<input type=file id=file multiple><select multiple size=3 id=many><option>A</option><option>B</option><option>C</option></select>
+  <button id=confirm onclick="this.textContent='confirm '+confirm('sure?')">Confirm</button>
+  <button id=deny onclick="this.textContent='deny '+confirm('really?')">Deny</button>
+  <button id=prompt onclick="this.textContent='hello '+prompt('name?')">Prompt</button>
+  <div id=list style="user-select:none;cursor:grab;width:200px"><div id=one style="height:30px">one</div><div id=two style="height:30px">two</div></div>
+  <canvas id=canvas width=200 height=50 style="border:0"></canvas>
+  <div id=slider style="cursor:pointer;width:200px;height:20px;background:#ccc"></div><output id=out></output>
+  <script>
+    let held;
+    list.onpointerdown=e=>{held=e.target;e.preventDefault();};
+    addEventListener('pointerup',e=>{const over=document.elementFromPoint(e.clientX,e.clientY);
+      if(held&&over!==held&&list.contains(over)&&over!==list)over.after(held);held=null;});
+    let from;
+    canvas.onpointerdown=e=>from=e.offsetX;
+    canvas.onpointerup=e=>out.textContent+='line '+Math.round(from)+'-'+Math.round(e.offsetX)+';';
+    slider.onpointerup=e=>slider.dataset.at=Math.round(e.offsetX);
+  </script>`;
+const answer=dialog=>dialog.message()==='really?' ? dialog.dismiss() : dialog.accept(dialog.type()==='prompt'?'Ada':undefined);
+for(const [name,options,skip] of browsers) {
+  test(name+': file picks, multiple selects, dialog answers and pointer drags are recorded and replay',{skip:!options&&skip,timeout:100000},async t=>{
+    const port=await serve(t,(req,res)=>res.end(widgets));
+    const {dir,launch}=await setup(t,name,{...options,timeout:'60s'});
+    await writeFile(join(dir,'a.txt'),'a');
+    await writeFile(join(dir,'b.txt'),'b');
+    const session=await launch();
+    const recording=await recordPage(session.page,'http://127.0.0.1:'+port+'/',false,name);
+    const p=session.page;
+    // Stands in for the person answering in the browser window.
+    p.on('dialog',answer);
+    await p.locator('#file').setInputFiles([join(dir,'a.txt'),join(dir,'b.txt')]);
+    // WebKit reports listbox options as invisible, so click their rows in the list.
+    const {height}=await p.locator('#many').boundingBox();
+    await p.locator('#many').click({position:{x:10,y:height/6}});
+    await p.locator('#many').click({position:{x:10,y:height*5/6},modifiers:['ControlOrMeta']});
+    await p.locator('#confirm').click();
+    await p.locator('#deny').click();
+    await p.locator('#prompt').click();
+    for(const [from,to,x] of [['#one','#two',10],['#canvas','#canvas',150],['#slider','#slider',120]]) {
+      const a=await p.locator(from).boundingBox(), b=await p.locator(to).boundingBox();
+      await p.mouse.move(a.x+10,a.y+a.height/2);
+      await p.mouse.down();
+      await p.mouse.move(b.x+x,b.y+b.height/2,{steps:8});
+      await p.mouse.up();
+    }
+    const state=page=>page.evaluate(()=>({files:Array.from(document.querySelector('#file').files,f=>f.name),
+      many:Array.from(document.querySelector('#many').selectedOptions,o=>o.value),
+      buttons:['#confirm','#deny','#prompt'].map(id=>document.querySelector(id).textContent),
+      list:Array.from(document.querySelector('#list').children,n=>n.id),line:document.querySelector('#out').textContent,
+      slider:document.querySelector('#slider').dataset.at}));
+    const recorded=await state(p);
+    assert.deepEqual(recorded,{files:['a.txt','b.txt'],many:['A','C'],
+      buttons:['confirm true','deny false','hello Ada'],list:['two','one'],line:'line 10-150;',slider:'120'});
+    const file=join(dir,'widgets.yaml');
+    const {secrets}=await recording.save(file);
+    assert.deepEqual(secrets,['UPLOAD_FILE_1','UPLOAD_FILE_2']);
+    const {plans:[{steps}]}=readProject(file);
+    assert.deepEqual(steps.slice(1).map(step=>Object.keys(step)[0]),
+      ['upload','select','dialog','click','dialog','click','dialog','click','drag','drag','drag']);
+    assert.equal(inferVersion('journey-project',{version:1,scenarios:{recorded:{steps}}}),'1.21.1');
+    const replay=await launch();
+    const paths={UPLOAD_FILE_1:join(dir,'a.txt'),UPLOAD_FILE_2:join(dir,'b.txt')};
+    for(const step of steps) await replay.execute(interpolate(step,{secret:paths}));
+    assert.deepEqual(await state(replay.page),recorded);
+  });
+
+  test(name+': new tabs, popups that close themselves and closed tabs are recorded and replay',{skip:!options&&skip,timeout:100000},async t=>{
+    const hits=[];
+    const port=await serve(t,(req,res)=>{
+      if(req.url.startsWith('/done')) hits.push(req.url);
+      if(req.url==='/next') return res.end(`<button id=go onclick="fetch('/done-tab').then(()=>this.textContent='sent')">Go</button>`);
+      if(req.url==='/pop') return res.end(`<button id=ok onclick="fetch('/done-pop',{keepalive:true});window.close()">OK</button>`);
+      res.end(`<a id=tab href=/next target=_blank>Tab</a><button id=popup onclick="window.open('/pop')">Pop</button><input id=name>`);
+    });
+    const {dir,launch}=await setup(t,name,{...options,timeout:'60s'});
+    const session=await launch();
+    const recording=await recordPage(session.page,'http://127.0.0.1:'+port+'/',false,name);
+    const p=session.page;
+    const opened=async act=>{
+      const [tab]=await Promise.all([p.context().waitForEvent('page'),act()]);
+      await tab.waitForLoadState();
+      return tab;
+    };
+    const popup=await opened(()=>p.locator('#popup').click());
+    const gone=popup.waitForEvent('close');
+    // Firefox fails a click that closes its own window.
+    await popup.locator('#ok').click().catch(error=>{if(!popup.isClosed()) throw error;});
+    await gone;
+    await p.locator('#name').fill('back');
+    const tab=await opened(()=>p.locator('#tab').click());
+    await tab.locator('#go').click();
+    await tab.locator('#go',{hasText:'sent'}).waitFor();
+    await tab.close();
+    await p.locator('#name').fill('after');
+    await p.waitForTimeout(300);
+    const file=join(dir,'tabs.yaml');
+    await recording.save(file);
+    const {plans:[{steps}]}=readProject(file);
+    const text=await readFile(file,'utf8');
+    assert.deepEqual(steps.slice(1).map(step=>Object.keys(step)[0]),
+      ['click','switchWindow','click','switchWindow','type','click','switchWindow','click','closeWindow','type'],text);
+    hits.length=0;
+    const replay=await launch();
+    for(const step of steps) await replay.execute(interpolate(step,{}));
+    assert.deepEqual(hits.sort(),['/done-pop','/done-tab'],text);
+    assert.equal(await replay.page.locator('#name').inputValue(),'after');
+    assert.equal(replay.page.context().pages().length,1);
+  });
+}

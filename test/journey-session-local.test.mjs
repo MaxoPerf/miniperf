@@ -49,7 +49,9 @@ for(const [name,provider,browser,skip] of [
     t.after(()=>m.closeAll());
     const session=await m.launch(provider,{browser},never);
     assert.match(session.endpoint,/^ws:\/\/127\.0\.0\.1:/);
-    await assert.rejects(m.pause(session.id),{code:'unsupported'});
+    await m.pause(session.id);
+    assert.equal((await m.resume(session.id),m.inspect(session.id).state),'running');
+    // Headless: there is no window for a person to use.
     await assert.rejects(m.takeover(session.id),{code:'unsupported'});
     const s=await launchBrowser(browser,{wsEndpoint:session.endpoint,timeout:'45s',recording:{trace:true,har:true,video:true}},never,dir);
     await s.execute({go:url});
@@ -109,4 +111,21 @@ test('an attached browser stays running after its session closes',{skip:!chrome&
   const session=await m.launch('attached',{browser:'chromium'},never);
   await m.close(session.id);
   assert.equal(await listening(external.endpoint),true);
+});
+
+// Needs a display, such as under xvfb-run. Listed only where one exists, so a run that requires every test passes without it.
+if(process.env.MINIPERF_TEST_CHROME&&process.env.DISPLAY) test('headed session: takeover holds automation, resume releases it',{timeout:90000},async t=>{
+  const m=manager();
+  t.after(()=>m.closeAll());
+  const session=await m.launch('installed',{browser:'chrome',headless:false},never);
+  const s=await launchBrowser('chrome',{wsEndpoint:session.endpoint,timeout:'45s'},never);
+  await m.takeover(session.id);
+  assert.equal(m.inspect(session.id).state,'takenOver');
+  let done=false;
+  const held=s.execute({go:'about:blank'}).then(()=>{done=true;});
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  assert.equal(done,false,'automation ran during takeover');
+  await m.resume(session.id);
+  await held;
+  await s.close();
 });

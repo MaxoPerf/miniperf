@@ -16,7 +16,7 @@ async function serverFixture(options={}) {
   if(u.pathname==='/command'){const c=JSON.parse(body);
     if(c.command.startsWith('sh ') && options.onLaunch){options.onLaunch(); await new Promise(resolve=>setTimeout(resolve,100));}
     if(c.command.startsWith('kill '))running=false;return res.end(JSON.stringify({pid:options.badPid?'invalid':42,output:c.command.includes('-o args=')&&running?(options.wrongIdentity?'sh /unrelated/run.sh':`sh ${c.workingDir}/run.sh`):c.command.startsWith('ps ')&&running?'42':''}));}
-  if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('cases.ndjson')){res.statusCode=404;return res.end('{}');}if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify(options.report??{suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n';const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
+  if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('cases.ndjson')){res.statusCode=404;return res.end('{}');}if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify(options.report??{suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):(options.jtl??'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n');const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
   res.statusCode=404;res.end('{}');
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
 }
@@ -278,4 +278,18 @@ test('timed Playwright cancellation owns a worker even when aborted during the l
   await Promise.all([started, instance.shutdown(context)]);
   const commands = fixture.calls.filter((c) => c.path === '/command').map((c) => JSON.parse(c.body).command);
   assert.deepEqual(commands.slice(-3), ['ps -p 42 -o args=', 'kill -TERM 42', 'ps -p 42 -o pid=']);
+});
+
+test('remote JMeter keeps provenance, invents no exchange and says bodies are unavailable',async()=>{
+ // The remote report holds a real failed exchange. The bridge reader must neither record nor echo its bytes.
+ const jtl='<?xml version="1.0" encoding="UTF-8"?>\n<testResults version="1.2">\n<httpSample t="12" ts="1000" s="false" lb="checkout" rc="503" rm="Service Unavailable" tn="g 1-1"><responseData class="java.lang.String">private-reply-token</responseData><requestHeader class="java.lang.String">Authorization: Bearer private-auth-token</requestHeader><java.net.URL>http://shop.invalid/pay?key=private-query</java.net.URL></httpSample>\n</testResults>\n';
+ const fixture=await serverFixture({jtl}),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const events=[],context=ctx(events);
+ const instance=remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,artifactsDir:dir,captureErrorBodies:true,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);await instance.check(context);await instance.shutdown(context);await instance.postProcess(context);
+ const observed=events.filter(e=>e.kind==='observation');assert.equal(observed.length,1);
+ assert.deepEqual([observed[0].executor,observed[0].scenarioId,observed[0].outcome,observed[0].responseCode],['remote-jmeter',scenarioId,'failed_error_code','503']);
+ assert.equal(observed[0].evidenceAvailability,'unavailable');
+ assert.deepEqual(events.filter(e=>e.kind!=='observation').map(e=>e.message),['Remote bridge results carry no failed-exchange bodies; request observations remain enabled.']);
+ assert.doesNotMatch(JSON.stringify(events),/private-/);
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
 });

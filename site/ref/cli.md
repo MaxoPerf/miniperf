@@ -27,6 +27,36 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 
 For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` or `--regions @regions.json` for [ordered AWS placements](guide-cloud-scale.html#upload-and-register-without-sending-traffic) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
 
+### Project and session commands
+
+| Command | Purpose |
+| --- | --- |
+| `miniperf monitor` | Replay recorded monitor checks with `monitor replay`. |
+| `miniperf sdk` | Create a plugin package from the SDK template. |
+| `miniperf project` | Inspect, validate, freeze and pack a project. |
+| `miniperf doctor` | Check the environment before a run. |
+| `miniperf ai` | Discover, probe and choose AI providers. |
+| `miniperf tool` | Run a command contributed by a plugin. |
+| `miniperf inspect` | Read saved results and evidence. |
+| `miniperf assistant` | Explain saved results locally or with an installed agent. |
+| `miniperf mcp` | Serve the MCP tools over standard input and output. |
+| `miniperf plan` | Show what a project would do without sending requests. |
+| `miniperf compile` | Write the reviewed lock for AI steps. |
+| `miniperf run` | Run a journey or a workload. |
+| `miniperf jmx2yaml` | Convert a JMeter plan to YAML. |
+| `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |
+| `miniperf swagger2yaml` | Convert a Swagger description to YAML. |
+| `miniperf init` | Write a browser or API starter project without replacing a file. |
+| `miniperf record` | Record a browser or API session into a project. |
+| `miniperf check` | Report problems with line and column. |
+| `miniperf watch` | Repeat the check or plan after each save. |
+| `miniperf flow` | Move scenario steps into a shared flow with `flow extract`. |
+| `miniperf lsp` | Serve editor completion and navigation. |
+| `miniperf import` | Record existing result files and export a report without running load. |
+| `miniperf secret` | `set`, `list` or `rm` locally stored secrets. |
+| `miniperf browser` | Manage local browser sessions. |
+| `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
+
 ## Workload options
 
 ```sh

@@ -9,14 +9,16 @@ import {z} from 'zod';
 import {launchBrowser,downloadName} from './browser.js';
 
 const help = `miniperf record URL --output FILE [--browser NAME] [--executable PATH]
-  Record clicks, right clicks, typing, Enter, selections, sliders, drag and drop and
-  downloads in the tab, open shadow roots and same-origin frames. Closed shadow roots prevent saving.
+  Record clicks, right clicks, typing, Enter, selections, sliders, drag and drop,
+  pointer drags, file picks, confirm and prompt answers, new tabs and downloads in
+  open shadow roots and same-origin frames. Closed shadow roots prevent saving.
   Interactions in cross-origin frames prevent saving unless --frame-origin ORIGIN
   names the one child origin you trust. It is saved as browser.frameOrigin.
-  Pointer drags, drags that are not dropped, file picks, multiple selects, Enter or
-  formatted text in editable content, confirm and prompt dialogs and new tabs or
-  windows cannot be recorded yet, so they prevent saving. The terminal says so as
-  soon as one happens. Add those steps by hand.
+  Answer confirm and prompt dialogs in the browser. A picked file is saved as a
+  secret reference: store its path before replay. A pointer drag keeps only its two
+  ends, so a curved stroke on a canvas or SVG prevents saving. Native drags that are
+  not dropped and Enter or formatted text in editable content cannot be recorded
+  yet. The terminal says so as soon as one happens. Add those steps by hand.
   Keep credentials out of the URL. Ordinary field values are saved in the project.
   Use --private to replace all typed values with named secret references.
   Private frame inputs pin the origin and require a journey-project 1.18.0 reader.
@@ -65,6 +67,10 @@ function describe(element:Element):{testId:string}|{css:string}|null {
 function install({binding,privateValues,frameOrigin}:{binding:string;privateValues:boolean;frameOrigin?:string},
   select:typeof describe) {
   type Bindings=Record<string,(event:unknown)=>Promise<void>>;
+  // WebKit keeps the window of an opened tab from its blank page, so this can run twice on it.
+  const installed=window as unknown as Record<string,boolean>;
+  if (installed[binding+'_installed']) return;
+  installed[binding+'_installed']=true;
   const documentId=crypto.getRandomValues(new Uint32Array(4)).join('-');
   // A closed root hides the real target. Remember its host so the event is refused.
   const closed=new WeakSet<Element>();
@@ -97,7 +103,11 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
   // The source of a native drag, and whether that drag was recorded as dropped.
   let dragged:{source:ReturnType<typeof describe>}|undefined, dropped=false;
   // Sortable lists, sliders and canvases drag with pointer events and never fire drop.
-  let press:{x:number;y:number;element:Element;selection:string;selects:boolean;moved:boolean}|undefined;
+  let press:{x:number;y:number;element:Element;selection:string;selects:boolean;moved:boolean;
+    source:ReturnType<typeof describe>;left:number;top:number;points:[number,number][]}|undefined;
+  // The click that ends a recorded pointer drag is produced again by replaying the drag.
+  let draggedClick=false;
+  const offset=(x:number,y:number,box:{left:number;top:number})=>({x:Math.round(x-box.left),y:Math.round(y-box.top)});
   const selection=()=>{const s=getSelection();return s?.toString() ? s.anchorOffset+':'+s.focusOffset+':'+s.toString() : '';};
   function pointer(event:Event) {
     const element=event.composedPath()[0];
@@ -106,21 +116,66 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     if (event.type==='gotpointercapture') {if (press) press.selects=false;return;}
     if (event.type==='pointerdown') {
       dragged=undefined;
+      draggedClick=false;
       // Dragging a scrollbar only scrolls, and replay scrolls to each target itself.
       const scrollbar=element.clientWidth>0 && (event.offsetX>=element.clientWidth || event.offsetY>=element.clientHeight);
-      press=event.button!==0 || scrollbar ? undefined : {x:event.clientX,y:event.clientY,element,selection:selection(),
-        selects:['auto','text'].includes(getComputedStyle(element).cursor),moved:false};
+      if (event.button!==0 || scrollbar) {press=undefined;return;}
+      const box=element.getBoundingClientRect();
+      // Name the source now: a sortable list reorders while the pointer moves.
+      press={x:event.clientX,y:event.clientY,element,selection:selection(),
+        selects:['auto','text'].includes(getComputedStyle(element).cursor),moved:false,
+        source:select(element),left:box.left,top:box.top,points:[]};
       return;
     }
     if (!press) return;
     press.moved||=Math.hypot(event.clientX-press.x,event.clientY-press.y)>5;
-    if (event.type==='pointermove') return;
+    if (event.type==='pointermove') {
+      if (press.moved && press.points.length<2000) press.points.push([event.clientX,event.clientY]);
+      return;
+    }
     // Selecting text changes nothing. A browser drag cancels the pointer and reports drop or dragend.
     const now=selection();
     if (event.type==='pointerup' && press.moved && !textField(press.element) &&
-      !(press.selects && now && now!==press.selection)) void send('drop');
+      !(press.selects && now && now!==press.selection)) release(event.clientX,event.clientY,press);
     press=undefined;
   }
+  function release(x:number,y:number,from:NonNullable<typeof press>) {
+    const dx=x-from.x, dy=y-from.y, length=Math.hypot(dx,dy)||1;
+    // Replay moves in a straight line, which would silently change a drawing.
+    if (from.element.closest('canvas,svg') &&
+      from.points.some(([px,py])=>Math.abs(dy*(px-from.x)-dx*(py-from.y))/length>8)) {void send('stroke');return;}
+    const root=from.element.getRootNode() as Document|ShadowRoot;
+    const box=from.element.getBoundingClientRect();
+    // An element that follows the pointer is not where it was dropped.
+    const follows=Math.abs(box.left-from.left)>1 || Math.abs(box.top-from.top)>1;
+    const target=root.elementsFromPoint(x,y).find(hit=>!follows || !from.element.contains(hit));
+    if (!target) {void send('drop');return;}
+    draggedClick=true;
+    void emit({kind:'drag',source:from.source,target:select(target),
+      sourcePosition:offset(from.x,from.y,from),targetPosition:offset(x,y,target.getBoundingClientRect())});
+    if (!from.source) void send('shadow');
+  }
+  for (const kind of ['confirm','prompt'] as const) {
+    const ask=window[kind] as (...args:unknown[])=>unknown;
+    Object.assign(window,{[kind]:(...args:unknown[])=>{
+      const answer=ask.apply(window,args);
+      const accepted=kind==='confirm' ? answer===true : typeof answer==='string';
+      const text=typeof answer==='string' ? answer : undefined;
+      const hidden=privateValues || /password|passcode|token|secret|api.?key|\bpin\b|one.time|otp/i.test(String(args[0]));
+      void emit({kind:'dialog',target:{css:'html'},mode:accepted?'accept':'dismiss',
+        ...(text===undefined?{}:hidden?{secret:'PRIVATE_INPUT'}:{value:text})});
+      return answer;
+    }});
+  }
+  // An input that is not on the page reports nothing the recorder can name.
+  const openPicker=HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click=function() {
+    if (this.type==='file' && !this.isConnected) void send('file');
+    openPicker.call(this);
+  };
+  // A page that closes its own window does so again on replay.
+  const close=window.close;
+  window.close=()=>{void send('closing');close.call(window);};
   function sensitive(element:Element) {
     const hints=['type','name','id','autocomplete','placeholder','aria-label','data-testid'].map(attr=>element.getAttribute(attr)).join(' ');
     return privateValues || /password|passwd|passcode|pwd|token|secret|api.?key|credit|card|cc-|cvv|cvc|pin\b|one.time|otp|ssn|authorization/i.test(hints);
@@ -157,9 +212,10 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       dropped=false;
       return;
     }
-    if (event.type==='input' || event.type==='change') {
-      if (element.matches('input[type=file]')) {void send('file');return;}
-      if (element instanceof HTMLSelectElement && element.multiple) {void send('multiple');return;}
+    if ((event.type==='input' || event.type==='change') && element instanceof HTMLInputElement && element.type==='file') {
+      // Browsers hide local paths, so only the number of files is known.
+      if (event.type==='change') void emit({kind:'upload',target:select(element),count:element.files?.length??0});
+      return;
     }
     // Replay fills plain text, so markup or a newline would be lost.
     if (editable && (event.type==='input' || event instanceof KeyboardEvent && event.key==='Enter')) {
@@ -171,6 +227,7 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       return;
     }
     if (event.type==='click' || event.type==='dblclick' || event.type==='contextmenu') {
+      if (event.type==='click' && draggedClick) {draggedClick=false;return;}
       const clickable='button,a,[role=button],[role=link],input,textarea,select,label';
       element=event.composedPath().find((node):node is Element=>node instanceof Element && node.matches(clickable))??element;
       // A label with a control is recorded as the click it forwards to that control.
@@ -183,7 +240,8 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     } else if (element instanceof HTMLSelectElement) {
       // change does not leave a shadow root, input does.
       if(event.type===(element.getRootNode() instanceof ShadowRoot?'input':'change'))
-        void emit({kind:'select',target:select(element),value:element.value});
+        void emit({kind:'select',target:select(element),...(element.multiple ?
+          {values:Array.from(element.selectedOptions,option=>option.value)} : {value:element.value})});
     } else if (event.type==='input' && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) {
       if (element.matches('input[type=checkbox],input[type=radio]')) return;
       // Do not transport sensitive values across the browser binding.
@@ -197,9 +255,14 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
 const text=z.string().min(1).max(2048);
 const target=z.union([z.strictObject({css:text}),z.strictObject({testId:text})]);
 const value=z.string().max(65536);
+const point=z.strictObject({x:z.number().int(),y:z.number().int()});
 const recorded=z.union([
   z.strictObject({kind:z.enum(['click','doubleClick','contextClick','press']),target}),
-  z.strictObject({kind:z.literal('drag'),source:target,target}),
+  z.strictObject({kind:z.literal('drag'),source:target,target,sourcePosition:point.optional(),targetPosition:point.optional()}),
+  z.strictObject({kind:z.literal('select'),target,values:z.array(value).max(1000)}),
+  z.strictObject({kind:z.literal('upload'),target,count:z.number().int().min(0).max(100)}),
+  z.strictObject({kind:z.literal('dialog'),target,mode:z.enum(['accept','dismiss']),value:value.optional(),
+    secret:z.literal('PRIVATE_INPUT').optional()}),
   z.strictObject({kind:z.enum(['type','editContent','select']),target,value}),
   z.strictObject({kind:z.enum(['type','editContent']),target,secret:z.enum(['PASSWORD','PRIVATE_INPUT'])})
 ]);
@@ -208,9 +271,9 @@ const bound=z.strictObject({documentId:text,event:recorded});
 const unsupportedFrame='Recording requires same-origin frames. Retry without interacting with the unsupported frame, or trust one child origin with --frame-origin.';
 const refused=new Map(Object.entries({
   shadow:'Recording cannot follow closed shadow roots. Retry without interacting inside them.',
-  drop:'drag and drop or pointer drags',file:'file picks',
-  multiple:'multiple selects',editable:'Enter or formatted text in editable content',
-  dialog:'confirm or prompt dialogs',page:'new tabs or windows'
+  drop:'drags that are not dropped on an element',stroke:'curved strokes on a canvas or SVG',
+  editable:'Enter or formatted text in editable content',
+  file:'file picks from an input that is not on the page'
 }).map(([key,value])=>[key,key==='shadow' ? value :
   'Recording cannot save '+value+' yet. Retry without them and add those steps by hand.']));
 
@@ -236,6 +299,10 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
   let activeDocument='', insideFrame=false, frameOrigin:string|undefined;
   const typedOrigins=new Set<string>(), downloads=new Set<string>();
   let queue=Promise.resolve();
+  const context=page.context();
+  // Tabs in the order replay numbers them, and the one replay is on.
+  const tabs:Page[]=[page], selfClosed=new Set<Page>(), seen=new Set<Page>([page]);
+  let current:Page|undefined=page;
   // Say so at once, so the user can stop before recording the rest for nothing.
   function fail(message:string) {
     if (failure) return;
@@ -268,11 +335,25 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
     }
     return path;
   }
-  async function receive(frame:Frame,payload:unknown) {
+  function secretName(kind:string) {
+    const name=kind+'_'+(secrets.length+1);
+    secrets.push(name);
+    return name;
+  }
+  function moveTo(tab:Page) {
+    if (tab===current) return;
+    append({switchWindow:tabs.indexOf(tab)});
+    current=tab;
+    activeDocument='';
+    insideFrame=false;
+    previous='';
+  }
+  async function receive(tab:Page,frame:Frame,payload:unknown) {
     if (stopped || failure) return;
+    if (payload==='closing') {selfClosed.add(tab);return;}
     if(payload===null) return; // Acknowledge the final event barrier.
     if (typeof payload==='string' && refused.has(payload)) {fail(refused.get(payload)!);return;}
-    const cross=frame!==page.mainFrame();
+    const cross=frame!==tab.mainFrame();
     let parsed:z.infer<typeof outgoing>;
     if (cross) {
       const input=bound.safeParse(payload);
@@ -289,6 +370,27 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       parsed=input.data;
     }
     const {path,documentId,event}=parsed;
+    if (!seen.has(tab)) {
+      seen.add(tab);
+      // Nothing on the page opened this tab, so no recorded step will.
+      if (!await tab.opener()) {
+        append({openWindow:literal(tab.url())});
+        current=tab;
+        activeDocument='';
+        insideFrame=false;
+        previous='';
+      }
+    }
+    if (event.kind==='dialog') {
+      // The answer must be armed before the action that raises the prompt.
+      const prompt=event.secret ? '${secret.'+secretName(event.secret)+'}' :
+        event.value===undefined ? undefined : literal(event.value);
+      const trigger=steps.pop()!;
+      append({dialog:{mode:event.mode,...(prompt===undefined?{}:{prompt})}});
+      steps.push(trigger);
+      return;
+    }
+    moveTo(tab);
     if (event.kind==='doubleClick') {
       // The two clicks before it are already steps. One doubleClick replays both and dblclick.
       // If the first click moved the target they stay as two clicks.
@@ -311,11 +413,19 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
     const typed=event.kind==='type' || event.kind==='editContent';
     if (insideFrame && typed) typedOrigins.add(eventOrigin??'');
     const selector=literalSelector(event.target);
-    const key=typed?JSON.stringify([selector,'secret' in event ? event.secret : null]):'';
+    // Each extra pick in a list reports the whole selection, so only the last one is kept.
+    const key=typed||'values' in event?JSON.stringify([selector,'secret' in event ? event.secret : null]):'';
     const replace=key!=='' && previous===key;
     previous=key;
     const fields:Record<string,string>={...selector};
-    if ('secret' in event) {
+    let step:unknown=fields;
+    if (event.kind==='upload') {
+      const files=Array.from({length:event.count},()=>'${secret.'+secretName('UPLOAD_FILE')+'}');
+      step={...selector,files};
+    } else if (event.kind==='drag') step={source:literalSelector(event.source),target:selector,
+      ...(event.sourcePosition?{sourcePosition:event.sourcePosition,targetPosition:event.targetPosition}:{})};
+    else if ('values' in event) step={...selector,value:event.values.map(literal)};
+    else if ('secret' in event && event.secret) {
       if (replace) return;
       if (insideFrame) {
         if (!eventOrigin || !/^https?:/.test(eventOrigin) || (frameOrigin && frameOrigin!==eventOrigin)) {
@@ -324,43 +434,50 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
         }
         frameOrigin=eventOrigin;
       }
-      const secret=event.secret+'_'+(secrets.length+1);
-      secrets.push(secret);
-      fields.value='${secret.'+secret+'}';
-    } else if ('value' in event) fields.value=literal(event.value);
+      fields.value='${secret.'+secretName(event.secret)+'}';
+    } else if ('value' in event && event.value!==undefined) fields.value=literal(event.value);
     else if (event.kind==='press') fields.key='Enter';
-    append({[event.kind]:event.kind==='drag' ? {source:literalSelector(event.source),target:selector} : fields},replace);
+    append({[event.kind]:step},replace);
   }
-  await page.exposeBinding(binding,({frame},payload:unknown)=>enqueue(()=>receive(frame,payload)));
-  // The click that started a download is replaced, so replay waits for and saves the file.
-  // ponytail: attributed to the latest click. A slow response after a second click fails on replay.
-  page.on('download',download=>{enqueue(()=>{
-    if (stopped || failure) return;
-    const fields=steps[steps.length-1].click as Record<string,string>|undefined;
-    if (!fields) {fail('Only downloads started by a click can be recorded.');return;}
-    let file=download.suggestedFilename().replace(/[^a-z0-9_.-]/gi,'_').replace(/^\.+/,'').slice(-100);
-    if (!downloadName(file)) file='download';
-    for (let n=2,stem=file;downloads.has(file.toLowerCase());n++) file=n+'-'+stem;
-    downloads.add(file.toLowerCase());
-    previous='';
-    append({download:{...fields,file}},true);
-  });});
-  function refuse(kind:string) {if (!stopped) fail(refused.get(kind)!);}
-  page.on('filechooser',()=>refuse('file'));
-  // An alert has one answer and replay gives the same one. A confirm or prompt has a choice.
-  page.on('dialog',dialog=>{
-    const choice=dialog.type()==='confirm' || dialog.type()==='prompt';
-    if (choice) refuse('dialog');
-    void (choice ? dialog.dismiss() : dialog.accept()).catch(()=>{});
-  });
-  page.context().on('page',other=>{if (other!==page) refuse('page');});
-  // A new tab is reported only after its first response. Its navigation is visible sooner.
-  page.context().on('request',request=>{
-    if (!request.isNavigationRequest()) return;
-    try {if (request.frame().page()!==page) refuse('page');}
-    catch {refuse('page');}
-  });
-  await page.addInitScript({content:'('+install+')('+JSON.stringify({binding,privateValues,frameOrigin:trusted})+','+describe+')'});
+  await context.exposeBinding(binding,({page:tab,frame},payload:unknown)=>enqueue(()=>receive(tab,frame,payload)));
+  function watch(tab:Page) {
+    // The click that started a download is replaced, so replay waits for and saves the file.
+    // ponytail: attributed to the latest click. A slow response after a second click fails on replay.
+    tab.on('download',download=>{enqueue(()=>{
+      if (stopped || failure) return;
+      const fields=steps[steps.length-1].click as Record<string,string>|undefined;
+      if (!fields) {fail('Only downloads started by a click can be recorded.');return;}
+      let file=download.suggestedFilename().replace(/[^a-z0-9_.-]/gi,'_').replace(/^\.+/,'').slice(-100);
+      if (!downloadName(file)) file='download';
+      for (let n=2,stem=file;downloads.has(file.toLowerCase());n++) file=n+'-'+stem;
+      downloads.add(file.toLowerCase());
+      previous='';
+      append({download:{...fields,file}},true);
+    });});
+    // The launched session answers prompts from journey steps. While recording, the person does.
+    tab.removeAllListeners('dialog');
+    // An alert has one answer. A confirm or prompt stays open for the person to answer,
+    // and the page reports what they chose.
+    tab.on('dialog',dialog=>{
+      if (dialog.type()==='confirm' || dialog.type()==='prompt') return;
+      void dialog.accept().catch(()=>{});
+    });
+    tab.on('close',()=>{if (tab!==page) enqueue(()=>{
+      const index=tabs.indexOf(tab);
+      if (stopped || failure || index<0 || context.pages().length===0) return;
+      if (!selfClosed.has(tab)) append({closeWindow:index});
+      tabs.splice(index,1);
+      if (current===tab) {
+        current=selfClosed.has(tab) ? undefined : tabs[0];
+        activeDocument='';
+        insideFrame=false;
+      }
+      previous='';
+    });});
+  }
+  watch(page);
+  context.on('page',other=>{if (other!==page) {tabs.push(other);watch(other);}});
+  await context.addInitScript({content:'('+install+')('+JSON.stringify({binding,privateValues,frameOrigin:trusted})+','+describe+')'});
   try {await page.goto(start,{waitUntil:'domcontentloaded'});}
   catch {throw Error('Could not open recording URL');}
   return {
@@ -371,7 +488,8 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
         let timer:ReturnType<typeof setTimeout>|undefined;
         try {
           const barrier=(name:string)=>(window as unknown as Record<string,(event:null)=>Promise<void>>)[name](null);
-          const framed=page.frames().filter(f=>f!==page.mainFrame() && URL.parse(f.url())?.origin===trusted);
+          const framed=context.pages().flatMap(tab=>tab.frames().filter(f=>
+            f!==page.mainFrame() && (f===tab.mainFrame() || URL.parse(f.url())?.origin===trusted)));
           await Promise.race([
             Promise.all([page.evaluate(barrier,binding),...framed.map(f=>f.evaluate(barrier,binding).catch(()=>{}))])
               .then(()=>queue),

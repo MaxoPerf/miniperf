@@ -12,8 +12,10 @@ export interface ProviderCapabilities {
 }
 export interface DiscoveredBrowser {browser:string;version?:string;path?:string;installed:boolean}
 export interface LaunchRequest {browser:string;version?:string;headless?:boolean;leaseMs?:number}
-export interface ProviderSession {id:string;browser:string;endpoint?:string;leaseMs?:number}
-export interface SessionInfo {id:string;browser:string;endpoint?:string;state:SessionState;leaseExpiresAt?:number}
+/** Which automation protocols the session's endpoint speaks. */
+export interface SessionProtocols {playwright:boolean;cdp:boolean;webdriver:boolean}
+export interface ProviderSession {id:string;browser:string;endpoint?:string;leaseMs?:number;protocols?:SessionProtocols}
+export interface SessionInfo {id:string;browser:string;endpoint?:string;protocols?:SessionProtocols;state:SessionState;leaseExpiresAt?:number}
 export interface BrowserSessionProvider {
   readonly kind:SessionProviderKind;readonly id:string;
   capabilities():ProviderCapabilities;
@@ -72,7 +74,8 @@ export class BrowserSessionManager {
     return this.#info(held);
   }
   #info(held:Held):SessionInfo {
-    return {id:held.session.id,browser:held.session.browser,...(held.session.endpoint?{endpoint:held.session.endpoint}:{}),state:held.state,
+    return {id:held.session.id,browser:held.session.browser,...(held.session.endpoint?{endpoint:held.session.endpoint}:{}),
+      ...(held.session.protocols?{protocols:held.session.protocols}:{}),state:held.state,
       ...(held.expiresAt!==undefined?{leaseExpiresAt:held.expiresAt}:{})};
   }
   async #expire(held:Held){

@@ -106,3 +106,15 @@ for(const format of ['requests','actions','script']){
     }
   });
 }
+
+test('a compile-on-run line compiles once for all load rows, before any load, on each run',async t=>{
+  const {file,lock,options}=await fixture(t,[{ai:{mode:'compile-on-run',instruction:'Choose cart'}}]);
+  let calls=0;
+  const compileProvider={compile:async()=>[{click:{css:'#cart'+ ++calls}}]};
+  for(const run of [1,2]){
+    // Stopping at review proves the single decision is made during preparation: no browser or load starts.
+    await assert.rejects(runJourney(file,{...options,compileProvider}),/resolves again on the next run/);
+    assert.equal(calls,run);
+    assert.equal(parse(await lock()).scenarios.cart.steps[0].actions[0].click.css,'#cart'+run);
+  }
+});

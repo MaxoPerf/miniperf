@@ -113,7 +113,10 @@ const responseLimit = `if ((SampleResult.getResponseData()?.length ?: 0) > 32768
 `;
 
 const whenScript = `def p = new groovy.json.JsonSlurper().parseText(Parameters)
-vars.put('mp_when_' + p.id, ((vars.get(p.var) == p.equals) != (p.negate == true)).toString())
+// The correlation plugin keeps values percent-encoded under its own prefix.
+String held = vars.get('mp_query_value_' + p.var)
+String value = held == null ? null : java.net.URLDecoder.decode(held, 'UTF-8')
+vars.put('mp_when_' + p.id, ((value == p.equals) != (p.negate == true)).toString())
 SampleResult.setIgnore()
 `;
 const retryScript = `def p = new groovy.json.JsonSlurper().parseText(Parameters)

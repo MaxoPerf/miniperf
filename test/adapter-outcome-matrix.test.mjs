@@ -141,8 +141,66 @@ async def run_${label}(session):
       const rows=(await readFile(join(run,file),'utf8')).trim().split('\n').filter(l=>!l.startsWith('#')).map(l=>l.split(';'));
       return rows.map(r=>({label:r[5].slice(1),ms:Number(r[8])}));
     }},
-  // Gatling 3.13 writes a binary simulation.log, so only the server's own hits and delays are independent.
+  // An authored Java simulation writes Gatling's own responseTimeInMillis for every request: a native record
+  // that does not pass through simulation.log or MiniPerf's binary decoder.
+  'gatling-native':{skip:!gatlingProject||!env.MINIPERF_GATLING_PATH,assertFails:true,sampleKind:'request',
+    async config(base,cwd){
+      const java=join(cwd,'src/test/java');await mkdir(java,{recursive:true});
+      await writeFile(join(cwd,'pom.xml'),await readFile(join(gatlingProject,'pom.xml')));
+      const calls=labels.map(label=>`exec(http("${label}").get("/${label}").check(responseTimeInMillis().saveAs("rt")${label==='code'?'':',substring("ok").exists()'})).exec(s->record("${label}",s))`).join(',');
+      await writeFile(join(java,'MatrixSimulation.java'),`import static io.gatling.javaapi.core.CoreDsl.*;
+import static io.gatling.javaapi.http.HttpDsl.*;
+import io.gatling.javaapi.core.*;
+import java.nio.file.*;
+
+public class MatrixSimulation extends Simulation {
+  static synchronized Session record(String label, Session s) {
+    try { Files.writeString(Path.of("${join(cwd,'native.csv')}"), label+","+s.getInt("rt")+"\\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND); }
+    catch (Exception e) { throw new RuntimeException(e); }
+    return s.remove("rt");
+  }
+  { setUp(scenario("s").repeat(${N}).on(${calls}).injectOpen(atOnceUsers(1))).protocols(http.baseUrl("${base}")); }
+}
+`);
+      return {execution:[{executor:'gatling',scenario:'s'}],scenarios:{s:{script:'src/test/java/MatrixSimulation.java'}}};
+    },
+    async native(art){
+      const raw=await readFile(join(art,'..','native.csv'),'utf8');
+      return raw.trim().split('\n').map(l=>l.split(',')).map(([label,ms])=>({label,ms:Number(ms)}));
+    }},
+  // Gatling 3.13 writes a binary simulation.log, so the generated plan is checked against the server's hits and delays.
   gatling:{skip:!gatlingProject||!env.MINIPERF_GATLING_PATH,assertFails:true,native:null},
+  // An authored simulation records each response time inside Gatling, before MiniPerf reads any result log.
+  'gatling-authored':{skip:!gatlingProject||!env.MINIPERF_GATLING_PATH,assertFails:true,sampleKind:'request',
+    async config(base,cwd){
+      await mkdir(join(cwd,'sim'));
+      const request=label=>`exec(http("${label}").get("/${label}")${label==='code'?'':'.check(substring("ok"))'}
+        .transformResponse((response, session) -> { record("${label}", response.endTimestamp() - response.startTimestamp()); return response; }))`;
+      await writeFile(join(cwd,'sim','Matrix.java'),`import static io.gatling.javaapi.core.CoreDsl.*;
+import static io.gatling.javaapi.http.HttpDsl.*;
+import io.gatling.javaapi.core.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+
+public class Matrix extends Simulation {
+  static synchronized void record(String label, long ms) {
+    try {
+      Files.writeString(Path.of(${JSON.stringify(join(cwd,'native.tsv'))}), label + "\\t" + ms + "\\n",
+        StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+  }
+  {
+    setUp(scenario("s").repeat(${N}).on(${labels.map(request).join('.')})
+      .injectOpen(atOnceUsers(1))).protocols(http.baseUrl("${base}"));
+  }
+}
+`);
+      return {execution:[{executor:'gatling',scenario:'s'}],scenarios:{s:{script:join(cwd,'sim'),simulation:'Matrix'}}};
+    },
+    async native(art){
+      return (await readFile(join(art,'..','native.tsv'),'utf8')).trim().split('\n')
+        .map(line=>line.split('\t')).map(([label,ms])=>({label,ms:Number(ms)}));
+    }},
 };
 
 // Independent of src/hdr.ts: whole milliseconds; every value here is far below the 2048 ms exact range.

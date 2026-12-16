@@ -12,6 +12,8 @@ If the runner reports `requires explicit bridge-url`, configure one of those URL
 | `remote-playwright` | Native test file or project directory, Node and installed Playwright | Publishes completed cases and user steps from the worker’s test reporter. Projects with retries use final JSON so superseded attempts stay out of the totals. A project directory runs with its own Playwright configuration. A single test file also discovers adjacent `playwright.config.ts` or `.js`. |
 | `remote-junit` | Compiled test JAR or class directory, a relative `scenario.console-jar` and Java | Consumes the Jupiter XML once its native suite closes. The console writes this report at suite completion, so individual unfinished-suite cases do not appear live. |
 
+The bridge does not carry failed request and response bodies. With `captureErrorBodies` enabled, each remote executor reports that they are unavailable and records none. Request observations and failure counts remain.
+
 ```yaml
 execution:
   - executor: remote-pytest

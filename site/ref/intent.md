@@ -66,6 +66,8 @@ Automatic visual deferral requires offline `auto` compilation with no native res
 
 ## Generated actions
 
+The `allow` block limits what a generated step may do, such as its number of calls.
+
 The native compiler recognizes instructions such as `Visit https://example.org/`, `Click #reserve`, `Click button "Reserve book"`, `Type "Sam" into #name`, and `Wait for #spinner to disappear within 5s`. Ambiguous instructions require a compiler or explicit actions. A list in `action` enforces exact order, length, and repeated kinds. A scalar `assert` constrains generated output to text assertions. Use a list to require a specific mutation.
 
 ```yaml

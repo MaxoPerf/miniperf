@@ -52,3 +52,32 @@ test('a requested version or headless option is refused, never ignored',{skip:ch
   await assert.rejects(m.launch('attached',{browser:'chromium',version},never),{code:'unsupported'});
   await assert.rejects(m.launch('attached',{browser:'chromium',headless:true},never),{code:'unsupported'});
 });
+
+// feature: commands/browser
+test('serve pauses and resumes a session: held commands reach the browser only after resume',{skip:chrome,timeout:90000},async t=>{
+  const child=spawn(process.execPath,[cli,'browser','serve','chrome','--lease','60s'],{stdio:['pipe','pipe','pipe']});
+  t.after(()=>child.kill());
+  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const next=async()=>JSON.parse((await lines.next()).value);
+  const errors=createInterface({input:child.stderr})[Symbol.asyncIterator]();
+  const session=await next();
+  assert.deepEqual(session.protocols,{playwright:true,cdp:false,webdriver:false});
+  const browser=await chromium.connect(session.endpoint);
+  const page=await browser.newPage();
+  child.stdin.write('pause\n');
+  assert.equal((await next()).state,'paused');
+  let done=false;
+  const held=page.evaluate(()=>1).then(value=>{done=true;return value;});
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  assert.equal(done,false,'a command ran while the session was paused');
+  child.stdin.write('takeover\n');
+  assert.match((await errors.next()).value,/headless session has no window/);
+  child.stdin.write('resume\n');
+  assert.equal((await next()).state,'running');
+  assert.equal(await held,1);
+  child.stdin.write('inspect\n');
+  assert.equal((await next()).id,session.id);
+  const exited=once(child,'exit');
+  child.stdin.write('close\n');
+  assert.deepEqual(await exited,[0,null]);
+});

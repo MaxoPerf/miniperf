@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
+import { defaults } from './defaults.js';
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error';
 export type DumpPhase = 'effective' | 'merged';
@@ -154,6 +155,17 @@ export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
     close() { closeEarlyFile(); closed = true; },
   };
 }
+/** A shipped default class adds nothing to a snapshot, and releases that know other class spellings refuse it. */
+function withoutDefaultClasses(config: unknown): unknown {
+  const modules = (config as {modules?:unknown} | null)?.modules;
+  if (!modules || typeof modules !== 'object' || Array.isArray(modules)) return config;
+  return {...config as object, modules: Object.fromEntries(Object.entries(modules as Record<string,unknown>).map(([id,entry]) => {
+    const shipped = Object.hasOwn(defaults.modules,id) ? defaults.modules[id]!.class : undefined;
+    if (shipped === undefined || (entry as {class?:unknown} | null)?.class !== shipped) return [id,entry];
+    const {class:_, ...rest} = entry as Record<string,unknown>;
+    return [id,rest];
+  }))};
+}
 /** Writes shareable snapshots without copying original configuration files. */
 export function createRunArtifacts(options: ArtifactOptions): RunArtifacts {
   const cwd = options.cwd ?? process.cwd();
@@ -165,7 +177,7 @@ export function createRunArtifacts(options: ArtifactOptions): RunArtifacts {
   const capture = (phase: DumpPhase, config: unknown) => {
     if (closed) throw new Error('Artifact writer is closed');
     logger.addSecrets(config);
-    const safe = sanitize(config);
+    const safe = sanitize(withoutDefaultClasses(config));
     let files = names.get(phase);
     if (!files) {
       // Reserve each file atomically; this protects pre-existing and concurrent runs.

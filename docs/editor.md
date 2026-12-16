@@ -4,7 +4,7 @@ These commands work offline on native journey projects. None of them runs a step
 
 ## Start a project
 
-`miniperf init --type api --url ORIGIN` writes a starter file. To create a project from a written description, use [`miniperf assistant author`](assistants.md), which needs a model.
+`miniperf init --type api --url ORIGIN` writes a starter file. To create a project from a written description, use [`miniperf assistant author --describe`](assistants.md#draft-a-project-from-a-description), which needs a model.
 
 ## Language server
 

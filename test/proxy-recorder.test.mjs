@@ -153,6 +153,14 @@ test('recorded values never become JMeter expressions',()=>{
   assert.throws(()=>harToJmx({},'generated',true),/invalid HAR/);
 });
 
+test('a Linux browser launcher receives the relay as Chromium flags only while recording',()=>{
+  const base={CHROMIUM_USER_FLAGS:'--own',XDG_CURRENT_DESKTOP:'GNOME'};
+  assert.equal(recordingEnvironment({},base),base);
+  const env=recordingEnvironment({[recordingProxy]:'http://127.0.0.1:9'},base);
+  assert.equal(env.CHROMIUM_USER_FLAGS,'--proxy-server=http://127.0.0.1:9');
+  assert.equal(env.XDG_CURRENT_DESKTOP,undefined);
+});
+
 test('Selenium gets the relay and CA, keeps user exclusions and drops inherited recorder variables',()=>{
   const base={MINIPERF_SELENIUM_RECORDER:'stale',MINIPERF_SELENIUM_RECORDER_SPKI:'stale',NO_PROXY:'internal.example.test'};
   assert.equal(seleniumEnvironment({},base).MINIPERF_SELENIUM_RECORDER,undefined);

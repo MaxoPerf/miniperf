@@ -1,6 +1,7 @@
 import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
+import { apmPreset } from './apm-presets.js';
 
 type Mapping = Record<string, unknown>;
 type Window = { from: number; to: number };
@@ -63,19 +64,20 @@ function endpointFor(kind: string, config: Mapping): (platform: boolean) => stri
 
 function options(kind: string, config: Mapping) {
   check(['datadog', 'dynatrace', 'new-relic'].includes(kind), 'Unsupported APM source');
+  const preset = apmPreset(kind, config);
   const extra = kind === 'datadog' ? 'api-key-env' : kind === 'dynatrace' ? 'entity-selector' : 'account-id';
-  const allowed = ['query', 'query-key-env', 'site', 'endpoint', 'window', 'max-age', 'reducer', extra];
+  const allowed = ['query', 'query-key-env', 'site', 'endpoint', 'window', 'max-age', 'reducer', extra, ...(preset ? ['preset', 'service', 'unit'] : [])];
   check(Object.keys(config).every(key => allowed.includes(key)), 'Unknown APM setting for ' + kind);
-  const query = text(config.query, 8192, 'query');
+  const query = preset?.query ?? text(config.query, 8192, 'query');
   const queryKey = envName(config['query-key-env'], 'query-key-env');
   const window = duration(config.window === undefined ? '5m' : config.window, 'window', 1000, 86400000);
   const maxAge = config['max-age'] === undefined ? window : duration(config['max-age'], 'max-age', 1, window);
   const { reducer } = config;
   check(reducer === undefined || reducer === 'max' || reducer === 'min' || reducer === 'sum' || reducer === 'mean', 'Invalid APM reducer');
-  const common = { query, queryKey, window, maxAge, reducer, endpoint: endpointFor(kind, config) };
+  const common = { query, dql: preset?.dql, scale: preset?.scale ?? 1, queryKey, window, maxAge, reducer, endpoint: endpointFor(kind, config) };
   if (kind === 'datadog') return { ...common, kind, apiKey: envName(config[extra], extra) } as const;
   if (kind === 'dynatrace') {
-    const entitySelector = config[extra] === undefined ? undefined : text(config[extra], 500, extra);
+    const entitySelector = preset?.selector ?? (config[extra] === undefined ? undefined : text(config[extra], 500, extra));
     return { ...common, kind, entitySelector } as const;
   }
   const id = config[extra];
@@ -321,13 +323,13 @@ export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) 
       } else if (settings.kind === 'new-relic') {
         await newRelic(request, add, base, settings.query, range, settings.accountId, token);
       } else if (platform) {
-        check(!settings.entitySelector, 'Entity selector requires a classic Dynatrace token');
-        await dql(request, add, base, settings.query, range, token, deadline);
+        check(settings.dql || !settings.entitySelector, 'Entity selector requires a classic Dynatrace token');
+        await dql(request, add, base, settings.dql ?? settings.query, range, token, deadline);
       } else {
         await classic(request, add, base, settings.query, range, token, settings.entitySelector);
       }
       deadline.throwIfAborted();
-      return reduce(settings.reducer);
+      return reduce(settings.reducer) / settings.scale;
     } catch (error) {
       if (deadline.aborted) {
         const timeout = deadline.reason instanceof DOMException && deadline.reason.name === 'TimeoutError';

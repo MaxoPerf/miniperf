@@ -2,6 +2,19 @@
 
 Versions follow `SDK_VERSION`. A plugin declares the range it supports in `manifest.sdkVersion`, and the host refuses a plugin whose range excludes its SDK. Within a version, changes are additive: a field or export is never removed or retyped. The frozen export list is checked against `packages/sdk/test/abi-0.1.0.json`.
 
+## Unreleased
+
+Changes after the published `@maxoperf/miniperf` 0.1.0.
+
+### Capability negotiation
+
+- `ERROR_BODY_CAPTURE_CAPABILITY` (`capture:error-bodies`): an executor plugin lists it in `manifest.optionalCapabilities` when it emits `failed-exchange` events. With `captureErrorBodies` on, the host reports capture as unavailable for plugin executors that do not declare it.
+- `manifest.optionalCapabilities` names host capabilities the plugin can run without. A host that lacks one loads the plugin anyway and reports it as unavailable; a host that has it grants it. An older host ignores the field, so name a capability here, not in `capabilities`, when the plugin must also load on hosts that do not know it. Schema `plugin-manifest` 1.1.0.
+
+### Plugin signatures
+
+- The host now verifies plugin signatures and refuses an unsigned plugin unless you opt in with `--allow-unsigned-plugin`, `settings.pluginTrust.allowUnsigned` or `MINIPERF_ALLOW_UNSIGNED_PLUGINS=1`. 0.1.0 loaded unsigned plugins.
+
 ## 0.1.0
 
 ### Tool ABI
@@ -14,10 +27,6 @@ Versions follow `SDK_VERSION`. A plugin declares the range it supports in `manif
 - Typed `hooks` contributions subscribe to journey project events with `priority`, `timeoutMs`, `retries`, `onFailure` and declared `permissions`. Each permission must also appear in the manifest capabilities.
 - `monitorSources`, `inferenceProviders` and `mcpTools` are additive contribution kinds. `mcpTools` need the `mcp:read` capability and `inferenceProviders` need `assistant:inference`.
 - Reporters may implement `create`, the lifecycle phases, `onSample` and `flush`.
-
-### Capability negotiation
-
-- `manifest.optionalCapabilities` names host capabilities the plugin can run without. A host that lacks one loads the plugin anyway and reports it as unavailable; a host that has it grants it. An older host ignores the field, so name a capability here, not in `capabilities`, when the plugin must also load on hosts that do not know it. Schema `plugin-manifest` 1.1.0.
 
 ### Guidance for plugin authors
 

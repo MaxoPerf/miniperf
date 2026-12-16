@@ -28,7 +28,8 @@ async function platform(t,options={}) {
     if(key==='GET /v1/projects') return send({projects:state.projects});
     if(key==='POST /v1/projects') {state.projects.push({id:'prj-0000000002',...body});return send({projectId:'prj-0000000002'},201);}
     if(key==='GET /v1/execution-locations') return send({managed:{providers:[{id:'aws',regions:[{id:'us-east-1'},{id:'eu-west-1'}]}]},byoc:{privateDatacenters:[{id:'pdc-0000000001',name:'Lab'}]}});
-    if(key==='GET /v1/tests') return send({tests:state.tests});
+    // The real list names each test by `id`; only create returns `testId`.
+    if(key==='GET /v1/tests') return send({tests:state.tests.map(({testId,...row})=>({id:testId,...row}))});
     if(key==='POST /v1/tests') {const testId='tst-'+String(state.tests.length+1).padStart(10,'0');state.tests.push({testId,...body});return send({testId},201);}
     const one=/^\/v1\/tests\/(tst-\d{10})(\/.*)?$/.exec(path);
     if(one) {
@@ -56,6 +57,7 @@ async function platform(t,options={}) {
     if(key==='GET /v1/runs/run-0000000001'&&options.pollStatus) return send({},options.pollStatus);
     if(key==='GET /v1/runs/run-0000000001') return send({runId:'run-0000000001',status:state.status});
     if(key==='POST /v1/runs/run-0000000001/cancel') return send({},202);
+    if(options.reportFaults&&/\/(executive-summary|dashboard\/errors)$/.test(path)&&!(state.faulted??=new Set()).has(path)) {state.faulted.add(path);return send({},options.reportFaults);}
     if(key==='GET /v1/runs/run-0000000001/executive-summary') return send({run:{durationMs:2000},criteria:{verdict:state.verdict},requestStats:[{label:'COMBINED',samples:4,errorCount:0,avgResponseMs:120,p90Ms:200,p95Ms:250}]});
     if(key==='GET /v1/runs/run-0000000001/dashboard/overview') return send({latencyBars:[{name:'p50',value:100}]});
     if(key==='GET /v1/runs/run-0000000001/dashboard/errors') return send({items:[]});
@@ -150,11 +152,24 @@ test('a failed cloud verdict sets the CI exit code',async t=>{
   const {code,output}=await miniperf(dir,['test.yml','-cloud'],env(f));
   assert.equal(code,3,output);
 });
+test('a finished cloud run reads its report again after a passing fault, not after a refusal',async t=>{
+  for(const [fault,expected,reads] of [[503,0,3],[403,1,1]]) {
+    const f=await platform(t,{reportFaults:fault}),dir=await project(t,{'test.yml':workload,'load.js':script});
+    const {code,output}=await miniperf(dir,['test.yml','-cloud','-o','modules.cloud.check-interval=10ms'],env(f));
+    assert.equal(code,expected,output);
+    assert.equal(f.calls.filter(c=>c.key.endsWith('/executive-summary')).length,reads);
+    assert.equal(f.calls.some(c=>c.key.endsWith('/cancel')),false);
+  }
+});
 test('unmappable settings and anonymous cloud use fail before any traffic or write',async t=>{
   const f=await platform(t),dir=await project(t,{'test.yml':workload,'load.js':script});
   for(const [override,message] of [
     ['modules.cloud.dedicated-ips=true',/dedicated-ips.*not supported/i],
     ['modules.cloud.send-report-email=true',/send-report-email.*not supported/i],
+    // Engine-metric upload settings have no MaxoPerf counterpart.
+    ['modules.cloud.happysocks-address=http://127.0.0.1:1',/happysocks-address.*not supported/i],
+    ['modules.cloud.send-monitoring=true',/send-monitoring.*not supported/i],
+    ['modules.cloud.send-concurrency-metric=true',/send-concurrency-metric.*not supported/i],
     ['modules.cloud.surprise=1',/surprise.*not supported/i],
     ['modules.cloud.test-id=7',/test ID/i],
     ['execution.0.locations={"mars-1":1}',/mars-1.*us-east-1/s],

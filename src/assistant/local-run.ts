@@ -7,6 +7,8 @@ import {basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep} 
 import {fileURLToPath} from 'node:url';
 import {compileConfig} from '../config.js';
 import {compilePlan, isObject} from '../plan.js';
+import type {ActiveControlRegistry} from '../controls/registry.js';
+import {parseDocument} from 'yaml';
 
 const MAX_SOURCE_BYTES = 64 * 1024;
 const MAX_REQUESTS = 100;
@@ -22,10 +24,14 @@ export interface LocalRunPlan {
   targets: string[];
   limits: {initialVus:number; maxVus:number; iterations:number; maxRequests:number; timeoutMs:number};
 }
+// What a journey approval shows beyond the versioned plan: its actions and admission schedule.
+export const reviewedSchedule=new WeakMap<LocalRunPlan,{steps:unknown[];durationMs:number;arrivalRate:number}>();
 export interface LocalRunHandle {
   runId: string; sessionId: string; runnerId: string; plan: LocalRunPlan;
   socketPath: string; token: string;
   state: 'running'|'exited'; exitCode: number|null; signal: string|null;
+  /** Journey runs execute in this process and are controlled without IPC. */
+  journey?: {registry:ActiveControlRegistry; completed:number; failed:number};
 }
 interface OwnedRun {
   handle: LocalRunHandle;
@@ -91,8 +97,22 @@ async function sourceFile(root:string,input:string) {
   } finally {await fd.close();}
 }
 
+function isJourney(text:string) {
+  let value:unknown;
+  try {
+    const doc=parseDocument(text,{prettyErrors:false});
+    if (doc.errors.length) return false;
+    value=doc.toJS({maxAliasCount:0});
+  } catch {return false;}
+  return isObject(value) && isObject(value.scenarios) && Object.values(value.scenarios).some(item=>isObject(item) && 'steps' in item);
+}
+
 async function compile(root:string,input:string,origin:string) {
   const source=await sourceFile(root,input);
+  if (isJourney(source.text)) {
+    const {reviewJourney}=await import('./journey-run.js');
+    return {journey:reviewJourney(root,source,origin)};
+  }
   const compiled=await compileConfig([source.path],{cwd:root,env:{},readSource:async (_file,_dirs,kind)=>{
     if (kind!=='file') throw Error('Local run includes are unsupported');
     return {path:join(root,source.path),content:source.text};
@@ -122,7 +142,7 @@ async function compile(root:string,input:string,origin:string) {
   compilePlan(spec);
   const limits={initialVus,maxVus,iterations,maxRequests:normalized.length*iterations,timeoutMs:WALL_TIMEOUT};
   const planDigest='sha256:'+createHash('sha256').update(JSON.stringify([root,source.path,source.text,origin,limits,spec])).digest('hex');
-  return {spec,plan:{path:source.path,origin,limits,targets:normalized.map(r=>r.url),planDigest}};
+  return {spec,plan:{path:source.path,origin,limits,targets:normalized.map(r=>r.url),planDigest} as LocalRunPlan};
 }
 
 async function installedK6(root:string) {
@@ -178,7 +198,8 @@ export class LocalRunSessions {
   }
   async review(path:string):Promise<LocalRunPlan> {
     if (this.closed) throw Error('Local run session is closed');
-    return (await compile(this.root,path,this.origin)).plan;
+    const compiled=await compile(this.root,path,this.origin);
+    return 'journey' in compiled ? compiled.journey!.plan : compiled.plan;
   }
   get(runId:string):LocalRunHandle {
     const run=this.runs.get(runId);
@@ -191,8 +212,15 @@ export class LocalRunSessions {
     try {return await this.starting;} finally {this.starting=undefined;}
   }
   private async launch(path:string,digest:string):Promise<LocalRunHandle> {
-    const {plan,spec}=await compile(this.root,path,this.origin);
+    const compiled=await compile(this.root,path,this.origin);
+    const plan='journey' in compiled ? compiled.journey!.plan : compiled.plan;
     if (digest!==plan.planDigest) throw Error('Local run plan changed after review');
+    if ('journey' in compiled) {
+      const {launchJourney}=await import('./journey-run.js');
+      if (this.closed) throw Error('Local run session is closed');
+      return this.own(launchJourney(compiled.journey!));
+    }
+    const spec=compiled.spec!;
     const binary=await installedK6(this.root);
     const dir=await mkdtemp(join(await realpath(tmpdir()),'mp-run-'));
     try {
@@ -236,11 +264,15 @@ export class LocalRunSessions {
       });
       done.catch(()=>{}); // Nobody awaits `done` during a normal run; a cleanup failure must not crash the host process.
       const spawned=new Promise<void>((ok,fail)=>{child.once('spawn',ok);child.once('error',fail);});
-      if (this.runs.size>=16) this.runs.delete(this.runs.keys().next().value!);
-      this.runs.set(handle.runId,{handle,stop,done});
+      this.own({handle,stop,done});
       try {await spawned;} catch(err) {await done;this.runs.delete(handle.runId);throw err;}
       return handle;
     } catch(err) {await rm(dir,{recursive:true,force:true});throw err;}
+  }
+  private own(run:OwnedRun) {
+    if (this.runs.size>=16) this.runs.delete(this.runs.keys().next().value!);
+    this.runs.set(run.handle.runId,run);
+    return run.handle;
   }
   async cancel(runId:string) {
     const run=this.runs.get(this.get(runId).runId)!;

@@ -1562,3 +1562,87 @@ test('a Git project round-trips through two workspaces with nested tools, a miss
   assert.equal(state.version,3);
   assert.deepEqual(hits,[]);
 });
+
+test('push and pull keep every project dependency: flows, page map, data, tools, uploads, lock and failure criteria',async t=>{
+  const {root,state,cli}=await fixture(t);
+  const {parseProject}=await import('../dist/journey/project.js');
+  const {coordinationDigest}=await import('../dist/journey/dependencies.js');
+  const files={
+    'miniperf.yaml':[
+      'version: 1',
+      'datasets: {readers: {file: data/readers.csv}}',
+      'tools: {helper: ./tools/helper.mjs}',
+      'pages: {library: ./pages/library.yaml}',
+      'directives: [{file: notes/style.md}]',
+      'execution: [{scenario: shop, concurrency: 3, iterations: 2}]',
+      'monitors: {graphite: [{label: app, address: "http://127.0.0.1:1", metrics: [lag], interval: 1s}], criteria: [{source: app, metric: lag, above: 5, policy: stop}]}',
+      'scenarios:',
+      '  shop:',
+      '    ai: {mode: compiled}',
+      '    steps:',
+      '      - use: ./flows/visit.yaml',
+      '      - call: helper.sign',
+      '      - upload: {by: id, value: receipt, file: data/receipt.txt}',
+      '      - ai: {action: act, instruction: Click Reserve, compiled: [{click: library.reserve}]}',''].join('\n'),
+    'miniperf.lock.yaml':'version: 1\n',
+    'flows/visit.yaml':'steps:\n  - use: ./inner.yaml\n',
+    'flows/inner.yaml':'steps:\n  - go: http://127.0.0.1:1/\n',
+    'tools/helper.mjs':'import {value} from "./lib/value.mjs"; export const sign=()=>value;\n',
+    'tools/lib/value.mjs':'export const value="one";\n',
+    'data/readers.csv':'name\nAda\n',
+    'data/receipt.txt':'receipt\n',
+    'pages/library.yaml':'elements:\n  reserve: {role: button, name: Reserve}\n',
+    'notes/style.md':'Use the primary button.\n',
+  };
+  for(const dir of ['flows','tools/lib','data','pages','notes']) await mkdir(join(root,dir),{recursive:true});
+  for(const [name,text] of Object.entries(files)) await writeFile(join(root,name),text);
+  const revision=(await cli('push')).revision;
+  await cli('push','--apply','--revision',revision,'--base','new');
+  assert.deepEqual(Object.keys(state.source.payload.files).sort(),Object.keys(files).sort());
+
+  await cli('pull','--output','copy','--revision',revision,'--apply');
+  for(const [name,text] of Object.entries(files)) assert.equal(await readFile(join(root,'copy',name),'utf8'),text,name);
+  const resolved=async dir=>{
+    const file=join(dir,'miniperf.yaml');
+    return coordinationDigest(parseProject(await readFile(file,'utf8'),file));
+  };
+  assert.equal(await resolved(join(root,'copy')),await resolved(root));
+  assert.equal((await cli('diff','copy/miniperf.yaml')).revision,revision);
+});
+
+test('a project moves to another workspace revision by revision, rebinding by name and leaving the source untouched',async t=>{
+  const {root,state,cli,invoke,origin,push,source}=await fixture(t);
+  const first=await push();
+  await cli('pull','--output','history-1','--revision',first,'--apply');
+  await writeFile(join(root,'miniperf.yaml'),source+'# second\n');
+  const second=(await cli('push')).revision;
+  await cli('push','--apply','--revision',second,'--base',first);
+  await cli('pull','--output','history-2','--revision',second,'--apply');
+  const origin1=structuredClone(state.source);
+
+  // proj-2 belongs to the other workspace. It starts empty and keeps its own head.
+  let moved=null;
+  state.override=(req,res,send)=>{
+    if(req.url!=='/v1/projects/proj-2/miniperf/e2e')return send(403,{});
+    if(req.method==='GET')return moved?send(200,moved):send(404,{});
+    const {base,payload}=state.calls.at(-1).body;
+    if(base!==(moved?.revision??null))return send(409,{});
+    const receipt={revision:payload.revision,digest:payload.revision,sequence:(moved?.sequence??0)+1};
+    moved={...receipt,payload};
+    send(200,receipt);
+  };
+  const there=['--origin',origin,'--account','account-1','--project','proj-2','--name','e2e','--token-env','CLOUD_TOKEN'];
+  let base='new';
+  for(const [dir,revision] of [['history-1',first],['history-2',second]]) {
+    const preview=await invoke('push',dir+'/miniperf.yaml',...there);
+    assert.equal(preview.revision,revision);
+    assert.deepEqual(preview.bindings.secret,['PASS']);
+    await invoke('push',dir+'/miniperf.yaml','--apply','--revision',revision,'--base',base,...there);
+    base=revision;
+  }
+  assert.equal(moved.revision,second);
+  assert.equal(moved.sequence,2);
+  assert.deepEqual(moved.payload,origin1.payload);
+  assert.deepEqual(state.source,origin1);
+  assert.doesNotMatch(JSON.stringify(state.calls),/not-for-the-cloud/);
+});

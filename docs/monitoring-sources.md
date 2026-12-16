@@ -96,3 +96,63 @@ services:
 ```
 
 A query with only a `key` selects the query saved under that key on the test's attachment in the console. MiniPerf does not remove it when you remove the row. To define the query in the workload, add `preset` and `service`, or `query`.
+
+## APM presets
+
+Datadog, Dynatrace and New Relic rows accept `preset` with `service` in place of `query`:
+`latency_p95`, `error_rate`, `cpu` or `memory`, with the same provider query as the MaxoPerf console.
+
+```yaml
+datadog:
+  - label: checkout
+    metric: latency
+    preset: latency_p95   # seconds from Datadog and New Relic, milliseconds from Dynatrace
+    service: checkout
+    api-key-env: DD_API_KEY
+    query-key-env: DD_APP_KEY
+```
+
+The preset sets the unit. Latency is `seconds` (Datadog, New Relic) or `milliseconds` (Dynatrace, converted
+from microseconds, so a number you compare with it is 1000 times smaller than in the console).
+`error_rate` and `cpu` are `percent`. Datadog and Dynatrace `memory` are bytes, reported as `unspecified`.
+
+## Breaches and timeline
+
+Each entry of `checks` in `monitor-results.json` names its `source`, `metric` and `policy`. A failed check
+adds `breach` with `observed`, `unit`, `comparison`, `threshold`, `ts`, `since` and `reason`
+(`threshold` or `unavailable`). `timeline` lists the breaches in time order. To read it as text:
+
+```sh
+miniperf monitor replay out/monitor-replay.json --timeline
+```
+
+## Discovery, versions and isolation
+
+```sh
+miniperf monitor sources --plugin lag-reader
+```
+
+prints every source with its `version`, settings `schema` and `permission` (`explicit` needs
+`--allow-monitor`; `credential` needs it once a `*-env` setting is used). Nothing is polled or run.
+A plugin whose manifest `sdkVersion` does not include this SDK is refused. An error a plugin monitor throws
+from its own timer, or a rejection it drops, fails a poll of that signal and leaves the load running.
+A plugin that calls `process.exit` or blocks the event loop is not contained.
+
+## Ownership, duplicates and clocks
+
+One process owns collection: worker 0 of a distributed run. There is no replacement owner. If it is lost
+the run fails, so one run never has two timelines or duplicate collectors. A repeated reading with the same
+timestamp and value counts once; an earlier timestamp makes the check fail as late evidence. Timestamps are
+compared with the clock of the polling worker, and a plugin sample more than 5 seconds ahead is rejected.
+
+## Tested versions and limitations
+
+| Source | Tested against | Limitations |
+| --- | --- | --- |
+| Prometheus | 3.17.0 | |
+| Grafana Mimir | 3.2.7 | one tenant per source |
+| Grafana Loki | 3.7.11 | metric queries only; raw log lines are not stored |
+| InfluxDB | 1.8 (InfluxQL), 2.7 (Flux) | InfluxDB 3 is not supported |
+| Elasticsearch | 8.15.3 | `window` must be whole seconds |
+| Datadog, Dynatrace, New Relic | simulated responses only | not yet verified against a live vendor account |
+| Command, SSH | POSIX, OpenSSH 10.2 | not available on Windows |

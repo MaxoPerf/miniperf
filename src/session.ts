@@ -1,3 +1,4 @@
+import {monitorTimeline} from './monitor-criteria.js';
 import {writeFile} from 'node:fs/promises';
 import {monitorRecording} from './monitor-recording.js';
 import {beginGracefulShutdown,endGracefulShutdown,withGracefulMarkers} from './graceful-marker.js';
@@ -526,9 +527,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
           captureErrorBodies:options.captureErrorBodies ?? false};
         const module = bounded(await adapter.create(adapterConfig, pluginContext),execution.executor,true);
+        const uncaptured = adapterConfig.captureErrorBodies === true && 'capturesErrorBodies' in adapter && adapter.capturesErrorBodies === false;
         const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort,...(recorder.address && {[recordingProxy]:recorder.address,[recordingSpki]:recorder.spki})});
         entries.push({module:{
-          prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
+          prepare:async ctx=>{try {if (uncaptured) await scopedContext(ctx).emit({kind:'diagnostic',timestamp:Date.now(),executor:execution.executor,message:'Failed-exchange body capture is unavailable for this adapter; observations remain enabled'}); await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
           startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
           check:async ctx => {
             try {
@@ -602,7 +604,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     if (collectors.length) {
       try {
         await writeFile(join(options.artifactsDir ?? options.projectDir,'monitor-results.json'),
-          JSON.stringify({version:1,checks:criteria.monitorReports(),collectors})+'\n',{flag:'wx',mode:0o600});
+          JSON.stringify({version:1,checks:criteria.monitorReports(),collectors,timeline:monitorTimeline(criteria.monitorReports())})+'\n',{flag:'wx',mode:0o600});
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code==='EEXIST') options.warning?.('Kept the existing monitor-results.json. Use a fresh artifact directory.');
         else remember(error);

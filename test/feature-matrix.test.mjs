@@ -31,6 +31,18 @@ test('every feature has an owner, a document that names it and a test marked for
   }
 });
 
+test('every feature links to concepts, a how-to and a reference entry that exist',()=>{
+  for(const [area,{concepts,reference,features}] of Object.entries(matrix.areas)){
+    const [file,heading]=(concepts??'').split('#');
+    assert.ok(file&&heading&&read(file).split('\n').some(line=>/^#{1,4} /.test(line)&&line.replace(/^#+ /,'')===heading),area+': concepts must name a heading');
+    assert.ok(reference?.length,area+' needs reference files');
+    const texts=reference.map(path=>[path,read(path)]);
+    for(const name of Object.keys(features))
+      assert.ok(texts.some(([path,text])=>path.endsWith('.json')?JSON.parse(text)[name]:documented(area,name,text)),
+        area+'/'+name+' has no reference entry in '+reference.join(', '));
+  }
+});
+
 test('the matrix is keyed to the package version it describes',()=>{
   const [major,minor]=JSON.parse(read('package.json')).version.split('.');
   assert.equal(matrix.version,major+'.'+minor,'bump docs/feature-matrix.json version after reviewing the features');

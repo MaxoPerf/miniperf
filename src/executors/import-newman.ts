@@ -1,6 +1,6 @@
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { z } from 'zod';
-import { caseEvents, readNewmanCase } from './functional/readers.js';
+import { caseEvents, newmanItems, readNewmanCase } from './functional/readers.js';
 
 // Keep only the reporter fields the live case reader consumes. Collections
 // include executable scripts, resolved URLs, headers, variables and bodies.
@@ -52,7 +52,7 @@ function decode(data: Buffer) {
   let assertions = 0,
     failedAssertions = 0,
     requestErrors = 0;
-  const cases = run.executions.map((item, index) => {
+  const cases = newmanItems(run.executions).map((item, index) => {
     const { httpRequestId, ref } = item.cursor ?? {};
     if (httpRequestId) {
       if (byRequest.has(httpRequestId)) throw Error();
@@ -93,14 +93,22 @@ function decode(data: Buffer) {
   for (const {
     cursor: { httpRequestId, ref },
   } of run.failures) {
-    const index = httpRequestId ? byRequest.get(httpRequestId) : ref ? byRef.get(ref) : undefined;
+    // An item whose scripts sent requests keeps only the last request ID in its rows, so
+    // Newman's failure entry matches it by item alone.
+    const scripted = ref && run.executions.filter((row) => row.cursor?.ref === ref).length > 1;
+    const index =
+      httpRequestId && (byRequest.has(httpRequestId) || !scripted)
+        ? byRequest.get(httpRequestId)
+        : ref
+          ? byRef.get(ref)
+          : undefined;
     if (index === undefined || (ref && byRef.get(ref) !== index) || --cases[index].failures < 0) throw Error();
   }
   const requests = run.stats?.requests,
     checks = run.stats?.assertions;
   if (
     cases.some((item) => item.failures !== 0) ||
-    (requests && (requests.total !== cases.length || requests.failed !== requestErrors)) ||
+    (requests && (requests.total !== run.executions.length || requests.failed !== requestErrors)) ||
     (checks && (checks.total !== assertions || checks.failed !== failedAssertions))
   )
     throw Error();

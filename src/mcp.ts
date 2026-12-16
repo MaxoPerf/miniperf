@@ -1,6 +1,11 @@
 import {nativeApiExecutors,nativeApiExecutorList} from './portable-executors.js';
+import {BrowserSessionManager} from './journey/session-provider.js';
+import {downloadedSessionProvider,installedSessionProvider} from './journey/session-providers-local.js';
 import {longOption} from './cli-options.js';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type {CloudScope} from './journey/cloud.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -12,8 +17,8 @@ import { comparisonOptions, resultFilter as filter } from './assistant/result-fi
 
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowCloudRun?:string; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN [--allow-http-ai ORIGIN MODEL]] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] [--allow-cloud-run DIGEST] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowCloudRun?:string; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; http?:{port:number;tokenEnv:string}; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--http-port PORT --http-token-env VARIABLE] [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN [--allow-http-ai ORIGIN MODEL]] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] [--allow-cloud-run DIGEST] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
 function validDebugAsset(path:string){
   return path.length<=256&&/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|json)$/.test(path);
 }
@@ -31,8 +36,19 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   let cloud=false,allowCloudCancel=false;
   let allowCloudRun:string|undefined;
   let allowWrites = false, allowEvidenceDetails = false;
+  let httpPort:number|undefined,httpTokenEnv:string|undefined;
   for (let i=0; i<args.length; i++) {
     const flag = longOption(args[i]);
+    if(flag==='--http-port'&&httpPort===undefined){
+      const value=args[++i];
+      if(!value||!/^\d{1,5}$/.test(value)||Number(value)>65535)throw new CliArgumentError(mcpUsage);
+      httpPort=Number(value);continue;
+    }
+    if(flag==='--http-token-env'&&httpTokenEnv===undefined){
+      const value=args[++i];
+      if(!value||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))throw new CliArgumentError(mcpUsage);
+      httpTokenEnv=value;continue;
+    }
     if(flag==='--allow-cloud'&&!cloud) cloud=true;
     else if(flag==='--allow-free-check'&&allowFreeCheck===undefined){
       const value=args[++i];
@@ -91,7 +107,8 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   if((allowCloudCancel||allowCloudRun)&&!cloud)throw new CliArgumentError(mcpUsage);
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
-  return {...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(allowCloudRun&&{allowCloudRun}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  if((httpPort===undefined)!==(httpTokenEnv===undefined))throw new CliArgumentError(mcpUsage);
+  return {...(httpPort!==undefined&&{http:{port:httpPort,tokenEnv:httpTokenEnv!}}),...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(allowCloudRun&&{allowCloudRun}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const {allowLocalRun,allowCloudRun}=options;
@@ -127,6 +144,26 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Activate reviewed compilation'}},required:['confirm']}},{signal:extra.signal});
     return reply.action==='accept'&&reply.content?.confirm===true;
   },extra.signal)));
+  if(options.allowBrowserDebug){
+    const sessions=new BrowserSessionManager([installedSessionProvider(),downloadedSessionProvider()]);
+    const closed=server.server.onclose;
+    server.server.onclose=()=>{closed?.();void sessions.closeAll().catch(()=>undefined);};
+    server.registerTool('browser_session',{
+      description:'Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Sessions close with this server.',
+      inputSchema:{action:z.enum(['list','open','inspect','pause','takeover','resume','close']),browser:z.enum(['chrome','edge','chromium','firefox','webkit']).optional(),
+        headed:z.boolean().optional(),leaseMs:z.number().int().positive().max(86400000).optional(),session:z.string().uuid().optional()}
+    },async ({action,browser,headed,leaseMs,session},extra)=>wrap(async()=>{
+      if(action==='list') return {browsers:(await Promise.all(sessions.report().map(async({id})=>(await sessions.discover(id,extra.signal)).map(row=>({provider:id,...row}))))).flat()};
+      if(action==='open'){
+        if(!browser) throw Error('open needs a browser');
+        return sessions.launch(browser==='chrome'||browser==='edge'?'installed':'downloaded',{browser,leaseMs,headless:!headed},extra.signal);
+      }
+      if(!session) throw Error(action+' needs a session');
+      if(action==='close'){await sessions.close(session);return {id:session,state:'closed'};}
+      if(action!=='inspect') await sessions[action](session);
+      return sessions.inspect(session);
+    }));
+  }
   const flowInputs={element:z.string().min(1).optional().describe('Refresh one named page locator such as shop.buy. Omit only and restore.'),only:z.string().min(1).optional().describe('Refresh only this pinned path, keeping other dependencies frozen. Mutually exclusive with restore.'),path:z.string().min(1),scenario:z.string().min(1),restore:z.string().regex(/^[a-f0-9]{64}$/).optional()};
   server.registerTool('flow_compare',{
     description:'Preview one scenario against upstream flow, instruction and page map files or a local snapshot. Returns hashes and changed paths without file contents.',
@@ -310,7 +347,50 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   }
   return server;
 }
+/** Streamable HTTP on the loopback interface only. Every request needs the bearer token. */
+export async function serveMcpHttp(options: McpOptions & {http:{port:number;tokenEnv:string}}, env:NodeJS.ProcessEnv=process.env) {
+  const token=env[options.http.tokenEnv];
+  if(!token||token.length<16)throw new Error('Set '+options.http.tokenEnv+' to a secret of at least 16 characters');
+  const expected=Buffer.from('Bearer '+token);
+  const sessions=new Map<string,StreamableHTTPServerTransport>();
+  const http=createServer((request,response)=>{void (async()=>{
+    const reply=(status:number)=>{response.writeHead(status).end();};
+    const {port}=http.address() as {port:number};
+    // A browser page sends Origin, and a rebound DNS name sends another Host.
+    if(request.headers.origin!==undefined||![`127.0.0.1:${port}`,`localhost:${port}`].includes(request.headers.host??''))return reply(403);
+    const given=Buffer.from(request.headers.authorization??'');
+    if(given.length!==expected.length||!timingSafeEqual(given,expected))return reply(401);
+    if(request.url!=='/mcp')return reply(404);
+    const id=request.headers['mcp-session-id'];
+    let transport=typeof id==='string'?sessions.get(id):undefined;
+    if(!transport){
+      if(id!==undefined)return reply(404);
+      if(sessions.size>=16)return reply(503);
+      const created:StreamableHTTPServerTransport=new StreamableHTTPServerTransport({sessionIdGenerator:randomUUID,
+        onsessioninitialized:session=>{sessions.set(session,created);}});
+      created.onclose=()=>{if(created.sessionId)sessions.delete(created.sessionId);};
+      await (await createMcpServer(options)).connect(created);
+      transport=created;
+    }
+    await transport.handleRequest(request,response);
+  })().catch(()=>{if(!response.headersSent)response.writeHead(500);response.end();});});
+  await new Promise<void>((resolve,reject)=>{http.once('error',reject);http.listen(options.http.port,'127.0.0.1',resolve);});
+  const close=async()=>{
+    await Promise.all([...sessions.values()].map(transport=>transport.close()));
+    http.closeAllConnections();
+    await new Promise<void>(resolve=>http.close(()=>resolve()));
+  };
+  return {url:`http://127.0.0.1:${(http.address() as {port:number}).port}/mcp`,close};
+}
+
 export async function runMcpServer(options: McpOptions): Promise<void> {
+  if(options.http){
+    const served=await serveMcpHttp({...options,http:options.http});
+    console.error('MCP server listening on '+served.url);
+    const stop=()=>{void served.close();};
+    process.once('SIGINT',stop);process.once('SIGTERM',stop);
+    return;
+  }
   const server = await createMcpServer(options);
   await server.connect(new StdioServerTransport());
   if(options.allowLocalRun!==undefined||options.cloud||options.allowBrowserDebug||options.allowFreeCheck!==undefined) {

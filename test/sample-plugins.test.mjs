@@ -40,3 +40,15 @@ test('YAML selects an installed aggregator and listener and drains both before r
   config.settings.aggregator='example:absent';
   await assert.rejects(run(),error=>error.code===1 && /No aggregator registered/.test(error.stdout+error.stderr));
 });
+
+test('an aggregator named by its module class is the built-in one, not a missing plugin',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-consumers-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'raw.jtl'),'timeStamp,elapsed,label,responseCode,responseMessage,success\n1700000000000,37,lookup,200,OK,true\n');
+  for(const reference of ['ConsolidatingAggregator','FunctionalAggregator']){
+    await writeFile(join(dir,'run.json'),JSON.stringify({settings:{'artifacts-dir':'results-'+reference,aggregator:'results'},
+      modules:{results:{class:'vendor.modules.results.'+reference}},
+      execution:[{executor:'external-results-loader','data-file':'raw.jtl',scenario:{}}]}));
+    const output=await execute(process.execPath,[cli,'-n','run.json'],{cwd:dir,timeout:30000}).catch(error=>error);
+    assert.doesNotMatch(output.stdout+output.stderr,/No aggregator registered/);
+  }
+});

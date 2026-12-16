@@ -89,3 +89,7 @@ miniperf cloud evidence RESULTS_DIRECTORY "${target[@]}" --apply --digest REPORT
 `claim` also accepts the anonymous link. A new share link replaces the previous one; expiry is `1day`, `2weeks` (default), `1month` or `1year`. Reports uploaded against a pushed project revision need `--at REVISION`. `evidence` sends at most 200 samples and 1 MiB: status codes, messages of up to 1024 characters and response snippets of up to 4096. MiniPerf redacts secrets before sending and MaxoPerf redacts again, but redaction cannot recognise every private value, so check what your target returns. Each call replaces the attachment. Evidence is not part of public links.
 
 The MCP `cloud_preview` and `cloud_apply` tools offer the same `share`, `unshare`, `claim` and `evidence` actions for the configured destination. `path` is the report digest, or the results directory for evidence.
+
+### Move a project to another workspace
+
+A project belongs to one workspace. To move its source, list the revisions with `miniperf cloud sources`, then pull each one you want to keep with `miniperf cloud pull --at REVISION`, oldest first. Push each pulled directory to a project in the other workspace, using `--base new` for the first and the previous revision for the next. Secrets travel as names only, so set them again where the new project runs. Uploaded reports stay with the old project. Upload the local results again if you need them there.

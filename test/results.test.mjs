@@ -140,3 +140,18 @@ test('AC06 second twenty-sample vector keeps each failure class separate across 
   assert.equal(a.snapshot({ outcome: 'failed_assertion' }).count, 1);
   assert.equal(a.snapshot({ outcome: 'failed_error_code' }).count, 1);
 });
+
+test('mixed-label runner partitions keep each label distribution, sum and errors apart', () => {
+  const a = new ResultAggregator(); const b = new ResultAggregator();
+  for (let i = 0; i < 10; i++) { a.add(sample(10)); b.add(sample(20, 'passed', { label: 'search' })); }
+  for (let i = 0; i < 9; i++) { b.add(sample(10)); a.add(sample(20, 'passed', { label: 'search' })); }
+  b.add(sample(1000, 'failed_error_code')); a.add(sample(500, 'failed_assertion', { label: 'search' }));
+  a.merge(b);
+  for (const [label, sum, p99, failure] of [['checkout', 1190, 1000, 'failed_error_code'], ['search', 880, 500, 'failed_assertion']]) {
+    const s = a.snapshot({ label });
+    assert.deepEqual([s.count, s.sumRtMs, s.p99Ms, s.outcomes[failure]], [20, sum, p99, 1], label);
+  }
+  assert.equal(a.snapshot({ label: 'checkout' }).p95Ms, 10);
+  assert.equal(a.snapshot({ label: 'search' }).p95Ms, 20);
+  assert.equal(a.snapshot().count, 40);
+});

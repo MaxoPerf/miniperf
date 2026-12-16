@@ -18,7 +18,7 @@ jobs:
             k6_sha256: 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
     runs-on: ${{ matrix.runner }}
     # The amd64 job also runs the full MCP client suite and offline package restore.
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -188,19 +188,23 @@ jobs:
           printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$RUNNER_TEMP/native-tmp/global.json"
           export TMPDIR="$RUNNER_TEMP/native-tmp"
           node scripts/qualify-native.mjs
+      - name: Functional outcome matrix (all twelve frameworks, no skips)
+        shell: bash
+        run: TMPDIR="$RUNNER_TEMP/native-tmp" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=1 test/functional-outcome-matrix.test.mjs
       - name: Check HTTP exports, assertion plugins and SSH monitors
         run: |
           bash scripts/ci/install-ubuntu.sh openssh-server
           sudo mkdir -p /run/sshd
           MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/k6-csv.test.mjs test/k6-assertions-parity.test.mjs test/jmeter-dsl-reuse.test.mjs test/timed-k6-native.test.mjs test/timed-jmeter-native.test.mjs test/api-native-actions.test.mjs
           node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(jmeter|k6):' test/adapter-outcome-matrix.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^authored (k6|jmeter) ' test/native-authored-flow.test.mjs
           node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
       - name: Run intent constructs and AI correlation proposals on k6 and JMeter without skips
         shell: bash
         run: |
           set -euo pipefail
           docker pull eclipse-temurin:21-jre
-          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-correlation-ai-engines.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-checkout-parity.test.mjs test/api-correlation-ai-engines.test.mjs
       - name: Run native scheduling, dataset, retry and queue tests on k6 and JMeter without skips
         shell: bash
         run: |

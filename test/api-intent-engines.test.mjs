@@ -24,6 +24,21 @@ const cases={
     handler:()=>(req,res)=>res.writeHead(200,{'content-type':'application/json'}).end(req.url==='/me'?'{"role":"guest"}':'{}'),
     ok:true,sequence:[['GET','/me',200],['GET','/user',200]],
   },
+  // The taken side too: a condition that is always false would still pass the case above.
+  'branch taken':{
+    steps:`      - id: me
+        request: {url: 'BASE/me', status: 200, extract: {role: '$.role'}}
+      - if: {var: role, equals: 'site admin+1'}
+        then:
+          - id: admin-page
+            request: {url: 'BASE/admin', status: 200}
+        else:
+          - id: user-page
+            request: {url: 'BASE/user', status: 200}
+`,
+    handler:()=>(req,res)=>res.writeHead(200,{'content-type':'application/json'}).end(req.url==='/me'?'{"role":"site admin+1"}':'{}'),
+    ok:true,sequence:[['GET','/me',200],['GET','/admin',200]],
+  },
   retry:{
     steps:`      - id: flaky
         request: {url: 'BASE/flaky', status: 200, retry: {attempts: 4, delayMs: 10, statuses: [503]}}

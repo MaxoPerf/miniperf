@@ -3,7 +3,8 @@ import {realpath} from 'node:fs/promises';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {operatorSchemas, type OperatorActor, type OperatorBinding} from '../schemas/mcp-operator.js';
 import {readControlTargets,sendControlCommand} from '../controls/ipc-client.js';
-import {LocalRunSessions,type LocalRunHandle,type LocalRunPlan} from './local-run.js';
+import type {ControlCommand} from '../control.js';
+import {LocalRunSessions,reviewedSchedule,type LocalRunHandle,type LocalRunPlan} from './local-run.js';
 
 const schemaVersion='1.0.0' as const;
 const maxChanges=16;
@@ -18,7 +19,14 @@ async function respond(operation:()=>Promise<Record<string,unknown>>) {
 async function actorFor(run:LocalRunHandle,signal:AbortSignal):Promise<OperatorActor|null> {
   if(run.state==='exited')return null;
   let targets;
-  try {targets=await readControlTargets(run,signal);}
+  if(run.journey){
+    const {registry,completed,failed}=run.journey;
+    await registry.refreshRevisions();
+    await registry.refreshSnapshots();
+    targets=registry.targets().map(({observed,...target})=>({...target,observed:{
+      target:Number(observed?.target),busy:Number(observed?.active),assigned:Number(observed?.admitted),
+      completed,failed,draining:Number(observed?.draining)}}));
+  } else try {targets=await readControlTargets(run,signal);}
   catch(error) {
     if(['ENOENT','ECONNREFUSED'].includes((error as NodeJS.ErrnoException).code??''))return null;
     throw new Error('Run control observations are unavailable');
@@ -41,7 +49,7 @@ export async function registerLocalOperator(server:McpServer,workspace:string,or
   async function approve(plan:LocalRunPlan,action:Record<string,unknown>,signal:AbortSignal) {
     signal.throwIfAborted();
     if(closed)throw new Error('Operator session is closed');
-    const scope={workspace:root,project:plan.path,planDigest:plan.planDigest,origin:plan.origin,targets:plan.targets,limits:plan.limits,maxChanges,action};
+    const scope={workspace:root,project:plan.path,planDigest:plan.planDigest,origin:plan.origin,targets:plan.targets,limits:plan.limits,...reviewedSchedule.get(plan),maxChanges,action};
     const answer=await server.server.elicitInput({mode:'form',
       message:'Approve this single local test action? '+JSON.stringify(scope),
       requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve this exact action'}},required:['confirm']}},
@@ -60,7 +68,7 @@ export async function registerLocalOperator(server:McpServer,workspace:string,or
   }
   async function control(input:OperatorBinding,target:number|undefined,signal:AbortSignal) {
     const run=owned(input.runId,input.planDigest),plan=run.plan;
-    const kind=target===undefined?'stop':'concurrency';
+    const kind:'stop'|'concurrency'=target===undefined?'stop':'concurrency';
     if(target!==undefined&&target>plan.limits.maxVus)throw new Error('Target exceeds the approved worker limit');
     async function check() {
       const current=await actorFor(run,signal);
@@ -77,15 +85,19 @@ export async function registerLocalOperator(server:McpServer,workspace:string,or
     const current=await check();
     if(current.target!==before.target)throw new Error('Observed worker target changed during approval');
     if(target!==undefined)changes.set(run,(changes.get(run)??0)+1);
-    const receipt=await sendControlCommand(run,current.actorId,current.registrationId,{kind,runId:run.runId,sessionId:run.sessionId,
+    const command:ControlCommand={kind,runId:run.runId,sessionId:run.sessionId,
       selector:{runnerId:run.runnerId,scenarioId:current.scenarioId},correlationId:randomUUID(),previousRevision:current.revision,revision:current.revision+1,
-      deadlineMs:9000,...(target===undefined?{mode:'graceful'}:{target})},signal);
+      deadlineMs:9000,...(target===undefined?{mode:'graceful' as const}:{target,unit:'virtual-users' as const})};
+    const receipt=run.journey?await run.journey.registry.command(current.actorId,command,signal)
+      :await sendControlCommand(run,current.actorId,current.registrationId,command,signal);
     return {schemaVersion,runId:run.runId,planDigest:plan.planDigest,receipt:{actorId:current.actorId,registrationId:current.registrationId,
-      correlationId:receipt.correlationId,revision:receipt.revision,kind,status:receipt.status,mechanism:receipt.mechanism}};
+      correlationId:receipt.correlationId,revision:receipt.revision,kind,status:receipt.status,
+      // A journey's virtual-user pool is MiniPerf's own cohort scheduler. The published receipt names it so.
+      mechanism:'cohort' as const}};
   }
 
   const s=operatorSchemas;
-  server.registerTool('run_review',{description:'Review a finite loopback plan without starting traffic.',inputSchema:s.run_review.input,outputSchema:s.run_review.output},({path})=>respond(async()=>{
+  server.registerTool('run_review',{description:'Review a bounded loopback plan without starting traffic: a k6 GET request list, or a journey of reviewed GET and Chrome steps.',inputSchema:s.run_review.input,outputSchema:s.run_review.output},({path})=>respond(async()=>{
     const plan=await sessions.review(path);
     for(const [id,item] of reviews)if(item.expires<=Date.now())reviews.delete(id);
     if(reviews.size>=32)reviews.delete(reviews.keys().next().value!);
@@ -104,7 +116,7 @@ export async function registerLocalOperator(server:McpServer,workspace:string,or
     started.set(reviewId,run);
     return snapshot(run,null);
   }));
-  server.registerTool('run_status',{description:'Poll the owned CLI process and native cohort progress.',inputSchema:s.run_status.input,outputSchema:s.run_status.output},({runId,planDigest},extra)=>respond(async()=>{
+  server.registerTool('run_status',{description:'Poll the owned local run and its native worker progress.',inputSchema:s.run_status.input,outputSchema:s.run_status.output},({runId,planDigest},extra)=>respond(async()=>{
     const run=owned(runId,planDigest);
     try {return snapshot(run,await actorFor(run,extra.signal));}
     catch {

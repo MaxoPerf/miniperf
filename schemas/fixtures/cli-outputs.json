@@ -1,0 +1,5 @@
+[
+  {"id": "run-error", "version": "1.0.0", "value": {"schemaVersion": "1.0.0", "error": "execution must list at least one workload"}},
+  {"id": "editor-check", "version": "1.0.0", "value": {"schemaVersion": "1.0.0", "file": "miniperf.yaml", "valid": false, "diagnostics": [{"line": 1, "column": 1, "message": "Unknown key"}]}},
+  {"id": "editor-flow-extract", "version": "1.0.0", "value": {"schemaVersion": "1.0.0", "written": false, "flow": "flows/login.yaml", "content": "steps: []\n", "project": "scenarios: {}\n"}}
+]

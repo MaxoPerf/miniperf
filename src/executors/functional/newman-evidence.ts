@@ -19,7 +19,21 @@ export async function prepareNewmanReporter(dir:string, capture:boolean):Promise
       // Newman clones items for the request event, dropping SDK parent links.
       // Keep just the immediate parent for this iteration's matching item.
       let current;
+      // pm.sendRequest raises 'request' too and Newman then reports the script's exchange as the
+      // item's. Only the exchange outside the scripts is the item's own.
+      let inScript = false, own;
+      for (const [start, end] of [['beforePrerequest','prerequest'],['beforeTest','test']]) {
+        newman.on(start, () => { inScript = true; });
+        newman.on(end, () => { inScript = false; });
+      }
+      newman.on('item', (_, event) => {
+        const rows = newman.summary.run.executions;
+        for (let i = rows.length - 1; own && i >= 0 && rows[i].cursor.ref === event.cursor.ref; i--)
+          Object.assign(rows[i], {request:own.request, response:own.response,
+            miniperfRequest:{...own.receipt, id:rows[i].cursor.httpRequestId}});
+      });
       newman.on('beforeItem', (_, event) => {
+        own = undefined; inScript = false;
         // The collection itself has no parent. A folder can share its name.
         const group = event.item?.parent?.();
         const folder = group?.parent?.() && group.name;
@@ -29,8 +43,9 @@ export async function prepareNewmanReporter(dir:string, capture:boolean):Promise
       newman.on('request', (error, event) => {
         const row = newman.summary.run.executions.at(-1);
         const id = event.cursor?.httpRequestId;
-        if (!row || !id || row.cursor.httpRequestId !== id) return;
+        if (inScript || !row || !id || row.cursor.httpRequestId !== id) return;
         const receipt = row.miniperfRequest = {id, timestamp:Date.now()};
+        own = {request:row.request, response:row.response, receipt};
         if (current?.ref && current.ref === event.cursor.ref && current.itemId === event.item?.id)
           receipt.folder = current.folder;
         const hops = event.history?.execution?.data;

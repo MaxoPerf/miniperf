@@ -6,7 +6,7 @@ import {PluginHookRunner} from '../plugin-hooks.js';
 import {nativeDemand} from './native-journey.js';
 import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
-import {prepareDatasets} from './variables.js';
+import {prepareDatasets,profileValues} from './variables.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
 import type {LiveReceipt,Evaluator} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
@@ -47,6 +47,7 @@ export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
+  if(options.profile!==undefined)profileValues(bundle.project,options.profile);
   if(options.explain)explainDeferred(bundle);
   const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);
   if(options.onPlan)for(const plan of bundle.plans)options.onPlan(plan.executor,estimateRuntime(plan));

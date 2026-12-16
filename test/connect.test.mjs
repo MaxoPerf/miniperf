@@ -261,6 +261,18 @@ test('journey --expose allows bounded reconnects',async()=>{
   assert.equal(fake.calls[0].maxReconnects,5);
 });
 
+test('publishing dials the tunnel gateway named by MAXOPERF_TUNNEL_SERVER, else production',t=>{
+  const prior=process.env.MAXOPERF_TUNNEL_SERVER;
+  t.after(()=>{if(prior===undefined)delete process.env.MAXOPERF_TUNNEL_SERVER;else process.env.MAXOPERF_TUNNEL_SERVER=prior;});
+  const fake=fakeTunnel();
+  const publish=()=>cliTunnels([],['shop=3000'],[],fake.loader).shop();
+  delete process.env.MAXOPERF_TUNNEL_SERVER;
+  publish();
+  process.env.MAXOPERF_TUNNEL_SERVER='pr-1.example.test:443';
+  publish();
+  assert.deepEqual(fake.calls.map(c=>c.server),['app.maxoperf.com:443','pr-1.example.test:443']);
+});
+
 // feature: commands/connect cliFlags/ttl cliFlags/tunnel-token
 test('a journey runs through connect with scoped credentials and fails closed without them',async t=>{
   const dir=await mkdtemp(resolve('.connect-'));

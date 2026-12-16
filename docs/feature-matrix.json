@@ -4,6 +4,8 @@
  "scope": "every user-facing feature, where it is documented, who owns it and which test is marked for it; not a release qualification",
  "areas": {
   "commands": {
+   "concepts": "site/ref/cli.md#Choose a command",
+   "reference": ["site/ref/cli.md"],
    "owner": "CLI maintainers",
    "audience": "every user",
    "fixture": "examples/journey",
@@ -118,6 +120,8 @@
    "expected": "`miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory."
   },
   "mcpTools": {
+   "concepts": "docs/assistants.md#Local assistant and MCP",
+   "reference": ["agent-skill/references/tools.md"],
    "owner": "Assistant and MCP maintainers",
    "audience": "agent authors",
    "fixture": "examples/mcp-result-tools",
@@ -268,6 +272,10 @@
      "doc": "agent-skill/SKILL.md",
      "test": "test/mcp-local-operator.test.mjs"
     },
+    "browser_session": {
+      "doc": "docs/journeys.md",
+      "test": "test/journey-session-mcp.test.mjs"
+    },
     "journey_ai_debug_start": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/agent-parity.test.mjs"
@@ -320,6 +328,8 @@
    "expected": "The fixture server answers each tool with the output shape in the tool schema; unknown input returns an error code from docs/errors.md."
   },
   "projectKeys": {
+   "concepts": "site/ref/journey.md#Project and scenario keys",
+   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -414,6 +424,8 @@
    "expected": "The fixture project compiles; an unknown key is rejected with the key name in the diagnostic."
   },
   "executionKeys": {
+   "concepts": "site/ref/journey.md#Execution and pacing",
+   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -472,6 +484,8 @@
    "expected": "The fixture execution compiles; an unsupported value is rejected before any traffic."
   },
   "scenarioKeys": {
+   "concepts": "site/ref/journey.md#Project and scenario keys",
+   "reference": ["site/ref/journey.md", "site/ref/workload.md", "docs/schema-fields.md"],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -534,6 +548,8 @@
    "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
   },
   "aiKeys": {
+   "concepts": "site/ref/intent.md#Mode and guidance resolution",
+   "reference": ["site/ref/intent.md", "site/ref/journey.md", "docs/schema-fields.md"],
    "owner": "Journey schema maintainers",
    "audience": "test authors and agent authors",
    "fixture": "examples/journey",
@@ -588,6 +604,8 @@
    "expected": "The fixture AI block compiles and the lock records source and answers; a stale lock stops the run."
   },
   "toolKeys": {
+   "concepts": "site/ref/journey.md#Tool declarations and calls",
+   "reference": ["site/ref/journey.md", "docs/schema-fields.md", "packages/sdk/README.md", "agent-skill/references/tools.md"],
    "owner": "Journey schema maintainers",
    "audience": "test authors and extension authors",
    "fixture": "examples/journey",
@@ -654,6 +672,8 @@
    "expected": "The fixture tool declaration compiles; an undeclared tool call is refused at run time."
   },
   "stepActions": {
+   "concepts": "site/ref/journey.md#Control flow and conditions",
+   "reference": ["site/ref/journey.md", "site/ref/intent.md", "site/ref/browser.md", "docs/schema-fields.md"],
    "owner": "Journey engine maintainers",
    "audience": "test authors",
    "fixture": "examples/journey",
@@ -932,6 +952,8 @@
    "expected": "Each action runs in the fixture journey and records one sample; a failed action records its verdict and stops the user."
   },
   "pluginContributions": {
+   "concepts": "packages/sdk/README.md#Contribution kinds",
+   "reference": ["packages/sdk/README.md"],
    "owner": "SDK maintainers",
    "audience": "extension authors",
    "fixture": "examples/extension",
@@ -998,6 +1020,8 @@
    "expected": "The packed plugin installs into a clean project and the host lists its contributions; a stale catalog digest fails before traffic."
   },
   "executors": {
+   "concepts": "site/ref/workload.md#Execution fields",
+   "reference": ["site/ref/executors.json"],
    "owner": "Executor maintainers",
    "audience": "test authors",
    "fixture": "examples/api-load",
@@ -1124,6 +1148,8 @@
    "expected": "The fixture executes with exit 0 and a non-empty result table; a deliberate failure exits 1 and counts the failed sample."
   },
   "modules": {
+   "concepts": "site/ref/modules.md#Select modules and understand defaults",
+   "reference": ["site/ref/modules.md", "site/ref/operator.md", "site/ref/utilities.md", "site/ref/results.md"],
    "owner": "Executor and service maintainers",
    "audience": "operators",
    "fixture": "examples/monitoring",
@@ -1222,12 +1248,16 @@
    "expected": "The fixture run reports the module output; a missing prerequisite fails with the install hint."
   },
   "cliFlags": {
+   "concepts": "site/ref/cli.md#Workload options",
+   "reference": ["site/ref/options.json"],
    "owner": "CLI maintainers",
    "audience": "every user",
    "fixture": "examples/checkout",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "http-port": {"doc": "docs/assistants.md", "test": "test/mcp-http.test.mjs"},
+    "http-token-env": {"doc": "docs/assistants.md", "test": "test/mcp-http.test.mjs"},
     "headed": {
      "doc": "docs/journeys.md",
      "test": "test/journey-session-cli.test.mjs"
@@ -1872,6 +1902,8 @@
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
   },
   "errorCodes": {
+   "concepts": "docs/errors.md#Error codes and safe retries",
+   "reference": ["docs/errors.md"],
    "owner": "Journey engine maintainers",
    "audience": "every user",
    "fixture": "examples/journey",

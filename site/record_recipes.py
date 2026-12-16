@@ -43,6 +43,14 @@ def recipe(key, row):
         page = ('<!doctype html><label>Book <input id="book"></label><button>Reserve</button><p role="status"></p>'
                 "<script>document.querySelector('button').onclick=()=>{document.querySelector('[role=status]').textContent='Reserved '+document.querySelector('#book').value}</script>")
         return dict(lab=dict(cwd='examples/page-object', servers=[['node', '-e', f"require('http').createServer((q, r) => r.end({json.dumps(page)})).listen(41418, '127.0.0.1')"]]), timeout=120)
+    if key == 'example-guided-session-transfer-yaml':
+        server = ("require('http').createServer((q, r) => q.url === '/login' ? r.writeHead(204, {'set-cookie': 'session=demo; Path=/'}).end() "
+                  ": r.writeHead(200, {'content-type': 'text/html'}).end(/session=demo/.test(q.headers.cookie) ? '<h1>Signed in</h1>' : '<h1>Signed out</h1>')).listen(41418, '127.0.0.1')")
+        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]]), timeout=120)
+    if key == 'example-guided-tool-sources-yaml':
+        server = ("require('http').createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => "
+                  "r.end(JSON.stringify({schemaVersion: 1, result: JSON.parse(b).arguments.cents}))) }).listen(41418, '127.0.0.1')")
+        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]]), timeout=120)
     if key == 'example-api-load-shop-yaml':
         return dict(lab=dict(servers=[['node', 'examples/api-load/server.mjs']]))
     if key == 'example-http-runtime-shop-yaml':

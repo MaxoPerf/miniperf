@@ -27,3 +27,5 @@ What an `executor: http` plan supports when k6, JMeter, Locust or Gatling runs i
 | Browser steps, screenshots and traces | No. Use the browser executor | |
 
 For engine-specific scheduling, such as thread groups, arrival-rate executors, load shapes or injection profiles, run a native script or project instead. MiniPerf does not translate it.
+
+Every key the native plan accepts carries a browser-parity decision in `api-browser-parity.json`. `test/api-browser-parity.test.mjs` fails when a new key has none.

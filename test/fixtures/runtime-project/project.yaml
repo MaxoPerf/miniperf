@@ -1,0 +1,20 @@
+execution:
+  - scenario: shop
+scenarios:
+  shop:
+    browser: chromium
+    steps:
+      - go: "${env.SITE}/"
+      - ai:
+          mode: runtime
+          action: type
+          instruction: Type into the Code field.
+          input: public-code-7
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Click the Save button.
+      - ai:
+          mode: runtime
+          action: assert
+          instruction: The page shows that the code was saved.

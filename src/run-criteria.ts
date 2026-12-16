@@ -37,18 +37,18 @@ export class RunCriteria {
   /** The run's ramp-up boundary, which closed seconds must not be folded across. */
   cumulativeStart?: () => number | undefined;
   private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
-  private readonly scopes: { id?:string; execution?:number; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
-  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[], warning?:(message:string)=>void) {
+  private readonly scopes: { id?:string; execution?:number; evaluator:CriteriaEvaluator; data: ResultAggregator; measured:Set<string>; unread:Set<string> }[] = [];
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[], private readonly warning?:(message:string)=>void) {
     const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
     this.monitors = new MonitorCriteria(plan.services,global.length,({rule,message})=>{
       if(this.stopVerdict) return;
       this.stopVerdict = new CriteriaExit(3,message,{rule});
       this.onStop(this.stopVerdict);
     },warning);
-    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
     plan.executions.forEach((exec,index)=>{
       const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
-      if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
+      if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
     });
   }
   addMonitoring(sample:MonitoringSample,service=0) { this.monitors.add(sample,service); }
@@ -62,15 +62,21 @@ export class RunCriteria {
     }
     if (countWithoutConnect) this.countedWithoutConnect.add(sample);
     for (const scope of this.scopes) {
-      if ((scope.id && scope.id !== sample.scenarioId) || !scope.evaluator.usesTier(sample.sampleKind)) continue;
+      if (scope.id && scope.id !== sample.scenarioId) continue;
+      if (!scope.evaluator.usesTier(sample.sampleKind)) { scope.unread.add(sample.sampleKind); continue; }
+      scope.measured.add(sample.sampleKind);
       if (sample.outcome === 'unclassified') scope.data.addHistorical(sample);
       else scope.data.add(sample);
     }
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {
     for (const scope of this.scopes) {
-      const selected = (row: Pick<HistoricalKpiRow,'sample_kind'|'scenario_id'>) =>
-        (!scope.id || row.scenario_id === scope.id) && scope.evaluator.usesTier(row.sample_kind ?? 'transaction');
+      const selected = (row: Pick<HistoricalKpiRow,'sample_kind'|'scenario_id'>) => {
+        if (scope.id && row.scenario_id !== scope.id) return false;
+        const kind = row.sample_kind ?? 'transaction', used = scope.evaluator.usesTier(kind);
+        (used ? scope.measured : scope.unread).add(kind);
+        return used;
+      };
       scope.data.addHistoricalRows(rows.filter(selected), errors.filter(selected));
       scope.data.addUntimedRows(sidecar.filter(selected));
     }
@@ -91,8 +97,12 @@ export class RunCriteria {
   reports() { return [...this.scopes.flatMap(scope=>scope.evaluator.reports()), ...this.monitors.reports()]; }
   finish(cumulativeStartMs?:number,monitorEndMs?:number) {
     let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
-    for (const {execution,evaluator,data} of this.scopes) {
+    for (const {execution,evaluator,data,measured,unread} of this.scopes) {
       evaluator.finish(data,cumulativeStartMs);
+      // A rule on a tier this run never measured cannot fail it. Say so instead of passing quietly.
+      for (const tier of ['transaction','request','step'] as const)
+        if (evaluator.usesTier(tier) && !measured.has(tier) && unread.size)
+          this.warning?.(`Criteria on the ${tier} tier had no data and were not evaluated. This run measured only: ${[...unread].sort().join(', ')}. Set tier on the criterion.`);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
     }

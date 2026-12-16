@@ -43,7 +43,12 @@ test('a concurrency cap queues decisions and rejects overflow without calling th
 test('queue wait spends the decision deadline and never passes late work',async t=>{
   let calls=0;
   const {send,receipts}=await fixture(t,{concurrency:1,timeoutMs:300,
-    provider:{async decideApi(_,evidence){calls++;await delay(200);return pass(evidence);}}});
+    provider:{async decideApi(_,evidence){
+      if(++calls===1){await delay(200);return pass(evidence);}
+      // Hold the loop past every deadline, so no jitter can hand the third request a slot in time.
+      for(const end=performance.now()+400;performance.now()<end;);
+      return new Promise(()=>{});
+    }}});
   const results=await Promise.all([send(1),send(2),send(3)]);
   assert.deepEqual(results.sort(),[200,504,504]);
   assert.equal(receipts.filter(r=>r.outcome==='passed').length,1);
