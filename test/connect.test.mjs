@@ -65,7 +65,7 @@ async function setup(t){
 function call(origin,path,headers={},method='GET'){
   const url=new URL(origin);
   return new Promise((done,fail)=>{
-    httpRequest({host:url.hostname,port:url.port,path,method,headers},res=>{
+    httpRequest({host:url.hostname,port:url.port,path,method,headers,agent:false},res=>{
       let body='';
       res.setEncoding('utf8').on('data',chunk=>{body+=chunk;}).on('end',()=>done({status:res.statusCode,body,headers:res.headers}));
       res.on('error',fail);
@@ -571,7 +571,8 @@ async function sessions(t){
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>server.close());
-  const env={MAXOPERF_API_URL:'http://127.0.0.1:'+server.address().port,MAXOPERF_API_KEY:'mpak_fixture',MAXOPERF_ACCOUNT_ID:'acn-0123456789'};
+  const env={MAXOPERF_API_URL:'http://127.0.0.1:'+server.address().port,MAXOPERF_API_KEY:'mpak_fixture',MAXOPERF_ACCOUNT_ID:'acn-0123456789',
+    MAXOPERF_WORKSPACE_ID:'wks-0123456789'};
   return {calls,env,set:next=>{state=next;},register:info=>registerConnect(info,{runId:'run-0123456789',env,intervalMs:20})};
 }
 
@@ -586,6 +587,8 @@ test('a registered session binds to its run and closes when MaxoPerf revokes or 
     const body=JSON.parse(created.body);
     assert.equal(body.runId,'run-0123456789');
     assert.equal(body.sessionId,bridge.session);
+    assert.equal(body.workspaceId,'wks-0123456789');
+    assert.equal(body.expiresAt,bridge.expiresAt);
     assert.deepEqual(body.capabilities.map(c=>[c.name,c.kind]),[['shop','app'],['stock','mcp']]);
     assert.ok(!created.body.includes(credential)&&!created.body.includes('127.0.0.1'),'credentials and local addresses stay local');
     service.set(next);

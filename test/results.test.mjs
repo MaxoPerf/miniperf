@@ -128,3 +128,15 @@ test('missing historical outcome data produces an unavailable rate instead of ze
   assert.equal(results.snapshotWindow(filter).samplesPerSecond,1.5);
   assert.equal(results.snapshotWindow({...filter,outcome:'passed'}).samplesPerSecond,null);
 });
+
+test('AC06 second twenty-sample vector keeps each failure class separate across overlapping labels', () => {
+  const a = new ResultAggregator();
+  for (let i = 0; i < 18; i++) a.add(sample(10, 'passed', { label: i % 2 ? 'checkout' : 'search' }));
+  a.add(sample(500, 'failed_assertion'));
+  a.add(sample(1000, 'failed_error_code', { label: 'search' }));
+  const all = a.snapshot();
+  assert.equal(all.count, 20); assert.equal(all.p95Ms, 500);
+  assert.equal(a.snapshot({ outcome: 'passed' }).p95Ms, 10);
+  assert.equal(a.snapshot({ outcome: 'failed_assertion' }).count, 1);
+  assert.equal(a.snapshot({ outcome: 'failed_error_code' }).count, 1);
+});

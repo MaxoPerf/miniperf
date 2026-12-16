@@ -106,3 +106,7 @@ test('the implicit Gatling status check is an error in every pinned spelling',as
  await createReplayReader(config(dir,'g.log')).poll(ctx(events),true);
  assert.deepEqual(events.map(e=>[e.error.message,e.outcome,e.responseCode]),cases);
 });
+
+test('an empty stream ends on the final poll with no observation',async t=>{
+ const dir=temp(t),events=[];writeFileSync(join(dir,'x.csv'),'');await createReplayReader(config(dir,'x.csv')).poll(ctx(events),true);assert.deepEqual(events,[]);
+});

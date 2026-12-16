@@ -39,6 +39,10 @@ def recipe(key, row):
         return dict(lab=dict(servers=[JOURNEY, ['node', 'examples/journey/warehouse-http.mjs']]))
     if key == 'example-secret-binding-catalog-yaml':   # the token lives in the process environment, never in the typed command
         return dict(lab=dict(servers=[['node', '-e', "require('http').createServer((q, r) => r.end('[]')).listen(41419, '127.0.0.1')"]], env={'SITE': 'http://127.0.0.1:41419', 'CATALOG_TOKEN': 'example-catalog-token-value'}))
+    if key == 'example-page-object-run-yaml':
+        page = ('<!doctype html><label>Book <input id="book"></label><button>Reserve</button><p role="status"></p>'
+                "<script>document.querySelector('button').onclick=()=>{document.querySelector('[role=status]').textContent='Reserved '+document.querySelector('#book').value}</script>")
+        return dict(lab=dict(cwd='examples/page-object', servers=[['node', '-e', f"require('http').createServer((q, r) => r.end({json.dumps(page)})).listen(41418, '127.0.0.1')"]]), timeout=120)
     if key == 'example-api-load-shop-yaml':
         return dict(lab=dict(servers=[['node', 'examples/api-load/server.mjs']]))
     if key == 'example-http-runtime-shop-yaml':

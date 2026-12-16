@@ -39,7 +39,8 @@ jobs:
           "$MINIPERF_TSUNG_PATH" -v
           "$MINIPERF_VEGETA_PATH" -version
           node scripts/ci/qualify-load.mjs classic
-          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^vegeta:' test/adapter-outcome-matrix.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(ab|siege|tsung|vegeta):' test/adapter-outcome-matrix.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^matrix (ab|siege|tsung) x|^matrix vegeta x unsupported' test/native-engine-matrix.test.mjs
 
   python:
     runs-on: ${{ matrix.runner }}
@@ -74,15 +75,17 @@ jobs:
           "$bin/molotov" --version
           printf 'MINIPERF_LOCUST_PATH=%s/locust\nMINIPERF_MOLOTOV_PATH=%s/molotov\n' "$bin" "$bin" >> "$GITHUB_ENV"
       - run: MINIPERF_TEST_HTTP_DRIVERS=locust node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/locust-csv.test.mjs test/timed-load-native.test.mjs test/api-native-actions.test.mjs
-      - run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^locust:' test/adapter-outcome-matrix.test.mjs
+      - run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(locust|molotov):' test/adapter-outcome-matrix.test.mjs
       - run: node --test test/locust-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs
       - name: Run intent constructs and AI correlation proposals on Locust without skips
         run: MINIPERF_LOCUST_BINARY="$MINIPERF_LOCUST_PATH" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^locust ' test/api-intent-engines.test.mjs test/api-correlation-ai-engines.test.mjs
+      - name: Run native scheduling, dataset, retry and queue tests on Locust without skips
+        run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^locust ' --test-concurrency=2 test/api-native-{datasets,groups,ramp,think-time,retry,upload}.test.mjs test/{api-intent-branches,api-runtime-queue}.test.mjs
       - run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/load-python-evidence.test.mjs
       - run: node scripts/ci/qualify-load.mjs python
       - name: Locust report matrix and scenario verdicts without skips
         run: |
-          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^matrix locust( authored)? x' test/native-engine-matrix.test.mjs
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^matrix (locust( authored)?|molotov authored) x' test/native-engine-matrix.test.mjs
           node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/locust-expected-status.test.mjs
       - run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/load-python-install.test.mjs test/load-python-prewarm.test.mjs
 
@@ -133,13 +136,16 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-jvm-load.sh
       - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" MINIPERF_TEST_HTTP_DRIVERS=gatling node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/timed-load-native.test.mjs test/gatling-timed-load.test.mjs test/api-native-actions.test.mjs
-      - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^gatling:' test/adapter-outcome-matrix.test.mjs
+      - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(gatling|grinder):' test/adapter-outcome-matrix.test.mjs
       - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test test/gatling-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs
       - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/gatling-portable-evidence.test.mjs test/gatling-body-cli.test.mjs
       - name: Run intent constructs and AI correlation proposals on Gatling without skips
         run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^gatling ' test/api-intent-engines.test.mjs test/api-correlation-ai-engines.test.mjs
+      - name: Run native scheduling, dataset, retry and queue tests on Gatling without skips
+        run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^gatling ' --test-concurrency=2 test/api-native-{datasets,groups,ramp,think-time,retry,upload}.test.mjs test/{api-intent-branches,api-runtime-queue}.test.mjs
       - run: node scripts/ci/qualify-load.mjs jvm
       - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^matrix gatling x' test/native-engine-matrix.test.mjs
+      - run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^matrix grinder authored x' test/native-engine-matrix.test.mjs
 
   phantom-replay:
     runs-on: ubuntu-24.04

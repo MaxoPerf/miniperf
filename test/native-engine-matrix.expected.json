@@ -348,5 +348,157 @@
    "failed_error_code": 0,
    "failed_assertion": 0
   }
+ },
+ "ab x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "ab x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "ab x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "ab x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "siege x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 8
+  }
+ },
+ "molotov authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "grinder authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "grinder authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": null
+ },
+ "grinder authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": null
+ },
+ "grinder authored x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
  }
 }

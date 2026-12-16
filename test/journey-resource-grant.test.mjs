@@ -49,11 +49,11 @@ test('the supervisor can grant only the reviewed fixed MCP reads over HTTPS',asy
   const cert=join(root,'server.crt'),key=join(root,'server.key');
   await exec('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
     '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert]);
-  let requests=0,reads=0;
+  let requests=0,reads=0,version='1.0.0';
   const app=createMcpExpressApp();
   app.post('/mcp',async(req,res)=>{
     requests++;
-    const server=new McpServer({name:'warehouse',version:'1.0.0'});
+    const server=new McpServer({name:'warehouse',version});
     server.registerResource('stock-policy','warehouse://books/policy',{},async uri=>{
       reads++;
       return {contents:[{uri:uri.href,text:'Reserve only books in stock.'}]};
@@ -75,6 +75,16 @@ test('the supervisor can grant only the reviewed fixed MCP reads over HTTPS',asy
   await assert.rejects(invoke({...grant,sha256:'0'.repeat(64)}),/resource grant/i);
   await assert.rejects(invoke(grant,'--trust-tools'),/isolated frozen assignment/);
   assert.equal(requests,0);
+  // Server upgraded after the review: the approved read must not run.
+  version='1.0.1';
+  await assert.rejects(invoke(grant),error=>{
+    assert.match(error.stderr+error.stdout,/MCP server version mismatch/);
+    assert.doesNotMatch(error.stderr+error.stdout,/Reserve only books|warehouse:/);
+    return true;
+  });
+  assert.ok(requests>0);
+  assert.equal(reads,0);
+  version='1.0.0';
   const {stdout,stderr}=await invoke(grant);
   assert.equal(JSON.parse(stdout).completed,1);
   assert.equal(reads,2);

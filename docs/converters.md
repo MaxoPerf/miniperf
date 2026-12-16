@@ -44,4 +44,6 @@ miniperf -n visits.yml -o settings.default-executor=jmeter
 
 For generated JMeter requests, use whole seconds for `ramp-up` and `hold-for`. Two users with a four-second ramp start roughly two seconds apart. With `iterations: 3` and no hold, each user completes three iterations. With a hold, the scheduler stops the group after the ramp plus the hold, even if an iteration limit remains. A positive ramp alone runs repeated iterations for the ramp duration. With both times zero and no iteration count, each user runs once.
 
+Generated JMeter plans run `jsr223` scripts from a scenario, a request or a thread action, with `language` (default `groovy`), `script-text` or `script-file`, `parameters`, `execute: before` or `after`, and `compile-cache`. A request URL that starts with a variable, such as `${url}?page=1`, needs no `default-address`; JMeter resolves it when the request runs.
+
 The converter writes three boolean settings on each scenario. Enable `store-cookie` to retain each thread’s cookies across iterations, `store-cache` to honor cache expiry within an iteration, and `use-dns-cache-mgr` to use JMeter’s DNS manager. Set these on the top-level HTTP scenario. Included scenarios share its managers. The flags preserve manager presence only. Check custom cookies, cache policies and DNS servers separately.

@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
+import {once} from 'node:events';
+import {existsSync} from 'node:fs';
 import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -88,4 +90,25 @@ test('SDK service and listener post-process observations reach final criteria, o
   assert.equal(await readFile(join(dir,'observed'),'utf8'),'late\nlate\nflush\n');
   const rows = (await readFile(join(dir,'out','maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(rows.filter(r=>r.label==='late' && (!r.outcome || r.outcome==='all')).reduce((n,r)=>n+r.count,0),2);
+});
+
+test('an interrupted run still runs shutdown and post-process with the values of that moment', {skip: process.platform === 'win32' && 'SIGINT delivery needs a POSIX host'}, async t => {
+  const {dir,config} = await fixture(t);
+  config.services[0].prepare = `exec node -e "require('node:fs').writeFileSync('held','');setTimeout(()=>{},20000)"`;
+  await writeFile(join(dir,'run.json'), JSON.stringify(config));
+  const env = {...process.env, HOME:dir};
+  delete env.MINIPERF_EXIT_CODE;
+  delete env.MINIPERF_STOPPING_REASON;
+  const child = spawn(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,env,stdio:'ignore'});
+  t.after(() => child.kill('SIGKILL'));
+  const closed = once(child,'close');
+  for (let i = 0; !existsSync(join(dir,'out','held')) && !existsSync(join(dir,'held')); i++) {
+    assert.ok(i < 200, 'the prepare command never started');
+    await new Promise(done => setTimeout(done, 50));
+  }
+  child.kill('SIGINT');
+  const [code] = await closed;
+  const events = (await readFile(join(dir,'events.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(code,1);
+  assert.deepEqual(events,[['shutdown','1','Interrupted'],['post','1','Interrupted']]);
 });

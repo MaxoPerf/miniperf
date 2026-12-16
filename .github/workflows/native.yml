@@ -201,6 +201,10 @@ jobs:
           set -euo pipefail
           docker pull eclipse-temurin:21-jre
           node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-intent-engines.test.mjs test/api-correlation-ai-engines.test.mjs
+      - name: Run native scheduling, dataset, retry and queue tests on k6 and JMeter without skips
+        shell: bash
+        run: |
+          node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' --test-concurrency=2 test/api-native-{datasets,groups,ramp,think-time,retry,upload}.test.mjs test/{api-intent-branches,api-runtime-queue}.test.mjs
       - name: Exercise every built-in tool through MCP with Chrome and k6
         if: matrix.k6_arch == 'amd64'
         run: npm run test:mcp

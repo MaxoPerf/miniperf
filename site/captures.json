@@ -1218,6 +1218,19 @@
       438
     ]
   },
+  "example-page-object-run-yaml": {
+    "build": "0351e69bdd98b49147748336ec5dab83f94c33f4",
+    "caption": "A page object reserves a book on a local page and the journey checks the status text.",
+    "command": "SHOP_URL=http://127.0.0.1:41418 miniperf run run.yaml --env SHOP_URL --trust-tools 2>&1 | sed -n '/── Result/,/^$/p;/── Transactions/,/^$/p'",
+    "exit": 0,
+    "gif": "747064ba35cd3ffd4242e7664a557614df0fa4a1bc3ff81e17f27bbcb182cbdc",
+    "output": "── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    p50    p90    p95    p99    max  failed  fail % p95\nreserve         1    594    594    594    594    594    594       0      0% ██████████████",
+    "png": "a6e59686ca89c009aceaea29faeb6348f01f6ec186478ef43e662fa1e14db44c",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "example-python-pytest-run-yaml": {
     "build": "f9c17afd938e34c73b063476ea1020f70276368d",
     "caption": "pytest ran the book cases and MiniPerf reported each outcome.",

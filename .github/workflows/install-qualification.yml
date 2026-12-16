@@ -38,12 +38,14 @@ jobs:
         shell: bash
         run: node scripts/ci/install-fixtures.mjs "$RUNNER_TEMP/install-fixtures"
       - name: Install Robot Framework
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           python -m venv "$RUNNER_TEMP/robot"
-          "$RUNNER_TEMP/robot/bin/pip" install robotframework==7.5.1
-          echo "MINIPERF_TEST_ROBOT=$RUNNER_TEMP/robot/bin/robot" >> "$GITHUB_ENV"
+          bin=bin; exe=
+          if [ "$RUNNER_OS" = Windows ]; then bin=Scripts; exe=.exe; fi
+          "$RUNNER_TEMP/robot/$bin/pip$exe" install robotframework==7.5.1
+          echo "MINIPERF_TEST_ROBOT=$RUNNER_TEMP/robot/$bin/robot$exe" >> "$GITHUB_ENV"
+          echo "MINIPERF_TEST_ROBOT_PYTHON=$RUNNER_TEMP/robot/$bin/python$exe" >> "$GITHUB_ENV"
       - name: Cold, offline and corrupt-cache installation checks
         shell: bash
         # Linux has no platform exclusions, so a skipped check fails the job there.

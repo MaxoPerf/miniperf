@@ -1,4 +1,4 @@
-import {cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
 
@@ -114,7 +114,7 @@ function transport(signal: AbortSignal) {
     });
     if (response.status !== 200 && !(asyncQuery && response.status === 202)) {
       cancelMonitorBody(response.body);
-      throw new ApmError('APM query failed with HTTP ' + response.status);
+      throw withRetryAfter(new ApmError('APM query failed with HTTP ' + response.status), response);
     }
     check(response.body);
     const decoder = new TextDecoder('utf-8', { fatal: true });

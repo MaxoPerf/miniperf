@@ -26,8 +26,9 @@ for(const [tool,key] of [['k6','K6'],['vegeta','VEGETA'],['jmeter','JMETER']]) {
   // bsdtar on macOS and Windows also unpacks the zip releases.
   execFileSync(windows ? join(process.env.SystemRoot,'System32','tar.exe') : 'tar',['-xf',archive,'-C',home]);
   if(tool==='k6') env.MINIPERF_NATIVE_K6_BINARY=join(home,manifest.executable);
-  // The JMeter shell launcher is POSIX only; the Windows suite skips the checks that need it.
-  if(tool==='jmeter' && !windows) env.MINIPERF_JMETER_PATH=join(home,'apache-jmeter-5.6.3','bin','jmeter');
+  if(tool==='vegeta') env.MINIPERF_NATIVE_VEGETA_BINARY=join(home,manifest.executable);
+  // The JMeter shell launcher is POSIX only; on Windows the JAR is configured and run with Java.
+  if(tool==='jmeter') env.MINIPERF_JMETER_PATH=join(home,'apache-jmeter-5.6.3','bin',windows?'ApacheJMeter.jar':'jmeter');
 }
 
 const randomCsv=protocolPlugins.find(plugin=>plugin.id==='bzm-random-csv' && plugin.version==='0.8');

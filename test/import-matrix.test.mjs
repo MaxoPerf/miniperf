@@ -86,3 +86,8 @@ test('the published import format page is generated from this matrix',async()=>{
   const {page}=await import('../scripts/import-formats.mjs');
   assert.equal(await readFile('docs/import-formats.md','utf8'),await page(),'run node scripts/import-formats.mjs after building');
 });
+
+// Empty output must never read as a successful run with nothing in it (TASK-1956 V2).
+for(const row of matrix.rows)test(row.format+' rejects an empty file',async t=>{
+  for(const body of ['','\n'])await assert.rejects(replay(t,row,body),Error,JSON.stringify(body));
+});

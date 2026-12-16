@@ -411,5 +411,12 @@
     "read": "The pytest executor runs the suite directory with one user for one iteration.",
     "verify": "Run from examples/python-pytest. The report lists each test case with its outcome.",
     "command": "cd examples/python-pytest && miniperf -n run.yaml"
+  },
+  "examples/page-object/run.yaml": {
+    "title": "Drive a journey page with a page object",
+    "why": "Keep the selectors of a booking screen in one class so the journey states what it does, not how it clicks.",
+    "read": "The shop tool loads ReservePage from reserve-page.mjs and passes it the journey's own page. The journey opens SHOP_URL, calls reserve with a book, saves the status text and asserts it.",
+    "verify": "Set SHOP_URL to a page with a Book field, a Reserve button and a status element. The run passes when the status reads Reserved Dune and fails with STEP_FAILED otherwise.",
+    "command": "SHOP_URL=http://127.0.0.1:8080 miniperf run run.yaml --env SHOP_URL --trust-tools"
   }
 }

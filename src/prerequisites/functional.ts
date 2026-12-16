@@ -31,9 +31,9 @@ function stringSetting(settings: Record<string, unknown>, key: string): string |
   return value as string | undefined;
 }
 
-/** Windows runs an installed Mocha JavaScript entrypoint through Node for both probes and workloads. */
+/** Windows runs an installed Mocha or Newman JavaScript entrypoint through Node for both probes and workloads. */
 export function functionalCommand(executor: string, command: string, args: string[]) {
-  if (process.platform === 'win32' && executor === 'mocha' && isAbsolute(command) && /\.[cm]?js$/i.test(command)) {
+  if (process.platform === 'win32' && (executor === 'mocha' || executor === 'newman') && isAbsolute(command) && /\.[cm]?js$/i.test(command)) {
     return { file:process.execPath, args:[command, ...args] };
   }
   return { file:command, args };

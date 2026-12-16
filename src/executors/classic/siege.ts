@@ -102,7 +102,14 @@ class Siege implements LifecycleInstance {
     }
     if(this.code!==0)throw new Error(`siege exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
   }
-  async postProcess(context:LifecycleContext){if(this.done&&!this.drained&&!context.signal.aborted)await this.check(context);}
-  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
+  async postProcess(context:LifecycleContext){
+    if(!this.done||this.drained)return;
+    if(!context.signal.aborted){await this.check(context);return;}
+    // An interrupted run still reports the requests siege completed. The stop itself already decides
+    // the verdict, so the stopped process is not a second failure.
+    await this.check({...context,signal:AbortSignal.timeout(10_000)}).catch(error=>context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:`Interrupted siege results: ${(error as Error).message}`}));
+  }
+  // Siege flushes its buffered result rows on SIGINT; SIGTERM discards them.
+  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGINT');else child.kill('SIGINT');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
 export const siegeExecutor:LifecycleModule={create(config){return new Siege(mapping(config,'siege execution'));}};

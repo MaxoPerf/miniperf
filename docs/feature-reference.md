@@ -231,7 +231,7 @@ Failure recovery: `docs/errors.md`.
 | `clearCookies` | `docs/executors.md` | `test/selenium-flow-actions.test.mjs` | generated Selenium accepts nested blocks, window and frame actions, and Firefox |
 | `click` | `agent-skill/SKILL.md` | `test/journey-live-compile.test.mjs` | a read-only instruction cannot be converted into a provider click |
 | `closeWindow` | `site/ref/browser.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
-| `contextClick` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `contextClick` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
 | `dialog` | `site/ref/browser.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
 | `doubleClick` | `docs/executors.md` | `test/yaml-alias-edits.test.mjs` | alias steps remain editable at their authored paths without rewriting data keys |
 | `download` | `docs/journeys.md` | `test/journey-record-boundaries.test.mjs` | download is a 1.20 journey action with either spelling of the step |
@@ -244,12 +244,12 @@ Failure recovery: `docs/errors.md`.
 | `grpc` | `docs/jmeter-grpc.md` | `test/jmeter-grpc.test.mjs` | a gRPC leaf requires a registered gRPC handler in an inline class alias |
 | `hover` | `site/ref/browser.md` | `test/journey-browser.test.mjs` | remote clients keep independent contexts and closing a session leaves its peer alive |
 | `if` | `docs/journeys.md` | `test/apiritif-assertions.test.mjs` | CLI reports an assertion failure on HTTP 200 without persisting the expected runtime secret |
-| `keys` | `site/ref/browser.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `keys` | `site/ref/browser.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
 | `maximizeWindow` | `docs/executors.md` | `test/selenium-flow-actions.test.mjs` | generated Selenium accepts nested blocks, window and frame actions, and Firefox |
-| `mouseDown` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
-| `mouseOut` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
-| `mouseOver` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
-| `mouseUp` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `mouseDown` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `mouseOut` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `mouseOver` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `mouseUp` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
 | `openWindow` | `docs/executors.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `pauseFor` | `docs/executors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
 | `press` | `docs/journeys.md` | `test/journey-schema.test.mjs` | compiled wait and press fallbacks select a compatible reader only in journey steps |

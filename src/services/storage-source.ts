@@ -1,4 +1,4 @@
-import {cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
 import {z} from 'zod';
 import {parseCsvRows} from '../csv.js';
 import {durationMs, isObject} from '../plan.js';
@@ -63,7 +63,7 @@ async function request(url:string,signal:AbortSignal,authorization?:string,body?
     body:body ? JSON.stringify(body) : undefined});
   if(response.status!==200){
     cancelMonitorBody(response.body);
-    throw new StorageError('Storage HTTP '+response.status);
+    throw withRetryAfter(new StorageError('Storage HTTP '+response.status),response);
   }
   check(response.body,'Empty storage response');
   const parts:Uint8Array[]=[];

@@ -1498,3 +1498,67 @@ test('a rejected conflicting edit is resolved by pulling, merging and pushing on
   assert.equal(state.version,3);
   assert.equal(Buffer.from(state.source.payload.files['miniperf.yaml'],'base64').toString(),source+'# theirs\n# mine\n');
 });
+
+test('a Git project round-trips through two workspaces with nested tools, a missing secret and conflicting edits',async t=>{
+  const {root:first,state,target,origin,cli}=await fixture(t);
+  const second=await mkdtemp(resolve('.cloud-b-'));
+  const hits=[];
+  const app=createServer((req,res)=>{hits.push(req.url);res.end('ok');});
+  t.after(async()=>{app.closeAllConnections();app.close();await rm(second,{recursive:true,force:true});});
+  app.listen(0,'127.0.0.1');
+  await once(app,'listening');
+  const git=async(cwd,...args)=>(await promisify(execFile)('git',['-c','user.name=t','-c','user.email=t@example.invalid','-c','core.autocrlf=false',...args],{cwd})).stdout;
+  const env={...process.env,CLOUD_TOKEN:token,MINIPERF_HOME:join(second,'home'),XDG_CONFIG_HOME:join(second,'config')};
+  delete env.PASS;
+  const node=(cwd,...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd,env,timeout:15000});
+  const other=async(...args)=>JSON.parse((await node(second,'cloud',...args,'--json','--origin',origin,...target)).stdout);
+  const files={
+    'miniperf.yaml':'tools: {helper: ./tools/helper.mjs}\nscenarios:\n  cart:\n    steps:\n      - use: ./shop.yaml\n      - call: helper.sign\n',
+    'shop.yaml':'steps:\n  - request: { url: "http://127.0.0.1:'+app.address().port+'/cart", headers: { X-Auth: "${secret.PASS}" } }\n',
+    'tools/helper.mjs':'import {value} from "./lib/value.mjs"; export const sign=()=>value;\n',
+    'tools/lib/value.mjs':'export const value="one";\n',
+  };
+  await mkdir(join(first,'tools/lib'),{recursive:true});
+  for(const [name,text] of Object.entries(files)) await writeFile(join(first,name),text);
+  await git(first,'init','-q');
+  await git(first,'add',...Object.keys(files));
+  await git(first,'commit','-qm','project');
+  const base=(await cli('push')).revision;
+  await cli('push','--apply','--revision',base,'--base','new');
+  assert.deepEqual(Object.keys(state.source.payload.files).sort(),Object.keys(files).sort());
+
+  // Workspace B has no PASS: nested files arrive byte for byte and the missing name is reported.
+  await other('pull','--output','project','--revision',base,'--apply');
+  const project=join(second,'project');
+  for(const [name,text] of Object.entries(files)) assert.equal(await readFile(join(project,name),'utf8'),text);
+  await git(project,'init','-q');
+  await git(project,'add','.');
+  await git(project,'commit','-qm','pulled');
+  assert.deepEqual((await other('push','project/miniperf.yaml')).missingLocalBindings.secret,['PASS']);
+  await assert.rejects(node(second,'run','project/miniperf.yaml','--json'),error=>{
+    assert.match(error.stdout+error.stderr,/Missing secret PASS\. Run: miniperf secret set PASS/);
+    return true;
+  });
+  assert.deepEqual(hits,[]);
+
+  // Both sides edit. B publishes a nested tool change first, so A's push is a conflict.
+  await writeFile(join(project,'tools/lib/value.mjs'),'export const value="two";\n');
+  const theirs=(await other('push','project/miniperf.yaml')).revision;
+  await other('push','project/miniperf.yaml','--apply','--revision',theirs,'--base',base);
+  await writeFile(join(first,'shop.yaml'),files['shop.yaml']+'# mine\n');
+  const mine=(await cli('push')).revision;
+  await assert.rejects(cli('push','--apply','--revision',mine,'--base',base),/conflict/i);
+  assert.equal(state.source.revision,theirs);
+
+  // A takes the head's tool into its Git tree, keeps its own edit and pushes on the head.
+  await cli('pull','--output','head','--revision',theirs,'--apply');
+  await writeFile(join(first,'tools/lib/value.mjs'),await readFile(join(first,'head/tools/lib/value.mjs')));
+  assert.equal((await git(first,'diff','--name-only')).trim(),'shop.yaml\ntools/lib/value.mjs');
+  const merged=(await cli('push')).revision;
+  await cli('push','--apply','--revision',merged,'--base',theirs);
+  await other('pull','--output','final','--revision',merged,'--apply');
+  assert.equal(await readFile(join(second,'final/tools/lib/value.mjs'),'utf8'),'export const value="two";\n');
+  assert.equal(await readFile(join(second,'final/shop.yaml'),'utf8'),files['shop.yaml']+'# mine\n');
+  assert.equal(state.version,3);
+  assert.deepEqual(hits,[]);
+});

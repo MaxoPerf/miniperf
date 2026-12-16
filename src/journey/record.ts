@@ -9,12 +9,12 @@ import {z} from 'zod';
 import {launchBrowser,downloadName} from './browser.js';
 
 const help = `miniperf record URL --output FILE [--browser NAME] [--executable PATH]
-  Record clicks, typing, Enter, selections and downloads in the tab, open shadow
-  roots and same-origin frames. Closed shadow roots prevent saving.
+  Record clicks, right clicks, typing, Enter, selections, sliders, drag and drop and
+  downloads in the tab, open shadow roots and same-origin frames. Closed shadow roots prevent saving.
   Interactions in cross-origin frames prevent saving unless --frame-origin ORIGIN
   names the one child origin you trust. It is saved as browser.frameOrigin.
-  Right clicks, drag and drop, pointer drags, file picks, range and color controls,
-  multiple selects, editable content, confirm and prompt dialogs and new tabs or
+  Pointer drags, drags that are not dropped, file picks, multiple selects, Enter or
+  formatted text in editable content, confirm and prompt dialogs and new tabs or
   windows cannot be recorded yet, so they prevent saving. The terminal says so as
   soon as one happens. Add those steps by hand.
   Keep credentials out of the URL. Ordinary field values are saved in the project.
@@ -93,7 +93,9 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     return (current as unknown as Bindings)[binding]({path,documentId,event});
   }
   const textField=(element:Element)=>element instanceof HTMLElement && element.isContentEditable || element.matches(
-    'textarea,input:not([type=button],[type=submit],[type=reset],[type=image],[type=range],[type=color],[type=checkbox],[type=radio])');
+    'textarea,input:not([type=button],[type=submit],[type=reset],[type=image],[type=color],[type=checkbox],[type=radio])');
+  // The source of a native drag, and whether that drag was recorded as dropped.
+  let dragged:{source:ReturnType<typeof describe>}|undefined, dropped=false;
   // Sortable lists, sliders and canvases drag with pointer events and never fire drop.
   let press:{x:number;y:number;element:Element;selection:string;selects:boolean;moved:boolean}|undefined;
   const selection=()=>{const s=getSelection();return s?.toString() ? s.anchorOffset+':'+s.focusOffset+':'+s.toString() : '';};
@@ -103,6 +105,7 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
     // A library that captures the pointer is dragging, whatever got selected.
     if (event.type==='gotpointercapture') {if (press) press.selects=false;return;}
     if (event.type==='pointerdown') {
+      dragged=undefined;
       // Dragging a scrollbar only scrolls, and replay scrolls to each target itself.
       const scrollbar=element.clientWidth>0 && (event.offsetX>=element.clientWidth || event.offsetY>=element.clientHeight);
       press=event.button!==0 || scrollbar ? undefined : {x:event.clientX,y:event.clientY,element,selection:selection(),
@@ -118,6 +121,10 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       !(press.selects && now && now!==press.selection)) void send('drop');
     press=undefined;
   }
+  function sensitive(element:Element) {
+    const hints=['type','name','id','autocomplete','placeholder','aria-label','data-testid'].map(attr=>element.getAttribute(attr)).join(' ');
+    return privateValues || /password|passwd|passcode|pwd|token|secret|api.?key|credit|card|cc-|cvv|cvc|pin\b|one.time|otp|ssn|authorization/i.test(hints);
+  }
   function capture(event:Event) {
     const origin=event.composedPath()[0];
     if (!event.isTrusted || !(origin instanceof Element)) return;
@@ -127,24 +134,49 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
       return;
     }
     // Saving without these would silently replay a different journey.
-    const editable=!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
+    let editable=!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
       element instanceof HTMLElement && element.isContentEditable;
-    if (event.type==='contextmenu' || event.type==='drop') {void send(event.type);return;}
+    if (event.type==='dragstart') {
+      // Dragged text and files from outside the page have no element to replay from.
+      dragged=element.matches('[draggable=true],a[href],img') ? {source:select(element)} : undefined;
+      dropped=false;
+      return;
+    }
+    if (event.type==='drop') {
+      if (!dragged) {void send('drop');return;}
+      dropped=true;
+      void emit({kind:'drag',source:dragged.source,target:select(element)});
+      if (!dragged.source) void send('shadow');
+      dragged=undefined;
+      return;
+    }
     // A custom list can reorder while dragging and never take a drop.
-    if (event.type==='dragend') {if (element.closest('[draggable=true]')) void send('drop');return;}
+    if (event.type==='dragend') {
+      if (!dropped && element.closest('[draggable=true]')) void send('drop');
+      dragged=undefined;
+      dropped=false;
+      return;
+    }
     if (event.type==='input' || event.type==='change') {
       if (element.matches('input[type=file]')) {void send('file');return;}
-      if (element.matches('input[type=range],input[type=color]')) {void send('picker');return;}
       if (element instanceof HTMLSelectElement && element.multiple) {void send('multiple');return;}
-      if (editable) {void send('editable');return;}
     }
-    if (event.type==='click' || event.type==='dblclick') {
+    // Replay fills plain text, so markup or a newline would be lost.
+    if (editable && (event.type==='input' || event instanceof KeyboardEvent && event.key==='Enter')) {
+      while (element.parentElement?.isContentEditable) element=element.parentElement;
+      if (event.type!=='input' || element.childElementCount) {void send('editable');return;}
+      const hidden=sensitive(element);
+      void emit({kind:'editContent',target:select(element),
+        ...(hidden?{secret:'PRIVATE_INPUT'}:{value:element.textContent??''})});
+      return;
+    }
+    if (event.type==='click' || event.type==='dblclick' || event.type==='contextmenu') {
       const clickable='button,a,[role=button],[role=link],input,textarea,select,label';
       element=event.composedPath().find((node):node is Element=>node instanceof Element && node.matches(clickable))??element;
       // A label with a control is recorded as the click it forwards to that control.
       if (element instanceof HTMLLabelElement ? element.control :
         element.matches('textarea,select,option,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=reset],[type=image])')) return;
-      void emit({kind:event.type==='click'?'click':'doubleClick',target:select(element)});
+      void emit({kind:event.type==='click'?'click':event.type==='dblclick'?'doubleClick':'contextClick',target:select(element)});
     } else if (event instanceof KeyboardEvent) {
       if (event.key==='Enter' && element instanceof HTMLInputElement && !event.isComposing)
         void emit({kind:'press',target:select(element)});
@@ -154,13 +186,11 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
         void emit({kind:'select',target:select(element),value:element.value});
     } else if (event.type==='input' && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) {
       if (element.matches('input[type=checkbox],input[type=radio]')) return;
-      const hints=['type','name','id','autocomplete','placeholder','aria-label','data-testid'].map(attr=>element.getAttribute(attr)).join(' ');
-      const sensitive=privateValues || /password|passwd|passcode|pwd|token|secret|api.?key|credit|card|cc-|cvv|cvc|pin\b|one.time|otp|ssn|authorization/i.test(hints);
       // Do not transport sensitive values across the browser binding.
-      void emit({kind:'type',target:select(element),...(sensitive?{secret:element.type==='password'?'PASSWORD':'PRIVATE_INPUT'}:{value:element.value})});
+      void emit({kind:'type',target:select(element),...(sensitive(element)?{secret:element.type==='password'?'PASSWORD':'PRIVATE_INPUT'}:{value:element.value})});
     }
   }
-  for(const name of ['click','dblclick','contextmenu','drop','dragend','keydown','input','change']) window.addEventListener(name,capture,true);
+  for(const name of ['click','dblclick','contextmenu','dragstart','drop','dragend','keydown','input','change']) window.addEventListener(name,capture,true);
   for(const name of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture']) window.addEventListener(name,pointer,true);
 }
 
@@ -168,17 +198,18 @@ const text=z.string().min(1).max(2048);
 const target=z.union([z.strictObject({css:text}),z.strictObject({testId:text})]);
 const value=z.string().max(65536);
 const recorded=z.union([
-  z.strictObject({kind:z.enum(['click','doubleClick','press']),target}),
-  z.strictObject({kind:z.enum(['type','select']),target,value}),
-  z.strictObject({kind:z.literal('type'),target,secret:z.enum(['PASSWORD','PRIVATE_INPUT'])})
+  z.strictObject({kind:z.enum(['click','doubleClick','contextClick','press']),target}),
+  z.strictObject({kind:z.literal('drag'),source:target,target}),
+  z.strictObject({kind:z.enum(['type','editContent','select']),target,value}),
+  z.strictObject({kind:z.enum(['type','editContent']),target,secret:z.enum(['PASSWORD','PRIVATE_INPUT'])})
 ]);
 const outgoing=z.strictObject({path:z.array(target).max(64),documentId:text,event:recorded});
 const bound=z.strictObject({documentId:text,event:recorded});
 const unsupportedFrame='Recording requires same-origin frames. Retry without interacting with the unsupported frame, or trust one child origin with --frame-origin.';
 const refused=new Map(Object.entries({
   shadow:'Recording cannot follow closed shadow roots. Retry without interacting inside them.',
-  contextmenu:'right clicks',drop:'drag and drop or pointer drags',file:'file picks',
-  picker:'range or color controls',multiple:'multiple selects',editable:'typing in editable content',
+  drop:'drag and drop or pointer drags',file:'file picks',
+  multiple:'multiple selects',editable:'Enter or formatted text in editable content',
   dialog:'confirm or prompt dialogs',page:'new tabs or windows'
 }).map(([key,value])=>[key,key==='shadow' ? value :
   'Recording cannot save '+value+' yet. Retry without them and add those steps by hand.']));
@@ -277,9 +308,10 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       previous='';
     }
     const eventOrigin=cross ? trusted : URL.parse(frame.url())?.origin;
-    if (insideFrame && event.kind==='type') typedOrigins.add(eventOrigin??'');
+    const typed=event.kind==='type' || event.kind==='editContent';
+    if (insideFrame && typed) typedOrigins.add(eventOrigin??'');
     const selector=literalSelector(event.target);
-    const key=event.kind==='type'?JSON.stringify([selector,'secret' in event ? event.secret : null]):'';
+    const key=typed?JSON.stringify([selector,'secret' in event ? event.secret : null]):'';
     const replace=key!=='' && previous===key;
     previous=key;
     const fields:Record<string,string>={...selector};
@@ -297,7 +329,7 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
       fields.value='${secret.'+secret+'}';
     } else if ('value' in event) fields.value=literal(event.value);
     else if (event.kind==='press') fields.key='Enter';
-    append({[event.kind]:fields},replace);
+    append({[event.kind]:event.kind==='drag' ? {source:literalSelector(event.source),target:selector} : fields},replace);
   }
   await page.exposeBinding(binding,({frame},payload:unknown)=>enqueue(()=>receive(frame,payload)));
   // The click that started a download is replaced, so replay waits for and saves the file.

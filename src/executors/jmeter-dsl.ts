@@ -156,8 +156,29 @@ function actionProperties(action:number, target:number, duration:number):string 
     + '<intProp name="ActionProcessor.target">' + target + '</intProp>' + prop('ActionProcessor.duration',duration);
 }
 
-function threadAction(request: Obj): string {
-  only(request,['action','target','pause-duration','pauseDuration','label'],'thread action');
+// `jsr223`: one mapping or a list, on a scenario, a request or a thread action.
+function scripts(raw: unknown, options: JmeterTreeOptions): string {
+  if (raw === undefined) return '';
+  const list = Array.isArray(raw) ? raw : [raw];
+  if (!list.length) throw new Error('The jsr223 list of a JMeter scenario, request or thread action must not be empty');
+  return list.map(item => {
+    const config = mapping(item,'jsr223');
+    only(config,['language','script-file','script-text','parameters','execute','compile-cache'],'jsr223');
+    const execute = config.execute ?? 'before';
+    if (execute !== 'before' && execute !== 'after') throw new Error('jsr223 execute must be before or after');
+    const file = config['script-file'] === undefined ? '' : localFile(config['script-file'],'jsr223 script-file',options);
+    const script = config['script-text'] === undefined ? '' : text(config['script-text'],'jsr223 script-text');
+    if (!file && !script) throw new Error("jsr223 requires 'script-file' or 'script-text'");
+    const type = execute === 'before' ? 'JSR223PreProcessor' : 'JSR223PostProcessor';
+    return element(type,'TestBeanGUI',type,
+      prop('scriptLanguage',config.language === undefined ? 'groovy' : text(config.language,'jsr223 language'))
+      + prop('filename',file) + prop('parameters',String(config.parameters ?? '')) + prop('script',script)
+      + prop('cacheKey',String(flag(config['compile-cache'],true,'jsr223 compile-cache'))));
+  }).join('');
+}
+
+function threadAction(request: Obj, options: JmeterTreeOptions): string {
+  only(request,['action','target','pause-duration','pauseDuration','label','jsr223'],'thread action');
   // TestAction serializes STOP, PAUSE, STOP_NOW and RESTART_NEXT_LOOP as 0 through 3.
   const action = ['stop','pause','stop-now','continue'].indexOf(text(request.action,'action'));
   if (action < 0) throw new Error('Unsupported JMeter thread action');
@@ -169,7 +190,7 @@ function threadAction(request: Obj): string {
   const duration = Math.floor(durationMs(value));
   if (value === '' || !Number.isSafeInteger(duration)) throw new Error('Invalid JMeter pause-duration');
   const label = request.label === undefined ? 'Test Action' : text(request.label,'action label');
-  return element('TestAction','TestActionGui',label,actionProperties(action,target==='current-thread' ? 0 : 2,duration));
+  return element('TestAction','TestActionGui',label,actionProperties(action,target==='current-thread' ? 0 : 2,duration),scripts(request.jsr223,options));
 }
 
 function setVariables(value: unknown): string {
@@ -320,7 +341,7 @@ function formArguments(body:Obj):string {
 
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions, inheritDefaults:boolean): string {
   const grpc=scenario.protocol === 'grpc';
-  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive',...defaultKeys] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive',...defaultKeys] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources','jsr223'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -336,12 +357,12 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     if (options.protocolHandlers && !options.protocolHandlers.includes(protocol)) throw new Error(`An inline JMeter alias requires protocol-handlers.${protocol}`);
 
     const {['extract-boundary']:boundary, ['extract-regexp']:regex, ['extract-jsonpath']:json, ['extract-css-jquery']:css, ['extract-xpath']:xpath,
-      ['follow-redirects']:redirects, ['think-time']:think, ['assert-jsonpath']:jsonChecks, ['assert-xpath']:xpathChecks, ...leaf} = workloadJmeterRequest(input);
+      ['follow-redirects']:redirects, ['think-time']:think, ['assert-jsonpath']:jsonChecks, ['assert-xpath']:xpathChecks, jsr223, ...leaf} = workloadJmeterRequest(input);
     const delay = Math.floor(durationMs(think ?? scenario['think-time']));
     const children = (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
       + extractors(boundary,'boundary') + extractors(regex,'regexp') + extractors(json,'jsonpath')
       + markupExtractors('extract-css-jquery',css) + markupExtractors('extract-xpath',xpath)
-      + jsonPathAssertions(jsonChecks) + xpathAssertions(xpathChecks);
+      + jsonPathAssertions(jsonChecks) + xpathAssertions(xpathChecks) + scripts(jsr223,options);
     if (protocol==='mqtt') {
       if (redirects!==undefined) throw new Error('follow-redirects is unsupported for MQTT');
       return mqttSampler(leaf,children,options.mqttMinimumChecks);
@@ -361,7 +382,10 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     while ((raw + String(address ?? '')).toLowerCase().includes(marker)) marker += 'x';
     const variables: string[] = [];
     const masked = raw.replace(/\$\{[^{}]+\}/g, value => `${marker}${variables.push(value)-1}z`);
-    const request = parseRequest({...http, body:form ? undefined : body, url:masked, label:http.label === undefined ? raw : http.label}, index);
+    // A URL that starts with a variable has no address to parse. JMeter reads a complete URL from the sampler path.
+    const whole = address === undefined && raw.startsWith('${');
+    const parse = whole ? parseHttpRequest({'default-address':'http://miniperf.invalid', headers:rootHeaders}) : parseRequest;
+    const request = parse({...http, body:form ? undefined : body, url:masked, label:http.label === undefined ? raw : http.label}, index);
     const url = new URL(request.url);
     const restore = (value:string) => value.replace(new RegExp(marker+'(\\d+)z','g'), (_,i:string) => variables[Number(i)]!);
     if (handler === 'https' && url.protocol !== 'https:') throw new Error('JMeter https protocol requires an HTTPS URL');
@@ -375,8 +399,8 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const props = `<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${arg}</collectionProp></elementProp>`
       + upload + (encoding ? prop('HTTPSampler.contentEncoding',encoding) : '')
       + (request.body === undefined ? '' : bool('HTTPSampler.postBodyRaw',true))
-      + prop('HTTPSampler.domain',restore(url.hostname)) + prop('HTTPSampler.port',url.port) + prop('HTTPSampler.protocol',url.protocol.slice(0,-1))
-      + prop('HTTPSampler.path',restore(url.pathname + url.search)) + prop('HTTPSampler.method',request.method)
+      + prop('HTTPSampler.domain',whole ? '' : restore(url.hostname)) + prop('HTTPSampler.port',url.port) + prop('HTTPSampler.protocol',whole ? '' : url.protocol.slice(0,-1))
+      + prop('HTTPSampler.path',whole ? raw : restore(url.pathname + url.search)) + prop('HTTPSampler.method',request.method)
       + bool('HTTPSampler.follow_redirects',flag(redirects,followRedirects,'follow-redirects'))
       + bool('HTTPSampler.use_keepalive',flag(keepalive ?? scenario.keepalive,true,'keepalive'))
       + resources
@@ -409,7 +433,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
         only(request,['once'],'once');
         return element('OnceOnlyController','OnceOnlyControllerGui','Once Only Controller','',compile(request.once,'once'));
       }
-      if ('action' in request) return threadAction(request);
+      if ('action' in request) return threadAction(request,options);
       if ('include-scenario' in request) {
         only(request,['include-scenario'],'include-scenario');
         const target = text(request['include-scenario'],'include-scenario');
@@ -454,5 +478,5 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
   if (!Array.isArray(sources)) throw new Error('JMeter data-sources must be a list');
   if (sources.length && !options.csvSource) throw new Error('JMeter CSV data sources require preparation');
   const server = scenario.protocol === 'rte' ? rteServer(scenario) : '';
-  return sources.map(source => options.csvSource!(source)).join('') + server + compile(scenario.requests,'requests');
+  return sources.map(source => options.csvSource!(source)).join('') + server + scripts(scenario.jsr223,options) + compile(scenario.requests,'requests');
 }

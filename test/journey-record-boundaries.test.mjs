@@ -215,6 +215,7 @@ test('download is a 1.20 journey action with either spelling of the step',()=>{
 // One negative control per interaction the recorder cannot write as a step.
 const page=`<input type=file id=file><input type=range id=range>
   <select multiple id=many><option>A</option><option>C</option></select><div id=editor contenteditable>text</div>
+  <div id=rich contenteditable><b>bold</b></div><p id=selected>Selected words</p>
   <button id=menu>Menu</button><div id=from draggable=true>Drag</div><div id=to ondragover="event.preventDefault()">Drop</div>
   <button id=confirm onclick="confirm('sure?')">Confirm</button><button id=prompt onclick="prompt('name?')">Prompt</button>
   <a id=tab href=/next target=_blank>Tab</a><a id=slow href=/slow target=_blank>Slow</a>
@@ -236,12 +237,11 @@ async function drag(p,selector,dx=80) {
 const refusals=[
   [/file picks/,p=>p.locator('#file').setInputFiles(resolve('package.json'))],
   [/file picks/,p=>p.locator('#detached').click()],
-  // Playwright sets a color with untrusted events, so only the range control is driven here.
-  [/range or color/,p=>p.locator('#range').press('ArrowRight')],
   [/multiple selects/,p=>p.locator('#many option').nth(1).click()],
-  [/editable content/,p=>p.locator('#editor').pressSequentially('x')],
-  [/right clicks/,p=>p.locator('#menu').click({button:'right'})],
-  [/drag and drop/,p=>p.locator('#from').dragTo(p.locator('#to'))],
+  [/editable content/,p=>p.locator('#editor').press('Enter')],
+  [/editable content/,p=>p.locator('#rich').pressSequentially('x')],
+  // Text from the page is dropped, so there is no element to drag on replay.
+  [/drag and drop/,async p=>{await p.locator('#selected').selectText();await p.locator('#selected').dragTo(p.locator('#to'));}],
   [/drag and drop/,p=>drag(p,'#reorder')],
   [/pointer drags/,p=>drag(p,'#card')],
   [/pointer drags/,p=>drag(p,'#sortable')],
@@ -278,16 +278,16 @@ test('chrome: interactions the recorder cannot write as steps prevent saving',{s
 });
 
 test('chrome: a refusal is printed when it happens, once',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000},async t=>{
-  const port=await serve(t,(req,res)=>res.end('<button id=menu>Menu</button>'));
+  const port=await serve(t,(req,res)=>res.end('<select multiple id=many><option>A</option><option>B</option></select>'));
   const {launch}=await setup(t,'chrome',{executablePath:chrome});
   const session=await launch();
   const printed=t.mock.method(console,'error',()=>{});
   await recordPage(session.page,'http://127.0.0.1:'+port+'/');
-  await session.page.locator('#menu').click({button:'right'});
-  await session.page.locator('#menu').click({button:'right'});
+  await session.page.locator('#many option').nth(0).click();
+  await session.page.locator('#many option').nth(1).click();
   await session.page.waitForTimeout(500);
   assert.equal(printed.mock.callCount(),1);
-  assert.match(printed.mock.calls[0].arguments[0],/will not be saved.*right clicks/);
+  assert.match(printed.mock.calls[0].arguments[0],/will not be saved.*multiple selects/);
 });
 
 const clicky=`<p id=text>Some words to select in a paragraph of text.</p><input id=field value="words in a field">
@@ -346,3 +346,47 @@ for(const [name,act,expected] of [
     assert.deepEqual(await state(replay.page),recorded);
   });
 }
+
+const gestures=`<button id=menu oncontextmenu="event.preventDefault();this.textContent='Opened'">Menu</button>
+  <input type=range id=level min=0 max=10 value=2><div id=note contenteditable>old</div>
+  <div id=from draggable=true ondragstart="event.dataTransfer.setData('text/plain','card')">Card</div>
+  <div id=to style="height:40px" ondragover="event.preventDefault()" ondrop="event.preventDefault();this.textContent=event.dataTransfer.getData('text/plain')">Drop</div>`;
+for(const [name,options,skip] of browsers) {
+  test(name+': right click, slider, editable text and drag and drop are recorded and replay',{skip:!options&&skip,timeout:100000},async t=>{
+    const port=await serve(t,(req,res)=>res.end(gestures));
+    const {dir,launch}=await setup(t,name,{...options,timeout:'60s'});
+    const session=await launch();
+    const recording=await recordPage(session.page,'http://127.0.0.1:'+port+'/',false,name);
+    const p=session.page;
+    await p.locator('#menu').click({button:'right'});
+    await p.locator('#level').press('ArrowRight');
+    await p.locator('#level').press('ArrowRight');
+    await p.locator('#note').press('End');
+    await p.locator('#note').pressSequentially(' new ${secret.IGNORE}');
+    await p.locator('#from').dragTo(p.locator('#to'));
+    const state=page=>page.evaluate(()=>['#menu','#level','#note','#to'].map(id=>{
+      const node=document.querySelector(id);return node.localName==='input'?node.value:node.textContent;}));
+    const recorded=await state(p);
+    assert.deepEqual(recorded,['Opened','4','old new ${secret.IGNORE}','card']);
+    const file=join(dir,'gestures.yaml');
+    await recording.save(file);
+    const {plans:[{steps}]}=readProject(file);
+    assert.deepEqual(steps.slice(1).map(step=>Object.keys(step)[0]),['contextClick','type','editContent','drag']);
+    const replay=await launch();
+    for(const step of steps) await replay.execute(interpolate(step,{}));
+    assert.deepEqual(await state(replay.page),recorded);
+  });
+}
+
+test('chrome: --private keeps editable text out of the recording',{skip:!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000},async t=>{
+  const port=await serve(t,(req,res)=>res.end('<div id=note contenteditable></div>'));
+  const {dir,launch}=await setup(t,'chrome',{executablePath:chrome});
+  const session=await launch();
+  const recording=await recordPage(session.page,'http://127.0.0.1:'+port+'/',true);
+  await session.page.locator('#note').pressSequentially('private words');
+  const file=join(dir,'private.yaml');
+  assert.deepEqual((await recording.save(file)).secrets,['PRIVATE_INPUT_1']);
+  assert.doesNotMatch(await readFile(file,'utf8'),/private words/);
+});
+
+// feature: stepActions/contextClick stepActions/drag stepActions/editContent

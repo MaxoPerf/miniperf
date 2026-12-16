@@ -13,8 +13,14 @@ const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const journey = fileURLToPath(new URL('./fixtures/selenium-local-journey.yml', import.meta.url));
 const {MINIPERF_TEST_SELENIUM_PYTEST: pytest, MINIPERF_TEST_CHROME: chrome, MINIPERF_TEST_CHROMEDRIVER: driver} = process.env;
 const skip = !(pytest && chrome && driver) && 'requires matched Chrome and driver plus pytest with Selenium';
+const {MINIPERF_TEST_FIREFOX: firefox, MINIPERF_TEST_GECKODRIVER: gecko} = process.env;
+const browsers = [
+  {browser: 'Chrome', skip, settings: {chromeBinary: chrome, driverPath: driver, noSandbox: true}},
+  {browser: 'Firefox', skip: !(pytest && firefox && gecko) && 'requires Firefox and geckodriver plus pytest with Selenium',
+    settings: {firefoxBinary: firefox, geckodriverPath: gecko}},
+];
 
-test('unchanged generated journey waits for the server and submits values from the page', {skip, timeout: 120_000}, async t => {
+for (const {browser, skip, settings} of browsers) test(`${browser}: unchanged generated journey waits for the server and submits values from the page`, {skip, timeout: 120_000}, async t => {
   const submitted = [];
   let checks = 0;
   let confirmations = 0;
@@ -66,9 +72,8 @@ test('unchanged generated journey waits for the server and submits values from t
     '-o', 'settings.env.JOURNEY_ORIGIN=http://127.0.0.1:' + server.address().port,
     '-o', 'settings.artifacts-dir=' + join(dir, name),
     '-o', 'modules.selenium.command=' + pytest,
-    '-o', 'modules.selenium.chromeBinary=' + chrome,
-    '-o', 'modules.selenium.driverPath=' + driver,
-    '-o', 'modules.selenium.headless=true', '-o', 'modules.selenium.noSandbox=true'],
+    '-o', 'scenarios.booking.browser=' + browser, '-o', 'modules.selenium.headless=true',
+    ...Object.entries(settings).flatMap(([key, value]) => ['-o', `modules.selenium.${key}=${value}`])],
     {cwd: dir, env: {...process.env, HOME: dir}, timeout: 55_000});
   async function checkKpi(name, passed) {
     const rows = (await readFile(join(dir, name, 'maxoperf-kpis.ldjson'), 'utf8')).trim().split('\n').map(JSON.parse);
@@ -128,7 +133,7 @@ test('generated Selenium accepts only supported action fields and variable initi
 
 // feature: stepActions/contextClick stepActions/mouseDown stepActions/mouseUp stepActions/mouseOver
 // feature: stepActions/mouseOut stepActions/keys
-test('native pointer, keyboard, pause and submit actions retain the browser transaction', {skip,timeout:120_000}, async t=>{
+for (const {browser,skip,settings} of browsers) test(`${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction`, {skip,timeout:120_000}, async t=>{
   const received=[];
   const server=createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
@@ -155,12 +160,13 @@ test('native pointer, keyboard, pause and submit actions retain the browser tran
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const config=join(dir,'input.json'),artifacts=join(dir,'out');
   await writeFile(config,JSON.stringify({settings:{'artifacts-dir':artifacts},execution:[{executor:'selenium',scenario:'pointer'}],
-    modules:{selenium:{command:pytest,chromeBinary:chrome,driverPath:driver,headless:true,noSandbox:true}},
-    scenarios:{pointer:{browser:'Chrome',requests:[{label:'Canvas input',url:'http://127.0.0.1:'+server.address().port,actions:[
+    modules:{selenium:{command:pytest,headless:true,...settings}},
+    scenarios:{pointer:{browser,requests:[{label:'Canvas input',url:'http://127.0.0.1:'+server.address().port,actions:[
       'mouseOverByID(pad)',{type:'mouseMove',locators:[{id:'pad'}]},'mouseDownByID(pad)','mouseUpByID(pad)',
       'doubleClickByID(pad)','contextClickByID(pad)','mouseOutByID(pad)',
       {type:'keys',locators:[{id:'field'}],param:'bc'},{'keysByID(field)':'KEY_BACKSPACE'},
-      'pauseFor(150ms)',{type:'submit',locators:[{id:'submit'}]},'assertTitle(Submitted)']}]}}}));
+      // Firefox returns from submit before the next page loads, so the title read follows a pause.
+      'pauseFor(150ms)',{type:'submit',locators:[{id:'submit'}]},'pauseFor(1s)','assertTitle(Submitted)']}]}}}));
   await exec(process.execPath,[cli,'-n',config],{cwd:dir,env:{...process.env,HOME:dir},timeout:60_000});
   assert.equal(received.length,1);
   assert.equal(received[0].text,'ab');

@@ -247,3 +247,8 @@ test('isolated Playwright children retain reporting options and repeated leaf la
   }
   assert.deepEqual(f.events.filter(e=>e.kind==='observation').map(e=>e.label),['leaf','leaf']);
 });
+
+test('isolated Playwright reports why a test file failed to load', native, async (t) => {
+  const f = await fixture(t, 'require("miniperf-missing-helper"); test("never", async()=>{});');
+  await assert.rejects(f.start(), /miniperf-missing-helper/);
+});

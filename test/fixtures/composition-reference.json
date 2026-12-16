@@ -1,0 +1,321 @@
+{
+ "referenceCommit": "88390a128a244bb1aa901dd0ce0823a08f0ce010",
+ "cases": [
+  {
+   "case": "includes-waves-mixed",
+   "args": [
+    "one.yml",
+    "two.yml"
+   ],
+   "files": {
+    "one.yml": "execution:\n- {scenario: A, iterations: 1}\n- {scenario: B, iterations: 2}\nscenarios: {A: {requests: [\"http://127.0.0.1/a\"]}, B: {requests: [\"http://127.0.0.1/b\"]}}\n",
+    "two.yml": "$execution:\n- {iterations: 4}\nincluded-configs: [nested/c.yml]\n",
+    "nested/c.yml": "execution:\n- {scenario: C, iterations: 3}\nincluded-configs: [over.json]\nscenarios: {C: {requests: [\"http://127.0.0.1/c\"]}}\n",
+    "over.json": "{\"$execution\": [{\"iterations\": 9}]}"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "iterations": 9
+     },
+     {
+      "scenario": "B",
+      "iterations": 2
+     },
+     {
+      "scenario": "C",
+      "iterations": 3
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "B": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "C": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "override-positions",
+   "args": [
+    "a.yml",
+    "-o",
+    "execution.0.iterations=5",
+    "-o",
+    "execution.-1.scenario=D",
+    "-o",
+    "execution.^1="
+   ],
+   "files": {
+    "a.yml": "execution:\n- {scenario: A}\n- {scenario: B}\n- {scenario: C}\nscenarios: {A: {requests: [\"http://127.0.0.1/\"]}, C: {requests: [\"http://127.0.0.1/\"]}, D: {requests: [\"http://127.0.0.1/\"]}}\n"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "iterations": 5
+     },
+     {
+      "scenario": "C"
+     },
+     {
+      "scenario": "D"
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "C": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "D": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "override-typed",
+   "args": [
+    "a.yml",
+    "-o",
+    "settings.env.S=\"7\"",
+    "-o",
+    "settings.env.B=true",
+    "-o",
+    "settings.env.L=[1, two]",
+    "-o",
+    "settings.env.M={k: v}",
+    "-o",
+    "execution.3.concurrency=2",
+    "-o",
+    "*iterations=6"
+   ],
+   "files": {
+    "a.yml": "execution:\n- {scenario: A, iterations: 1}\nscenarios: {A: {requests: [\"http://127.0.0.1/${S}\"]}}\n"
+   },
+   "exit": 1,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "iterations": "6"
+     },
+     {},
+     {},
+     {
+      "concurrency": 2
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "env-expansion",
+   "args": [
+    "a.yml",
+    "-o",
+    "settings.env.MP_SAMPLE=dev"
+   ],
+   "files": {
+    "a.yml": "execution: [{scenario: A}]\nscenarios:\n  A:\n    requests:\n    - url: http://127.0.0.1/${MP_SAMPLE}/${MP_UNDECLARED}\n      headers: {\"x-${MP_SAMPLE}\": \"${MP_SAMPLE}\"}\n"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A"
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       {
+        "url": "http://127.0.0.1/X",
+        "headers": {
+         "x-${MP_SAMPLE}": "dev"
+        }
+       }
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "list-operators",
+   "args": [
+    "a.yml",
+    "b.yml"
+   ],
+   "files": {
+    "a.yml": "execution:\n- {scenario: A, iterations: 1}\n- {scenario: B, iterations: 2}\n- {scenario: C, iterations: 3}\nscenarios: {A: {requests: [\"http://127.0.0.1/a\"]}, B: {requests: [\"http://127.0.0.1/b\"]}, C: {requests: [\"http://127.0.0.1/c\"]}}\n",
+    "b.yml": "$execution:\n- {concurrency: 2}\n~services: []\nscenarios:\n  $A: {requests: [\"http://127.0.0.1/appended\"]}\n  ~B: {requests: [\"http://127.0.0.1/replaced\"]}\n  ^C: ignored\n  D: {requests: [ \"http://127.0.0.1/d\" ]}\n"
+   },
+   "exit": 1,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "iterations": 1,
+      "concurrency": 2
+     },
+     {
+      "scenario": "B",
+      "iterations": 2
+     },
+     {
+      "scenario": "C",
+      "iterations": 3
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X",
+       "http://127.0.0.1/X"
+      ]
+     },
+     "B": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "D": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "profile-local",
+   "args": [
+    "a.yml"
+   ],
+   "files": {
+    "a.yml": "provisioning: local\nexecution:\n- {scenario: A, concurrency: {local: 4, cloud: 50}, ramp-up: 1s500ms, hold-for: 2s}\nscenarios: {A: {requests: [\"http://127.0.0.1/\"]}}\n"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "concurrency": {
+       "local": 4,
+       "cloud": 50
+      },
+      "ramp-up": "1s500ms",
+      "hold-for": "2s"
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "aliases-yaml",
+   "args": [
+    "a.yml"
+   ],
+   "files": {
+    "a.yml": ".base: &base {requests: [\"http://127.0.0.1/x\"]}\nexecution: [{scenario: A}, {scenario: B}]\nscenarios: {A: *base, B: {<<: *base, think-time: 1s}}\n"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A"
+     },
+     {
+      "scenario": "B"
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     },
+     "B": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ],
+      "think-time": "1s"
+     }
+    },
+    "provisioning": "local"
+   }
+  },
+  {
+   "case": "json-and-yaml",
+   "args": [
+    "a.json",
+    "b.yml"
+   ],
+   "files": {
+    "a.json": "{\"execution\": [{\"scenario\": \"A\", \"iterations\": 2}], \"scenarios\": {\"A\": {\"requests\": [\"http://127.0.0.1/j\"]}}}",
+    "b.yml": "execution:\n- {scenario: A, concurrency: 3}\n"
+   },
+   "exit": 0,
+   "effective": {
+    "execution": [
+     {
+      "scenario": "A",
+      "iterations": 2
+     },
+     {
+      "scenario": "A",
+      "concurrency": 3
+     }
+    ],
+    "scenarios": {
+     "A": {
+      "requests": [
+       "http://127.0.0.1/X"
+      ]
+     }
+    },
+    "provisioning": "local"
+   }
+  }
+ ]
+}

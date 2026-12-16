@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -85,4 +85,45 @@ test('manifest shards cannot escape the results directory',async t=>{
     },Error,`shard path ${escape} must be rejected`);
     assert.equal(leaks(events),false,`shard path ${escape} leaked an outside file`);
   }
+});
+
+// The path readers are not in nativeReportFormats; drive them through the replay executor.
+test('every path reader survives hostile input without leaking a local file',{timeout:120_000},async t=>{
+  const projectDir=await mkdtemp(join(tmpdir(),'hostile-path-'));
+  t.after(()=>rm(projectDir,{recursive:true,force:true}));
+  const file=join(projectDir,'secret.txt');
+  await writeFile(file,secret);
+  const payloads=hostile(file);
+  const sample='<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "file://'+file+'">]><testResults version="1.2"><httpSample t="1" lt="1" ts="1710000000000" s="true" lb="&x;" rc="200" rm="&x;"/></testResults>';
+  payloads.xxeJtl=sample;
+  const formats=['jmeter-csv','jmeter-xml','k6-json','k6-csv','ab-tsv','gatling-text','miniperf-ldjson','functional-ldjson','remote-pytest','remote-selenium','remote-playwright','locust-workers','manifest-v1','phantom-phout'];
+  const drive=async(format,name,payload)=>{
+    await writeFile(join(projectDir,'input'),payload);
+    const events=[],started=Date.now();
+    let failure;
+    const keep=async row=>{events.push(row);};
+    const context={signal:t.signal,emit:keep,emitExchange:keep,emitAssertion:keep};
+    try{
+      const reader=await replayExecutors['external-results-loader'].create({
+        scenarioId:'s',scenarioName:'s',scenarioRef:'s',projectDir,
+        scenario:{'data-file':'input','data-format':format},
+      },context);
+      try{
+        await reader.prepare?.(context);
+        await reader.startup?.(context);
+        while(!await reader.check(context))context.signal.throwIfAborted();
+      }finally{await reader.shutdown?.(context);}
+    }catch(error){failure=error;assert.ok(error instanceof Error,`${format}/${name}: thrown value must be an Error`);}
+    assert.ok(Date.now()-started<10_000,`${format}/${name}: hostile input must not stall the reader`);
+    assert.equal(leaks(events),false,`${format}/${name} leaked a local file through the reader`);
+    return {events,failure};
+  };
+  // Positive control: the same harness does read a good file, so a rejection below is the reader's own.
+  for(const format of ['jmeter-csv','jmeter-xml','k6-json','k6-csv','ab-tsv','gatling-text','functional-ldjson']){
+    const fixture=format+({'jmeter-csv':'.jtl','jmeter-xml':'.jtl','k6-json':'.jsonl','k6-csv':'.csv','ab-tsv':'.tsv','gatling-text':'.log','functional-ldjson':'.ldjson'})[format];
+    const good=await drive(format,'control',await readFile(new URL('./fixtures/import-matrix/'+fixture,import.meta.url)));
+    assert.ifError(good.failure);
+    assert.ok(good.events.length>0,`${format}: control file must emit events`);
+  }
+  for(const format of formats)for(const [name,payload] of Object.entries(payloads))await drive(format,name,payload);
 });

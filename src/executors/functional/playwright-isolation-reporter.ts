@@ -10,7 +10,7 @@ interface NativeTest {
   id: string;
   parent: Suite;
   retries: number;
-  _testType?: { fixtures?: unknown[] };
+  _testType?: { fixtures?: { location: { file: string } }[] };
   location: { file: string; line: number; column: number };
 }
 interface Config {
@@ -23,8 +23,18 @@ function refuse(reason: string): never {
   process.exit(1);
 }
 
+/** Playwright registers one or more built-in fixture sets, all from one of its own files. */
+function hasCustomFixtures(test: NativeTest): boolean {
+  const sets = test._testType?.fixtures;
+  return !sets?.length || sets.some((set) => set.location.file !== sets[0]!.location.file);
+}
+
 /** Native Playwright reporter, loaded into the CLI for discovery and again before each case starts. */
 export default class IsolationReporter {
+  // Without this a file that fails to load ends discovery with no reason at all.
+  onError(error: { message?: string; value?: string }) {
+    writeSync(2, (error.message ?? error.value ?? 'unknown Playwright error') + '\n');
+  }
   onBegin(config: Config, suite: Suite) {
     if (config.configFile || config.projects.length !== 1)
       refuse('use a single default project without a Playwright config file');
@@ -36,7 +46,7 @@ export default class IsolationReporter {
       ids = new Set<string>();
     const cases = tests.map((test) => {
       if (!test.id || ids.has(test.id)) refuse('invalid or duplicate test ID');
-      if (test.retries || test._testType?.fixtures?.length !== 1)
+      if (test.retries || hasCustomFixtures(test))
         refuse('custom fixtures and retries require whole-suite execution');
       for (let group: Suite | undefined = test.parent; group; group = group.parent) {
         if (

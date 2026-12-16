@@ -105,7 +105,7 @@ test('offline CLI prewarms the selected Robot interpreter without running cases 
   await assert.rejects(run(['-install-tools']), error => {
     assert.match(error.stdout + error.stderr, /Could not verify the robot executable/);
     // The failure names the chosen interpreter. Its stderr can quote project code, so none of it is shown.
-    assert.ok((error.stdout + error.stderr).includes(interpreter.replace(/^(\.\.\/)+/, '')));
+    assert.ok((error.stdout + error.stderr).includes(interpreter.replace(/^(\.\.[\\/])+/, '')));
     assert.doesNotMatch(error.stdout + error.stderr, /private-import-marker|Traceback/);
     return error.code === 1;
   });

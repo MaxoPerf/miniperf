@@ -13,7 +13,8 @@ export const seleniumNativeAction: Readonly<Record<string,string>> = {
   asserteval:'assertEval',storeeval:'storeEval',editcontent:'editContent',drag:'drag',switchframe:'switchFrame',
   switchwindow:'switchWindow',closewindow:'closeWindow',maximizewindow:'maximizeWindow',resizewindow:'resizeWindow',
   clearcookies:'clearCookies',echostring:'echoString',screenshot:'screenshot',storecookie:'storeCookie',setcookie:'setCookie',
-  storestorage:'storeStorage',storeurl:'storeUrl',storeattribute:'storeAttribute'
+  storestorage:'storeStorage',storeurl:'storeUrl',storeattribute:'storeAttribute',
+  assertdialog:'dialog',answerdialog:'dialog',alert:'dialog'
 };
 function isElementCommand(value:string): value is ElementCommand {
   return elementCommands.some(command => command === value);
@@ -41,6 +42,8 @@ type BrowserAction =
   | {kind:'switchFrame'|'resizeWindow'|'echoString'; value:string}
   | {kind:'switchWindow'|'closeWindow'; value?:string}
   | {kind:'maximizeWindow'|'clearCookies'}
+  | {kind:'assertDialog'|'answerDialog'; dialog:'alert'|'confirm'|'prompt'; value:string}
+  | {kind:'alert'; accept:boolean}
   | {kind: 'pauseFor'; seconds:number}
   | {kind: 'type' | 'keys' | 'assertText' | 'assertValue' | 'select'; locators: Locator[]; value: string; secret?: boolean}
   | {kind: 'waitFor'; locators: Locator[]; condition: string; timeout: number};
@@ -152,6 +155,19 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
       default: return text === undefined ? unsupported() : {kind: 'switchFrame', value: stringArgument(param)};
     }
   }
+  if (['assertdialog', 'answerdialog', 'alert'].includes(kind)) {
+    if (Object.keys(action).some(key => !['type', 'param', 'value'].includes(key))) return unsupported();
+    if (kind === 'alert') {
+      if (value != null || (param !== 'OK' && param !== 'Dismiss')) throw new Error('Selenium alert requires OK or Dismiss');
+      return {kind, accept: param === 'OK'};
+    }
+    if (param !== 'alert' && param !== 'confirm' && param !== 'prompt') throw new Error('Selenium dialog type must be alert, confirm or prompt');
+    const text = stringArgument(value);
+    if (kind === 'assertdialog') return {kind: 'assertDialog', dialog: param, value: text};
+    if (param === 'alert' && text.toLowerCase() !== '#ok') throw new Error("Selenium answerDialog of type alert must be '#Ok'");
+    if (param === 'confirm' && !['#ok', '#cancel'].includes(text.toLowerCase())) throw new Error("Selenium answerDialog of type confirm must be '#Ok' or '#Cancel'");
+    return {kind: 'answerDialog', dialog: param, value: text};
+  }
   const locatorAction = isElementCommand(kind) || ['type','typesecret','keys','asserttext','assertvalue','select','storetext','storevalue','waitfor'].includes(kind);
   if (Object.keys(action).some(key => {
     if (key === 'type') return false;
@@ -233,7 +249,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   }
   const pair = typeof raw === 'string' ? [raw, undefined] : isObject(raw) && Object.keys(raw).length === 1 ? Object.entries(raw)[0] : [];
   if (typeof pair[0] !== 'string') return unsupported();
-  const match = /^(go|screenshot|assertTitle|storeTitle|storeString|openWindow|switchFrame|switchWindow|closeWindow|maximizeWindow|resizeWindow|clearCookies|echoString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|typeSecret|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText|Shadow|Element|Idx))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
+  const match = /^(go|screenshot|assertTitle|storeTitle|storeString|openWindow|switchFrame|switchWindow|closeWindow|maximizeWindow|resizeWindow|clearCookies|echoString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|typeSecret|type|assertText|assertValue|storeText|storeValue|select|waitFor|assertDialog|answerDialog|alert|scriptEval|assertEval|storeEval|editContent)(?:By(ID|Name|CSS|XPath|LinkText|Shadow|Element|Idx))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
   if (!match) return unsupported();
   const [, type, by, inner = ''] = match;
   if (type.toLowerCase() === 'screenshot' && (by || (inner && pair[1] != null))) return unsupported();
@@ -243,6 +259,15 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
     return fromFields({type, param: by.toLowerCase() === 'idx' ? 'index=' + argument : by.toLowerCase() + '=' + argument});
   }
   if (by?.toLowerCase() === 'idx') return unsupported();
+  if (/^(scriptEval|assertEval|storeEval)$/i.test(type)) {
+    if (by) return unsupported();
+    if (type.toLowerCase() === 'storeeval') return fromFields({type, param: argument, value: pair[1]}, hostAction);
+    const code = pair[1] ?? argument;
+    if ((argument && pair[1] != null) || code === '') return unsupported();
+    return fromFields({type, param: code}, hostAction);
+  }
+  if (type.toLowerCase() === 'editcontent' && !by) return unsupported();
+  if (/^(assertDialog|answerDialog)$/i.test(type)) return by ? unsupported() : fromFields({type, param: argument, value: pair[1]}, hostAction);
   if (by) {
     if (!argument) return unsupported();
     const locatorType = by.toLowerCase() === 'element' ? 'byelement' : by.toLowerCase();

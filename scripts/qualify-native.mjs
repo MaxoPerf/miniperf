@@ -29,6 +29,7 @@ const lanes = [
   {file:'test/junit-docs.test.mjs',min:1,supportedJdk:true},
   {file:'test/selenium-dispatch.test.mjs',min:8,supportedJdk:true},
   {file:'test/testng-source.test.mjs',min:5},
+  {file:'test/import-testng.test.mjs',pattern:'^real TestNG listener',min:1,supportedJdk:true},
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/native-vegeta-tools.test.mjs',min:3},
   {file:'test/vegeta-prewarm.test.mjs',min:1},
@@ -115,6 +116,8 @@ if (process.arch === 'x64') lanes.push(
   {file:'test/import-selenium.test.mjs',pattern:'^generated Selenium report imports',min:1},
   {file:'test/mcp-local-operator.test.mjs',min:9},
   {file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2},
+  // Includes the failed-exchange capture through a real generated Selenium run.
+  {file:'test/functional-native.test.mjs',pattern:'^generated Selenium',min:3},
   {file:'test/wdio-assertion.test.mjs',min:2},
   {file:'test/selenium-local-journey.test.mjs',min:3},
   {file:'test/selenium-variable-actions.test.mjs',min:3},

@@ -4,10 +4,33 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { areas } from '../scripts/features.mjs';
 
 // Every packable example extension is packed, installed into an empty external project and loaded by name.
 const examples = ['extension/plugin', 'reporter-panel-hook', 'browser-provider', 'inference-provider',
-  'mcp-result-tools', 'secret-provider', 'shared-state-provider'];
+  'mcp-result-tools', 'secret-provider', 'shared-state-provider', 'reader-plugin', 'pipeline-plugin'];
+
+const shown = {
+  'extension/plugin': 'examples/extension/verify.test.mjs', 'reporter-panel-hook': 'examples/reporter-panel-hook/verify.test.mjs',
+  'browser-provider': 'examples/browser-provider/verify.test.mjs', 'inference-provider': 'test/inference-example.test.mjs',
+  'mcp-result-tools': 'test/mcp-plugins.test.mjs', 'secret-provider': 'examples/secret-provider/verify.test.mjs',
+  'shared-state-provider': 'examples/shared-state-provider/verify.test.mjs', 'reader-plugin': 'examples/reader-plugin/verify.test.mjs',
+  'pipeline-plugin': 'examples/pipeline-plugin/verify.test.mjs',
+};
+
+test('every extension kind has a packed example with a behaviour test', async () => {
+  const { pluginContributions } = await areas();
+  const contributed = new Set();
+  for (const dir of examples) {
+    assert.ok(existsSync(shown[dir]), dir + ': no behaviour test');
+    const manifest = JSON.parse(readFileSync(join('examples', dir, 'package.json'), 'utf8'));
+    const entry = typeof manifest.exports === 'string' ? manifest.exports : manifest.main;
+    const plugin = (await import(pathToFileURL(resolve('examples', dir, entry ?? 'index.mjs')))).default;
+    for (const [kind, entries] of Object.entries(plugin.contributions)) if (Object.keys(entries).length) contributed.add(kind);
+  }
+  assert.deepEqual(pluginContributions.filter(kind => !contributed.has(kind)), []);
+});
 
 test('each packed example extension installs into a clean project and exposes its contributions', () => {
   const work = mkdtempSync(join(tmpdir(), 'mp-pack-'));

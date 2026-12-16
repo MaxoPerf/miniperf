@@ -62,7 +62,7 @@ test('duplicate delivery is counted, never silently deduped, and repeated flush/
 });
 
 test('long run keeps buffered memory and output bounded by seconds, not sample volume', async t => {
-  const w = await setup(t, {maxBufferedSamples:200});
+  const w = await setup(t, {maxBufferedSamples:200, flushIntervalMs:600_000}); // epoch-1000 s samples: a wall-clock timer flush would outrun them
   const seconds = 60, perSecond = 150; // 9000 samples, cap 200: only works if flushing drains the buffer
   for (let s = 0; s < seconds; s++) {
     for (let i = 0; i < perSecond; i++) await w.add(sample(5 + (i % 7), 'passed', {timestampMs:(1000 + s) * 1000 + 10}));

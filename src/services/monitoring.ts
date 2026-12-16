@@ -11,7 +11,7 @@ export interface MonitoringSample {source:string; ts:number; metric:string; valu
 /** Why an observation is absent. A failed request with no finer cause has none. */
 export const gapReasons=['timeout','stale','partial','missing','malformed'] as const;
 export type GapReason=typeof gapReasons[number];
-export interface MonitorHealth {source:string;metric:string;polls:number;failed:number;dropped:number}
+export interface MonitorHealth {source:string;metric:string;polls:number;failed:number;dropped:number;rateLimited?:number}
 export interface MonitoringOptions {
   monitorSources?:Readonly<Record<string,MonitorSourceFactory>>;
   monitorPermissions?:readonly string[];

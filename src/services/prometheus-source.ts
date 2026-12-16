@@ -1,4 +1,4 @@
-import {cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
+import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson} from './monitor-response.js';
 import { monitorSeries, type MonitorSeries } from './monitor-response.js';
 import { durationMs, isObject } from '../plan.js';
 
@@ -63,7 +63,7 @@ async function read(url: URL, headers: Record<string, string>, signal: AbortSign
     const response = await fetch(url, { headers, signal, redirect: 'manual', credentials: 'omit', cache: 'no-store' });
     if (response.status !== 200 || !response.body) {
       cancelMonitorBody(response.body);
-      throw new QueryFailure('Monitoring query failed (HTTP ' + response.status + ')');
+      throw withRetryAfter(new QueryFailure('Monitoring query failed (HTTP ' + response.status + ')'), response);
     }
     const chunks: Uint8Array[] = [];
     let bytes = 0;

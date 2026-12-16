@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, writeFile, readFile, copyFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,11 +31,14 @@ test('installed runner discovers an independent plugin, schedules work and flush
       contributions:{
         executors:{case:{create(config) {
           const label=config.scenario.label;
+          let timer;
           return {
             prepare(){record('prepare '+label)},
-            startup(){record('start '+label)},
-            async check(ctx){await ctx.emit({kind:'case',timestamp:Date.now(),label}); return true},
-            shutdown(){record('stop '+label)},
+            startup(){record('start '+label); timer=setInterval(()=>{},1000)},
+            async check(ctx){
+              if(config.scenario.fail) throw new Error('hook refused '+label);
+              await ctx.emit({kind:'case',timestamp:Date.now(),label}); return true},
+            shutdown(){clearInterval(timer);record('stop '+label)},
             postProcess(){record('post '+label)}
           };
         }}},
@@ -72,4 +75,17 @@ test('installed runner discovers an independent plugin, schedules work and flush
   }
   assert.equal(lines.at(-1),'flush');
   assert.equal(JSON.parse(await readFile(join(project,'artifacts','effective.json'),'utf8')).execution.length,2);
+
+  // A hook of the installed executor throws: cleanup still runs in order and the process exits by itself,
+  // although the plugin holds a timer that only shutdown releases.
+  await rm(join(project,'observed'));
+  await writeFile(join(project,'fail.yml'),stringify({...config,
+    execution:[{executor:'instrument:case',scenario:'first'}],scenarios:{first:{label:'first',fail:true}}}));
+  const failed = spawnSync(executable,['-n','fail.yml'],{shell:process.platform==='win32',timeout:30000,
+    cwd:project,env:{...process.env,HOME:home,MINIPERF_EVIDENCE:project},encoding:'utf8'});
+  assert.equal(failed.signal,null,'the run did not exit on its own');
+  assert.equal(failed.status,1,failed.stdout+failed.stderr);
+  assert.match(failed.stdout,/ERROR: hook refused first[\s\S]*Done performing with code: 1/);
+  assert.deepEqual((await readFile(join(project,'observed'),'utf8')).trim().split('\n'),
+    ['prepare first','start first','stop first','post first','flush']);
 });

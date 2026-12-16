@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, copyFile, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {nativeToolManifests} from '../dist/native-tools.js';
+import {functionalCommand} from '../dist/prerequisites/functional.js';
 import {createBuiltinService, ToolCheckComplete} from '../dist/services.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const k6='vendor.modules.k6.K6Executor';
 const newman='vendor.modules.javascript.NewmanExecutor';
-const posix={skip:process.platform==='win32' && 'Executable fixtures use POSIX shell'};
 
 async function project(t) {
   const dir=await mkdtemp(join(tmpdir(),'install-aliases-'));
@@ -19,27 +20,59 @@ async function project(t) {
   return dir;
 }
 
-async function probe(dir,file,argument,banner) {
-  const path=join(dir,file);
-  await writeFile(path,`#!/bin/sh
-[ "$#" = 1 ] && [ "$1" = "${argument}" ] || exit 7
-echo "${banner}"
-`,{mode:0o700});
-  return path;
+// A shebang script cannot run on Windows. A copy of Node is a native k6 stand-in on every platform:
+// the preload answers only when the running binary is one of the copies and was asked for `version`.
+async function k6Probes(t,dir,banners) {
+  const suffix=process.platform==='win32'?'.exe':'';
+  const paths={};
+  for(const name of Object.keys(banners)) {
+    paths[name]=join(dir,name+suffix);
+    await copyFile(process.execPath,paths[name]);
+    await chmod(paths[name],0o755);
+  }
+  const preload=join(dir,'probe.cjs');
+  await writeFile(preload,`const {basename}=require('node:path');
+const banner=${JSON.stringify(banners)}[basename(process.execPath).replace(/\\.exe$/i,'')];
+if(banner) { console.log(banner); process.exit(process.argv.length===2 && basename(process.argv[1])==='version' ? 0 : 7); }
+`);
+  const before=process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS=`${before??''} --require ${JSON.stringify(preload.replaceAll('\\','/'))}`;
+  t.after(()=>{if(before===undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS=before;});
+  return paths;
 }
 
-test('install-tools checks each selected alias with its own executable and reports its authored ID',posix,async t=>{
+// Newman is a JavaScript entrypoint: Windows runs it through Node, other platforms through its shebang.
+const newmanProbe=(dir,file,version)=>writeFile(join(dir,file),`#!${process.execPath}
+if(process.argv[2]!=='--version') process.exit(7);
+console.log('${version}');
+`,{mode:0o700});
+
+// Node cannot stand in for Vegeta because it rejects `-version`. Use the pinned release when the
+// fixtures provide it, and a shell script otherwise.
+const vegetaBinary=process.env.MINIPERF_NATIVE_VEGETA_BINARY;
+const vegetaVersion=vegetaBinary ? nativeToolManifests[`vegeta:${process.platform}:${process.arch}`]?.version ?? '12.13.0' : '12.13.0';
+async function vegetaProbe(dir,file) {
+  const path=join(dir,file+(process.platform==='win32'?'.exe':''));
+  if(vegetaBinary) await copyFile(vegetaBinary,path);
+  else await writeFile(path,`#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = "-version" ] || exit 7
+echo "Version: v${vegetaVersion}"
+`);
+  await chmod(path,0o755);
+  return './'+basename(path);
+}
+
+test('install-tools checks each selected alias with its own executable and reports its authored ID',async t=>{
   const dir=await project(t);
-  const primary=await probe(dir,'primary','version','k6 v0.54.0');
-  const secondary=await probe(dir,'secondary','version','k6 v0.56.0');
-  await probe(dir,'collection','--version','6.2.1');
+  const {primary,secondary}=await k6Probes(t,dir,{primary:'k6 v0.54.0',secondary:'k6 v0.56.0'});
+  await newmanProbe(dir,'collection.cjs','6.2.1');
   const config={
     settings:{artifactsDir:join(dir,'out')},
     modules:{
       k6:{path:join(dir,'not-selected')},
       first:{class:k6,path:primary},
       second:{class:k6,path:secondary},
-      postman:{class:newman,command:'./collection'},
+      postman:{class:newman,command:'./collection.cjs'},
       ignored:{class:k6,path:join(dir,'excluded')},
       'install-checker':{include:'first, second, postman, ignored, first',exclude:['ignored'],offline:true},
     },
@@ -86,28 +119,30 @@ test('install-checker reports unknown names, aliases and plugin failures togethe
   assert.equal(settings.broken.class,k6);
 });
 
-test('install-checker resolves project-relative Vegeta and excludes aliases by configured name',posix,async t=>{
+test('install-checker resolves project-relative Vegeta and excludes aliases by configured name',{
+  skip:process.platform==='win32' && !vegetaBinary && 'Requires native vegeta',
+},async t=>{
   const dir=await project(t);
-  await probe(dir,'local-vegeta','-version','Version: v12.13.0');
+  const vegeta=await vegetaProbe(dir,'local-vegeta');
   const output=[];
   const options={projectDir:dir,output:line=>output.push(line),
     moduleSettings:{include:'vegeta, ignored',exclude:'ignored',offline:true},
-    toolSettings:{vegeta:{path:'./local-vegeta'},ignored:{class:k6,path:123}}};
+    toolSettings:{vegeta:{path:vegeta},ignored:{class:k6,path:123}}};
   const check=()=>createBuiltinService('install-checker',{},options).prepare({signal:t.signal});
   await assert.rejects(check(),ToolCheckComplete);
-  assert.deepEqual(output,['vegeta: 12.13.0 (configured)']);
+  assert.deepEqual(output,[`vegeta: ${vegetaVersion} (configured)`]);
   options.moduleSettings.exclude='vegeta,ignored';
   await assert.rejects(check(),/No tool checks selected/);
 });
 
-test('unfiltered checks include aliases once and honor names remapped to other classes',posix,async t=>{
+test('unfiltered checks include aliases once and honor names remapped to other classes',async t=>{
   const dir=await project(t);
-  const path=await probe(dir,'k6-alias','version','k6 v0.54.0');
-  await probe(dir,'alternate','--version','6.2.1');
+  const {'k6-alias':path}=await k6Probes(t,dir,{'k6-alias':'k6 v0.54.0'});
+  await newmanProbe(dir,'alternate.cjs','6.2.1');
   const output=[];
   const options={projectDir:dir,output:line=>output.push(line),
     moduleSettings:{offline:true,exclude:['java','jmeter','vegeta','mocha','newman','pytest','robot','molotov','locust']},
-    toolSettings:{k6:{class:newman,command:'./alternate'},alternate:{class:k6,path}}};
+    toolSettings:{k6:{class:newman,command:'./alternate.cjs'},alternate:{class:k6,path}}};
   const check=()=>createBuiltinService('install-checker',{},options).prepare({signal:t.signal});
   await assert.rejects(check(),ToolCheckComplete);
   assert.deepEqual(output,['k6: 6.2.1 (configured)','alternate: 0.54.0 (configured)']);
@@ -144,4 +179,15 @@ test('a configured k6 alias uses the same binary for prewarm and the first reque
   assert.deepEqual(hits,[]);
   await run();
   assert.deepEqual(hits,['/catalog']);
+});
+
+test('Windows runs a configured Newman or Mocha JavaScript entrypoint through Node',t=>{
+  const platform=Object.getOwnPropertyDescriptor(process,'platform');
+  Object.defineProperty(process,'platform',{...platform,value:'win32'});
+  t.after(()=>Object.defineProperty(process,'platform',platform));
+  const script=join(tmpdir(),'collection.cjs');
+  for(const tool of ['newman','mocha']) {
+    assert.deepEqual(functionalCommand(tool,script,['--version']),{file:process.execPath,args:[script,'--version']});
+  }
+  assert.deepEqual(functionalCommand('pytest',script,['--version']),{file:script,args:['--version']});
 });

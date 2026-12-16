@@ -31,6 +31,8 @@ const cases={
   storeStorage:[{type:'maxoperfVar',param:{op:'storeStorage',area:'local',key:'k',variable:'v'},value:null},'storeStorage'],
   storeUrl:[{type:'maxoperfVar',param:{op:'storeUrl',variable:'v'},value:null},'storeUrl'],
   storeAttribute:[{type:'maxoperfVar',param:{op:'storeAttribute',attribute:'href',locators:q,variable:'v'},value:null},'storeAttribute'],
+  assertDialog:[{type:'assertDialog',param:'alert',value:'x'},'dialog'],answerDialog:[{type:'answerDialog',param:'confirm',value:'#Ok'},'dialog'],
+  alert:[{type:'alert',param:'OK'},'dialog'],
 };
 // Selenium-only: host, data and control-flow kinds with no single native browser action.
 const seleniumOnly={testData:'native flows own data feeders',hostAssertion:'runtime AI host assertion',reset:'native variable scopes',
@@ -38,7 +40,7 @@ const seleniumOnly={testData:'native flows own data feeders',hostAssertion:'runt
 // Native-only browser actions with no WebDriver command in the adapter, and why.
 const nativeOnly={press:'Playwright key press (WebDriver keys covers it)',assertPageContains:'native assertion',read:'native snapshot',
   upload:'Playwright file chooser',download:'Playwright download events',check:'checkbox helper',uncheck:'checkbox helper',
-  scroll:'Playwright scroll',dialog:'Playwright dialog events',back:'history navigation',forward:'history navigation',
+  scroll:'Playwright scroll',back:'history navigation',forward:'history navigation',
   reload:'history navigation',wait:'native auto-wait; Selenium uses waitFor'};
 
 test('typeSecret compiles to a native type action flagged secret',()=>{

@@ -1,17 +1,19 @@
 // Live check of runtime AI steps with a real vision provider (optional, never part of npm test).
 // Usage: OR_KEY=... MINIPERF_TEST_CHROME=/usr/bin/google-chrome node scripts/live-runtime-eval.mjs [out.json]
+// LIVE_PROVIDER=local LIVE_ENDPOINT=http://127.0.0.1:PORT LIVE_MODEL=... runs it against a local OpenAI-compatible server.
 // Pages share identical labels; only the pixels differ. Prints receipts, never the credential.
 import {writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 import {evaluateRuntime} from '../dist/journey/runtime.js';
 import {createProvider} from '../dist/journey/provider.js';
+import {runRuntimeStep} from '../dist/journey/runtime-step.js';
 
 const key=process.env.OR_KEY,exe=process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome';
 const model=process.env.LIVE_MODEL||'openai/gpt-4o';
 if(!key)throw Error('Set OR_KEY');
 const sq=c=>`<span style="display:inline-block;width:90px;height:90px;background:${c}"></span>`;
 const html=(a,b)=>`<body style="margin:20px;font:20px sans-serif"><div>${sq(a)} <button aria-label="Choose" onclick="window.clicked='first'">Choose</button></div><div style="margin-top:20px">${sq(b)} <button aria-label="Choose" onclick="window.clicked='second'">Choose</button></div><input aria-label="Code" style="margin-top:20px"></body>`;
-const decider=signal=>{const p=createProvider({provider:'byo',model,endpoint:'https://openrouter.ai/api/v1',apiKey:key,signal,timeoutMs:60000});return async(i,e,s)=>{try{return await p.decide(i,e,s??signal);}catch(err){out.providerErrors.push({code:err.code??null,message:String(err.message).slice(0,200)});throw err;}};};
+const decider=signal=>{const p=createProvider({provider:process.env.LIVE_PROVIDER||'byo',model,endpoint:process.env.LIVE_ENDPOINT||'https://openrouter.ai/api/v1',apiKey:key,signal,timeoutMs:60000});return async(i,e,s,tools)=>{try{return await p.decide(i,e,s??signal,tools);}catch(err){out.providerErrors.push({code:err.code??null,message:String(err.message).slice(0,200)});throw err;}};};
 const step=(action,instruction,extra={})=>({action,instruction,...extra});
 const out={providerErrors:[],model,startedAt:new Date().toISOString(),cases:[]};
 const rec=(name,r)=>{out.cases.push({name,...r});console.log(name,JSON.stringify(r));};
@@ -38,7 +40,8 @@ for(const [i,{page}] of sessions.entries()){
   for(const [txt,want] of [['A red square is visible.','pass'],['A green square is visible.','fail']]){
     const c=ctl();let got='pass',code=null;
     try{await evaluateRuntime(step('assert',txt),page,decider(c.signal),c.signal,{budget:{remaining:3}});}catch(e){got='fail';code=e.message;}
-    rec(`assert-${i}-${txt.split(' ')[1]}`,{expected:want,got,code,pass:got===want});
+    // A provider error is not a negative assertion.
+    rec(`assert-${i}-${txt.split(' ')[1]}`,{expected:want,got,code,pass:got===want&&(want==='pass'||code==='RUNTIME_AI_ASSERTION_FALSE')});
   }
 }
 // Model flakes surface as RUNTIME_AI_PROVIDER_UNAVAILABLE (invalid decision). Cases 3 and 4 retry on a fresh page and record every attempt.
@@ -84,6 +87,14 @@ await attempts('interrupt-during-mutation',async()=>{const {browser,page}=await 
  await new Promise(r=>setTimeout(r,500));
  await browser.close();
  return {code,redeliveryCode:again,clicks,receipts,pass:clicks===1&&/ACTION_UNCERTAIN/.test(code||'')&&/ACTION_UNCERTAIN/.test(again||'')&&receipts.length===1};});
+// 7. tool call: only the host tool knows which colour to choose
+await attempts('tool-call',async()=>{const {browser,page}=await session('red','blue');const c=ctl(),receipts=[],calls=[];
+ const access={names:['shop.wanted_color'],call:async name=>{calls.push(name);await new Promise(r=>setTimeout(r,200));return {color:'blue'};}};
+ let code=null;
+ try{await runRuntimeStep({action:'act',instruction:'Ask the shop.wanted_color tool which color is wanted, then click the Choose button on the same row as the square of that color.',tools:access.names},undefined,{page,markChanged:async()=>{}},{decide:decider(c.signal)},c.signal,access,{budget:{remaining:3},onReceipt:r=>receipts.push(r)});}catch(e){code=e.message;}
+ const clicked=await page.evaluate(()=>window.clicked??null);
+ await browser.close();
+ return {code,clicked,calls,receipts,pass:clicked==='second'&&calls.length===1&&receipts.length===1&&receipts[0].toolMs>=150};});
 for(const {browser} of sessions)await browser.close();
 out.passed=out.cases.filter(c=>c.pass).length;out.total=out.cases.length;
 if(process.argv[2])await writeFile(process.argv[2],JSON.stringify(out,null,2));

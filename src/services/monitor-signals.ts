@@ -4,12 +4,12 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {LifecycleInstance,MonitorObservation,MonitorPoll} from '@maxoperf/miniperf-sdk';
 import {durationMs} from '../plan.js';
-import type {GapReason,MonitoringOptions,MonitoringSample} from './monitoring.js';
+import type {GapReason,MonitoringOptions,MonitoringSample,MonitorHealth} from './monitoring.js';
 import {prometheusSource} from './prometheus-source.js';
 import {storageSource} from './storage-source.js';
 import {commandSource} from './command-source.js';
 import {apmSource} from './apm-source.js';
-import type {MonitorSeries} from './monitor-response.js';
+import type {MonitorSeries,RetryLater} from './monitor-response.js';
 
 type Config=Record<string,unknown>;
 type Row=MonitorSeries&{ts?:number;unit?:string};
@@ -118,12 +118,15 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
   const stop=new AbortController();
   let active:Promise<void>|undefined,closing:Promise<void>|undefined,file:string|undefined;
   let pending=false,current:Promise<void>|undefined,failing=0;
-  const health={source,metric:name,polls:0,failed:0,dropped:0};
+  const health:MonitorHealth={source,metric:name,polls:0,failed:0,dropped:0};
+  let resumeAt=0;
   const seen=new Set<string>();
   const once=(signal:AbortSignal)=>current??=sample(signal).finally(()=>{current=undefined;});
   async function sample(signal:AbortSignal){
     if(signal.aborted)return;
     if(pending){health.dropped++;return;}
+    // The provider's Retry-After also covers the final poll after the work.
+    if(Date.now()<resumeAt)return;
     health.polls++;
     const deadline=new AbortController();
     const limit=builtin?AbortSignal.timeout(timeoutMs):deadline.signal;
@@ -150,6 +153,11 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
       }
     }catch(error){
       if(signal.aborted)return;
+      const retryAfterMs=(error as RetryLater).retryAfterMs;
+      if(retryAfterMs!==undefined){
+        health.rateLimited=(health.rateLimited??0)+1;
+        resumeAt=Date.now()+retryAfterMs;
+      }
       const reason=gapReason(error,limit.aborted);
       options.onMonitoringGap?.(source,name,reason);
       options.warning?.('Monitor '+source+'.'+name+(limit.aborted?' timed out':' returned no valid measurement'+(reason?' ('+reason+')':'')));
@@ -214,7 +222,7 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
       await active;
       active=(async()=>{
         while(!signal.aborted){
-          try{await delay(intervalMs,undefined,{signal});}catch(error){if(signal.aborted)return;throw error;}
+          try{await delay(Math.max(intervalMs,resumeAt-Date.now()),undefined,{signal});}catch(error){if(signal.aborted)return;throw error;}
           if(!signal.aborted)await once(signal);
         }
       })().catch(error=>context.reportFailure(error));

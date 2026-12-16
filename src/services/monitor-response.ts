@@ -7,6 +7,17 @@ export function monitorJson(raw:string):unknown {
   catch {throw new SyntaxError('Invalid monitoring response');}
 }
 
+// A provider that asks to be left alone adds its delay to the source's own error. Only the number is kept.
+export type RetryLater=Error&{retryAfterMs?:number};
+export function withRetryAfter(error:RetryLater,response:{status:number;headers:Headers}):RetryLater {
+  const header=response.headers.get('retry-after')?.trim() ?? '';
+  if(response.status===429 || response.status===503 && header) {
+    const wait=/^\d+$/.test(header) ? Number(header)*1000 : Date.parse(header)-Date.now();
+    error.retryAfterMs=Math.min(Math.max(wait||0,0),86400000);
+  }
+  return error;
+}
+
 // Only inspect provider envelopes, never user-defined metric names or tags.
 export function monitorIssue(record:Record<string,unknown>) {
   const reported=(items:unknown)=>items!==undefined && (!Array.isArray(items) || items.length>0);

@@ -299,6 +299,23 @@ def switch_window(driver, name):
     else:
         driver.switch_to.window(name)
 
+# Page dialogs are recorded in place; one without a queued answer still opens natively.
+def replace_dialogs(driver):
+    driver.execute_script('''
+      if (window.__miniperfDialogs) return;
+      const state = window.__miniperfDialogs = {seen: {alert: [], confirm: [], prompt: []}, answers: {}};
+      for (const type of ['alert', 'confirm', 'prompt']) {
+        const native = window[type].bind(window);
+        window[type] = (message, fallback) => {
+          state.seen[type].push(String(message));
+          const answer = state.answers[type];
+          delete state.answers[type];
+          if (!answer) return native(message, fallback);
+          return type === 'alert' ? undefined : answer.value;
+        };
+      }
+    ''')
+
 def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names, screenshot_root=None, auto_wait=0, elements=None):
     elements = elements or {}
     def run(children, scope=elements):
@@ -366,6 +383,23 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
             driver.set_window_size(*(int(part) for part in value.split(',')))
         elif kind == 'clearCookies':
             driver.delete_all_cookies()
+        elif kind == 'alert':
+            alert = driver.switch_to.alert
+            alert.accept() if action['accept'] else alert.dismiss()
+        elif kind == 'answerDialog':
+            replace_dialogs(driver)
+            answer = value.lower()
+            if action['dialog'] == 'prompt':
+                answer = None if answer == '#cancel' else value
+            else:
+                answer = answer == '#ok'
+            driver.execute_script('window.__miniperfDialogs.answers[arguments[0]] = {value: arguments[1]};', action['dialog'], answer)
+        elif kind == 'assertDialog':
+            message = driver.execute_script('return window.__miniperfDialogs ? window.__miniperfDialogs.seen[arguments[0]].shift() : undefined;', action['dialog'])
+            if message is None:
+                raise AssertionError('No Selenium dialog of the expected type appeared')
+            if message.replace('\\n', ' ') != value:
+                raise AssertionError('Selenium dialog message did not match')
         elif kind == 'echoString':
             print('Selenium echo' if driver.__dict__.get('_miniperf_private') else value)
         elif kind == 'screenshot':
@@ -415,6 +449,8 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
                 driver.switch_to.window(driver.window_handles[-1])
             else:
                 driver.get(value)
+                if driver.__dict__.get('_miniperf_dialogs'):
+                    replace_dialogs(driver)
         elif kind == 'storeTitle':
             variables[action['variable']] = driver.title
         elif kind == 'storeString':
@@ -553,6 +589,10 @@ def run_journey(driver, config, host_assert, capture):
             try:
                 if markers:
                     markers.send('start', markers.start_fields(label))
+                # Matches only the kinds assertDialog and answerDialog; user strings keep their quotes escaped.
+                driver._miniperf_dialogs = 'Dialog"' in json.dumps(config['transactions'])
+                if driver._miniperf_dialogs:
+                    replace_dialogs(driver)
                 run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names, config.get('screenshotRoot'), config.get('autoWait', 0))
                 if config.get('thinkTime'):
                     time.sleep(config['thinkTime'])

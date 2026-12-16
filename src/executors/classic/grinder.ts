@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
@@ -52,7 +53,23 @@ class Grinder implements LifecycleInstance {
     }
     if(this.code!==0)throw new Error(`grinder exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
   }
-  async postProcess(context:LifecycleContext){if(this.done&&!this.drained&&!context.signal.aborted)await this.check(context);}
-  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
+  async postProcess(context:LifecycleContext){
+    if(!this.done||this.drained)return;
+    if(!context.signal.aborted){await this.check(context);return;}
+    // An interrupted run still reports the tests Grinder logged. The stop itself already decides
+    // the verdict, so the killed process is not a second failure.
+    await this.check({...context,signal:AbortSignal.timeout(10_000)}).catch(error=>context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'grinder',message:`Interrupted grinder results: ${(error as Error).message}`}));
+  }
+  async shutdown(){
+    const child=this.child,pid=child?.pid;if(!child||this.done||!pid)return;
+    const posix=process.platform!=='win32';
+    const signal=(name:NodeJS.Signals|0)=>{try{if(posix)process.kill(-pid,name);else child.kill(name);return true;}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;return false;}};
+    // Stopping only the agent closes each worker's stdin, so workers finish and flush their data logs.
+    // Signalling the whole group at once would kill them with the results still buffered.
+    child.kill('SIGTERM');
+    for(let waited=0;waited<3000&&(!this.done||(posix&&signal(0)));waited+=50)await setTimeout(50);
+    if(!this.done||(posix&&signal(0)))signal('SIGKILL');
+    if(!this.done)await new Promise<void>(resolve=>child.once('close',()=>resolve()));
+  }
 }
 export const grinderExecutor:LifecycleModule={create(config){return new Grinder(mapping(config,'grinder execution'));}};

@@ -27,7 +27,12 @@ is a gap, never zero, and a required check without evidence fails the run with e
 
 Plain HTTP is accepted only on loopback. Credentials are named by environment variable and need
 `--allow-monitor KIND`. A collector never retries inside a poll: the next interval polls again, and three
-failures in a row print a collector alert. `monitor-results.json` counts polls, failures and drops per source.
+failures in a row print a collector alert. A query source that answers HTTP 429 (or 503 with `Retry-After`)
+is left alone for that long, at most 24 hours, including the final poll after the work, so the check can end
+without fresh evidence. `monitor-results.json` counts polls, failures, drops and `rateLimited` answers per
+source.
+
+Monitor queries run beside the workload. Their duration is never added to request latency or request counts.
 
 Distributed runs poll from worker 0 only. There is no leader replacement: if that worker is lost, treat the
 run as failed.
@@ -56,6 +61,7 @@ never printed, because they can carry private data. In `monitor-results.json`, `
 | `returned no valid measurement` with no reason | Refused connection, rejected credential, HTTP error, several series without `reducer`, or a failing command. | Run the same query or command by hand with the same account. |
 | `(stale)` | The newest point is older than the row accepts. | Check that the producer still writes and that both clocks agree. |
 | `(missing)` | The query matched nothing. | Check the metric name, labels and tenant. |
+| `rateLimited` above 0 | The provider asked MiniPerf to slow down. | Raise `interval` or the provider quota. |
 | `dropped` above 0 | The previous poll was still running. | Raise `interval`, or make the query or command faster. |
 
 Per source:
