@@ -141,6 +141,9 @@ export function selection({root = ROOT, base, env = process.env} = {}) {
   return {...select({root, changed, deleted}), base: from};
 }
 
+/** `npm test` does not run the qualification scripts; each needs its own driver environment and lane. */
+export const npmSuite = tests => tests.filter(test => !/^test\/qualify-/.test(test));
+
 /** For CI scripts that keep their own suite lists. */
 export function affected() {
   const result = selection();
@@ -252,8 +255,9 @@ async function main([mode, ...rest]) {
   const result = selection({base: at < 0 ? undefined : args[at + 1]});
   console.log(describe(result));
   if (args.includes('--list')) return;
-  if (!result.tests.length) return console.log('Nothing affected: no tests run.');
-  exec('node', ['--test', '--test-concurrency=4', ...result.tests], {MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', ...process.env});
+  const tests = npmSuite(result.tests);
+  if (!tests.length) return console.log('Nothing affected: no tests run.');
+  exec('node', ['--test', '--test-concurrency=4', ...tests], {MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', ...process.env});
 }
 
 if (process.argv[1] && realpathSync(absolute(process.argv[1])) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

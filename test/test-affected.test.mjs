@@ -99,3 +99,8 @@ test('a lane is proven only by its own newest success on an ancestor', async () 
   assert.equal(await proof([earlier(99, [job('python:0')])]), null, 'the running attempt');
   assert.equal((await proof([earlier(99, [job('python:0')])], {currentAttempt: 2})).run, 99);
 });
+
+test('the default run leaves the qualification scripts to their own lanes', async () => {
+  const {npmSuite} = await import('../scripts/test-affected.mjs');
+  assert.deepEqual(npmSuite(['test/qualify-http-drivers.mjs', 'test/a.test.mjs']), ['test/a.test.mjs']);
+});
