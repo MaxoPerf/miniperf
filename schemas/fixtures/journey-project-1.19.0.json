@@ -1,0 +1,30 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.19.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "scenario": "books",
+          "browser": "chrome",
+          "concurrency": 3
+        },
+        {
+          "scenario": "books",
+          "browser": "firefox",
+          "concurrency": 1
+        }
+      ],
+      "scenarios": {
+        "books": {
+          "steps": [
+            {
+              "go": "https://books.example/"
+            }
+          ]
+        }
+      }
+    }
+  }
+]

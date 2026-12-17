@@ -1,0 +1,141 @@
+[
+  {
+    "id": "mcp-run-review-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "path": "smoke.yml"
+    }
+  },
+  {
+    "id": "mcp-run-review-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "reviewId": "review",
+      "plan": {
+        "path": "smoke.yml",
+        "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "origin": "http://127.0.0.1:8000",
+        "targets": [
+          "http://127.0.0.1:8000/work"
+        ],
+        "limits": {
+          "initialVus": 1,
+          "maxVus": 2,
+          "iterations": 4,
+          "maxRequests": 4,
+          "timeoutMs": 60000
+        }
+      },
+      "maxChanges": 16
+    }
+  },
+  {
+    "id": "mcp-run-start-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "reviewId": "review",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  {
+    "id": "mcp-run-start-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "state": "running",
+      "exitCode": null,
+      "signal": null,
+      "actor": null,
+      "remainingChanges": 16
+    }
+  },
+  {
+    "id": "mcp-run-status-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  {
+    "id": "mcp-run-status-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "state": "running",
+      "exitCode": null,
+      "signal": null,
+      "actor": null,
+      "remainingChanges": 16
+    }
+  },
+  {
+    "id": "mcp-run-control-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "actorId": "actor",
+      "registrationId": "registration",
+      "expectedRevision": 0,
+      "target": 2
+    }
+  },
+  {
+    "id": "mcp-run-control-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "receipt": {
+        "actorId": "actor",
+        "registrationId": "registration",
+        "correlationId": "c",
+        "revision": 1,
+        "kind": "concurrency",
+        "status": "applied",
+        "mechanism": "cohort"
+      }
+    }
+  },
+  {
+    "id": "mcp-run-cancel-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "actorId": "actor",
+      "registrationId": "registration",
+      "expectedRevision": 0
+    }
+  },
+  {
+    "id": "mcp-run-cancel-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "runId": "r",
+      "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "receipt": {
+        "actorId": "actor",
+        "registrationId": "registration",
+        "correlationId": "c",
+        "revision": 1,
+        "kind": "stop",
+        "status": "applied",
+        "mechanism": "cohort"
+      }
+    }
+  }
+]

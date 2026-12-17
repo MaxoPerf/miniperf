@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="7fadafa8-42cc-4526-90dd-40b84ff20fd9" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results>
+    <UnitTestResult executionId="46979a19-0fff-450d-b637-19e1e85933e4" testId="7a152164-cd5e-541a-f1b7-1f617f4fb434" testName="Pass" duration="00:00:00.0003450" startTime="2026-12-11T01:00:59.8236548+00:00" endTime="2026-12-11T01:00:59.8240007+00:00" outcome="Passed" />
+    <UnitTestResult executionId="4d2d9266-d9bc-4f94-912f-dea100fbc8d5" testId="9318bce7-1549-f041-a6b1-f629255ca346" testName="Fail" duration="00:00:00.1085610" startTime="2026-12-11T01:00:59.7111040+00:00" endTime="2026-12-11T01:00:59.8195913+00:00" outcome="Failed">
+      <Output><ErrorInfo><Message>oops</Message><StackTrace>at Tests.Fail() in Tests.cs:line 1</StackTrace></ErrorInfo></Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Pass" id="7a152164-cd5e-541a-f1b7-1f617f4fb434">
+      <TestMethod adapterTypeName="executor://nunit3testexecutor/" className="Tests" name="Pass" />
+    </UnitTest>
+    <UnitTest name="Fail" id="9318bce7-1549-f041-a6b1-f629255ca346">
+      <TestMethod adapterTypeName="executor://nunit3testexecutor/" className="Tests" name="Fail" />
+    </UnitTest>
+  </TestDefinitions>
+  <ResultSummary outcome="Failed"><Counters total="2" executed="2" passed="1" failed="1" /></ResultSummary>
+</TestRun>

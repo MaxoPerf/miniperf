@@ -1,0 +1,37 @@
+[
+  {
+    "id": "cloud-review-file",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "destination": {
+        "origin": "https://app.example.test",
+        "account": "account-1",
+        "project": "prj-0123456789",
+        "name": "checkout"
+      },
+      "test": {
+        "testId": "tst-0123456789",
+        "name": "checkout",
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "users": 4,
+        "count": 2,
+        "estimatedVuHours": 0.1,
+        "browsers": [
+          "chromium"
+        ],
+        "placement": {
+          "region": "us-east-1",
+          "count": 2,
+          "runnerSize": "m",
+          "maxDurationMs": 90000,
+          "syncStartSeconds": 30
+        },
+        "publicEnv": {
+          "SITE": "https://example.test"
+        }
+      }
+    }
+  }
+]

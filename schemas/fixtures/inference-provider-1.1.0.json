@@ -1,0 +1,16 @@
+[
+  {
+    "id": "inference-request",
+    "version": "1.1.0",
+    "value": {
+      "version": "1.0",
+      "operation": "runtime",
+      "mode": "local",
+      "endpoint": "http://127.0.0.1:8080/v1",
+      "model": "local",
+      "prompt": "Return one decision.",
+      "context": "{}",
+      "image": "iVBORw0KGgo="
+    }
+  }
+]

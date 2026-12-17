@@ -1,0 +1,330 @@
+// Native WebSocket and gRPC steps. Status, assertions and extraction share the HTTP step rules.
+// Errors never carry server text or header values, which can echo credentials.
+import {readFileSync} from 'node:fs';
+import {AssertionError} from 'node:assert';
+import * as grpc from '@grpc/grpc-js';
+import protobuf from 'protobufjs';
+import {Agent,buildConnector,Headers,WebSocket} from 'undici';
+import {z} from 'zod';
+import {localFile,protoFiles} from './dependencies.js';
+import {cookieHeader,extracts,inspect,responseChecks,value} from './http.js';
+import {resolvedDuration} from './variables.js';
+
+export type ProtocolKind='websocket'|'grpc';
+type Context={
+  root:string; headers:Record<string,string|null>; headerOverrides?:unknown; signal:AbortSignal;
+  cookies:Map<string,string>; timing?:{latencyMs?:number}; maxResponseBytes?:number;
+  onSensitive?:(value:unknown,explicit:boolean)=>void;
+};
+
+const headerFields=z.record(z.string(),value.nullable());
+const common={
+  url:z.string().min(1), headers:headerFields.optional(), timeout:z.union([z.number(),z.string()]).optional(),
+  ...responseChecks, extract:extracts.optional(), 'extract-jsonpath':extracts.optional(),
+};
+const count=z.number().int().min(0).max(10000);
+const schemas={
+  websocket:z.strictObject({...common,
+    protocols:z.array(z.string()).optional(), send:z.json().optional(), receive:count.optional(),
+    // The expected close code. Setting it waits for the server to close.
+    status:z.number().int().min(1000,'WebSocket status is a close code from 1000 to 4999').max(4999).optional(),
+  }),
+  grpc:z.strictObject({...common,
+    proto:z.union([z.string(),z.array(z.string()).min(1)]), method:z.string().regex(/^[\w.]+\/\w+$/,'Expected package.Service/Method'),
+    message:z.record(z.string(),z.json()).default({}), receive:count.min(1).optional(),
+    status:z.union([z.number().int().min(0).max(16),z.enum(Object.keys(grpc.status).filter(k=>isNaN(Number(k))) as [string,...string[]])]).optional(),
+  }),
+};
+type Spec<K extends ProtocolKind>=z.infer<(typeof schemas)[K]>;
+type Common=Spec<'websocket'>|Spec<'grpc'>;
+
+function parse<K extends ProtocolKind>(kind:K,input:Record<string,unknown>):Spec<K> {
+  const result=schemas[kind].safeParse(input);
+  if(!result.success){
+    const issue=result.error.issues[0];
+    throw Error('Invalid '+kind+' step at '+issue.path.join('.')+': '+issue.message);
+  }
+  const selectors=Object.values({...result.data['extract-jsonpath'],...result.data.extract});
+  if(selectors.some(s=>!('jsonpath' in s)&&!(kind==='grpc'&&'header' in s)))
+    throw Error(kind+' extraction supports JSONPath'+(kind==='grpc'?' or header':'')+' selectors');
+  if(Object.keys(result.data.extract??{}).some(key=>Object.hasOwn(result.data['extract-jsonpath']??{},key)))
+    throw Error('Duplicate '+kind+' extraction name');
+  return result.data as Spec<K>;
+}
+
+function timeLimit(spec:Common) {
+  const timeout=resolvedDuration(spec.timeout??'30s','step timeout');
+  if(timeout<1||timeout>2147483647)throw Error('Invalid step timeout');
+  return Math.ceil(timeout);
+}
+
+function endpoint(input:string,schemes:[string,string]) {
+  const url=URL.parse(input);
+  if(!url||!schemes.includes(url.protocol.slice(0,-1))||url.username||url.password||url.hash)
+    throw Error('Expected a '+schemes.join(':// or ')+':// URL without embedded credentials');
+  return url;
+}
+
+function mergedHeaders(spec:Common,ctx:Context) {
+  const overrides=headerFields.safeParse(ctx.headerOverrides??{});
+  if(!overrides.success)throw Error('Expected header overrides from hook');
+  // A null value stays in the map so a removal also blocks automatic cookies.
+  const result=new Map<string,string|null>();
+  for(const scope of [ctx.headers,spec.headers??{},overrides.data])for(const [key,v] of Object.entries(scope)){
+    result.set(key.toLowerCase(),v===null?null:String(v));
+  }
+  return result;
+}
+
+const uncertain=()=>new DOMException('Delivery uncertain. Check effects before retrying.','UncertainError');
+const timedOut=()=>new DOMException('Step timed out','TimeoutError');
+const failure=(message:string,responseCode:number)=>Object.assign(Error(message),{responseCode:String(responseCode)});
+
+function finish(spec:Common,status:number,headers:Headers,body:string,kind:ProtocolKind,expected:number|undefined,
+  mark:Context['onSensitive'],shortfall?:string) {
+  try {
+    if(shortfall)throw new AssertionError({message:shortfall});
+    const extracted=inspect({...spec,status:expected},status,headers,body,'',false,{protocol:kind==='grpc'?'gRPC':'WebSocket',mark});
+    return {status,body,headers:Object.fromEntries(headers),extracted};
+  } catch(error) {
+    if(error instanceof Error)Object.assign(error,{responseCode:String(status)});
+    throw error;
+  }
+}
+
+async function websocket(input:Record<string,unknown>,ctx:Context) {
+  const spec=parse('websocket',input);
+  const url=endpoint(spec.url,['ws','wss']);
+  const outgoing=spec.send===undefined?[]:(Array.isArray(spec.send)?spec.send:[spec.send])
+    .map(item=>typeof item==='string'?item:JSON.stringify(item));
+  const wanted=spec.receive??(outgoing.length&&spec.status===undefined?1:0);
+  const headers=mergedHeaders(spec,ctx);
+  if(!headers.has('cookie')){
+    const cookies=cookieHeader(ctx.cookies,new URL(url.href.replace(/^ws/,'http')));
+    if(cookies)headers.set('cookie',cookies);
+  }
+  const limit=ctx.maxResponseBytes??4*1024*1024;
+  const timeout=AbortSignal.timeout(timeLimit(spec));
+  const signal=AbortSignal.any([ctx.signal,timeout]);
+  signal.throwIfAborted();
+  const messages:unknown[]=[];
+  let opened=false,sent=false,closing=false,size=0;
+  const started=performance.now();
+  let dispatched=started;
+  let socket:WebSocket;
+  // A peer that never answers the close frame would otherwise keep the connection open.
+  const connect=buildConnector({});
+  let raw:Parameters<Parameters<typeof connect>[1]>[1]=null;
+  const dispatcher=new Agent({connect:(options,callback)=>connect(options,(...result)=>{raw=result[1];callback(...result);})});
+  try {
+    socket=new WebSocket(url,{dispatcher,protocols:spec.protocols,
+      headers:Object.fromEntries([...headers].filter((row):row is [string,string]=>row[1]!==null))});
+  }
+  catch { throw Error('Invalid WebSocket URL, subprotocol or header'); }
+  socket.binaryType='arraybuffer';
+  let abort=()=>{};
+  const code=await new Promise<number>((resolve,reject)=>{
+    function stop(error:unknown){
+      closing=true;
+      // Reject first: closing a socket that is still connecting emits close at once.
+      reject(error);
+      socket.close();
+    }
+    function done(){
+      if(spec.status!==undefined||messages.length<wanted||closing)return;
+      closing=true;
+      socket.close(1000);
+    }
+    abort=()=>{
+      // All replies arrived and only the close handshake is missing.
+      if(!ctx.signal.aborted&&closing&&wanted&&messages.length>=wanted)resolve(1000);
+      else stop(sent?uncertain():ctx.signal.aborted?ctx.signal.reason:timedOut());
+    };
+    signal.addEventListener('abort',abort,{once:true});
+    socket.addEventListener('open',()=>{
+      opened=true;
+      dispatched=performance.now();
+      for(const message of outgoing){socket.send(message);sent=true;}
+      done();
+    });
+    socket.addEventListener('message',event=>{
+      if(closing)return;
+      if(ctx.timing&&!messages.length)ctx.timing.latencyMs=Math.round(performance.now()-dispatched);
+      if(typeof event.data!=='string')return stop(Error('WebSocket binary messages are not supported'));
+      size+=Buffer.byteLength(event.data);
+      if(size>limit||messages.length>=10000)return stop(Error('WebSocket response exceeded the configured limit'));
+      try{messages.push(JSON.parse(event.data));}catch{messages.push(event.data);}
+      done();
+    });
+    // A close event follows every error.
+    socket.addEventListener('error',()=>{});
+    socket.addEventListener('close',event=>resolve(event.code));
+  }).finally(()=>{
+    signal.removeEventListener('abort',abort);
+    raw?.end();
+    setTimeout(()=>{raw?.destroy();void dispatcher.destroy();},100).unref();
+  });
+  if(!opened)throw Error('WebSocket connection or upgrade failed');
+  const missing=messages.length<wanted;
+  const normal=code===1000||code===1005;
+  if(code===1006&&sent&&(missing||!wanted))throw uncertain();
+  if(spec.status===undefined&&(missing||!normal))
+    throw failure('WebSocket closed with code '+code+(missing?' before '+wanted+' messages':''),code);
+  return finish(spec,code,new Headers(),JSON.stringify(messages),'websocket',spec.status,ctx.onSensitive,
+    missing?'WebSocket received '+messages.length+' of '+wanted+' messages':undefined);
+}
+
+const protoCache=new Map<string,protobuf.Root>();
+// Only listed project files and bundled google/protobuf types load, so reviews,
+// locks and bundles see every input.
+function loadProto(root:string,files:string[]) {
+  const sources=files.map(file=>readFileSync(localFile(root,file),'utf8'));
+  const key=JSON.stringify([files,sources]);
+  let loaded=protoCache.get(key);
+  if(loaded)return loaded;
+  loaded=new protobuf.Root();
+  const common=new Set<string>();
+  for(const source of sources){
+    const parsed=protobuf.parse(source,loaded,{keepCase:true});
+    for(const name of [...parsed.imports??[],...parsed.weakImports??[]]){
+      if(files.includes(name)||common.has(name))continue;
+      const types=name.startsWith('google/protobuf/')?protobuf.common.get(name):null;
+      if(!types?.nested)throw Error('List every imported .proto file in grpc proto: '+name);
+      common.add(name);
+      loaded.addJSON(types.nested);
+    }
+  }
+  loaded.resolveAll();
+  if(protoCache.size>=64)protoCache.clear();
+  protoCache.set(key,loaded);
+  return loaded;
+}
+
+// protobufjs drops unknown fields and turns mistyped values into defaults.
+function checkMessage(type:protobuf.Type,input:unknown,path:string) {
+  const bad=(at:string)=>{throw Error('gRPC message does not match the proto at '+at);};
+  if(type.fullName.startsWith('.google.protobuf.')&&(typeof input!=='object'||input===null))bad(path);
+  if(!input||typeof input!=='object'||Array.isArray(input))bad(path);
+  for(const [name,item] of Object.entries(input as object)){
+    const field=Object.hasOwn(type.fields,name)?type.fields[name]:bad(path+'.'+name);
+    const at=path+'.'+name;
+    function one(v:unknown){
+      const resolved=field.resolvedType;
+      if(resolved instanceof protobuf.Type)return checkMessage(resolved,v,at);
+      const ok=resolved instanceof protobuf.Enum
+        ?(typeof v==='string'?Object.hasOwn(resolved.values,v):Object.values(resolved.values).includes(v as number))
+        :field.type==='string'?typeof v==='string'
+        :field.type==='bool'?typeof v==='boolean'
+        :field.type==='bytes'?typeof v==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(v)
+        :field.type==='double'||field.type==='float'?typeof v==='number'
+        // 64-bit values above the safe integer range must be decimal strings.
+        :/64$/.test(field.type)?Number.isSafeInteger(v)||typeof v==='string'&&/^-?\d+$/.test(v)
+        :Number.isInteger(v);
+      if(!ok)bad(at);
+    }
+    if(field.map){
+      if(!item||typeof item!=='object'||Array.isArray(item))bad(at);
+      Object.values(item as object).forEach(one);
+    }else if(field.repeated){
+      if(!Array.isArray(item))bad(at);
+      (item as unknown[]).forEach(one);
+    }else one(item);
+  }
+}
+
+async function connected(client:grpc.Client,deadline:number,signal:AbortSignal) {
+  const channel=client.getChannel();
+  for(;;){
+    signal.throwIfAborted();
+    const state=channel.getConnectivityState(true);
+    if(state===grpc.connectivityState.READY)return;
+    if(state===grpc.connectivityState.TRANSIENT_FAILURE)throw failure('gRPC connection failed',grpc.status.UNAVAILABLE);
+    if(Date.now()>=deadline)throw timedOut();
+    await new Promise<void>(resolve=>channel.watchConnectivityState(state,Math.min(deadline,Date.now()+100),()=>resolve()));
+  }
+}
+
+async function grpcCall(input:Record<string,unknown>,ctx:Context) {
+  const spec=parse('grpc',input);
+  const url=endpoint(spec.url,['grpc','grpcs']);
+  if(!url.port||url.pathname.replace('/','')||url.search)throw Error('Expected grpc://host:port without a path');
+  const root=loadProto(ctx.root,protoFiles({grpc:input})!);
+  const [serviceName,methodName]=spec.method.split('/');
+  const service=root.lookupService(serviceName);
+  const method=Object.hasOwn(service.methods,methodName)?service.methods[methodName]:undefined;
+  if(!method)throw Error('Unknown gRPC method '+spec.method);
+  if(method.requestStream)throw Error('gRPC client and bidirectional streaming are not supported');
+  if(spec.receive!==undefined&&!method.responseStream)throw Error('grpc receive requires a server streaming method');
+  const request=method.resolvedRequestType!,reply=method.resolvedResponseType!;
+  checkMessage(request,spec.message,'message');
+  const payload=Buffer.from(request.encode(request.fromObject(spec.message)).finish());
+  const metadata=new grpc.Metadata();
+  for(const [key,v] of mergedHeaders(spec,ctx)){
+    // HTTP defaults shared with request steps must not replace the gRPC framing.
+    if(v===null||['content-type','content-length','connection','host','transfer-encoding','te','user-agent','accept'].includes(key))continue;
+    try{metadata.set(key,key.endsWith('-bin')?Buffer.from(v,'base64'):v);}
+    catch{throw Error('Invalid gRPC metadata name or value');}
+  }
+  const expected=typeof spec.status==='string'?grpc.status[spec.status as keyof typeof grpc.status]:spec.status;
+  const limit=ctx.maxResponseBytes??4*1024*1024;
+  const deadline=Date.now()+timeLimit(spec);
+  const client=new grpc.Client(url.host,url.protocol==='grpcs:'?grpc.credentials.createSsl():grpc.credentials.createInsecure(),{
+    // One dispatch per step: no proxy from the environment, retries or DNS service config.
+    'grpc.enable_http_proxy':0,'grpc.enable_retries':0,'grpc.service_config_disable_resolution':1,
+    'grpc.use_local_subchannel_pool':1,'grpc.max_receive_message_length':limit,
+  });
+  try {
+    await connected(client,deadline,ctx.signal);
+    const messages:unknown[]=[];
+    const headers=new Headers();
+    let size=0,enough=false,overflow=false;
+    function remember(data:grpc.Metadata){
+      for(const [key,v] of Object.entries(data.getMap()))headers.set(key,typeof v==='string'?v:v.toString('base64'));
+    }
+    const dispatched=performance.now();
+    let latency:number|undefined;
+    const answered=()=>{latency??=Math.round(performance.now()-dispatched);};
+    const path='/'+service.fullName.slice(1)+'/'+methodName;
+    // Unary and server streaming share one wire format.
+    const call=client.makeServerStreamRequest(path,(data:Buffer)=>data,(data:Buffer)=>data,payload,metadata,{deadline});
+    const abort=()=>call.cancel();
+    ctx.signal.addEventListener('abort',abort,{once:true});
+    const code=await new Promise<grpc.status>((resolve,reject)=>{
+      call.on('metadata',data=>{answered();remember(data);});
+      call.on('data',(data:Buffer)=>{
+        answered();
+        if(enough||overflow)return;
+        size+=data.length;
+        if(size>limit||messages.length>=10000){overflow=true;call.cancel();return;}
+        try{messages.push(reply.toObject(reply.decode(data),{longs:String,enums:String,bytes:String,defaults:true}));}
+        catch{reject(Error('gRPC response does not match the proto'));call.cancel();return;}
+        if(messages.length===spec.receive){enough=true;call.cancel();}
+      });
+      call.on('error',()=>{}); // The status event carries the outcome.
+      call.on('status',status=>{answered();remember(status.metadata);resolve(status.code);});
+    }).finally(()=>ctx.signal.removeEventListener('abort',abort));
+    if(ctx.timing)ctx.timing.latencyMs=latency;
+    if(overflow)throw Error('gRPC response exceeded the configured limit');
+    const status=enough?grpc.status.OK:code;
+    const safe=['NO_SIDE_EFFECTS','IDEMPOTENT'].includes(String(method.options?.idempotency_level));
+    if(ctx.signal.aborted&&!enough)throw safe?ctx.signal.reason:uncertain();
+    if(status!==(expected??grpc.status.OK)){
+      // The request left the client and no definitive answer came back.
+      if([grpc.status.CANCELLED,grpc.status.UNKNOWN,grpc.status.DEADLINE_EXCEEDED,grpc.status.INTERNAL,grpc.status.UNAVAILABLE].includes(status)){
+        if(!safe)throw uncertain();
+        if(status===grpc.status.DEADLINE_EXCEEDED)throw timedOut();
+      }
+      if(expected===undefined)throw failure('gRPC status '+grpc.status[status],status);
+    }
+    if(status===grpc.status.OK&&!method.responseStream&&messages.length!==1)
+      throw failure('gRPC unary call returned '+messages.length+' messages',status);
+    return finish(spec,status,headers,method.responseStream?JSON.stringify(messages):JSON.stringify(messages[0]??null),'grpc',expected,ctx.onSensitive);
+  } finally {client.close();}
+}
+
+export async function protocolRequest(kind:ProtocolKind,input:Record<string,unknown>,ctx:Context,step?:Record<string,unknown>) {
+  ctx.signal.throwIfAborted();
+  const response=await (kind==='grpc'?grpcCall:websocket)(input,ctx);
+  if(step)step.response={status:response.status};
+  return response;
+}

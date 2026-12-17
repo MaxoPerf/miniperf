@@ -1,0 +1,10 @@
+/* One logo for every page: wave mark + gradient wordmark + "by MaxoPerf". Markup (identical everywhere):
+   <a class="brand"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a> */
+.brand{display:inline-flex;align-items:center;gap:8px;font:700 24px/1.1 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.045em;color:var(--ctp-text);text-decoration:none;white-space:nowrap;flex:none}
+.brand svg{width:40px;height:36px;flex:none;color:var(--ctp-mauve);stroke:currentColor;fill:none;stroke-width:3.3;stroke-linecap:round;stroke-linejoin:round}
+.brand .wm{display:flex;flex-direction:column;gap:3px}
+.brand .wm b{font:inherit;line-height:1;background:linear-gradient(100deg,var(--ctp-lavender),var(--ctp-blue));-webkit-background-clip:text;background-clip:text;color:var(--ctp-lavender);-webkit-text-fill-color:transparent}
+.brand .wm b small{font:inherit;-webkit-text-fill-color:var(--ctp-subtext0);color:var(--ctp-subtext0)}
+.brand .wm em{font:500 11px/1 "Helvetica Neue",Arial,sans-serif;font-style:normal;letter-spacing:0;color:var(--ctp-subtext0)}
+a.brand:hover .wm b{filter:brightness(1.12)}
+@media(max-width:600px){.brand{font-size:20px;gap:6px}.brand svg{width:30px;height:28px}}

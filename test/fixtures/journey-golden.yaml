@@ -1,0 +1,27 @@
+# Golden compilation corpus, adapted from the hosted AI-steps eval corpus to MiniPerf browser actions.
+# `reply` is the reference provider answer. Cases without it must compile locally with no inference.
+- {id: NAV-001, line: "Go to https://shop.example.com", expect: [{go: "https://shop.example.com"}]}
+- {id: NAV-002, line: "Open https://shop.example.com/products", expect: [{go: "https://shop.example.com/products"}]}
+- {id: NAV-009, line: "Navigate to https://app.example.com/dashboard", expect: [{go: "https://app.example.com/dashboard"}]}
+- {id: CLK-001, line: "Click the button \"Sign in\"", expect: [{click: {role: button, name: Sign in}}]}
+- {id: CLK-007, line: "Add the second product to the basket", reply: [{click: {role: button, name: Add waterproof jacket to cart}}], expect: [{click: {role: button, name: Add waterproof jacket to cart}}]}
+- {id: INP-001, line: "Type \"shoes\" into #search", expect: [{type: {css: "#search", value: shoes}}]}
+# Fixed pauses and element waits, including the TASK-1876 catalog.
+- {id: WAI-001, line: "Wait 5 seconds", expect: [{pauseFor: 5s}]}
+- {id: WAI-002, line: "Pause for 2 seconds", expect: [{pauseFor: 2s}]}
+- {id: WAI-003, line: "Wait for 500 milliseconds", expect: [{pauseFor: 500ms}]}
+- {id: WAI-010, line: "Wait 1 minute", expect: [{pauseFor: 60s}]}
+- {id: WAI-004, line: "Wait for the spinner to disappear", reply: [{wait: {css: ".spinner", condition: notvisible, timeout: 30s}}], expect: [{wait: {css: ".spinner", condition: notvisible, timeout: 30s}}]}
+- {id: WAI-006, line: "Wait for the Save changes button to be clickable", reply: [{wait: {css: "#save", condition: clickable, timeout: 30s}}], expect: [{wait: {css: "#save", condition: clickable, timeout: 30s}}]}
+- {id: WAI-007, line: "Wait up to 45 seconds for the results", reply: [{wait: {css: "#results", condition: visible, timeout: 45s}}], expect: [{wait: {css: "#results", condition: visible, timeout: 45s}}]}
+- {id: WAI-014, line: "Wait for the order number to be present", reply: [{wait: {css: "#order-number", condition: present, timeout: 30s}}], expect: [{wait: {css: "#order-number", condition: present, timeout: 30s}}]}
+- {id: WAI-015, line: "Wait for css #results to appear within 5s", expect: [{wait: {css: "#results", condition: visible, timeout: 5s}}]}
+# Punctuated, polite, decimal and spelled-out pauses.
+- {id: WAI-101, line: "Wait 5 seconds.", expect: [{pauseFor: 5s}]}
+- {id: WAI-102, line: "Pause 1.5 seconds", expect: [{pauseFor: 1500ms}]}
+- {id: WAI-103, line: "Please wait 3 seconds", expect: [{pauseFor: 3s}]}
+- {id: WAI-104, line: "Wait for two seconds!", expect: [{pauseFor: 2s}]}
+- {id: WAI-105, line: "Please, sleep for one minute.", expect: [{pauseFor: 60s}]}
+# Phrasings the native matcher does not know still compile through the provider, bounded to the stated duration.
+- {id: WAI-106, line: "Now wait for 5 seconds before continuing", reply: [{pauseFor: 5s}], expect: [{pauseFor: 5s}]}
+- {id: WAI-107, line: "Then wait about ten seconds", reply: [{pauseFor: 10s}], expect: [{pauseFor: 10s}]}

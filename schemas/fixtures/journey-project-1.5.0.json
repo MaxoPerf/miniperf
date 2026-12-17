@@ -1,0 +1,62 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.5.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "reserve": {
+          "steps": [
+            {
+              "id": "receipt",
+              "ai": {
+                "mode": "compiled",
+                "action": "act",
+                "instruction": "Open the book, reserve it with Enter and confirm the status",
+                "compiled": [
+                  {
+                    "go": "http://127.0.0.1:41417/record"
+                  },
+                  {
+                    "wait": {
+                      "css": "#reserve",
+                      "condition": "clickable",
+                      "timeout": "5s"
+                    }
+                  },
+                  {
+                    "press": {
+                      "css": "#reserve",
+                      "key": "Enter"
+                    }
+                  },
+                  {
+                    "assertText": {
+                      "locators": [
+                        {
+                          "by": "id",
+                          "value": "status"
+                        },
+                        {
+                          "by": "css",
+                          "value": "output"
+                        }
+                      ],
+                      "expected": "Reserved"
+                    }
+                  },
+                  {
+                    "assertText": {
+                      "css": "#reserve",
+                      "expected": "Reserve book"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

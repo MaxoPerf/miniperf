@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runAssistantCommand } from '../dist/assistant/cli.js';
+
+test('assistant command previews provider payload without sending and can preview an authored file', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'miniperf-assistant-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'test.yml'),'execution:\n  - executor: jmeter\n    scenario: {requests: ["http://a.test"]}\n');
+  let output=''; const write = s=>{output+=s};
+  const code = await runAssistantCommand(['author','--endpoint','http://127.0.0.1:1234/v1','--model','model','--prompt','help','--context','token: hidden'],dir,{stdout:write,stderr:write});
+  assert.equal(code,0); assert.match(output,/preview/); assert.doesNotMatch(output,/hidden/);
+  output='';
+  const proposal = 'execution:\n  - executor: jmeter\n    concurrency: 2\n    scenario: {requests: ["http://a.test"]}\n';
+  const result = await runAssistantCommand(['author','--file','test.yml','--content',proposal],dir,{stdout:write,stderr:write});
+  assert.equal(result,0); assert.match(output,/concurrency: 2/); assert.match(output,/baseDigest/);
+});
+
+test('provider context requires an explicit KPI summary and preserves unavailable legacy populations', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'assistant-private-results-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const row = {source_kind:'kpi',timestamp:1,scenario_id:'private-scenario',executor:'k6',label:'private-label',outcome:'all',count:2};
+  const source = 'private-file.ldjson';
+  await writeFile(join(dir,source),JSON.stringify(row)+'\n');
+  async function command(extra) {
+    let output='';
+    const code = await runAssistantCommand(['diagnose','--results',source,'--endpoint','http://127.0.0.1:1/v1','--model','local','--prompt','Diagnose','--context','Authorization: Bearer private-token',...extra],dir,{stdout:text=>{output+=text;},stderr:text=>{output+=text;}});
+    return {code, output};
+  }
+  const ordinary = await command([]);
+  const last = value => JSON.parse(value.output.trim().split('\n').at(-1)).preview;
+  assert.equal(ordinary.code,0);
+  assert.equal(last(ordinary).request.messages[0].content,'Diagnose\n\nApproved context:\nAuthorization: [REDACTED]');
+  const opted = await command(['--include-result-summary']);
+  const before = last(opted);
+  assert.equal(opted.code,0);
+  const approvedContext = before.request.messages[0].content;
+  assert.doesNotMatch(approvedContext, /private-/);
+  assert.deepEqual(JSON.parse(approvedContext.split('\n').at(-1)),{samples:2,failures:null,p95Ms:null,p99Ms:null});
+  await writeFile(join(dir,source),JSON.stringify({...row,count:3})+'\n');
+  const stale = await command(['--include-result-summary','--send','--approve-digest',before.digest]);
+  assert.equal(stale.code,1);
+  assert.match(stale.output,/differs from approved preview/);
+});
+
+test('author --describe previews the project format with the description and refuses other uses', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'assistant-describe-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  let out='', err='';
+  const io = {stdout:text=>{out+=text;},stderr:text=>{err+=text;}};
+  const base = ['--endpoint','http://127.0.0.1:1234/v1','--model','model','--describe','get /orders from https://shop.example.test/a'];
+  assert.equal(await runAssistantCommand(['author',...base],dir,io),0,err);
+  const content = JSON.parse(out).preview.request.messages[0].content;
+  assert.match(content,/MiniPerf project[\s\S]*url: TARGET\/path[\s\S]*Description: get \/orders/);
+  assert.doesNotMatch(content,/shop\.example/);
+  assert.equal(await runAssistantCommand(['explain',...base],dir,io),1);
+  assert.equal(await runAssistantCommand(['author',...base,'--prompt','x'],dir,io),1);
+  assert.match(err,/replaces --prompt/);
+});

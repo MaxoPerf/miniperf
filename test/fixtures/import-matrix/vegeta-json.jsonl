@@ -1,0 +1,6 @@
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":200,"error":"","url":"https://demo.test/cart","method":"GET","attack":"private","seq":0}
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":0,"error":"no targets to attack","url":"","method":"","attack":"private","seq":1}
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":302,"error":"","url":"https://demo.test/cart","method":"GET","attack":"private","seq":0}
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":0,"error":"private","url":"https://demo.test/cart","method":"GET","attack":"private","seq":0}
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":200,"error":"private","url":"https://demo.test/cart","method":"GET","attack":"private","seq":0}
+{"timestamp":"2026-03-04T11:00:00.123456789+01:00","latency":1234567,"code":503,"error":"private","url":"https://demo.test/cart","method":"GET","attack":"private","seq":0}

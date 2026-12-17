@@ -1,0 +1,26 @@
+[
+  {
+    "id": "monitor-recording",
+    "version": "1.1.0",
+    "value": {
+      "version": 1,
+      "endMs": 1000,
+      "services": [
+        {
+          "module": "monitoring",
+          "criteria": []
+        }
+      ],
+      "events": [
+        {
+          "service": 0,
+          "gap": {
+            "source": "fixture",
+            "metric": "lag",
+            "reason": "timeout"
+          }
+        }
+      ]
+    }
+  }
+]

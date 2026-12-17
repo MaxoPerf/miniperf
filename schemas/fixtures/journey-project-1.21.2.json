@@ -1,0 +1,48 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.21.2",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "s": {
+          "steps": [
+            {
+              "upload": {
+                "css": "#pick",
+                "chooser": true,
+                "files": [
+                  "report.txt"
+                ]
+              }
+            },
+            {
+              "drag": {
+                "source": {
+                  "css": "#canvas"
+                },
+                "target": {
+                  "css": "#canvas"
+                },
+                "points": [
+                  {
+                    "x": 1,
+                    "y": 2
+                  },
+                  {
+                    "x": 30,
+                    "y": 5
+                  },
+                  {
+                    "x": 60,
+                    "y": 2
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

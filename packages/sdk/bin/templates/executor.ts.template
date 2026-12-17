@@ -1,0 +1,72 @@
+import { readFile } from 'node:fs/promises';
+import type { Plugin, JourneyTool } from '@maxoperf/miniperf-sdk';
+
+const id = __PLUGIN_ID__;
+const plugin: Plugin = {
+  manifest: {
+    id,
+    packageVersion: '0.1.0',
+    sdkVersion: '^0.1.0',
+    configSchema: {
+      type: 'object',
+      // The host adds scenarioId and scenarioName at run time; the schema covers only this plugin's own options.
+      properties: {},
+      examples: [{}],
+    },
+    hooks: ['check'],
+    sampleKinds: ['transaction'],
+    controls: [],
+    capabilities: [],
+  },
+  contributions: {
+    executors: {
+      hello: {
+        create(config) {
+          const host = typeof config === 'object' && config !== null ? config as { scenarioId?: unknown; scenarioName?: unknown } : {};
+          // The host supplies both at run time; `miniperf-sdk check` calls create() without them.
+          const scenarioId = typeof host.scenarioId === 'string' && host.scenarioId ? host.scenarioId : 'example';
+          const scenarioRef = typeof host.scenarioName === 'string' ? host.scenarioName : scenarioId;
+          return {
+            async check(context) {
+              const timestamp = Date.now();
+              const started = performance.now();
+              const data = await readFile(new URL('../package.json', import.meta.url), { signal: context.signal });
+              const elapsedMs = performance.now() - started;
+              await context.emit({
+                kind: 'observation', timestamp, timestampMs: timestamp,
+                scenarioId, scenarioRef, executor: `${id}:hello`, label: 'Read package.json',
+                sampleKind: 'transaction', outcome: 'passed', elapsedMs, bytes: data.byteLength,
+              });
+              return true;
+            },
+          };
+        },
+      },
+    },
+    reporters: {
+      output: {
+        onSample(sample) {
+          if (sample.kind === 'observation' && sample.executor === `${id}:hello`) {
+            console.log(`${sample.scenarioRef}: ${sample.label} (${sample.bytes} bytes, ${sample.elapsedMs} ms)`);
+          }
+        },
+      },
+    },
+    panels: { overview: { renderView(view) { return `Local package reads: ${view.count ?? 'unavailable'}`; } } },
+  },
+};
+
+export default plugin;
+
+// Named exports are callable from native YAML alongside the default plugin.
+export const bookKey: JourneyTool<{id: number}, string> = ({id}, {signal, hook, user}) => {
+  signal.throwIfAborted();
+  if (hook?.scope !== 'loop' || hook.event !== 'beforeEach' || !user || !Number.isSafeInteger(id))
+    throw Error('Expected a book ID from a loop item');
+  return user.id + '/' + id;
+};
+
+export const checkBook: JourneyTool<{id: number; key: string}, boolean> = ({id, key}, ctx) => {
+  ctx.signal.throwIfAborted();
+  return Number.isSafeInteger(id) && !!ctx.user && key === ctx.user.id + '/' + id;
+};

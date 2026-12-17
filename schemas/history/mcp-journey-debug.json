@@ -1,0 +1,514 @@
+[
+  {
+    "id": "mcp-journey-debug-start-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+\\.ya?ml$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "path"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-start-input:1.0.0"
+    },
+    "digest": "sha256:a60c169ec87a14bd3ba3e047ffb5dfbfdd6f9c71889648d433441eb8b78c324d",
+    "changes": "Initial version of the opt-in browser debug tool input."
+  },
+  {
+    "id": "mcp-journey-debug-start-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-start-output:1.0.0"
+    },
+    "digest": "sha256:6aa34f2d330618df3423e1d38d84469e7f17e174d62193bf41002f5f7d2eb100",
+    "changes": "Initial version of the opt-in browser debug tool output."
+  },
+  {
+    "id": "mcp-journey-debug-status-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-status-input:1.0.0"
+    },
+    "digest": "sha256:2f830ddb8300603157475a34031d9b9d51fc7eb4c05d4cfabeb46829d017f958",
+    "changes": "Initial version of the opt-in browser debug tool input."
+  },
+  {
+    "id": "mcp-journey-debug-status-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-status-output:1.0.0"
+    },
+    "digest": "sha256:23a082d9342ea24752679fb5a289ac0cd58912f6efdf929b95be2299cebeb9ae",
+    "changes": "Initial version of the opt-in browser debug tool output."
+  },
+  {
+    "id": "mcp-journey-debug-control-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "command": {
+          "type": "string",
+          "enum": [
+            "step",
+            "resume",
+            "pause",
+            "cancel"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "command"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-control-input:1.0.0"
+    },
+    "digest": "sha256:9a07e59055b6a95ef828a7e8cf520ab6bf1290f51594532ad39eb5a07211ae82",
+    "changes": "Initial version of the opt-in browser debug tool input."
+  },
+  {
+    "id": "mcp-journey-debug-control-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-control-output:1.0.0"
+    },
+    "digest": "sha256:bf6bdd3affb0d7a35901d6ad9e0fa0557989bb1800a4e41a02cc38535637ee0a",
+    "changes": "Initial version of the opt-in browser debug tool output."
+  }
+]

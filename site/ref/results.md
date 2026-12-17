@@ -1,0 +1,190 @@
+# Results, thresholds and exit codes
+
+Use the run exit code to gate CI. Use `miniperf inspect` to investigate saved measurements. A successful inspection can describe a failed run. A completed load run can include failed samples unless a criterion or the executor makes them fatal.
+
+## Save and inspect a run
+
+Choose a fresh output directory for each invocation. The first pair of commands uses a load configuration with `execution` and `scenarios`. The second pair uses a versioned journey project with steps.
+
+```sh
+miniperf -o settings.artifactsDir=load-results load.yaml
+miniperf inspect load-results --tier=request --filter=all --plain
+
+miniperf run project.yaml --output journey-results
+miniperf inspect journey-results --tier=step --filter=failed_assertion > assertions.json
+```
+
+| Run type | Output location and defaults |
+| --- | --- |
+| Load, functional executor or replay | `settings.artifactsDir` resolves from the working directory. Default local time pattern is `%Y-%m-%d_%H-%M-%S.%f`. The log prints the resolved directory. |
+| Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
+| Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
+
+## Artifact lookup
+
+LDJSON contains one UTF-8 JSON object per line. Keep each run together, including companion files. Some writers allocate numbered names such as `maxoperf-kpis.1.ldjson` when a file exists. Inspection rejects multiple local KPI streams in one directory.
+
+| File or pattern | Contents and availability |
+| --- | --- |
+| `maxoperf-kpis.ldjson` | Measured populations grouped by second, runner when present, scenario ID and reference, executor, label, sample kind, step label and outcome. Used by loads and journeys. |
+| `journey-outcomes.jsonl` | Built-in journey diagnostics. MiniPerf creates this file only when it reports a `skipped`, `timed_out` or `uncertain` action. |
+| `maxoperf-errors.ldjson` | Grouped failure counts and identities, including code, message and error type. An empty file is valid. |
+| `miniperf-untimed.ldjson` | Local counts without measured timing. Required when the KPI stream contains untimed markers. Missing time is never a measured zero. |
+| `miniperf-run-id.json`, `miniperf-verdict.json` | Local load invocation identity and final status, reason, exit code and SHA-256 stream hashes. A criterion verdict includes the one-based rule and optional execution number. |
+| `maxoperf-scenarios.json` | Scenario manifest. Managed per-scenario streams insert the declared stem before `.ldjson`, for example `maxoperf-kpis.01-scn-0123456789.ldjson`. Keep all declared streams. |
+| `maxoperf-error-bodies.<id>.json` | Representative failed exchanges in the historical transaction scope. Can contain an empty list. |
+| `miniperf-scoped-error-bodies.v1.<id>.json` | Request, step or step-qualified exchanges. Keep the matching historical snapshot even when empty. |
+| `merged.yml`, `merged.json`, `effective.yml`, `effective.json` | Redacted load configuration snapshots. The effective version includes resolved settings. Inspection reads `effective.json` to restore ramp exclusion. |
+| `miniperf.log`, native executor files | Load diagnostics and any executor-specific output such as stdout, stderr, JTL or simulation logs. Native files can include sensitive content. |
+| `control-<runId>/` | Local control revision state when file-backed live controls persist changes. |
+| `provider-aggregate.json`, `provider-errors.json` | Redacted reports when a hosted provider returns final results. |
+| `<runId>.ai.ldjson` | Journey runtime AI receipts when generated. Treat author-supplied step and scenario names as private. |
+| `project.revision`, `apm-trace-applied.jsonl` | Revision pin for an uploadable journey run and trace confirmation for an instrumented managed run, respectively. |
+| `trace.zip`, `network.har`, `*.webm` | Optional browser recordings under the journey directory. Availability depends on recording settings and successful browser finalization. |
+
+A verified local verdict needs matching identity records and hashes of the KPI, error and any untimed streams. Missing, damaged or mismatched verdict metadata yields `run_verdict.status: unavailable`. Journey output and per-scenario managed streams can supply metrics without that local load verdict. Inspect the original process outcome or hosted run status in that case.
+
+Inspection allows 64 MiB each across KPI, error and untimed files, 1 MiB for the manifest and 193 MiB across exchange snapshots. It rejects incomplete lines, duplicate populations, conflicting identities, undeclared streams and missing required companions. Wait for writers to finish before copying a report.
+
+## Native journey outcomes
+
+Use [the counter example](docs-journeys.html#keep-a-counter-after-a-loop) to compare saved events with the `journeyOutcome` messages on stderr from `--progress --json`. A skipped branch adds no measured work. A timeout or uncertain action still contributes to `failed_error_code`. Check the error file for `TIMED_OUT` or `UNCERTAIN`. Confirm any possible side effect with the target owner before retrying. [Event positions and tiers](docs-journey-internals.html#journey-outcomes) help distinguish nested events for the same action.
+
+## Filters and output formats
+
+| Option | Selection |
+| --- | --- |
+| `--tier=transaction` | Default. A transaction, case or operation as measured by its adapter. |
+| `--tier=step` | Individual steps. For journeys the enclosing transaction occupies `label` and the step name occupies `step_label`. |
+| `--tier=request` | Individual request samples emitted by the executor. A request-only run can show zero transactions. |
+| `--filter=all` | Default blended population, including unclassified outcomes. |
+| `--filter=passed` | Successful samples. `--exclude-failed-transactions` is an alternative spelling for the passed filter during inspection. |
+| `--filter=failed_error_code` | Failures classified as errors, including action failures. A response code alone does not determine the verdict. |
+| `--filter=failed_assertion` | Failed checks, including checks on a successful HTTP response. |
+| `--show-evidence` | Include retained exchanges matching the selection. Hidden by default. |
+| `--plain` | Print the original verdict, totals and scenario summaries. Requested evidence follows as one JSON object per line. |
+
+Supply one tier and one outcome filter. Without `--plain`, interactive input and output open the terminal. Redirection or a pipe returns JSON with `schema_version`, `filter`, `run_verdict`, `summary` and `evidence_retained`. Explicit selection adds `tier`. Requesting evidence adds `evidence`. A retained snapshot can have no matching exchanges.
+
+In the terminal use `t` for tier, `f` for outcome, `w` for whole run, latest second or last 30 seconds, and `,` or `.` for adjacent observed seconds. Select a scenario with the arrow keys. Press Tab for individual labels and use the arrows to select one. Escape closes details, then returns to the scenario. Press `a` to explain the scope, `e` to open exchange details, `r` for the next sample and `?` for help. Display choices leave saved rows and criteria unchanged.
+
+## Aggregation and units
+
+| Field or option | Meaning |
+| --- | --- |
+| `timestamp`, `count`, `succ`, `fail` | Epoch second and population counts. Group by event time because parallel writers can append out of order. |
+| `sum_rt_ms`, `sumsq_rt_ms`, `min_rt_ms`, `max_rt_ms`, `rt_hist` | Millisecond moments, bounds and frequency bins. The squared sum uses ms². `avg_rt` and `stdev_rt` use seconds. |
+| `Latency`, `avg_lt` | For [built-in HTTP requests](docs-journeys.html#retry-a-busy-http-endpoint), mean time waiting for headers in milliseconds and seconds respectively. Each request sums all hops and attempts, excluding retry delays and body reads. A row with any missing measurement omits the mean. |
+| `response_code_counts` | Optional complete distribution of native code strings. An absent code in a complete map has count zero. A missing map leaves code criteria unavailable. |
+| `summary.count`, `knownFailures`, `unknownVerdicts`, `unclassified` | Inspect the total, established failures, unknown verdicts and incomplete outcome classification separately. |
+| `selectionUnavailable`, `timingAvailable` | Distinguish an unavailable subset from a measured empty subset. A count can survive without a usable distribution. Missing percentiles are null. |
+| `p95Ms`, `p99Ms`, `avgRtSeconds` | Inspection uses milliseconds for percentiles and seconds for average response time. |
+| `settings.aggregator` | Default `consolidator`. Use `functional-consolidator` for supported functional case reports that preserve skipped tests. |
+| `modules.consolidator.ignore-labels` | Case-sensitive transaction prefixes, default `[ignore]`. Use `[]` to retain every prefix. |
+| `modules.consolidator.generalize-labels` | Per-reader fuzzy grouping limit, default 500. Use 0 to preserve distinct names. Steps and requests retain their labels. |
+| `settings.rampUpExclude` | Off by default. With the performance consolidator, exclude the longest configured ramp from cumulative transaction summaries and unwindowed transaction criteria. Saved intervals and windowed rules still include it. |
+| `modules.consolidator.percentiles` | Numeric levels from 0 to 100, sorted and deduplicated. Defaults are 0, 50, 90, 95, 99, 99.9 and 100. |
+
+Count either the `COMBINED` rollup or its component labels. Likewise choose the blended `all` row or a complete breakdown by outcome. Summing both doubles the work. Keep tiers separate. Partially classified local buckets can retain measured subsets in `outcome_segments`. Historical inputs sometimes lack enough information to recover a requested subset.
+
+Merge histogram frequencies across time or workers before looking up the first bucket reaching the desired cumulative percentage. Averaging worker percentiles loses the population weights. Transaction histograms store upper equivalents with three significant digits. Native transaction criteria and final reports use lower equivalents, so a saved 2049 ms bucket can compare as 2.048 seconds. Request and step timings round to integer milliseconds with ties to even.
+
+## Pass/fail rules
+
+Load configurations accept a `criteria` list on a `passfail` module in `services` or `reporting` for the whole run. Execution and scenario `criteria` select the scenario ID. Give independent executions distinct IDs. Global rules are ordered services first, then reporting. Within an execution, execution rules precede scenario rules. A matching condition triggers the action, so express the **violation** you want to detect.
+
+```yaml
+settings:
+  aggregator: consolidator  # Select the percentile configuration below.
+modules:
+  consolidator:
+    percentiles: [50, 95, 99, 99.5]  # Track every percentile used by a rule.
+reporting:
+  - module: passfail
+    criteria:
+      - 'Slow transactions: p99.5>750ms, continue as failed'
+      - 'fail>5% for 10s, stop as failed'  # Transaction failures in each second.
+      - subject: rc5??
+        tier: request  # Match native codes on the request population.
+        label: checkout
+        condition: ">="
+        threshold: 1
+        logic: within
+        timeframe: 30s
+        stop: false  # Finish collecting measurements.
+        fail: true
+        message: Checkout returned a server error
+```
+
+The string form always uses transactions. Quote the whole expression in YAML, especially when adding a message.
+
+```text
+[message: ]subject[ of label]operator threshold[ for|within|over duration][, stop|continue[ as failed|non-failed]]
+```
+
+| Mapping key | Accepted values and defaults |
+| --- | --- |
+| `subject` | Required metric from the table below. Names are case-sensitive. Custom criterion classes are unsupported. |
+| `condition` | Required comparison. Use `=`, `==`, `<`, `<=`, `>` or `>=`. |
+| `threshold` | Required nonnegative number or unit-bearing string. Use `%` only with success, failure and response-code counts. |
+| `tier`, `label` | Default `transaction` and all labels. Use `step` or `request` for other populations. A label matches the exact KPI label. Use mappings for labels with punctuation or multi-character comparisons because shorthand can absorb operator characters into a label. |
+| `logic`, `timeframe` | Defaults `for` and 0. Timeframe must resolve to whole seconds. A missing or zero timeframe evaluates once at completion. |
+| `stop`, `fail` | Boolean, both true by default. `continue` sets stop false. `as non-failed` sets fail false. A continuing failure still fails at completion. |
+| `message` | Optional diagnostic text. The saved verdict identifies rule positions without copying this text. |
+
+| Subject | Threshold and measurement |
+| --- | --- |
+| `avg-rt`, `avg-lt`, `avg-ct`, `stdev-rt` | Mean response time, latency, connect time and response-time standard deviation. Bare times use seconds. Use `ms`, `s`, `m`, `h`, `d` or compounds such as `1m30s`. |
+| `p0` through `p100` | Response-time percentile, including fractions such as `p99.5`. **An untracked percentile compares as zero** when timing exists. Add the level to the consolidator before relying on it. |
+| `concurr`, `concurrency` | Measured concurrency. Transaction reports can use a consolidated peak, depending on the reader. |
+| `hits`, `bytes` | Sample count or measured bytes. Byte units are case-insensitive. `b` means bytes, `k`, `kb`, `kib` multiply by 1024, and `m`, `mb`, `mib` by 1048576. |
+| `succ`, `success`, `successes`, `fail`, `failure`, `failures` | Count or percentage of the selected population. Unknown verdicts make these comparisons unavailable. |
+| `rc503`, `rc5??`, `rc4*` | Count or percentage matching a whole native code. `?` matches one character and `*` any sequence. Use mappings for bracket classes such as `rc[45]??`. Codes can represent test verdicts on non-HTTP inputs. |
+
+## Evaluation windows and missing data
+
+| Window | Evaluation |
+| --- | --- |
+| No timeframe | Evaluate the aggregate once during finalization. A stop action cannot end the run early. |
+| `for 5s` | Require the condition to persist over five seconds. A measured false comparison resets the streak. A missing label adds no point. An observed population with an unavailable metric breaks the streak. |
+| `within 5s` | Compare the trailing window starting at the first available point, including a partial window. |
+| `over 5s` | Compare the trailing window when retained points span five seconds, counting both endpoints. |
+
+For `within` and `over`, MiniPerf sums per-second hits and absolute success, failure and matching-code counts. It averages other available per-second values, including percentages, percentiles and bytes. A windowed p95 therefore differs from the cumulative histogram percentile. Rules use closed seconds, which may arrive late during replay or after a native suite finishes. Triggered rules stay triggered.
+
+An empty population or missing measurement cannot trigger a comparison, even `hits<1` on an absent tier. Check sample counts separately in CI. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
+
+These rules apply to the load runner and compatible replay inputs. Use step assertions for native journey projects. Hosted providers that evaluate uploaded criteria own their thresholds. Local criteria require per-second observations and cannot evaluate a provider summary alone.
+
+## Evidence and exported reports
+
+Supported local load adapters capture failed exchanges by default. Set `settings.captureErrorBodies: false` to disable capture without changing counters or criteria. If omitted, `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` enables capture when absent or set to `1`. Managed workers follow their assignment.
+
+The local store keeps first, last and up to five recent samples per runner, scenario, label ID, error key, tier and step label. Roles can refer to the same exchange. Limits are 500 keys, 64 MiB of retained sample data, 65536 bytes per body, 16384 bytes for headers, 8192 bytes for URLs and 2048 bytes for error messages. Check `body_encoding`, `body_bytes` and `body_truncated`. Streamed or missing bodies may be unavailable. Redaction cannot guarantee that native logs or recordings are safe to share.
+
+| Reporter | Output |
+| --- | --- |
+| `console`, `final-stats` | Standard load reporting defaults. `-n` skips the standard configuration layers. Configure reporters explicitly when required. |
+| `final-stats` | Set `dump-csv` or `dump-xml` to a project-relative or absolute path for aggregate exports. |
+| `junit-xml` | Defaults to `xunit.xml` in the artifact directory, adding a numeric suffix on collision. Set `filename` to override. `data-source` accepts `sample-labels` (default, transaction labels) or `pass-fail` (criteria). The default uses individual functional cases when available. `dataSource: pass-fail` always selects criteria. Cases without a duration omit `time`. Unknown functional outcomes produce errors. For load tests, a confirmed failure with no category produces an error and an explicit assertion produces a failure. A label with unavailable verdicts and no known failures is marked skipped. |
+| `influxdb-reporter` | Sends configured time-series points to InfluxDB. Retain the local files for inspection. |
+
+## Exit codes and verdicts
+
+| Exit | Interpretation |
+| --- | --- |
+| 0 | Run completed, or a non-failing criterion stopped it. A successful inspection also returns 0 regardless of the original outcome. |
+| 1 | Run, configuration, executor, journey or inspection error. A local load keyboard interrupt records `interrupted` with reason `interrupt`. |
+| 2 | CLI argument error classified by the top-level option parser. Subcommand validation can instead return 1. |
+| 3 | Load criterion failed. The saved reason is `criterion_failed`. |
+| 130, 143 | Interactive saved inspection interrupted by SIGINT or SIGTERM, respectively. |
+
+A terminated load can retain partial measurements with `status: interrupted`, `reason: termination`, `signal: SIGTERM` and a null saved exit code. For automation, record the run process result separately and check the requested tier has samples before interpreting a zero failure count.
+
+## Failed requests in managed journeys
+
+For a frozen, single-worker journey, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
+
+The worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML.
+
+This path excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.

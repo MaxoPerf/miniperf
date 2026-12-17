@@ -1,0 +1,61 @@
+# Generated Selenium flow control, frames and windows. Runs unchanged on Chrome and Firefox.
+execution:
+  - executor: selenium
+    scenario: flow
+scenarios:
+  flow:
+    default-address: ${ORIGIN}
+    variables: {mode: express, last: '3'}
+    requests:
+      - label: Loop
+        url: /start
+        actions:
+          - loop: i
+            start: 1
+            end: ${last}
+            step: 1
+            do:
+              - go(${ORIGIN}/loop/${i})
+      - label: Branch
+        actions:
+          - if: "'${mode}' === 'express'"
+            then: [go(${ORIGIN}/then)]
+            else: [go(${ORIGIN}/wrong)]
+          - if: "'${mode}' === 'slow'"
+            then: [go(${ORIGIN}/wrong)]
+            else: [go(${ORIGIN}/else)]
+      - label: Each
+        actions:
+          - go(${ORIGIN}/start)
+          - foreach: item
+            locators: [{css: li.item}]
+            do:
+              - clickByElement(item)
+              - pauseFor(200ms)
+      - label: Frame
+        actions:
+          - switchFrame(inner)
+          - clickByID(framed)
+          - pauseFor(200ms)
+          - switchFrame(relative=top)
+          - typeSecretByID(q): hunter2
+          - clickByID(send)
+          - pauseFor(200ms)
+      - label: Window
+        actions:
+          - openWindow(${ORIGIN}/popup)
+          - assertTitle(Popup)
+          - closeWindow()
+          - switchWindow(0)
+          - assertTitle(Start)
+      - label: Misc
+        actions:
+          - type: drag
+            source: [{id: from}]
+            target: [{id: to}]
+          - pauseFor(200ms)
+          - resizeWindow(900,700)
+          - maximizeWindow()
+          - echoString(done ${mode})
+          - clearCookies()
+          - go(${ORIGIN}/cookies)

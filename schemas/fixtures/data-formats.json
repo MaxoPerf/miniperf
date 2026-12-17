@@ -1,0 +1,97 @@
+[
+  {
+    "id": "result-manifest",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "format": "csv",
+      "shards": [
+        {
+          "worker": "worker-1",
+          "file": "worker-1.jtl",
+          "offsetMs": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "monitor-recording",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "endMs": 1000,
+      "services": [
+        {
+          "module": "monitoring",
+          "criteria": [
+            {
+              "source": "local",
+              "metric": "cpu",
+              "above": 90
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "service": 0,
+          "sample": {
+            "source": "local",
+            "metric": "cpu",
+            "ts": 1,
+            "value": 2,
+            "unit": "percent"
+          }
+        },
+        {
+          "service": 0,
+          "gap": {
+            "source": "local",
+            "metric": "cpu"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "external-report",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": 1,
+      "provenance": "external",
+      "trusted": false,
+      "transaction": {
+        "count": 1,
+        "passed": 1,
+        "rtHist": {
+          "10": 1
+        }
+      },
+      "step": {
+        "count": 0,
+        "passed": 0,
+        "rtHist": {}
+      },
+      "request": {
+        "count": 0,
+        "passed": 0,
+        "rtHist": {}
+      },
+      "buckets": [
+        {
+          "timestamp": 1,
+          "kind": "transaction",
+          "scenario": "a",
+          "transaction": "b",
+          "outcome": "passed",
+          "count": 1,
+          "sumRtMs": 10,
+          "rtHist": {
+            "10": 1
+          }
+        }
+      ],
+      "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+]

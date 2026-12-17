@@ -1,0 +1,7 @@
+# Read-only runtime assertions
+
+`evaluateRuntimeAssertion` is an explicit host API for a version 1 assertion decision over an already-authorized local socket. It does not start a provider or browser, capture a page, redact evidence, or grant access. A trusted host must bind the run, runner, browser and authored step IDs; enforce the exact allowed origin; capture and redact its observation before calling; and explicitly authorize that observation. The API snapshots the observation before authorization so it cannot change while the request is in flight. Do not pass an unredacted screenshot, cookies, secrets or page data from an untrusted source.
+
+The host supplies a fresh invocation and attempt ID, a bounded observation and a private socket handshake. The API supports only `assert` on version 1, sends at most one decision request, validates the response and sends one completion. A failed assertion returns `assertion_failed`; unavailable, denied, interrupted, malformed or unacknowledged decisions never return a pass. It never retries an uncertain operation. The function throws a safe error when transport or completion cannot be confirmed.
+
+[`examples/read-only-assertion.mjs`](../examples/read-only-assertion.mjs) shows the explicit integration seam. It expects a previously redacted 320×240 PNG and policy values supplied by the host. This example does not validate or redact the image; adapting it for a browser requires a trusted capture and masking implementation. Ordinary runs make no model requests through this API unless a host explicitly calls it.

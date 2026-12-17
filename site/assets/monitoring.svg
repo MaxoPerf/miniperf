@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="358" viewBox="0 0 760 358" font-family="system-ui,sans-serif">
+<title>Local Books monitoring experiment</title>
+<desc>Mean request duration rose from 81 to 452 milliseconds and recovered to 81. Throughput fell from 24 to 4 requests per second and recovered to 24.</desc>
+<rect width="760" height="358" rx="14" fill="#181825"/>
+<text x="34" y="38" fill="#cdd6f4" font-size="18" font-weight="600">Books · two users</text>
+<text x="724" y="38" fill="#a6adc8" text-anchor="end" font-size="15">One-second samples</text>
+<rect x="291" width="255" y="62" height="242" fill="#3b3a40"/>
+<g fill="#bac2de" font-size="14"><text x="380" y="82" text-anchor="middle">Injected delay</text>
+<text x="34" y="110">Mean ms</text><text x="34" y="237">Requests/s</text>
+<text x="115" y="332">Baseline</text><text x="580" y="332">Recovery</text></g>
+<path d="M105 186H723M105 304H723" stroke="#45475a"/>
+<path d="M115 170H268L319 96 370 96 421 96 472 96 523 95 574 163 625 170 676 170 727 170" fill="none" stroke="#fab387" stroke-width="4" stroke-linejoin="round"/>
+<g fill="#fab387" font-size="16"><text x="144" y="159">81</text><text x="362" y="120">452</text><text x="658" y="159">81</text></g>
+<path d="M115 304v-60M166 304v-72M217 304v-72M268 304v-54M319 304v-12M370 304v-18M421 304v-12M472 304v-12M523 304v-12M574 304v-66M625 304v-78M676 304v-72M727 304v-18" fill="none" stroke="#94e2d5" stroke-width="27"/>
+<g fill="#94e2d5" font-size="16"><text x="157" y="222">24</text><text x="416" y="282">4</text><text x="667" y="222">24</text></g>
+</svg>

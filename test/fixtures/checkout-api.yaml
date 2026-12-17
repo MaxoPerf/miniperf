@@ -1,0 +1,26 @@
+version: 1
+execution:
+  - {executor: http, scenario: checkout, concurrency: 1, iterations: 1}
+scenarios:
+  checkout:
+    steps:
+      - id: cart
+        request: {url: 'BASE/cart', status: 200, extract: {order: '$.order', tier: '$.tier'}}
+      - if: {var: tier, equals: gold}
+        then:
+          - id: express
+            request: {url: 'BASE/express', status: 200}
+        else:
+          - id: standard
+            request: {url: 'BASE/standard', status: 200}
+      - repeat: 2
+        do:
+          - request: {url: 'BASE/poll', status: 200}
+      - id: stock
+        request: {url: 'BASE/stock', status: 200, retry: {attempts: 3, delayMs: 10, statuses: [503]}}
+      - id: receipt
+        request: {url: 'BASE/receipt', method: POST, status: 201, upload: {field: receipt, filename: receipt.txt, contentType: text/plain, content: "paid\n"}}
+      - id: pay
+        request: {url: 'BASE/pay', method: POST, status: 201, json: {confirm: true}, params: {order: '${order}'}}
+      - id: release
+        request: {url: 'BASE/cart', method: DELETE, status: 204, cleanup: true}

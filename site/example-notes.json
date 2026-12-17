@@ -1,0 +1,443 @@
+{
+  "examples/checkout/run.yml": {
+    "title": "Catch a checkout failure hidden behind HTTP 200",
+    "why": "A successful status code can hide a broken checkout. Replay saved JMeter samples to test your failure rule without calling the shop.",
+    "read": "The external results loader reads checkout.jtl. The passfail rule marks the run failed if any sample fails and lets processing continue.",
+    "verify": "Use a fresh directory for artifacts. The last Checkout sample lacks the expected text “ready”. The criterion fails and the CLI exits with code 3.",
+    "command": "miniperf -n examples/checkout/run.yml"
+  },
+  "examples/functional-replay/replay.yml": {
+    "title": "Turn saved functional cases into a JUnit report",
+    "why": "Exercise a CI report with a known mix of passing, skipped, failed and broken cases without rerunning the application.",
+    "read": "The functional consolidator reads cases.ldjson using the functional-ldjson format. Error body capture is off. The JUnit reporter writes checkout.xml.",
+    "verify": "Run in a fresh copy to avoid replacing reports. Inspect checkout.xml for four cases, including the nested confirm failure. Exit code 0 means the import finished.",
+    "command": "cd examples/functional-replay && miniperf -n replay.yml"
+  },
+  "examples/journey/browsers.yaml": {
+    "title": "Set a Firefox viewport for a reservation",
+    "why": "Check the reservation control at a narrower browser width while keeping the browser choice in one place.",
+    "read": "The project selects Firefox. The library scenario supplies a 720 by 800 viewport, opens /record and clicks #reserve. The assertion tries the status ID before the output selector.",
+    "verify": "The plan should show one Firefox user and three steps. With the local library running, the output should change from Available to Reserved.",
+    "command": "miniperf plan examples/journey/browsers.yaml --explain"
+  },
+  "examples/journey/checkout.yaml": {
+    "title": "Compile a guest checkout from a short instruction",
+    "why": "A single checkout instruction can cover shipping and payment when the compiler has a store guide and permission to invent test data.",
+    "read": "The guest scenario loads maxomart.md. The first instructions open Eco Handbook and check its photo. Only Perform checkout requests synthetic data. The last step saves orderId.",
+    "verify": "Planning sends no order. Before replay, inspect the lock for fictional shipping details, mock payment values, the $73.42 check, one submission and a visual check of the mountain lake.",
+    "command": "miniperf plan examples/journey/checkout.yaml --explain"
+  },
+  "examples/journey/choose.yaml": {
+    "title": "Resolve two buttons with the same label",
+    "why": "A button name alone cannot tell the paperback and hardcover editions apart. Make the selection explicit before reusing a compiled click.",
+    "read": "The /choose fixture renders two Reserve buttons. The choose-edition ID lets a live compiler focus on that instruction. The final assertion requires Hardcover.",
+    "verify": "The plan lists three steps. During live compilation, inspect the candidates and choose hardcover. The companion answer.mjs checks the question path and candidate ID first.",
+    "command": "miniperf plan examples/journey/choose.yaml --explain"
+  },
+  "examples/journey/cities.yaml": {
+    "title": "Walk a range of CSV rows per user",
+    "why": "Give two virtual users the same short itinerary and check exactly which records enter the loop.",
+    "read": "The cities.csv header names the fields. Bounds 2 and 3 include Rome and Paris. The first branch checks Rome and the other checks Paris.",
+    "verify": "Each user visits both cities. The reader assigns Lima before testing the upper bound, so the final country check sees Peru even though Lima never enters the body.",
+    "command": "miniperf plan examples/journey/cities.yaml --explain"
+  },
+  "examples/journey/compile-on-run.yaml": {
+    "title": "Require a fresh click and two checks",
+    "why": "When controls change between runs, ask a compiler for new selectors while keeping the allowed action order explicit.",
+    "read": "The receipt instruction sets compile-on-run and lists click followed by assertText twice. The directive asks for both the reservation status and button label.",
+    "verify": "Look for compile-on-run in the plan. A missing second assertion must fail compilation. Review the trusted compiler before permitting immediate execution of generated actions.",
+    "command": "miniperf plan examples/journey/compile-on-run.yaml --explain"
+  },
+  "examples/journey/counter.yaml": {
+    "title": "Count down while the loop index goes up",
+    "why": "Separate the quantity your scenario uses from the number of times a block has run.",
+    "read": "Three repeats start n at 5 and subtract 2 each time. The branch compares n with the string “3” and checks the numeric loop.number.",
+    "verify": "The middle pass alone should take the then branch. After all three passes the last value of n remains available as the string “1”.",
+    "command": "miniperf plan examples/journey/counter.yaml --explain"
+  },
+  "examples/journey/datasets.yaml": {
+    "title": "Give each visit a distinct ticket",
+    "why": "Model repeat visits where the reader stays the same and each request carries a fresh identifier.",
+    "read": "Three reader rows supply Ada, Sam and Lee. The visits generator builds a ticket from row.id with unique-per-iteration allocation. The request sends both values in separate headers.",
+    "verify": "Three users making two visits need six tickets. On the local server, check that X-Reader stays stable for each user while X-Ticket changes between visits.",
+    "command": "miniperf plan examples/journey/datasets.yaml --explain"
+  },
+  "examples/journey/debug-ai.yaml": {
+    "title": "Debug four runtime decisions in one form",
+    "why": "Isolate a bad input, click, read or visual check by separating the four decisions and following the saved value into an ordinary assertion.",
+    "read": "The /app fixture accepts sample-input. The type action enters it, act presses Send, read saves status and the final AI instruction checks fixture-result.",
+    "verify": "The plan counts four initial decisions. In an approved debugging session, inspect status and compare it with the paragraph text. The fixture returns bad for a different input.",
+    "command": "miniperf plan examples/journey/debug-ai.yaml --explain"
+  },
+  "examples/journey/debug-interactive.yaml": {
+    "title": "Follow an asynchronous profile update",
+    "why": "A browser click can trigger another request before the page is ready to check. This fixture makes the transition easy to observe.",
+    "read": "The interactive page from debug-fixture.mjs loads profile.js. Clicking the button fetches /user.json, replaces Waiting in the paragraph and disables the button.",
+    "verify": "The profile plan has three steps. In the debugger, check the script and JSON request, then confirm the paragraph fallback finds Sam.",
+    "command": "miniperf plan examples/journey/debug-interactive.yaml --explain"
+  },
+  "examples/journey/debug.yaml": {
+    "title": "Compare an API response with a browser profile",
+    "why": "Trace a value from a JSON response into a reviewed browser check to identify where the API and page disagree.",
+    "read": "The request extracts reader from $.name. Opening the profile and clicking summary reveals a paragraph. storeText saves displayed. The profile instruction contains separate heading and reader assertions.",
+    "verify": "With debug-fixture.mjs, compare displayed and reader in the debugger. Both should be Sam. The heading check expects Show name and the second check uses the API value.",
+    "command": "miniperf plan examples/journey/debug.yaml --explain"
+  },
+  "examples/journey/elements.yaml": {
+    "title": "Visit both Reserve buttons in page order",
+    "why": "When several controls share a label, a loop can check every result instead of choosing one matching element.",
+    "read": "The element list tries the Reserve button role and a CSS fallback. Each pass binds one button to edition. Clicking that element changes the output.",
+    "verify": "The first pass should show Paperback, the next Hardcover. The final assertion checks that the second selection is still visible after the loop.",
+    "command": "miniperf plan examples/journey/elements.yaml --explain"
+  },
+  "examples/journey/flows/Read with identity.yaml": {
+    "title": "Declare separate text and secret flow inputs",
+    "why": "Keep a book title in the project while supplying the reader identity separately at execution.",
+    "read": "This flow declares TITLE as a string and PASSWORD as a secret. The request sends them in X-Title and X-Reader. The caller in named.yaml supplies both arguments.",
+    "verify": "Plan named.yaml to inspect the expanded request. Keep the secret value outside YAML and bind READER separately for an authorized run.",
+    "command": "miniperf plan examples/journey/named.yaml --explain"
+  },
+  "examples/journey/flows/catalog-entry.yaml": {
+    "title": "Extract a book ID and response format",
+    "why": "Expose two useful parts of a catalog response to another flow without making it parse the response again.",
+    "read": "The request takes its origin from project config. extractJsonpath reads the first book ID and extract reads Content-Type. The outputs list exposes id and format.",
+    "verify": "Plan outputs.yaml to see the complete request chain. The library fixture supplies ID 17 and application/json. Trace their new names through find-book.yaml.",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain"
+  },
+  "examples/journey/flows/find-book.yaml": {
+    "title": "Rename outputs across nested flows",
+    "why": "Use a small flow as a boundary between the catalog API and a test that needs a book and its media type.",
+    "read": "The inner call loads catalog-entry.yaml relative to this file. Its save mapping renames id to book and format to media. A second request checks for Reserve book.",
+    "verify": "Inspect the three requests in the parent project. The flow exports book and media, which outputs.yaml renames to selected and responseType.",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain"
+  },
+  "examples/journey/forest-agent.yaml": {
+    "title": "Combine a generated click with a visual check",
+    "why": "The reservation status is text, but the cover artwork requires looking at the page. Keep those two kinds of evidence separate.",
+    "read": "The reserve instruction identifies the button by name. An ordinary assertion checks Reserved. The last instruction asks for a book with a forest cover and leaves routing on auto.",
+    "verify": "The plan shows two automatic instructions. After compiling with an agent, review the chosen button and confirm the cover check stays a visual decision for replay.",
+    "command": "miniperf plan examples/journey/forest-agent.yaml --explain"
+  },
+  "examples/journey/forest.yaml": {
+    "title": "Check the artwork on a book cover",
+    "why": "A book title or image label cannot establish what the illustration depicts. Ask a visual evaluator to inspect the rendered cover.",
+    "read": "Chrome opens the local /forest page. The folded YAML text forms a single runtime instruction. With no action specified, the evaluator checks the page.",
+    "verify": "The plan counts one initial decision. With approved image sharing, the forest artwork should pass. Removing the image should make the same check fail.",
+    "command": "miniperf plan examples/journey/forest.yaml --explain"
+  },
+  "examples/journey/free-runtime.yaml": {
+    "title": "Compare a text assertion with a visual verdict",
+    "why": "Use one runtime decision to check whether a reservation is visibly confirmed after a deterministic browser interaction.",
+    "read": "After opening /record, the scenario clicks #reserve and checks the output text. The runtime assertion then asks whether Reserved is visible on the page.",
+    "verify": "Expect one initial runtime decision. Planning needs no provider. For replay, review what page evidence will be shared before choosing the evaluator.",
+    "command": "miniperf plan examples/journey/free-runtime.yaml --explain"
+  },
+  "examples/journey/guidance.yaml": {
+    "title": "Trace instructions from the workspace into a flow",
+    "why": "See why an AI step inside a reusable flow receives a particular execution mode and several layers of guidance.",
+    "read": "Workspace guidance comes from style.md. The project requests English, the scenario selects the catalog and the call requests one copy. The call sets compiled mode for reserve.yaml.",
+    "verify": "Look for compiled mode from the call and a source path in reserve.yaml. The explanation identifies each directive layer so you can edit the right file.",
+    "command": "miniperf plan examples/journey/guidance.yaml --explain"
+  },
+  "examples/journey/inventory.yaml": {
+    "title": "Call a warehouse tool directly and through AI",
+    "why": "Use the same stock lookup in two ways and compare the results while keeping the AI permission narrow.",
+    "read": "The warehouse server runs warehouse.mjs over stdio. The inventory namespace exposes lookup with a sku argument. The AI step explicitly lists inventory.lookup.",
+    "verify": "The plan has four steps and starts no server. When executed with trusted tools, both available.quantity and checked.quantity should be positive. The fixture returns 3 for book.",
+    "command": "miniperf plan examples/journey/inventory.yaml --explain"
+  },
+  "examples/journey/live-loop.yaml": {
+    "title": "Reuse a reservation instruction across two visits",
+    "why": "Check that a browser action inside a loop works when the same starting page is loaded again.",
+    "read": "The loop binds first and second to copy in turn. Both visits open /record. The branch checks the loop position before the reserve instruction and status assertion.",
+    "verify": "Find the automatic instruction inside the loop in the plan. On replay each visit should independently reach Reserved after loading a fresh page.",
+    "command": "miniperf plan examples/journey/live-loop.yaml --explain"
+  },
+  "examples/journey/live.yaml": {
+    "title": "Resolve a reservation button by its visible name",
+    "why": "Start with a human instruction and inspect the browser target a live compiler chooses for it.",
+    "read": "The Chrome scenario opens /record, assigns the ID reserve to Click Reserve book and checks the status using an ID followed by a CSS fallback.",
+    "verify": "The plan leaves the middle instruction on auto. After a live compile, check the saved locator points to the reservation button and that replay ends with Reserved.",
+    "command": "miniperf plan examples/journey/live.yaml --explain"
+  },
+  "examples/journey/lookup.yaml": {
+    "title": "Share a book lookup across scenarios",
+    "why": "Keep the catalog request and extraction rule in one file so callers can use the same book ID.",
+    "read": "The lookup flow uses config.origin from its caller. A 200 response supplies bookId from the first element in the books array. The caller supplies X-Reader.",
+    "verify": "Plan miniperf.yaml to see the request inside the Reserve transaction. The local fixture returns 17, which catalog.link uses to build the detail URL.",
+    "command": "miniperf plan examples/journey/miniperf.yaml --explain"
+  },
+  "examples/journey/loop-hooks.yaml": {
+    "title": "Build a fresh URL before each loop pass",
+    "why": "Prepare a different value for every item without putting setup code in the assertion branch.",
+    "read": "Before each pass, catalog.link combines the example origin with book 17 or 23 and saves detail. The body uses loop.first to select the expected URL.",
+    "verify": "Read catalog.mjs before permitting tool execution. It constructs a URL locally. The first result should end in /books/17 and the second in /books/23.",
+    "command": "miniperf plan examples/journey/loop-hooks.yaml --explain"
+  },
+  "examples/journey/managed-reservation.yaml": {
+    "title": "Review a reservation before moving to managed execution",
+    "why": "Use one test definition for different sites and separate deterministic checks from the one decision that needs a visual evaluator.",
+    "read": "SITE supplies the API and browser origin. READER is a public header value. Two compiled instructions click the button and check the status and label. A runtime assertion checks their placement.",
+    "verify": "Look for two active compiled alternatives and one initial runtime decision. Review both public bindings and the approved site before a managed run. Never put a credential in READER.",
+    "command": "miniperf plan examples/journey/managed-reservation.yaml --explain"
+  },
+  "examples/journey/mcp-tunnel.yaml": {
+    "title": "Read an MCP resource through a named tunnel",
+    "why": "Reference a private resource by its role in the test while keeping the tunnel destination out of the YAML.",
+    "read": "The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The policy function pins one resource URI. The scenario reads it directly and through an AI instruction.",
+    "verify": "The plan should list stock under required tunnels. Once the tunnel is bound and access is approved, compare reviewed with policy. Both should say “Reserve only books in stock.”",
+    "command": "miniperf plan examples/journey/mcp-tunnel.yaml --explain"
+  },
+  "examples/journey/miniperf.yaml": {
+    "title": "Follow a book from API lookup to browser reservation",
+    "why": "Trace one business transaction across a reusable HTTP flow, a local JavaScript helper and a browser.",
+    "read": "The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link along with config.origin. The saved URL feeds go. The AI instruction specifies the #reserve selector.",
+    "verify": "Check for five steps in the expanded reserve scenario. Before running, review catalog.mjs. The local fixture should open /books/17 and change the output to Reserved.",
+    "command": "miniperf plan examples/journey/miniperf.yaml --explain"
+  },
+  "examples/journey/mixed.yaml": {
+    "title": "Choose a control by color in changing layouts",
+    "why": "A fixed left or right click fails when two visually similar controls swap places. Use a runtime decision for the color choice and deterministic checks for its effect.",
+    "read": "Both layouts render in a 448 by 224 viewport. The red button moves between passes. Only the select-cover instruction explicitly requests a runtime action.",
+    "verify": "Expect two initial runtime decisions. The red button should reach a page titled Library in both layouts. The remaining steps reserve the book and check Reserved.",
+    "command": "miniperf plan examples/journey/mixed.yaml --explain"
+  },
+  "examples/journey/named-twins.yaml": {
+    "title": "Share selectors across reviewed actions",
+    "why": "Keep an element definition in one page map so a click and a later check can reference the same control.",
+    "read": "The pages block loads pages/library.yaml. The scenario sets compiled mode. Both the click and the label check reference library.reserve-book. The status check uses library.status.",
+    "verify": "Find all three target references in the plan. The button reference should appear twice, each time pointing back to the same page file.",
+    "command": "miniperf plan examples/journey/named-twins.yaml --explain"
+  },
+  "examples/journey/named.yaml": {
+    "title": "Pass a quoted title and a secret to a flow",
+    "why": "Call a named flow even when its name contains the word “with” and a parameter contains a comma.",
+    "read": "The first “with” belongs to Read with identity. The next one introduces the arguments. Quotes keep New, with notes together. The unquoted secret reference binds PASSWORD to READER.",
+    "verify": "The browse plan expands to one request with zero initial runtime decisions. Bind a synthetic READER value at execution and keep it outside the flow source.",
+    "command": "miniperf plan examples/journey/named.yaml --explain"
+  },
+  "examples/journey/outputs.yaml": {
+    "title": "Use a nested flow’s return values in a request",
+    "why": "Give values names that fit the caller while keeping the implementation of a shared catalog lookup private to the flow.",
+    "read": "The save mapping on find-book.yaml renames book to selected and media to responseType. The last request uses selected in its path and responseType in X-Catalog-Format.",
+    "verify": "Look for three requests after expansion. With the library fixture, the final request should reach /books/17, carry application/json in the custom header and find Available.",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain"
+  },
+  "examples/journey/page-script.yaml": {
+    "title": "Limit the variables that page scripts can change",
+    "why": "Grant a browser script only the variable operations it needs, then check that it leaves the test in the expected state.",
+    "read": "The first script reads and updates quantity and sets the title. storeEval saves the title as summary. A later script resets quantity and deletes summary using separate permissions.",
+    "verify": "The first assertion expects Items 2. The last expects the original string “1” and no summary property. Review every script and its read, write and reset lists before execution.",
+    "command": "miniperf plan examples/journey/page-script.yaml --explain"
+  },
+  "examples/journey/pages/library.yaml": {
+    "title": "Define a reusable button and status locator",
+    "why": "Centralize the selectors that multiple reviewed browser actions use on the library page.",
+    "read": "The match block describes /record and its Library title. The button uses its role and accessible name. The status entry tries reservation-status before the CSS fallback output#status.",
+    "verify": "Plan named-twins.yaml to see where each element is used. On the fixture the output has ID status, so the second status locator is important.",
+    "command": "miniperf plan examples/journey/named-twins.yaml --explain"
+  },
+  "examples/journey/providers.yaml": {
+    "title": "Use different models for compilation and evaluation",
+    "why": "Assign selector generation and runtime verification independently so each provider has a clear job.",
+    "read": "The button instruction uses automatic routing. A native text check verifies Reserved. The last AI step explicitly requests a runtime assertion. The companion providers.mjs connects separate writer and reader endpoints.",
+    "verify": "The plan shows one automatic instruction and one initial runtime decision. Inspect the resolved button before replay and check that the runtime evaluator receives only approved evidence.",
+    "command": "miniperf plan examples/journey/providers.yaml --explain"
+  },
+  "examples/journey/quoted-fields.yaml": {
+    "title": "Read JSON fields containing dots and spaces",
+    "why": "Quote literal field names so a period in a catalog key is never treated as another level in the response.",
+    "read": "The first request checks the boolean field in stock under the first entry of book.list. The [*] selector collects catalog numbers in bookIds.",
+    "verify": "Expect two requests. The local catalog returns [17], so the detail request should reach /books/17 and find Reserve book in the response.",
+    "command": "miniperf plan examples/journey/quoted-fields.yaml --explain"
+  },
+  "examples/journey/reserve.yaml": {
+    "title": "Reuse a reservation with its own guidance",
+    "why": "Package the action and its success check together so every caller verifies the reservation the same way.",
+    "read": "The flow adds Check status to the caller’s directives. The submit instruction identifies #reserve explicitly and the text assertion checks the status ID with an output fallback.",
+    "verify": "Plan guidance.yaml. Look for the flow directive and the compiled mode selected at the call site. The caller opens the page before these two steps.",
+    "command": "miniperf plan examples/journey/guidance.yaml --explain"
+  },
+  "examples/journey/resize.yaml": {
+    "title": "Start small and change concurrency during a timed test",
+    "why": "Exercise live scaling while keeping the test deadline and the maximum number of users fixed.",
+    "read": "The catalog execution reserves four users, starts two and shares eight iteration starts per second across the execution. The hold lasts one minute. X-Reader identifies the user.",
+    "verify": "Check for four users, a starting count of two, 60000 ms and eight starts per second. During a run, distinguish draining sessions from the requested target.",
+    "command": "miniperf plan examples/journey/resize.yaml --explain"
+  },
+  "examples/journey/resource.yaml": {
+    "title": "Read a fixed resource from a local MCP server",
+    "why": "Give a test a precise policy document to consult without letting the instruction choose an arbitrary resource address.",
+    "read": "MiniPerf can launch warehouse.mjs over stdio. The inventory.policy function points to warehouse://books/policy. The first read saves policy and the AI-assisted read saves reviewed.",
+    "verify": "The four-step plan starts no process. After reviewing the server and granting tool access, check that the first read matches the stock policy and both reads agree.",
+    "command": "miniperf plan examples/journey/resource.yaml --explain"
+  },
+  "examples/journey/retry.yaml": {
+    "title": "Retry temporary service failures with a fixed limit",
+    "why": "Allow a brief service interruption without letting a readiness check run indefinitely.",
+    "read": "The request expects HTTP 200 from /record. The retry block allows three attempts in total and waits 200 milliseconds between attempts for 429, 502, 503 or 504.",
+    "verify": "The plan retains one logical request. On a controlled test server, two 503 responses followed by 200 should pass. A third 503 exhausts the budget.",
+    "command": "miniperf plan examples/journey/retry.yaml --explain"
+  },
+  "examples/journey/reviewed-form.yaml": {
+    "title": "Replay a keyboard reservation from reviewed actions",
+    "why": "Keep one readable instruction while specifying the exact navigation, wait, keystroke and checks that implement it.",
+    "read": "The receipt list opens /record, waits up to five seconds for a clickable button and sends Enter. The wait and press each fall back from the reserve-book ID to #reserve.",
+    "verify": "The plan shows one active compiled instruction. On the library page, check that Enter changes the output to Reserved and leaves the button label Reserve book intact.",
+    "command": "miniperf plan examples/journey/reviewed-form.yaml --explain"
+  },
+  "examples/journey/runtime-lookup.yaml": {
+    "title": "Check a book cover against warehouse stock",
+    "why": "Combine visual evidence from the browser with a specific data lookup so the model can check both parts of the same claim.",
+    "read": "The stock scenario opens /forest. The runtime instruction names inventory.lookup and fixes its argument to the book SKU. The local warehouse server returns a quantity for that exact SKU.",
+    "verify": "The plan counts one initial runtime decision. Review the tool input and page sharing before execution. The fixture supplies quantity 3, and the page must also show the forest cover.",
+    "command": "miniperf plan examples/journey/runtime-lookup.yaml --explain"
+  },
+  "examples/journey/sdk-hooks.yaml": {
+    "title": "Call an SDK extension from a loop hook",
+    "why": "Check that a helper can produce data for the current book and user before the test calls a second function.",
+    "read": "The measured namespace exposes bookKey and checkBook from measured-plugin. The beforeEach hook saves key for the current book. The body passes the same book ID and key to checkBook.",
+    "verify": "Planning reads the two-step loop. Before running, install and review the SDK scaffold package named measured-plugin. The matched assertion must be true for both 17 and 23.",
+    "command": "miniperf plan examples/journey/sdk-hooks.yaml --explain"
+  },
+  "examples/journey/shared-workers.yaml": {
+    "title": "Hand an order from one virtual user to another",
+    "why": "Coordinate two users without depending on which one starts first. A queue conveys the order and a barrier checks that both users finished.",
+    "read": "User 1 pushes order 17. The other user waits up to five seconds to pop it. Both increment the shared finished counter before joining the delivered barrier.",
+    "verify": "Look for the shared state notice. After the barrier, both users must see finished equal to 2. Use a single managed worker or coordinate partitions explicitly as in shared-workers.mjs.",
+    "command": "miniperf plan examples/journey/shared-workers.yaml --explain"
+  },
+  "examples/journey/state.yaml": {
+    "title": "Remember an extracted value across visits",
+    "why": "Check that each virtual user retains its own book selection while a reset can still restore the original default.",
+    "read": "The virtualUser lifetime keeps bookId between iterations. Each visit checks its starting value, resets bookId to 0 and calls lookup.yaml to extract it again.",
+    "verify": "Expect two users with two iterations each. Both users start their first visit at 0 and their return visit at 17. Each lookup should restore 17 after the reset.",
+    "command": "miniperf plan examples/journey/state.yaml --explain"
+  },
+  "examples/journey/stock.yaml": {
+    "title": "Preview importing one MCP method",
+    "why": "Start with a scenario that needs a function and review exactly which tool an existing agent configuration would add.",
+    "read": "The stock scenario calls inventory.lookup with the book SKU and saves result. The preview selects lookup from the warehouse server in warehouse.config.json and assigns the inventory namespace.",
+    "verify": "Look for warehouse, inventory, lookup and a revision in the preview. AI access remains disabled. The preview leaves stock.yaml unchanged, so the method still needs to be imported before running.",
+    "command": "miniperf project import-mcp examples/journey/stock.yaml --from warehouse.config.json --server warehouse --as inventory --method lookup"
+  },
+  "examples/journey/tunnel.yaml": {
+    "title": "Bind a browser destination by tunnel name",
+    "why": "Reuse the same reservation steps across environments without storing the private destination in the test.",
+    "read": "The go step appends /record to the library tunnel binding. The instruction names #reserve and the final text check looks for Reserved.",
+    "verify": "The plan must list library under required tunnels. Supply its approved destination at execution. A successful plan alone cannot confirm tunnel connectivity.",
+    "command": "miniperf plan examples/journey/tunnel.yaml --explain"
+  },
+  "examples/journey/twins.yaml": {
+    "title": "Keep two distinct checks under one instruction",
+    "why": "Review one browser action and two separate assertions without losing the intent behind either step.",
+    "read": "The first compiled instruction clicks the Reserve book button. The second keeps the child IDs status and button. Each child has its own locator order and expected text.",
+    "verify": "Look for two active compiled alternatives in the plan. The status must change to Reserved while the button still reads Reserve book. Either mismatch should fail the test.",
+    "command": "miniperf plan examples/journey/twins.yaml --explain"
+  },
+  "examples/mixed-load/group.yaml": {
+    "title": "Split a mixed workload across two workers",
+    "why": "Check how an uneven number of users divides between workers when each worker must run both scenarios.",
+    "read": "The catalog request uses three JMeter users. The purchase script uses two k6 users. Both executions specify two iterations. The script reads TARGET from its environment.",
+    "verify": "The pack preview should include group.yaml and purchase.js. In a two-worker inspection, expect two catalog users on worker 0 and one on worker 1, plus one purchase user on each.",
+    "command": "miniperf project pack examples/mixed-load/group.yaml --json"
+  },
+  "examples/mixed-load/grouped-requests.yaml": {
+    "title": "Nest requests inside named transactions",
+    "why": "Give a two-request browsing sequence a hierarchy while preserving the original request order and traffic budget.",
+    "read": "The generated k6 list opens Browse and requests /api/books. Its nested Read group requests /books/17 with a reader override. Both paths use defaultAddress.",
+    "verify": "The preview should contain just grouped-requests.yaml. Three users share twelve passes, for 24 requests. In generated k6, the requests provide timings and the groups add no extra calls.",
+    "command": "miniperf project pack examples/mixed-load/grouped-requests.yaml --json"
+  },
+  "examples/mixed-load/load.yaml": {
+    "title": "Package a request list beside an authored k6 script",
+    "why": "Combine two execution engines in one portable project and inspect the files that must travel together.",
+    "read": "The catalog scenario sends a Browse request using JMeter. The purchase scenario uses k6 to run purchase.js with TARGET set to the same loopback server. Each scenario has one user and two iterations.",
+    "verify": "Check for load.yaml and purchase.js in the pack preview. Changing either file changes the revision. The script sends one Checkout request per iteration.",
+    "command": "miniperf project pack examples/mixed-load/load.yaml --json"
+  },
+  "examples/mixed-load/locust.yaml": {
+    "title": "Count requests in a generated Locust test",
+    "why": "Estimate load correctly when the iteration budget counts individual requests and a scenario lists more than one URL.",
+    "read": "Five users share a budget of five times four requests. The list alternates a simple /record URL with an API request labeled List books that includes X-Reader.",
+    "verify": "Only locust.yaml should appear in the pack preview. A complete run consumes 20 requests, even if a particular user stops partway through the list.",
+    "command": "miniperf project pack examples/mixed-load/locust.yaml --json"
+  },
+  "examples/mixed-load/requests.yaml": {
+    "title": "Generate k6 traffic with a shared origin and headers",
+    "why": "Reuse the base address and common headers while letting one request override a header without changing the others.",
+    "read": "The YAML load source selects generated k6 traffic. Both paths inherit X-Edition. The detail request overrides X-Reader with the lowercase spelling x-reader and the value detail.",
+    "verify": "Expect a single YAML asset. The three users share twelve iterations of two requests each. A full run sends 24 requests, with reader demo for the list and detail for the book.",
+    "command": "miniperf project pack examples/mixed-load/requests.yaml --json"
+  },
+  "examples/hero/checkout-ramp.yaml": {
+    "title": "Start 25 users and watch the checkout fail",
+    "why": "A load test is easiest to judge while the user count rises. The terminal UI charts throughput, latency and failed samples as each new user joins.",
+    "read": "concurrency is the number of users the ramp starts. rampUp starts them evenly over 20 seconds and holdFor runs for 8 more seconds. A user stops after a failed step. The step requests the local MaxoMart checkout on port 8794 and fails on any status other than 200 or any body without Order Confirmed!. The checkout server degrades by its own count of requests in flight, so errors appear at the same point on every run.",
+    "verify": "The plan chart climbs from 1 to 25 users and reports a 28 second duration. During a run the header shows active VUs out of 25. The count levels off at about 11 because failed users stop, and the failed column and Errors table fill with 503 failures.",
+    "command": "miniperf plan examples/hero/checkout-ramp.yaml --explain"
+  },
+  "examples/hero/checkout-ai.yaml": {
+    "title": "Guide a visible Chrome through the MaxoMart checkout",
+    "why": "Seeing the browser makes it clear what each instruction did. Pausing before steps lets you watch one line at a time.",
+    "read": "This is the same journey as examples/journey/checkout.yaml with its recorded lock beside it. headless: false opens a real Chrome window. The photo line is a runtime check, so a model looks at the screenshot and you pass a runtime provider. Run with --break 1 --break 2 --break 4 --break 6 and press s to move on.",
+    "verify": "The plan lists six steps. A run pauses before step 1 and shows the step table and the trace.",
+    "command": "miniperf plan examples/hero/checkout-ai.yaml --frozen --explain"
+  },
+  "examples/journey/browse.yaml": {
+    "title": "Browse a category and open a product",
+    "why": "Category pages and product links break quietly when a selector changes. One sentence per move keeps the test readable.",
+    "read": "The scenario starts on the catalog and loads maxomart-shop.md. Plain sentences open the Books category, check its heading and open the first product. One runtime sentence asks an evaluator whether at least 6 items are on screen. A tall window shows two rows of products.",
+    "verify": "Planning sends no request and counts one runtime decision. Compile with an agent, then replay with a vision-capable provider. The lock holds a category click, a heading check, one product click and a title check.",
+    "command": "miniperf plan examples/journey/browse.yaml --explain"
+  },
+  "examples/journey/sign-in.yaml": {
+    "title": "Sign in and out of an existing account",
+    "why": "Sign-in is the gate to most journeys. The account details stay in named secrets, never in the project or the lock.",
+    "read": "Two sentences type the email and the secret value into the login fields. The sentences that click Sign in, check Logout and sign out add the store guide.",
+    "verify": "Planning sends no request. Replay needs SHOPPER_EMAIL and SHOPPER_PASSWORD for an existing account. Check that the lock holds only the secret references.",
+    "command": "miniperf plan examples/journey/sign-in.yaml --explain"
+  },
+  "examples/jvm-junit/run.yaml": {
+    "title": "Run a JUnit test as a load step",
+    "why": "Reuse Java tests you already have and collect their results in one report.",
+    "read": "The junit executor compiles the sources under src and runs them once with the JUnit Platform console jar.",
+    "verify": "You need a JDK and junit-platform-console-standalone saved as console.jar. Run from examples/jvm-junit. The report lists each JUnit case with its outcome.",
+    "command": "cd examples/jvm-junit && miniperf -n run.yaml"
+  },
+  "examples/python-pytest/run.yaml": {
+    "title": "Run a pytest suite as a load step",
+    "why": "Reuse Python tests you already have and collect their results in one report.",
+    "read": "The pytest executor runs the suite directory with one user for one iteration.",
+    "verify": "Run from examples/python-pytest. The report lists each test case with its outcome.",
+    "command": "cd examples/python-pytest && miniperf -n run.yaml"
+  },
+  "examples/page-object/run.yaml": {
+    "title": "Drive a journey page with a page object",
+    "why": "Keep the selectors of a booking screen in one class so the journey states what it does, not how it clicks.",
+    "read": "The shop tool loads ReservePage from reserve-page.mjs and passes it the journey's own page. The journey opens SHOP_URL, calls reserve with a book, saves the status text and asserts it.",
+    "verify": "Set SHOP_URL to a page with a Book field, a Reserve button and a status element. The run passes when the status reads Reserved Dune and fails with STEP_FAILED otherwise.",
+    "command": "SHOP_URL=http://127.0.0.1:8080 miniperf run run.yaml --env SHOP_URL --trust-tools"
+  },
+  "examples/guided/session-transfer.yaml": {
+    "title": "Hand a session cookie between HTTP and the browser",
+    "why": "Sign in once over HTTP and continue in the browser without filling in the form.",
+    "read": "The first request imports the response cookie with cookieTransfer to-browser. The page asserts the signed-in heading. The last request sends the browser cookies with from-browser.",
+    "verify": "Set SHOP_URL to a server whose /login sets a cookie. The run passes while /account shows Signed in and fails when the server rejects the cookie.",
+    "command": "SHOP_URL=http://127.0.0.1:8080 miniperf run session-transfer.yaml --env SHOP_URL"
+  },
+  "examples/guided/tool-sources.yaml": {
+    "title": "Call Python, command and HTTP functions from a journey",
+    "why": "Reuse existing functions without rewriting them in JavaScript.",
+    "read": "Three tools declare a python file, a command and an http URL. The journey passes each result to the next and asserts the last one.",
+    "verify": "Start a server on port 41418 that returns the cents it receives. The run passes when the reserved amount is 240 and fails otherwise.",
+    "command": "miniperf run tool-sources.yaml --trust-tools"
+  },
+  "examples/guided/secrets.yaml": {
+    "title": "Send a token without writing it into the project",
+    "why": "Keep the value out of the project file and the saved results.",
+    "read": "The Authorization header names ${secret.API_TOKEN}. The --secret flag reads the environment variable of that name for this run.",
+    "verify": "Set LIBRARY_URL to a server that requires the bearer token at /api/books. The run passes with the token and stops before any request without it.",
+    "command": "miniperf run secrets.yaml --env LIBRARY_URL --secret API_TOKEN"
+  }
+}

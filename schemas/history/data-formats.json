@@ -1,0 +1,415 @@
+[
+  {
+    "id": "result-manifest",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "result authors"
+    ],
+    "consumers": [
+      "external results loader"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:result-manifest:1.0.0",
+      "title": "Worker result manifest",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "format": {
+          "type": "string"
+        },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "worker": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$"
+              },
+              "format": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 256
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "offsetMs": {
+                "type": "integer",
+                "minimum": -86400000,
+                "maximum": 86400000,
+                "x-unit": "milliseconds"
+              },
+              "offset-ms": {
+                "type": "integer",
+                "minimum": -86400000,
+                "maximum": 86400000,
+                "x-unit": "milliseconds"
+              }
+            },
+            "required": [
+              "worker"
+            ],
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "file"
+                ]
+              },
+              {
+                "required": [
+                  "files"
+                ]
+              },
+              {
+                "required": [
+                  "pattern"
+                ]
+              }
+            ],
+            "not": {
+              "required": [
+                "offsetMs",
+                "offset-ms"
+              ]
+            }
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "version",
+        "shards"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "format"
+          ]
+        },
+        {
+          "properties": {
+            "shards": {
+              "items": {
+                "required": [
+                  "format"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "digest": "sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56",
+    "changes": "Initial version 1 manifest of worker reports."
+  },
+  {
+    "id": "monitor-recording",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "monitoring services"
+    ],
+    "consumers": [
+      "monitor replay"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:monitor-recording:1.0.0",
+      "title": "Monitoring recording",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "endMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "epoch milliseconds"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "const": "monitoring"
+              },
+              "criteria": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "module",
+              "criteria"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "service": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "gap": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "metric": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "metric"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "service",
+                  "gap"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "service": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sample": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "metric": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "ts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "x-unit": "epoch seconds"
+                      },
+                      "value": {
+                        "type": "number"
+                      },
+                      "unit": {
+                        "enum": [
+                          "percent",
+                          "bytes/s",
+                          "count",
+                          "ratio",
+                          "seconds",
+                          "milliseconds",
+                          "unspecified"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "metric",
+                      "ts",
+                      "value",
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "service",
+                  "sample"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 100000
+        }
+      },
+      "required": [
+        "version",
+        "endMs",
+        "services",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:0e3fd8c1f8f8829af49bf1b90a5a197e559a2a9badc747d8be48805c3615c58c",
+    "changes": "Initial version 1 recording of monitoring checks and samples."
+  },
+  {
+    "id": "external-report",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project report CLI",
+      "SDK"
+    ],
+    "consumers": [
+      "cloud upload",
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:external-report:1.0.0",
+      "title": "Portable external report",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "description": "1 native journey, 2 imported results, 3 frozen native HTTP run."
+        },
+        "provenance": {
+          "const": "external"
+        },
+        "trusted": {
+          "const": false
+        },
+        "executor": {
+          "type": "string"
+        },
+        "transaction": {
+          "type": "object",
+          "required": [
+            "count",
+            "passed",
+            "rtHist"
+          ],
+          "additionalProperties": true
+        },
+        "step": {
+          "type": "object",
+          "required": [
+            "count",
+            "passed",
+            "rtHist"
+          ],
+          "additionalProperties": true
+        },
+        "request": {
+          "type": "object",
+          "required": [
+            "count",
+            "passed",
+            "rtHist"
+          ],
+          "additionalProperties": true
+        },
+        "buckets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "timestamp",
+              "kind",
+              "scenario",
+              "transaction",
+              "outcome",
+              "count",
+              "sumRtMs",
+              "rtHist"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "contentSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "provenance",
+        "trusted",
+        "transaction",
+        "step",
+        "request",
+        "buckets",
+        "contentSha256"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "schemaVersion": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "executor"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "executor"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "schemaVersion": {
+                "const": 2
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "executor": {
+                "const": "external-results-loader"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "digest": "sha256:8c008a31fbcc00ef99ec25d52b1b72a62f56ce53f798563c37b0a1b6e3ca174c",
+    "changes": "Initial description of report schema versions 1, 2 and 3."
+  }
+]

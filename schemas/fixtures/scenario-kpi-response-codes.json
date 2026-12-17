@@ -1,0 +1,24 @@
+[
+  {
+    "id": "scenario-kpi",
+    "version": "1.5.0",
+    "value": {
+      "schema_version": 1,
+      "source_kind": "kpi",
+      "scenario_id": "native",
+      "scenario_ref": "case",
+      "executor": "jmeter",
+      "timestamp": 1000,
+      "label": "checkout",
+      "outcome": "all",
+      "count": 3,
+      "succ": 2,
+      "fail": 1,
+      "response_code_counts": {
+        "200": 1,
+        "418": 1,
+        "Non HTTP response code: java.net.SocketTimeoutException": 1
+      }
+    }
+  }
+]

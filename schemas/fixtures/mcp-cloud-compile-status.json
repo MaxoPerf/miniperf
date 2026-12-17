@@ -1,0 +1,36 @@
+[
+  {
+    "id": "mcp-cloud-compile-status-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "testId": "tst-aabbccddee",
+      "output": "compiled",
+      "maxCalls": 4,
+      "key": "receipt-1"
+    }
+  },
+  {
+    "id": "mcp-cloud-compile-status-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "startsTest": false,
+      "destination": {
+        "origin": "https://example.test",
+        "account": "acn-1",
+        "project": "prj-1",
+        "name": "library"
+      },
+      "testId": "tst-aabbccddee",
+      "output": "compiled",
+      "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "maxCalls": 4,
+      "apply": false,
+      "state": "ready",
+      "name": "compiled",
+      "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "portable-capture",
+    "version": "1.0.0",
+    "value": {
+      "format": "miniperf-capture",
+      "version": 1
+    }
+  },
+  {
+    "id": "portable-capture",
+    "version": "1.0.0",
+    "value": {
+      "timestamp": 1760000000000,
+      "sampleKind": "transaction",
+      "label": "checkout",
+      "outcome": "passed",
+      "elapsedMs": 120.5
+    }
+  },
+  {
+    "id": "source-verdict",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "artifact_id": "11111111-1111-4111-8111-111111111111",
+      "kind": "source",
+      "source_verdict": {
+        "status": "failed",
+        "exit_code": 3,
+        "reason": "criterion_failed",
+        "criterion": {
+          "rule": 1
+        }
+      }
+    }
+  }
+]

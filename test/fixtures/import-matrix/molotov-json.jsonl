@@ -1,0 +1,4 @@
+{"workerId":"2802938","kind":"request","label":"http://127.0.0.1:43347/ok","timestampMs":1797204353513,"elapsedMs":4.846828989684582,"outcome":"passed","code":"200","message":"OK"}
+{"workerId":"2802938","kind":"request","label":"http://127.0.0.1:43347/error","timestampMs":1797204353518,"elapsedMs":1.77678931504488,"outcome":"failed_error_code","code":"503","message":"Service Unavailable"}
+{"kind":"exchange","label":"http://127.0.0.1:43347/error","timestampMs":1797204353518,"elapsedMs":1.77678931504488,"code":"503","message":"Service Unavailable","method":"GET","url":"http://127.0.0.1:43347/error","status":503,"requestHeaders":{"authorization":"Bearer private"},"responseHeaders":{},"requestBody":null,"responseBody":{"prefix":"cHJpdmF0ZQ==","length":7}}
+{"workerId":"2802938","kind":"transaction","label":"journey","timestampMs":1797204353512,"elapsedMs":8.93457792699337,"outcome":"failed_assertion","code":"AssertionError","message":"missing"}

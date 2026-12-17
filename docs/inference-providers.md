@@ -1,0 +1,88 @@
+# Inference provider extensions
+
+An installed npm plugin can provide model inference for `miniperf assistant author`, `diagnose` and `explain`, and for [journey compilation and runtime decisions](#compile-and-run-journeys). Add the `assistant:inference` capability to the package's existing plugin manifest. Register an entry under `contributions.inferenceProviders`. The plugin host resolves its identifier as `manifest-id:entry-id`. The SDK exports the TypeScript contracts and the `InferenceFailure` class.
+
+```ts
+import type {InferenceProvider} from '@maxoperf/miniperf/sdk';
+
+export const chat: InferenceProvider = {
+  version: '1.0',
+  capabilities: {
+    operations: ['author', 'diagnose', 'explain'],
+    maxInputBytes: 16384,
+    toolProposals: false,
+  },
+  async *stream(request, {post, signal}) {
+    const result = await post({
+      model: request.model,
+      messages: [{role: 'user', content: request.prompt + '\n' + request.context}],
+    }) as {choices: {message: {content: string}}[]};
+    signal.throwIfAborted();
+    yield {type: 'text', text: result.choices[0].message.content};
+    yield {type: 'complete'};
+  },
+};
+```
+
+With a plugin package named `my-inference`, manifest ID `my-model` and contribution `chat`, preview a request with the following command.
+
+```sh
+miniperf assistant author --plugin my-inference --provider my-model:chat \
+  --mode local --endpoint http://127.0.0.1:8080/v1/chat/completions \
+  --model local --prompt 'Suggest an iteration count'
+```
+
+Review the endpoint, package and version, operation, redacted prompt and context. Repeat the command with `--send --approve-digest DIGEST`. The provider receives only the explicitly included context. For a saved result summary, use `diagnose --results PATH --include-result-summary`. Set `--api-key-env NAME` on both preview and send to authorize the host to attach a bearer credential to its transport. The preview binds the credential variable name and omits the value. Treat installed packages as trusted Node programs, with the filesystem and OS permissions of the invoking account. Import happens after approval. The worker starts with an empty environment and the provider API exposes no credential value.
+
+The host transport accepts one JSON POST per invocation to the exact reviewed endpoint. Local endpoints must be loopback. BYO endpoints require HTTPS. The host rejects HTTP redirects. Request bodies are limited to 64 KiB and JSON responses to 256 KiB. A provider can implement local inference without making a POST. Explicit package selection never triggers automatic fallback.
+
+The combined UTF-8 prompt and context budget is at most 64 KiB. Each provider declares its own smaller or equal budget. Yield up to 1,024 events and 64 KiB of text and proposal data combined. Yield `{type: 'complete'}` once at the end. Text is published by complete line as it arrives, with a final partial line on completion. This allows redaction across producer chunk boundaries. Calls have a 30-second deadline. Interrupts notify the provider's abort signal and terminate unresponsive workers.
+
+Providers declaring `toolProposals: true` may yield up to eight `{type: 'tool-proposal', name, arguments}` events with up to 8 KiB of JSON arguments per proposal. The CLI prints these proposals as data after completion. Applying an edit or running a tool requires its own normal user action.
+
+The [example provider package](../examples/inference-provider/index.mjs) is this contribution with its manifest. Install its directory in a project, then use `--plugin local-inference-provider --provider example:chat`.
+
+## Compile and run journeys
+
+Declare the `compile` operation, the `runtime` operation or both. Runtime requests carry the masked viewport as a base64 PNG in `request.image`, so a runtime provider also declares `vision: true`. A missing operation or capability fails with `unsupported_operation` before any request is sent. Select the package as `plugin:PACKAGE#MANIFEST_ID:ENTRY_ID` and install it where you run the command.
+
+```sh
+miniperf compile --provider 'plugin:my-inference#my-model:chat' \
+  --endpoint https://models.example.com/v1/chat/completions --model MODEL --api-key-env MY_KEY
+miniperf run --runtime-provider 'plugin:my-inference#my-model:chat' \
+  --runtime-endpoint http://127.0.0.1:8080/v1/chat/completions --runtime-model MODEL
+```
+
+`request.prompt` holds the instructions and `request.context` holds the JSON task. Yield the model's JSON reply as text. To use a project tool, the model replies with the tool request described in the prompt and MiniPerf calls the tool itself. Tool proposal events are rejected. The `post` limit for a request with an image is 4 MiB.
+
+Naming the provider on the command line is the approval. There is no preview digest, so the package is imported and receives each prompt, context and screenshot. Project files cannot select a provider. The reply is rejected if it repeats your credential. Streaming with `--stream` applies to built-in HTTP providers only.
+
+Throw `new InferenceFailure(code)` to return a typed failure. Version 1 accepts `incompatible_version`, `invalid_request`, `unsupported_operation`, `unauthorized`, `refused`, `rate_limited`, `unavailable`, `timeout`, `cancelled`, `limit_exceeded` and `invalid_response`. The CLI emits the failure code and exits 1. Unknown provider exceptions use `unavailable`. Check the package with `miniperf sdk check PATH --capabilities assistant:inference`.
+
+The schema catalog publishes `inference-event` and `inference-failure` at 1.0.0, and `inference-request` at 1.0.0 and 1.1.0. Version 1.1.0 adds the journey operations and `image`. The request carries SDK version `1.0`. Events inherit that version, and a serialized SDK error carries its `code`. [Schema catalog](schemas.md)
+
+## Diagnose a provider before relying on it
+
+`miniperf ai probe` previews offline by default. The preview lists the synthetic data scope and a bounded request estimate, and it sends nothing.
+
+```sh
+miniperf ai probe --provider codex --check parallel --json
+```
+
+Add `--send` to run the check. The checks are `streaming`, `compile`, `vision`, `runtime-tools`, `tools`, `parallel`, `auth` and `cancel`. A provider that lacks a capability reports `unsupported_operation`, and MiniPerf never falls back to another provider. Installed agent adapters (`codex`, `claude`, `agy`, `cursor`) reject streaming, run at most four agent processes and return `rate_limited` for further simultaneous requests. A missing binary reports `unavailable`, and output that is not the expected structure reports `invalid_response`. Claude Code is limited to two of its own retries, so a refused credential, a rate limit or an unreachable service reports that cause instead of `timeout`.
+
+When a call ends, MiniPerf ends the agent process and its workers. On Windows, a worker started through an intermediate process that has already exited is not found and keeps running; end it from Task Manager.
+
+Local stubs and loopback endpoints do not certify a live provider. Run `--send` against the real client and model before you rely on it.
+
+## Probe result contract
+
+`miniperf ai probe --json` prints one JSON object. Fields: `provider`, `check`, `maxTurns`, `data` (the synthetic data scope that would leave the host), `estimate` (`maxRequests`, `concurrentRequests`, `maxReplyBytes`, `timeoutMs`, `maxCostUsd` or `null`, and `agentProcessLimit` for installed agents) and `status`. A preview carries no other field. A run with `--send` adds `elapsedMs`.
+
+`status` is `preview` for an offline preview. With `--send` it is one of `passed`, `unsupported_operation`, `unauthorized`, `rate_limited`, `unavailable`, `invalid_response`, `invalid_request` or `not_observed`. Only `passed` certifies the check. Treat every other value as not certified; MiniPerf never retries on another provider.
+
+A developer example that gates a release on one adapter is [qualify.mjs](../examples/inference-provider/qualify.mjs). It runs the checks you name and exits 0 only when every one is `passed`. Set `KEY_HEADER` for a gateway that expects the key in its own header.
+
+```sh
+node examples/inference-provider/qualify.mjs claude compile vision cancel
+```

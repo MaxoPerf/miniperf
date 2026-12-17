@@ -1,0 +1,104 @@
+import {runBrokeredNativeApi,runNativeApi} from './api-native-run.js';
+import type {NativeApiSample} from '../executors/load/api-host.js';
+import type {ApiRuntimeProvider} from './api-runtime.js';
+import type {Assignment} from './managed.js';
+import type {Journey} from './project.js';
+import type {ReplayReceipt} from './runtime-step.js';
+import type {SampleObservation} from '../results.js';
+import type {LdjsonWriter} from '../ldjson.js';
+import {decisionsPerRun} from './decision-budget.js';
+
+export function nativeDemand(plan:Journey){
+  const perUser=(plan.runtimeNodes?.size??0)*(plan.pacing.iterations??0);
+  if(!Number.isSafeInteger(perUser)||!perUser||perUser*plan.concurrency>decisionsPerRun)
+    throw Error('Native HTTP journey exceeds the '+decisionsPerRun+' decision budget');
+  return perUser;
+}
+
+export async function executeNativeJourney(plan:Journey,yaml:string,assignment:Omit<Assignment,'manifestPath'>|undefined,
+    options:{signal:AbortSignal;drainSignal?:AbortSignal;drainGraceMs:number;provider?:Partial<ApiRuntimeProvider>;directory:string;
+      /** Set only for a trusted local run. */
+      trustTools?:{root:string};tunnel?:Record<string,string>;
+      sample?:(sample:SampleObservation)=>void;onRuntimeReceipt?:(receipt:ReplayReceipt)=>void},
+    writer:LdjsonWriter,receipts:string[]){
+  const driver=plan.driver;
+  if(!driver||assignment&&(!assignment.broker||assignment.nativeApiEngine!==driver))
+    throw Error('Invalid native HTTP driver assignment');
+  const partition=assignment?.partition;
+  const users=partition?Math.ceil((plan.concurrency-partition.index)/partition.count):plan.concurrency;
+  const maxCalls=users*nativeDemand(plan);
+  const nodes=new Map(Array.from(plan.runtimeNodes!.values(),node=>[node.stepId,node]));
+  // A native program cannot take a drain between iterations. It gets the drain grace to
+  // finish, then its engine is stopped gracefully and what it measured is kept. With no
+  // grace that is the requested stop. After a grace, requests in flight are uncertain, and like the
+  // built-in engine the run reports them as one uncertain sample and a cancelled user count.
+  const {signal,drainSignal,drainGraceMs}=options;
+  const stop=new AbortController();
+  let grace:ReturnType<typeof setTimeout>|undefined,expired=false;
+  const drain=()=>{grace??=setTimeout(()=>{expired=drainGraceMs>0;stop.abort();},drainGraceMs);};
+  drainSignal?.addEventListener('abort',drain,{once:true});
+  // Write each request as it is measured. A second stays open for two more
+  // seconds of event time, and a later straggler joins the first open one.
+  let requests=0,latest=0,closed=0,written:Promise<unknown>=Promise.resolve(),failure:unknown;
+  const track=(task:Promise<unknown>)=>{written=task.catch(error=>{failure??=error;});};
+  const sample=(row:NativeApiSample)=>{
+    requests++;
+    const timestampMs=row.timestampMs<closed?closed+row.timestampMs%1000:row.timestampMs;
+    const observation:SampleObservation={
+      scenarioId:plan.scenarioId??plan.name,scenarioRef:plan.name,label:plan.name,
+      executor:assignment?'http':driver,sampleKind:'request',stepLabel:row.label,
+      timestampMs,elapsedMs:row.elapsedMs,outcome:row.passed?'passed':'failed_error_code',
+      ...(row.responseCode&&{responseCode:row.responseCode}),
+      ...(!row.passed&&{error:{code:row.responseCode??'STEP_FAILED',message:'Native HTTP request failed'}})
+    };
+    track(writer.add(observation));
+    options.sample?.(observation);
+    latest=Math.max(latest,timestampMs);
+    const before=Math.floor((latest-2000)/1000)*1000;
+    if(before>closed)track(writer.flushBefore(closed=before));
+  };
+  const onReceipt=(row:ReplayReceipt)=>{
+    receipts.push(JSON.stringify({...row,step:row.path}));
+    options.onRuntimeReceipt?.(row);
+  };
+  const interrupted=()=>{
+    const observation:SampleObservation={
+      scenarioId:plan.scenarioId??plan.name,scenarioRef:plan.name,label:plan.name,
+      executor:assignment?'http':driver,sampleKind:'request',stepLabel:plan.name,
+      timestampMs:Math.max(Date.now(),closed),elapsedMs:0,outcome:'failed_error_code',
+      error:{code:'UNCERTAIN',message:'Journey outcome uncertain. Check effects before retrying.'}
+    };
+    track(writer.add(observation));
+    options.sample?.(observation);
+    return {users,completed:0,failed:0,cancelled:users,directory:options.directory,drained:true as const};
+  };
+  try{
+    const result=assignment?await runBrokeredNativeApi(yaml,driver,{
+      signal,drainSignal:stop.signal,admissionSignal:drainSignal,runId:assignment.runId,runnerId:assignment.runnerId,broker:assignment.broker!,
+      partition,releasedAtUnixMs:assignment.releasedAtUnixMs,maxCalls,sample,onReceipt
+    }):await runNativeApi(yaml,driver,{signal,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,trustTools:options.trustTools,tunnel:options.tunnel,
+      runtime:{allowRuntime:true,maxCalls,timeoutMs:18000,provider:options.provider as ApiRuntimeProvider,
+        onReceipt:({stepId,vu,iteration,observationId,scenario,...decision})=>{
+          if(decision.outcome==='skipped')return;
+          const node=nodes.get(stepId);
+          if(!node)throw Error('Missing native assertion identity');
+          onReceipt({...node,...decision,scenario,browser:'http',userId:vu,iteration:iteration+1,
+            invocationId:observationId,actionMs:0});
+        }}
+    });
+    if(!result.ok)throw Error('Native HTTP journey failed. Check request results and AI receipts.');
+    if(expired&&!signal.aborted)return interrupted();
+    const {drained}=result;
+    const completed=drained?Math.floor(requests*users*result.summary.iterations/result.summary.requests):
+      users*result.summary.iterations;
+    return {users,completed,failed:0,directory:options.directory,...((drained||drainSignal?.aborted)&&{drained:true})};
+  }catch(error){
+    if(expired&&!signal.aborted)return interrupted();
+    throw error;
+  }finally{
+    clearTimeout(grace);
+    drainSignal?.removeEventListener('abort',drain);
+    await written;
+    if(failure)throw failure;
+  }
+}

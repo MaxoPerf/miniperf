@@ -1,0 +1,374 @@
+# Native journey YAML reference
+
+A journey combines named scenarios, a schedule and ordered steps in one YAML file. Use this reference to place configuration, pass data between steps and control how MiniPerf makes HTTP requests. It covers the native journey runner. External load executors use their own workload settings.
+
+## Smallest useful API journey
+
+Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.
+
+```yaml
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"  # Required by the library fixture
+scenarios:
+  browse:
+    steps:
+      - id: lookup
+        label: List books
+        request:
+          url: ${config.origin}/api/books
+          status: 200
+          assertJsonpath:
+            - {jsonpath: "$.books[0].id", expectedValue: 17}
+          extract:
+            bookId: $.books[0].id
+            media: {header: Content-Type}
+        save: response  # Store the complete response separately
+      - assert: 'response.status == 200 && bookId == 17'
+      - request:
+          url: ${config.origin}/books/${bookId}
+          headers: {X-Catalog-Format: "${media}"}
+          assert: {contains: "Reserve book"}
+```
+
+```sh
+miniperf plan books.yaml --explain
+miniperf compile books.yaml
+miniperf run books.yaml --frozen --output books-results --json
+miniperf inspect books-results --tier=request --plain
+```
+
+Expect one completed iteration with two requests and three steps. Generate an editor schema with `miniperf project schema > journey.schema.json`. A plan resolves structure and dependencies. Runtime checks still apply to resolved arguments and server responses.
+
+## Project and scenario keys
+
+Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling per option. Scenario names, headers, payload keys, argument names and values such as `virtualUser` retain their spelling. Use a single mapping per step with exactly one action.
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `version`, `name` | Project | Use numeric version `1` and an optional display name. |
+| `scenarios` | Project | Required map from scenario name to scenario definition. |
+| `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
+| `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
+| `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
+| `driverVersion` | Project | Exact engine version a native API run requires. |
+| `datasets` | Project | Named row sources assigned to users or visits. |
+| `variables`, `variablesLifetime` | Project or scenario | Declared values and persistence policy. Scenario settings override project defaults. |
+| `headers` | Project, scenario, transaction | Inherited headers. Override an API request inside `request.headers`. |
+| `tools`, `mcp.servers` | Project | Namespaces for callable methods and MCP server connections. |
+| `hooks` | Project, scenario or executable step | Ordered tool calls attached to lifecycle events. |
+| `browser` | Project or scenario | Browser name or options. Scenario settings overlay project settings. |
+| `browsers` | Scenario | Distinct browser names for a matrix. `--browsers` overrides the list. |
+| `pages` | Project | Named page map files for reusable browser targets. |
+| `workspace` | Project | Portable defaults for `ai.mode`, `directives` and `instructions`. |
+| `ai`, `directives`, `instructions` | Project or scenario | Set `ai.mode` here. Place shared guidance alongside `ai`. |
+| `flowSnapshot` | Scenario | Digest of a reviewed dependency snapshot written by `project pin-flows`. |
+
+## Execution and pacing
+
+Set `rampWorkers` on the built-in `http` executor to give each worker its own ramp.
+
+Each schedule selects one scenario. Use `--scenario browse` to select entries for just that scenario. For duration fields, bare numbers mean seconds. Explicit units include `ms`, `s`, `m`, `h` and `d`. Combine units as `1m30s`. Fields ending in `Ms` take milliseconds.
+
+| Execution key | Values and defaults |
+| --- | --- |
+| `scenario` | Required name from `scenarios`. |
+| `executor` | `journey` by default. Also accepts `http` and `browser`. Actions determine whether a browser is needed. |
+| `driver` | Optional `native` or `playwright`. |
+| `concurrency` | 1–10,000 users per browser, default 1. The local total across executions and browsers cannot exceed 10,000. |
+| `iterations` | Positive cap per user. Defaults to one without a time limit and unlimited within a time limit. |
+| `rampUp` | Stagger first starts across this interval. Default zero. |
+| `holdFor` | Admission time after the ramp. |
+| `duration` | Total admission time including ramp. Choose either this or `holdFor`. In-flight work may finish after the deadline. |
+| `arrivalRate` | Positive iteration starts per second shared across users and browsers in this execution. Slow visits can reduce throughput. |
+| `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. |
+
+## Configuration, profiles and value scopes
+
+```yaml
+# Project settings for the lookup above
+config:
+  origin: http://127.0.0.1:41417
+  books: ${config.origin}/api/books
+profiles:
+  local:
+    region: local
+  smoke:
+    extends: local
+    region: smoke
+variables:
+  bookId: 0
+  user: {visits: 0}
+  shared: {finished: 0}
+```
+
+Select `--profile smoke` to resolve `${config.region}` to `smoke`. Each profile is a flat mapping of overrides. `extends` takes a name or ordered list. MiniPerf visits parents first, applies each once and replaces whole keys. Unknown parents, cycles and missing references fail. Forward references in declarations are allowed.
+
+| Reference | Availability |
+| --- | --- |
+| `${config.books}` | Read-only resolved configuration. |
+| `${env.REGION}`, `${secret.TOKEN}` | Explicit environment bindings supplied with `--env REGION` and `--secret TOKEN`. Keep values out of source, logs and prompts. |
+| `${tunnel.APP}` | Tunnel origin. Bind an existing origin with `--tunnel APP=ORIGIN_ENV` or publish a local port with `--expose APP=41417` after reviewing public exposure. |
+| `${run.id}` | Run identifier. Run hooks have no current user. |
+| `${user.id}`, `${iteration.id}` | One-based user and visit identifiers. |
+| `${bookId}` | Plain variable from a declaration, extraction, counter or `save`. |
+| `${user.visits}` | User state retained across visits. Write with `save: user.visits`. |
+| `${shared.finished}` | Run-wide value. Declare under project `variables.shared` and change through shared actions. |
+| `${data.readers.name}` | Field of the current dataset row. |
+| `${scenario.note}`, `${iteration.note}` | Named fields saved within the current iteration. |
+| `${step.response.status}` | Request metadata available to hooks after a checked response. Step state resets before the next step. |
+
+An exact reference preserves type, including objects and arrays. In longer strings, interpolate only scalar values. `$${name}` produces literal `${name}`. Mapping keys stay literal. Resolved data is never evaluated a second time.
+
+`variablesLifetime: iteration` restores plain defaults each visit. `virtualUser` retains writes across visits while unwritten defaults can follow fresh dataset rows. `resetVariables: [bookId, coupon]` restores the current iteration’s declared defaults and removes undeclared saved values. Use plain names only. User fields, cookies and shared state survive this reset.
+
+## Datasets and allocation
+
+```yaml
+# Three users visiting twice need three reader rows and six tickets
+datasets:
+  readers:
+    rows: [{name: Ada}, {name: Sam}, {name: Lee}]
+  visits:
+    allocation: unique-per-iteration
+    generate: {ticket: "visit-${row.id}"}
+```
+
+| Dataset key | Meaning |
+| --- | --- |
+| `rows` | Inline list of mappings. Choose exactly one of `rows`, `file` and `generate`. |
+| `file` | Project CSV file. Use unique column names and equal row widths. Fields are strings. |
+| `generate` | Mapping evaluated with a one-based `${row.id}`. |
+| `allocation` | `unique-per-user` by default. `unique-per-iteration` assigns a new record each visit. |
+| `exhaustion` | `error` by default. `reuse` wraps finite records and can assign the same identity concurrently. |
+
+Fixed schedules reserve blocks in execution order, then assign each round in global user order. Count every browser. Timed schedules consume rows as sessions or visits start. A worker can exhaust its slice while another still has rows. Budget for replacement users when resizing.
+
+## HTTP request keys
+
+Place these inside `request`. Put a step’s `id`, `label`, `hooks` and `save` alongside `request`. The measured step uses its outer `label`, then `id`, then a positional label. A nested `request.label` is accepted but does not set the measured step label.
+
+| Key | Value and behavior |
+| --- | --- |
+| `url` | Required absolute HTTP or HTTPS URL without embedded credentials. |
+| `method` | Alphabetic method, default `GET`. Converted to uppercase. |
+| `params`, `query` | A map or a nonempty list of `[name, value]` pairs appended after existing URL parameters. Values accept strings, numbers, booleans and variable interpolation. Pair names must be nonempty literal strings. A name cannot appear in both fields. |
+| `headers` | String, number, boolean or null per header. Null removes an inherited value. |
+| `auth` | Either `{bearer: "${secret.TOKEN}"}` or `{username: demo, password: "${secret.PASSWORD}"}`. Sets Authorization. |
+| `body` | Raw string. Choose at most one body format. |
+| `json` | JSON value. Sets application/json unless a content type already exists. |
+| `form` | Scalar fields encoded as URL form data. |
+| `multipart` | Scalar fields or file entries with `filename`, `content`, optional `type` and `encoding`. Use `utf8` by default or `base64`. MiniPerf supplies the boundary. |
+| `timeout` | Default `30s`. One deadline covers redirects, retry delays and response reading. |
+| `followRedirects` | Default true. Up to 20 redirects. Cross-origin redirects drop custom headers, automatic cookies and trace propagation. A remaining body or mutation blocks a cross-origin redirect. |
+| `cookies` | Default true. The API cookie jar belongs to one user and matches exact origins and cookie paths. |
+| `cookieTransfer` | `from-browser`, `to-browser` or `both`. Requires a browser and cookies enabled. An explicit Cookie header conflicts with importing browser cookies. |
+| `retry` | Bodyless GET or HEAD only. All three policy keys below are required. |
+
+For built-in HTTP, `query: [[tag, a], ["10", first], ["2", second], [tag, b]]` sends `tag=a&10=first&2=second&tag=b`. Lists preserve order and repeated names. When either field is a list, MiniPerf appends `params` before `query`. Two maps merge first, so integer keys such as `"2"` and `"10"` sort numerically.
+
+For k6, JMeter, Locust and Gatling exports, use one field with public literal pairs, for example `params: [[tag, forest], [page, 2], [tag, travel]]`. MiniPerf compiles these into the URL. Keep spelling consistent and avoid names already in the URL. Requests that extract values require unique names. For a value extracted by an earlier request on the same origin, use a mapping such as `query: {order: "${order}"}`.
+
+Header precedence runs from project to scenario, enclosing transactions, request, request authentication and finally a hook’s `step.headers`. Inherited header mappings take strings or null. Names match case-insensitively. Limit sensitive headers to the narrowest applicable request.
+
+```yaml
+# Inside request. Three attempts includes the first request.
+retry:
+  attempts: 3
+  delayMs: 250
+  statuses: [429, 503]
+```
+
+Use 2–5 total attempts, 1–60,000 milliseconds and a nonempty unique subset of 429, 502, 503 and 504. A valid Retry-After can extend the delay. An invalid delay or one exceeding 60 seconds ends retries and evaluates the current response. Transport errors do not trigger this policy.
+
+## API assertions, extraction and saved responses
+
+| Request key | Shape and behavior |
+| --- | --- |
+| `status` | Exact integer from 100 to 599. Responses of 400 or above fail unless a positive status check explicitly covers them. |
+| `assert` | One check or a list. Each needs `status` or `contains`. Choose `subject: body` (default), `headers` or `http-code`. |
+| `assert.contains` | One literal substring or a nonempty list. Every substring must occur. With `not: true` each must be absent. Negation also inverts a status comparison. |
+| `assertJsonpath` | List of checks with `jsonpath`, optional `expectedValue` and `validate`. With no expected value, check existence. Set `validate: false` to invert the match. |
+| `extract`, `extractJsonpath` | Destination maps. Use unique plain identifiers across both maps. Select a path directly, `{jsonpath: "$.id", default: 0}` or `{header: ETag, default: ""}`. |
+| Outer `save` | Save the response mapping containing `status`, text `body`, `headers`, `extracted` and, when retry is configured, `attempts`. Treat the full response as potentially sensitive. |
+
+JSON paths start with `$`. Use `$.books[0].id` for simple fields or `$["book.list"][0]["in stock"]` for punctuation and spaces. Object wildcards and filters are unsupported. For a path without `[*]`, string expectations compare against the string form of the result. Other expectations use deep equality. A missing extraction fails unless a default is present. A JSON null counts as a present value. A default cannot repair malformed JSON.
+
+### JSONPath array projections
+
+Use `$.books[*].id` to collect IDs in array order. An assertion compares the entire array, including types and duplicates. Each `[*]` visits only array entries. Missing fields contribute no match. Zero matches count as missing. Use `{jsonpath: "$.books[*].id", default: []}` to accept an empty result.
+
+A request with projections allows 16 projected paths of up to 32 segments each. Assertions and extracts together may visit 4,096 array entries via `[*]`, including repeated visits. The JSON response must have unique object keys and fit within 1 MiB, 32 nesting levels, 32,768 keys and 32,768 containers. A smaller configured byte limit still applies. Reduce the page size or select a specific index if you reach a limit.
+
+## Control flow and conditions
+
+| Action | Required and optional keys |
+| --- | --- |
+| `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. When every top-level entry is a transaction, MiniPerf omits the implicit scenario transaction. |
+| `for-each` | Run nested steps once for each item of an array. |
+| `websocket`, `grpc` | [Protocol steps](../../docs/journeys.md) with the same assertions and extraction as `request`. |
+| `download` | Expect a file download from a browser step. |
+| `if` | Condition plus `then` list and optional `else` list. Only the chosen branch runs. |
+| `assert` | Boolean, expression or comparison mapping. A false result records an assertion failure. The separate `{css: ..., text: ...}` form checks a browser element. |
+| `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. |
+| `forEach` | Array, array reference, CSV window or `{elements: ...}` for browser targets. `as` defaults to `item`. Optional `index` names the zero-based index. |
+| `resetVariables` | List of plain variable names to restore or remove. |
+| `use` | Expand a shared flow before compilation. |
+| `call` | Execute a declared tool. Pass `with` and optionally `save` the result. |
+
+Each loop uses one body key, `steps` or `do`. `loop.index` starts at zero and `loop.number` at one. Use `loop.count`, `loop.first`, `loop.last` and `loop.parent` for nested iteration. A repeat counter needs a literal count, a distinct plain `name`, integer `start` and optional nonzero integer `step` (default 1). Its value is saved as a string and persists after the loop.
+
+```yaml
+# A steps fragment. The counter writes strings, while the index is numeric.
+- repeat: 2
+  index: position
+  counter: {name: ticket, start: 7, step: 1}
+  steps:
+    - if: loop.first
+      then:
+        - assert: {actual: "${ticket}", equals: "7"}
+      else:
+        - assert: 'position == 1 && ticket == "8"'
+```
+
+For `forEach: {file: cities.csv, from: 2, to: 3}` every user visits data rows 2 and 3 inclusive. Supply a literal project CSV path. Omit bounds to visit all rows. After a bounded CSV loop the alias can hold the next row because the reader binds it before checking the limit. Array item and index aliases restore their previous bindings. Save any needed value explicitly inside the loop.
+
+| Condition style | Syntax |
+| --- | --- |
+| Expression | A string such as `'bookId > 0 && !loop.last'` or `{expression: 'user.id == 1'}`. Use dotted names or exact references, quoted literals, numbers, booleans and `null`. |
+| Operators | Parentheses, `!`, ordered comparisons, equality, logical AND and logical OR. Both `==` and `===` use deep equality without type conversion. Both inequality forms invert it. Logical operators require booleans and short-circuit. |
+| Comparison mapping | `actual` plus exactly one of `equals`, `notEquals`, `gt`, `gte`, `lt`, `lte` or `contains`. Ordered comparisons require two numbers or two strings. `contains` checks a substring or deep array membership. |
+
+Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form for containment. Expression operands are data, so a response cannot introduce new operators.
+
+## Shared state and synchronization
+
+Declare initial values under `variables.shared`. Variables, FIFO queues and barriers have separate namespaces. A shared variable accepts a single key with or without the `shared.` prefix. Use `save` on the outer step for returned values.
+
+| Action | Fields | Result |
+| --- | --- | --- |
+| `publish` | `name`, `value` | Replace a shared value and wake all current readers. |
+| `await` | `variable`, optional timeout | Return a copy immediately if the variable exists, otherwise wait for publication. An initial zero already exists. |
+| `increment` | `name`, optional integer `by` (default 1) | Atomically add to a safe integer and return the new value. Missing counters start at zero. |
+| `push` | `queue`, `value` | Deliver one copy to a waiting reader or enqueue it. |
+| `pop` | `queue`, optional timeout | Remove and return the oldest available item. |
+| `barrier` | `name`, positive integer `count`, optional timeout | Release participants together. Counts must agree. A lost participant breaks the waiting group. |
+
+For a wait, choose `timeout` (default `30s`) or `timeoutMs`, up to 2,147,483,647 positive integer milliseconds. Keep shared runs on one worker unless all partitions use a common coordinator. Coordinated runs exclude hooks and project tools.
+
+## Shared flow files and calls
+
+```yaml
+# flows/lookup.yaml
+parameters:
+  READER: {type: string, default: guest}
+outputs: [bookId]
+steps:
+  - request:
+      url: ${config.origin}/api/books
+      headers: {X-Reader: "${READER}"}
+      extract: {bookId: "$.books[0].id"}
+```
+
+```yaml
+# Caller steps in a project with config.origin
+- id: first
+  use: lookup
+  with: {READER: reader-1}
+  save: {bookId: selected}
+- assert: 'selected == 17'
+```
+
+| Key | Resolution |
+| --- | --- |
+| Flow `steps` | Nonempty list expanded into the caller. A flow shares the caller’s variables. Give temporary writes distinct names. |
+| Flow `parameters` | Map names to `string`, `number`, `boolean`, `secret`, `inferred` or `{type: ..., default: ...}`. Simple references without a matching write can become inferred inputs. |
+| Flow `outputs` | Names callers may rename. Use step saves, API extraction or nested flow outputs to populate them. |
+| Call `use` | A name resolves to `flows/NAME.yaml` under the project root. A `flows/` path is project-relative. A `./` path is relative to the declaring file. |
+| Call `with` | Parameter mapping. Supply all required inputs. Bind a secret with an exact reference such as `${secret.READER}`. |
+| Call `id` | Prefix for expanded child IDs. A child named `submit` becomes `first.submit` under `id: first`. |
+| Call `save` | Map declared output names to distinct plain aliases. A single declared output also accepts one string. Unmapped outputs keep their names. |
+| Call `sha256` | Exact lowercase SHA-256 digest of the referenced file. A mismatch stops expansion. |
+| Flow or call `mode`, `directives`, `instructions` | Flow guidance precedes call guidance. Call mode overrides flow mode. Each more specific explicit step or AI mode takes precedence. |
+
+Named shorthand such as `Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER` accepts quoted strings and unquoted `var:NAME` or `secret:NAME` references. Prefer explicit mappings for typed literals. Dependencies stay inside the project, without symlinks. Cycles fail. A root flow can make up to five nested calls. For example, A → B → C → D → E → F is valid. A further call from F exceeds the limit. Flow, page and instruction dependencies share a limit of 128 files, 1 MiB per file and 8 MiB total per resolution.
+
+Preview a snapshot with `miniperf project pin-flows books.yaml --scenario browse --json` after adding a flow call. Apply with `--apply --revision REVISION` using the reviewed revision. Keep snapshots, source and regenerated lock together. Use `--only PATH` for a single-file refresh or `--restore SNAPSHOT` to recover a prior snapshot, reviewing the matching preview each time.
+
+### External flow snapshot migration
+
+A nested call such as `./form.yaml` inherits its parent’s external source and revision. If a legacy child pin points to a local path, follow the [offline migration review](docs-journeys.html#migrate-a-snapshot-that-used-local-child-paths) before restoring. Never substitute a local file by name.
+
+## Tool declarations and calls
+
+Review code and destinations before enabling `--trust-tools`. Local code runs with your permissions. Each entry under `tools` selects one source. A path string abbreviates `module`.
+
+| Source | Related keys |
+| --- | --- |
+| `module` or `package` | Project module path or installed package. Optional `class` requires `inject: [page]`. |
+| `command` | Executable with optional `args` list. |
+| `python` | Python file with optional `interpreter`. |
+| `http` | HTTP(S) endpoint with optional `headers`. |
+| `mcp` | Alias under `mcp.servers`. Choose `command` with optional `args` and `env`, `url` with optional `headers`, or `tunnel` with `path`. Optional `expectedVersion` checks the server version. |
+
+Common keys are `description`, `timeoutMs` (default 60,000) and `functions`. When provided, `functions` restricts the available methods. Function metadata accepts `description`, `parameters` and `ai`. A fixed MCP `resource` URI requires a parameterless read. An AI tool also needs an explicit per-step grant.
+
+```yaml
+# Project fragment using examples/journey/catalog.mjs
+tools:
+  catalog:
+    module: ./examples/journey/catalog.mjs
+    functions: {link: {}}
+    timeoutMs: 5000
+scenarios:
+  links:
+    steps:
+      - call: catalog.link
+        with: {origin: "https://example.test", id: 17}
+        save: detail
+      - assert: 'detail == "https://example.test/books/17"'
+```
+
+## Lifecycle hooks
+
+Each `hooks` entry maps an event to a list of `{call, with, save}` mappings. Only `call` is required. Calls run in order. Hook arguments can use `${hook.scope}` and `${hook.event}`. Run hooks receive run-level state. Scenario hooks wrap each iteration.
+
+| Location | Accepted events |
+| --- | --- |
+| Project | Prefix each phase with `before` or `after`. Phases are `Run`, `User`, `Iteration`, `Transaction`, `Loop`, `LoopItem`, `Branch`, `Step`, `Request`, `Tool`, `Decision` and `Browser`. Example events include `beforeRequest` and `afterIteration`. |
+| Scenario, transaction, branch, loop or leaf step | `before` and `after`. Put hooks on the expanded steps inside a flow or on an enclosing transaction. |
+| Loop only | `beforeEach` and `afterEach` wrap each pass with its current loop bindings. |
+| Project and local scopes | `onFailure`, `onCancel` and `teardown`. Project cleanup runs at run scope. |
+
+```yaml
+# A loop step using the catalog namespace above
+- forEach: [17, 23]
+  as: book
+  hooks:
+    beforeEach:
+      - call: catalog.link
+        with: {origin: "https://example.test", id: "${book}"}
+        save: detail
+  steps:
+    - assert: {actual: "${detail}", contains: "/books/"}
+```
+
+Project phase endings, scenario `after` and loop `afterEach` run during cleanup even on failure. Other local `after` calls follow successful work. Cleanup attempts remaining calls after a failure and reports errors. Use `teardown` for unconditional local cleanup.
+
+A `beforeRequest` hook can return a header mapping via `save: step.headers`. The request specification has already resolved at that point. Use a step’s `before` hook to supply variables referenced in its URL or body. For response values created by extraction, use the step’s `after` hook. Project `afterRequest` runs before extraction writes reach the variable scope.
+
+## Plugin hook events
+
+A packed extension subscribes a hook to events by name. Plugin hooks see every project phase above and the host phases that project YAML cannot hook. Unknown names are rejected at load. Each `before` event is closed by its `after` event, also when the phase fails. See the reporter, panel and hook example in `examples/reporter-panel-hook`.
+
+| Group | Events | When |
+| --- | --- | --- |
+| Run and user | `beforeRun`, `afterRun`, `beforeWorker`, `afterWorker`, `beforeUser`, `afterUser`, `beforeIteration`, `afterIteration`, `beforeScenario`, `afterScenario` | Around the journey run, each worker, user, iteration and scenario. |
+| Steps | `beforeTransaction`, `afterTransaction`, `beforeStep`, `afterStep`, `beforeLoop`, `afterLoop`, `beforeLoopItem`, `afterLoopItem`, `beforeBranch`, `afterBranch`, `beforeRequest`, `afterRequest`, `beforeTool`, `afterTool` | Around each transaction, step, loop, pass, branch, request and tool call. |
+| AI and browser | `beforeDecision`, `afterDecision`, `beforeInference`, `afterInference`, `beforeBrowser`, `afterBrowser`, `beforeNavigation`, `afterNavigation` | Around each runtime AI decision and model call, browser and page load. |
+| Project processing | `beforeLoad`, `afterLoad`, `beforeValidate`, `afterValidate`, `beforeResolve`, `afterResolve`, `beforeCompile`, `afterCompile`, `beforeLine`, `afterLine`, `beforeQuestion`, `afterQuestion` | Around loading, validating, resolving and compiling the project, each AI line and compile question. |
+| Session and results | `beforeSession`, `afterSession`, `beforePage`, `afterPage`, `beforeSample`, `afterSample`, `beforeAggregate`, `afterAggregate`, `beforeReport`, `afterReport`, `beforeExport`, `afterExport` | Around each browser session and opened page, each sample, aggregation, reporting and export. |
+| Failure and cleanup | `onFailure`, `onCancel`, `teardown` | After a failed step, after a cancelled run and once at the end. |
+| Retry and skip | `onRetry`, `onSkip` | Before a retried request and when a condition skips a branch. |

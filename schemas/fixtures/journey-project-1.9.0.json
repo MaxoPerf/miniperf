@@ -1,0 +1,32 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.9.0",
+    "value": {
+      "version": 1,
+      "name": "Check the library",
+      "scenarios": {
+        "ready": {
+          "steps": [
+            {
+              "request": {
+                "url": "http://127.0.0.1:41417/record",
+                "status": 200,
+                "retry": {
+                  "attempts": 3,
+                  "delayMs": 200,
+                  "statuses": [
+                    429,
+                    502,
+                    503,
+                    504
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

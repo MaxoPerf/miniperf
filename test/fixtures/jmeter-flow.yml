@@ -1,0 +1,41 @@
+execution:
+- executor: jmeter
+  scenario: flow
+  iterations: 1
+scenarios:
+  flow:
+    default-address: http://127.0.0.1
+    requests:
+    - url: /seed
+      label: seed
+      extract-jsonpath:
+        item: $.item
+        copies: $.copies
+      extract-regexp:
+        route:
+          subject: headers
+          regexp: 'X-Route: (green)'
+          template: 1
+          match-no: 1
+          default: missing
+    - transaction: checkout
+      include-timers: false
+      do:
+      - loop: ${copies}
+        do:
+        - if: '"${route}" == "green"'
+          then:
+          - url: /item/${item}?route=${route}
+            label: selected
+            headers:
+              X-Item: ${item}
+          else:
+          - /unexpected
+      - url: /unavailable
+        label: unavailable
+    - if: '"${item}" == "missing"'
+      then:
+      - /unexpected
+      else:
+      - url: /done
+        label: completed

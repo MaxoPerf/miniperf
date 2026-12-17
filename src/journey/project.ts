@@ -1,0 +1,275 @@
+import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
+import {profileValues} from './variables.js';
+import {browserActions,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
+import {validateRetry} from './http.js';
+import {normalizeProjectKeys} from './yaml-keys.js';
+import {timingKeys} from './timing-keys.js';
+import {checkGuidance,checkSourceActions} from './source-actions.js';
+import {isObject} from '../plan.js';
+import {BrowserSelectionError,validateBrowser} from './browser.js';
+import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
+import {tunnelNames} from './tunnels.js';
+import {estimateRuntime,sharedBudget} from './decision-budget.js';
+import {readSnapshot,type Pins} from './flow-storage.js';
+import {parsePacing,parseThinkTime} from './pacing.js';
+import {readMonitors} from './monitors.js';
+import {readFileSync} from 'node:fs';
+import {dirname} from 'node:path';
+import {LineCounter,parseDocument} from 'yaml';
+import {resolveFlows,type Directive,type Resolution} from './flows.js';
+
+export type Fields = Record<string,unknown>;
+// An authored explanation of an invalid journey, safe to show to an assistant.
+export class InvalidJourney extends Error {}
+export function fields(value:unknown, where:string):Fields {
+  if (!value || Array.isArray(value) || typeof value !== 'object') throw new InvalidJourney(where+' must be a mapping');
+  return value as Fields;
+}
+export function list(value:unknown, where:string):unknown[] {
+  if (!Array.isArray(value)) throw new InvalidJourney(where+' must be a list');
+  return value;
+}
+export function positive(value:unknown, where:string, max=Number.MAX_SAFE_INTEGER):number {
+  if (!Number.isSafeInteger(value) || Number(value)<1 || Number(value)>max) throw new InvalidJourney(where+' must be between 1 and '+max);
+  return Number(value);
+}
+export function only(value:Fields, allowed:string[], where:string) {
+  for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new InvalidJourney(where+': unsupported option '+key+'. Supported here: '+allowed.join(', '));
+}
+export function nativeApiEngines(){return nativeApiExecutors;}
+export type NativeApiEngine=NativeApiExecutor;
+export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
+  return nativeApiEngines().some(engine=>engine===value);
+}
+export interface Journey {
+  driver?:NativeApiEngine;
+  loopFiles?:LoopFiles;
+  sources?:ReturnType<typeof resolveFlows>['sources'];
+  runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
+  name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+}
+
+export class InvalidStepAction extends Error {
+  readonly diagnostic;
+  constructor(message:string,advice='Expected exactly one supported action per journey step.') {
+    super(message);
+    this.diagnostic={code:'invalid_step_action',message:advice};
+  }
+}
+
+type ControlHandler=typeof controlHandlers[keyof typeof controlHandlers];
+export type ActionKind=Exclude<ControlHandler,'flow'>|'browser'|'shared';
+const handlers=new Map<string,ActionKind|'flow'>(Object.entries(controlHandlers));
+for(const key of browserActions) handlers.set(key,'browser');
+for(const key of Object.keys(sharedFields)) handlers.set(key,'shared');
+
+const argumentless=new Set(['reload','back','forward','closeWindow','switchWindow','maximizeWindow','screenshot',
+  'clearCookies','storeUrl','storeTitle']);
+
+// Resolve both spellings of browser actions and reject ambiguous generated rows
+// too. Source YAML gets the more detailed line/column diagnostics before expansion.
+export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
+  let selected:ActionKind|undefined;
+  const invalid=()=>new InvalidStepAction('Expected exactly one step action in '+scenario);
+  for(const key of Object.keys(step)){
+    const kind=handlers.get(key);
+    if(!kind&&key!=='action') continue;
+    if(selected||kind==='flow'||step[key]===undefined) throw invalid();
+    if(key==='action'){
+      if(typeof step.action!=='string'||handlers.get(step.action)!=='browser') throw invalid();
+      selected='browser';
+    }else selected=kind;
+  }
+  if(!selected) throw invalid();
+  // Only these actions work without arguments. The others would fail when the run reaches them.
+  const [empty]=Object.entries(step).find(([key,value])=>handlers.get(key)==='browser'&&!argumentless.has(key)&&
+    isObject(value)&&!Object.keys(value).length)??[];
+  if(empty) throw new InvalidStepAction(empty+' requires arguments in '+scenario,'Give '+empty+' its selector or value.');
+  if(selected==='call'&&(typeof step.call!=='string'||!step.call.trim()))
+    throw new InvalidStepAction('call requires a namespace.method in '+scenario,'Use a namespace.method string for call and put arguments under with.');
+  return selected;
+}
+
+// A misspelt modifier on a known browser action must not be dropped silently.
+const stepKeys=['action','id','label','headers','hooks','save','sensitive'];
+const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
+  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
+  'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
+export function checkBrowserKeys(step:Fields,scenario='journey') {
+  const shorthand=step.action===undefined;
+  const allowed=[...stepKeys,...browserActions,...(shorthand?[]:specKeys)];
+  for(const key of Object.keys(step))
+    if(!allowed.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on browser step in '+scenario,
+      'Remove '+key+' or fix its spelling. Supported here: '+allowed.filter(k=>!browserActions.includes(k as never)).join(', ')+'.');
+  const action=shorthand?Object.keys(step).find(key=>browserActions.includes(key as never)):undefined;
+  const inner=action?step[action]:undefined;
+  if(inner&&typeof inner==='object'&&!Array.isArray(inner))
+    for(const key of Object.keys(inner))
+      if(!specKeys.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on '+action+' in '+scenario,
+        'Remove '+key+' or fix its spelling. Supported here: '+specKeys.join(', ')+'.');
+}
+
+export function sharedAction(step:Fields) {
+  return Object.keys(step).find((key):key is SharedAction=>Object.hasOwn(sharedFields,key));
+}
+
+export function requiresBrowser(step:Fields,kind:ActionKind):boolean {
+  return kind==='browser'||kind==='ai'||kind==='loop'&&!!elementSelectors(step['for-each'])||
+    (kind==='assert'&&isObject(step.assert)&&Object.hasOwn(step.assert,'css'))||
+    (kind==='request'&&(!isObject(step.request)||Boolean(step.request.cookieTransfer)));
+}
+
+export function browserConfiguration(project:Fields,scenario:Fields) {
+  function layer(value:unknown):Fields {
+    return typeof value==='string'?{name:value}:fields(value??{},'browser');
+  }
+  const {name='chrome',...options}={...layer(project.browser),...layer(scenario.browser)};
+  return {name,options};
+}
+
+export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
+  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
+}
+
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins|((key:string)=>string|undefined)=false) {
+  const lines=new LineCounter();
+  const doc=parseDocument(text,{prettyErrors:false,lineCounter:lines});
+  const dependencies=new Map<string,string>();
+  const issue=doc.errors[0]??doc.warnings[0];
+  if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(file+':'+line+':'+col+' '+issue.code);}
+  const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  checkGuidance(doc,file,lines,doc.contents,'project','project');
+  checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
+  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors'],'project');
+  if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
+  const root=dirname(file);
+  const workspace=fields(project.workspace??{},'workspace');
+  only(workspace,['ai','directives','instructions'],'workspace');
+  function layer(config:Fields){
+    const ai=fields(config.ai??{},'ai');
+    return {mode:ai.mode as string|undefined,instructions:config.instructions as string[]|undefined,
+      directives:config.directives as Directive[]|undefined};
+  }
+  const scenarios=fields(project.scenarios,'scenarios');
+  const plans:Journey[]=[];
+  const allocated=new Map<string,string[]>();
+  const cache={files:new Map(),remaining:16*1024*1024};
+  const execution=list(project.execution??Object.keys(scenarios).map(scenario=>({scenario})),'execution');
+  for(const entry of execution) {
+    const row=fields(entry,'execution entry');
+    only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution');
+    const name=row.scenario;
+    if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
+    const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
+    if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
+       row.duration!==undefined||timingKeys.some(key=>Object.hasOwn(row,key))))
+      throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
+    if(selected!==undefined && selected!==name) continue;
+    if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
+    if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
+    const pacing=parsePacing(row);
+    const scenario=fields(scenarios[name],name);
+    if(row.browser!==undefined&&!allocated.has(name))allocated.set(name,[]);
+    if(row.browser!==undefined&&(browserOverride!==undefined||scenario.browsers!==undefined))
+      throw new BrowserSelectionError('Choose execution.browser or a browser matrix. Remove scenario.browsers and --browsers to keep the row allocation.');
+    if(row.browser!==undefined||browserOverride!==undefined||project.browser!==undefined||scenario.browser!==undefined||scenario.browsers!==undefined){
+      if(driver)throw new InvalidJourney('Native API drivers cannot select a browser');
+      if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
+    }
+    checkSourceActions(doc,file,lines,name);
+    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time'],name);
+    parseThinkTime(scenario,name);
+    for(const layer of [project,scenario]){
+      for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
+      if(layer.variablesLifetime!==undefined&&layer.variablesLifetime!=='iteration'&&layer.variablesLifetime!=='virtualUser')
+        throw new InvalidJourney('variablesLifetime must be iteration or virtualUser');
+    }
+    const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
+      !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
+    const {steps,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
+      pins:snapshot?.pins,frozen:!!snapshot,read:typeof upstream==='function'?upstream:undefined,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
+      pages:project.pages as Record<string,string>|undefined
+    });
+    countSteps(steps,(row,kind)=>{
+      if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
+        throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
+      if(kind==='request'&&isObject(row.request)){
+        validateRetry(row.request);
+        parseThinkTime(row.request,name+' request');
+      }
+    },name);
+    if(snapshot&&Object.keys(pins).length!==Object.keys(snapshot.pins).length)
+      throw new InvalidJourney('Flow snapshot has unused references. Review and refresh this scenario.');
+    const flowHashes=snapshot?.hashes??Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
+    for(const [path,digest] of Object.entries(flowHashes)){
+      if(dependencies.has(path)&&dependencies.get(path)!==digest) throw new InvalidJourney('Dependency changed during planning');
+      dependencies.set(path,digest);
+    }
+    const config=browserConfiguration(project,scenario);
+    const browsers=browserOverride??list(scenario.browsers??[row.browser===undefined?config.name:row.browser],name+'.browsers');
+    const channels=new Set<string>();
+    for(const browser of browsers){
+      if(typeof browser!=='string'||!browser.trim()) throw new BrowserSelectionError('Expected a non-empty browser name.');
+      const {normalized}=validateBrowser(browser,config.options);
+      channels.add(normalized==='edge'?'msedge':normalized);
+    }
+    if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
+    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+  }
+  if(!plans.length) throw new InvalidJourney('No matching execution');
+  // One reviewed decision is shared by every row of a scenario. Pin its
+  // ordered browser choices just like an authored matrix, without multiplying
+  // user budgets or modifying the YAML used for export.
+  if(allocated.size){
+    for(const plan of plans)allocated.get(plan.name)?.push(...plan.browsers);
+    for(const plan of plans){
+      const browsers=allocated.get(plan.name);
+      if(browsers)plan.scenario={...plan.scenario,browsers};
+    }
+  }
+  return {project,root,plans,file,dependencies,monitors:readMonitors(project.monitors,root)};
+}
+export type Project=ReturnType<typeof readProject>;
+
+export function coordination(project:Project['project'],hasSharedAction:boolean){
+  return hasSharedAction||Object.hasOwn(project.variables??{},'shared')?{coordination:'shared-v1' as const}:{};
+}
+
+export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind)=>void,scenario='journey'):number {
+  const count=(items:unknown[])=>countSteps(items,visit,scenario);
+  return steps.reduce<number>((total,step)=>{
+    const row=fields(step,'step');
+    const kind=checkStepAction(row,scenario);
+    visit?.(row,kind);
+    if(kind==='branch') return total+count(list(row.then,'then'))+count(list(row.else??[],'else'));
+    if(kind==='transaction') return total+count(list(row.steps,'steps'));
+    if(kind==='loop') return total+count(list(row.steps??row.do,'steps'));
+    return total+1;
+  },0);
+}
+
+export function explainProject(bundle:Project,showGuidance=false,profile?:string){
+  const summaries=summarizeProject(bundle);
+  const estimates=bundle.plans.map(estimateRuntime);
+  const runBudget=sharedBudget(estimates);
+  // Which layer supplied each config key. Values stay out, they can be private.
+  const config=profileValues(bundle.project,profile).sources;
+  return summaries.map((summary,index)=>({...summary,
+    ...(Object.keys(config).length&&{config}),
+    ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
+    pageUses:bundle.plans[index].pageUses??[],
+    tunnels:tunnelNames(bundle,bundle.plans[index],profile),
+    runtimeAI:{...estimates[index],runBudget},
+    resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
+      ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
+    }))
+  }));
+}
+
+export function summarizeProject(bundle:Project) {
+  return bundle.plans.map(({name,driver,browsers,concurrency,pacing,steps})=>{
+    let shared=false;
+    const count=countSteps(steps,(_,kind)=>{shared ||= kind==='shared';});
+    return {name,...(driver&&{driver}),browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
+  });
+}

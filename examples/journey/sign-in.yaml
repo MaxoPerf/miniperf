@@ -1,0 +1,15 @@
+# Sign in and out of an existing account
+version: 1
+scenarios:
+  sign-in:
+    steps:
+      - go: https://demo.maxoperf.com/login
+      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
+      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
+      - ai: Click button "Sign in"
+      - ai:
+          instruction: Check Logout is visible
+          directives: [{file: maxomart-shop.md}]
+      - ai:
+          instruction: Click Logout
+          directives: [{file: maxomart-shop.md}]

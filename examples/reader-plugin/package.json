@@ -1,0 +1,1 @@
+{"name":"acme-reader-example","version":"1.0.0","private":true,"type":"module","main":"index.js","peerDependencies":{"@maxoperf/miniperf":"^0.1.1"}}

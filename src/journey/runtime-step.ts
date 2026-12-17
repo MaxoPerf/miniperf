@@ -1,0 +1,120 @@
+import {runtimeTools} from './runtime-tools.js';
+import {runtimeAction} from './twin.js';
+import {createHash} from 'node:crypto';
+import {list,type Fields} from './project.js';
+import {evaluateRuntime,RuntimeFailure,type RuntimeOptions} from './runtime.js';
+import type {createProvider,JourneyToolAccess} from './provider.js';
+import type {launchBrowser} from './browser.js';
+
+export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
+// Scoped to a reviewed revision. Never derive the broker identifier from a
+// prompt, user input, label, iterator value or generated action offset.
+export function runtimeNode(scenario:string,path:string,mode:string,executor='journey'){
+  const key=JSON.stringify(['miniperf-runtime-v1',scenario,path,mode]);
+  // Bind the type of evidence to the grant while preserving existing browser hashes.
+  const prefix=executor==='http'?'mp-api-':'mp-';
+  return {stepId:prefix+createHash('sha256').update(key).digest('hex'),mode,path};
+}
+export type RuntimeNode=ReturnType<typeof runtimeNode>;
+export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string};
+export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string};
+
+export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
+  if(ai.allow!==undefined)throw Error('allow applies only to HTTP runtime act and type steps');
+  checkStepTools(ai,trustTools);
+}
+
+/** The same rules for browser and HTTP steps. */
+export function checkStepTools(ai:Fields,trustTools?:boolean){
+  runtimeAction(ai,'AI step');
+  if(ai.tools!==undefined) {
+    if(runtimeTools(ai.tools).names.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');
+  }
+}
+
+export function runtimeInstruction(ai:Fields){
+  return [...list(ai.directives??[],'directives'),ai.instruction].join('\n');
+}
+
+// Required lookups run before the decision. Optional names are offered to the model.
+export function stepTools(value:unknown,access:JourneyToolAccess|undefined){
+  const {required,optional}=runtimeTools(value);
+  // Tool calls happen while the decision is pending. Time them apart from inference.
+  let toolMs=0;
+  // A call still open when the step ends, or one that lost its outcome, may have applied.
+  let open=0,lost=false;
+  async function call(name:string,args:Record<string,unknown>){
+    const start=performance.now();
+    open++;
+    try {return await access!.call(name,args);}
+    catch(error){
+      lost||=error instanceof Error&&error.name==='UncertainError';
+      throw error;
+    }
+    finally {open--;toolMs+=performance.now()-start;}
+  }
+  const uncertain=()=>lost||open>0;
+  /** The provider and deadline failures that hide a lost call all read as safe to retry. */
+  function settle<T extends {outcome:string;reasonCode:string}>(receipt:T):T{
+    return receipt.outcome==='operational_failure'&&uncertain()
+      ?{...receipt,reasonCode:'RUNTIME_AI_ACTION_UNCERTAIN'}:receipt;
+  }
+  const model:JourneyToolAccess|undefined=access&&(!required.length||optional.length)?{
+    names:[...required.length?optional:access.names],
+    ...(access.describe&&{async describe(){
+      const names=required.length?optional:access.names;
+      return (await access.describe!()).filter(detail=>names.includes(detail.name as string));
+    }}),
+    async call(name,args){
+      if(required.length&&!optional.includes(name))throw Error('AI tool access denied');
+      return call(name,args);
+    }
+  }:undefined;
+  async function lookups(signal:AbortSignal,check?:()=>void){
+    if(!required.length)return;
+    if(!access)throw Error('AI tool access denied');
+    // The step grant caches each attempt, including failures, across wait decisions.
+    const results=[];
+    for(const item of required){
+      signal.throwIfAborted();
+      check?.();
+      const result=await call(item.call,item.with??{});
+      signal.throwIfAborted();
+      check?.();
+      results.push({name:item.call,result});
+    }
+    return results;
+  }
+  return {model,lookups,uncertain,settle,toolMs:()=>toolMs};
+}
+
+export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<ReturnType<typeof launchBrowser>>,
+  provider:Evaluator,signal:AbortSignal,access:JourneyToolAccess|undefined,options:RuntimeOptions){
+  const instruction=runtimeInstruction(ai);
+  const deadline=performance.now()+20000;
+  const tools=stepTools(ai.tools,access);
+  let settleMs=0;
+  let receipt:Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0]|undefined;
+  try {
+    const result=await evaluateRuntime({...ai,instruction,input},active.page,async(prompt,evidence,stepSignal)=>{
+    const lookups=await tools.lookups(stepSignal,options.checkSource);
+    if(lookups)evidence={...evidence as object,lookups};
+    return provider.decide(prompt,evidence,stepSignal,tools.model);
+  },signal,{...options,onReceipt:value=>{receipt=value}});
+    if(ai.action==='act'||ai.action==='type'){
+      const start=performance.now();
+      try {await active.markChanged(ai.action==='act'?'click':'type',deadline+(options.clock?.offMs??0)-performance.now());}
+      finally {settleMs=performance.now()-start;}
+    }
+    return result;
+  } catch(error) {
+    if(error instanceof RuntimeFailure&&tools.uncertain())throw new RuntimeFailure('ACTION_UNCERTAIN');
+    throw error;
+  } finally {
+    if(receipt){
+      receipt=tools.settle(receipt);
+      const toolMs=Math.min(Math.round(tools.toolMs()),receipt.aiMs);
+      options.onReceipt?.({...receipt,aiMs:receipt.aiMs-toolMs,toolMs,appMs:(receipt.appMs??0)+Math.round(settleMs)});
+    }
+  }
+}

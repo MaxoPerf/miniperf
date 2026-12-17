@@ -1,0 +1,1686 @@
+{
+ "referenceCommit": "88390a128a244bb1aa901dd0ce0823a08f0ce010",
+ "source": "reference-evidence/cli-process/config-overrides-88390a1.json",
+ "cases": [
+  {
+   "case": "list-append-pad-and-index",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "matrix": [
+        [
+         1
+        ]
+       ],
+       "rows": [
+        {
+         "id": "base"
+        }
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.matrix.2.1=4",
+    "-o",
+    "settings.audit-fixture.matrix.-1.-1=5",
+    "-o",
+    "settings.audit-fixture.rows.2.id=third",
+    "-o",
+    "settings.audit-fixture.rows.-2.id=added",
+    "-o",
+    "settings.audit-fixture.rows.0.id=first"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "matrix": [
+       [
+        1
+       ],
+       [],
+       [
+        {},
+        4
+       ],
+       [
+        5
+       ]
+      ],
+      "rows": [
+       {
+        "id": "first"
+       },
+       {},
+       {
+        "id": "third"
+       },
+       {
+        "id": "added"
+       }
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "matrix": [
+       [
+        1
+       ]
+      ],
+      "rows": [
+       {
+        "id": "base"
+       }
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "delete-in-range-and-missing",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        "a",
+        "b",
+        "c",
+        "d"
+       ],
+       "mapping": {
+        "a": 1
+       }
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.rows.^1=",
+    "-o",
+    "settings.audit-fixture.rows.^-2=",
+    "-o",
+    "settings.audit-fixture.rows.^-8=",
+    "-o",
+    "settings.audit-fixture.rows.^12=",
+    "-o",
+    "settings.audit-fixture.mapping.^a=",
+    "-o",
+    "settings.audit-fixture.mapping.^absent="
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "mapping": {},
+      "rows": [
+       "a",
+       "d"
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "mapping": {
+       "a": 1
+      },
+      "rows": [
+       "a",
+       "b",
+       "c",
+       "d"
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "delete-signed-index",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        "a",
+        "b",
+        "c"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.rows.^+1="
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "rows": [
+       "a",
+       "c"
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "rows": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "replace-recursive-raw",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        {
+         "v": 4,
+         "children": [
+          {
+           "v": 5
+          }
+         ]
+        },
+        [
+         "v"
+        ],
+        "v",
+        "v"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.rows.*v=false",
+    "-o",
+    "settings.audit-fixture.rows.0.v=false",
+    "-o",
+    "settings.audit-fixture.rhs=one=two=three"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "rows": [
+       {
+        "children": [
+         {
+          "v": "false"
+         }
+        ],
+        "v": false
+       },
+       [
+        "v"
+       ],
+       "false",
+       "v"
+      ],
+      "rhs": "one=two=three"
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "rows": [
+       {
+        "children": [
+         {
+          "v": 5
+         }
+        ],
+        "v": 4
+       },
+       [
+        "v"
+       ],
+       "v",
+       "v"
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "null-false-empty",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {},
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.null-value=null",
+    "-o",
+    "settings.audit-fixture.off-value=false",
+    "-o",
+    "settings.audit-fixture.quoted-empty=''",
+    "-o",
+    "settings.audit-fixture.empty-input=",
+    "-o",
+    "settings.audit-fixture.literal-null='null'",
+    "-o",
+    "settings.audit-fixture.empty-list=[]",
+    "-o",
+    "settings.audit-fixture.empty-map={}",
+    "-o",
+    "settings.audit-fixture.mixed=[null, false, '', 0]"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "null-value": null,
+      "off-value": false,
+      "quoted-empty": "",
+      "empty-input": null,
+      "literal-null": "null",
+      "empty-list": [],
+      "empty-map": {},
+      "mixed": [
+       null,
+       false,
+       "",
+       0
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {}
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "yaml-scalar-spellings",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {},
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.mixed-case=fAlSe",
+    "-o",
+    "settings.audit-fixture.mixed-on=oN",
+    "-o",
+    "settings.audit-fixture.upper=OFF",
+    "-o",
+    "settings.audit-fixture.title=True",
+    "-o",
+    "settings.audit-fixture.octal=010",
+    "-o",
+    "settings.audit-fixture.exponent=1e3",
+    "-o",
+    "settings.audit-fixture.positive-exp=1.2e3",
+    "-o",
+    "settings.audit-fixture.signed-exp=1.2e+3",
+    "-o",
+    "settings.audit-fixture.invalid-octal=008",
+    "-o",
+    "settings.audit-fixture.fraction=.2e-2",
+    "-o",
+    "settings.audit-fixture.signed-dot=-.5",
+    "-o",
+    "settings.audit-fixture.quoted='true'"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "mixed-case": "fAlSe",
+      "mixed-on": "oN",
+      "upper": false,
+      "title": true,
+      "octal": 8,
+      "exponent": "1e3",
+      "positive-exp": "1.2e3",
+      "signed-exp": 1200,
+      "invalid-octal": "008",
+      "fraction": 0.002,
+      "signed-dot": "-.5",
+      "quoted": "true"
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {}
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "in-place-list-merge",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        {
+         "a": 1,
+         "nested": [
+          1
+         ]
+        },
+        [
+         "old"
+        ],
+        "tail"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "second.json": {
+     "settings": {
+      "audit-fixture": {
+       "$rows": [
+        {
+         "b": 2,
+         "nested": [
+          2
+         ]
+        },
+        [
+         "new"
+        ],
+        4,
+        5
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "second.json",
+    "-o",
+    "settings.audit-fixture.rows.^2=",
+    "-o",
+    "settings.audit-fixture.rows.-1=end"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "rows": [
+       {
+        "a": 1,
+        "nested": [
+         1,
+         2
+        ],
+        "b": 2
+       },
+       [
+        "new"
+       ],
+       5,
+       "end"
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "rows": [
+       {
+        "a": 1,
+        "nested": [
+         1,
+         2
+        ],
+        "b": 2
+       },
+       [
+        "new"
+       ],
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "replace-and-delete-multifile",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "values": [
+        1,
+        2
+       ],
+       "old": 4,
+       "obj": {
+        "old": 3
+       },
+       "a": null
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "second.json": {
+     "settings": {
+      "audit-fixture": {
+       "~values": [
+        3,
+        4
+       ],
+       "^old": null,
+       "~obj": {
+        "new": 8
+       },
+       "a": false
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "second.json",
+    "-o",
+    "settings.audit-fixture.values.1=9"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "a": false,
+      "obj": {
+       "new": 8
+      },
+      "values": [
+       3,
+       9
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "a": false,
+      "obj": {
+       "new": 8
+      },
+      "values": [
+       3,
+       4
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "multi-file-conflicts",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "one": 1,
+       "two": [
+        2
+       ],
+       "three": {
+        "k": 1
+       },
+       "four": "before",
+       "five": [
+        6
+       ],
+       "six": null
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "second.json": {
+     "settings": {
+      "audit-fixture": {
+       "one": [
+        3
+       ],
+       "two": {
+        "x": 4
+       },
+       "three": "scalar",
+       "four": {
+        "name": "after"
+       },
+       "five": false,
+       "six": [
+        0
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "second.json"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "five": false,
+      "four": {
+       "name": "after"
+      },
+      "one": [
+       3
+      ],
+      "six": [
+       0
+      ],
+      "three": "scalar",
+      "two": {
+       "x": 4
+      }
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "five": false,
+      "four": {
+       "name": "after"
+      },
+      "one": [
+       3
+      ],
+      "six": [
+       0
+      ],
+      "three": "scalar",
+      "two": {
+       "x": 4
+      }
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "conflicting-type-with-nested-modifiers",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "former-scalar": 7,
+       "former-list": [
+        1
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "second.json": {
+     "settings": {
+      "audit-fixture": {
+       "former-scalar": {
+        "~item": "literal",
+        "^other": 1
+       },
+       "former-list": {
+        "$rows": [
+         1,
+         2
+        ]
+       }
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "second.json"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "former-list": {
+       "$rows": [
+        1,
+        2
+       ]
+      },
+      "former-scalar": {
+       "^other": 1,
+       "~item": "literal"
+      }
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "former-list": {
+       "$rows": [
+        1,
+        2
+       ]
+      },
+      "former-scalar": {
+       "^other": 1,
+       "~item": "literal"
+      }
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "alias-before-in-place-override",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        {
+         "site": "origin"
+        }
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli-aliases": {
+      "quick": {
+       "settings": {
+        "audit-fixture": {
+         "$rows": [
+          {
+           "site": "alias",
+           "data": [
+            9
+           ]
+          }
+         ]
+        }
+       }
+      }
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "second.json": {
+     "settings": {
+      "audit-fixture": {
+       "rows": [
+        {
+         "site": "overlay"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "second.json",
+    "-quick",
+    "-o",
+    "settings.audit-fixture.rows.0.site=option",
+    "-o",
+    "settings.audit-fixture.rows.-1.site=last"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "rows": [
+       {
+        "site": "option"
+       },
+       {
+        "site": "overlay"
+       },
+       {
+        "data": [
+         9
+        ],
+        "site": "alias"
+       },
+       {
+        "site": "last"
+       }
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "rows": [
+       {
+        "site": "origin"
+       },
+       {
+        "site": "overlay"
+       }
+      ]
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "include-working-directory-first",
+   "files": {
+    "../project/one/main.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-1"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "included-configs": [
+      "layers/first.json"
+     ],
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "../project/two/extra.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-2"
+       ]
+      }
+     }
+    },
+    "layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "working-layer"
+       ]
+      }
+     },
+     "included-configs": [
+      "choice.json"
+     ]
+    },
+    "../project/one/layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "wrong-layer"
+       ]
+      }
+     }
+    },
+    "choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "working"
+       ]
+      }
+     }
+    },
+    "layers/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "layer-parent"
+       ]
+      }
+     }
+    },
+    "../project/one/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "first-input"
+       ]
+      }
+     }
+    },
+    "../project/two/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "second-input"
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "../project/one/main.json",
+    "../project/two/extra.json",
+    "-o",
+    "settings.audit-fixture.order.-1=option"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "order": [
+       "file-1",
+       "file-2",
+       "working-layer",
+       "working",
+       "option"
+      ]
+     },
+     "includes": [
+      "layers/first.json",
+      "choice.json"
+     ]
+    },
+    "merged": {
+     "fixture": {
+      "order": [
+       "file-1",
+       "file-2"
+      ]
+     },
+     "includes": [
+      "layers/first.json"
+     ]
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "include-first-input-directory",
+   "files": {
+    "../project/one/main.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-1"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "included-configs": [
+      "layers/first.json"
+     ],
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "../project/two/extra.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-2"
+       ]
+      }
+     }
+    },
+    "layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "working-layer"
+       ]
+      }
+     },
+     "included-configs": [
+      "choice.json"
+     ]
+    },
+    "../project/one/layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "wrong-layer"
+       ]
+      }
+     }
+    },
+    "layers/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "layer-parent"
+       ]
+      }
+     }
+    },
+    "../project/one/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "first-input"
+       ]
+      }
+     }
+    },
+    "../project/two/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "second-input"
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "../project/one/main.json",
+    "../project/two/extra.json",
+    "-o",
+    "settings.audit-fixture.order.-1=option"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "order": [
+       "file-1",
+       "file-2",
+       "working-layer",
+       "first-input",
+       "option"
+      ]
+     },
+     "includes": [
+      "layers/first.json",
+      "choice.json"
+     ]
+    },
+    "merged": {
+     "fixture": {
+      "order": [
+       "file-1",
+       "file-2"
+      ]
+     },
+     "includes": [
+      "layers/first.json"
+     ]
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "include-nested-parent-only",
+   "files": {
+    "../project/one/main.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-1"
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "included-configs": [
+      "layers/first.json"
+     ],
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    },
+    "../project/two/extra.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "file-2"
+       ]
+      }
+     }
+    },
+    "layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "working-layer"
+       ]
+      }
+     },
+     "included-configs": [
+      "choice.json"
+     ]
+    },
+    "../project/one/layers/first.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "wrong-layer"
+       ]
+      }
+     }
+    },
+    "layers/choice.json": {
+     "settings": {
+      "audit-fixture": {
+       "order": [
+        "layer-parent"
+       ]
+      }
+     }
+    }
+   },
+   "argv": [
+    "-n",
+    "../project/one/main.json",
+    "../project/two/extra.json",
+    "-o",
+    "settings.audit-fixture.order.-1=option"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Error reading configuration choice.json"
+  },
+  {
+   "case": "invalid-list-index",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "items": [
+        {}
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.items.wrong.name=no"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override path"
+  },
+  {
+   "case": "invalid-list-delete-index",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "items": [
+        {}
+       ]
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.items.^word="
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override path"
+  },
+  {
+   "case": "numeric-intermediate-on-mapping",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "map": {}
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.map.2.name=wrong"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override index"
+  },
+  {
+   "case": "negative-intermediate-on-mapping",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "map": {}
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.map.-1.name=wrong"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override index"
+  },
+  {
+   "case": "wildcard-on-scalar",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "scalar": "original"
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.scalar.*missing=ignored"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "scalar": "original"
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {
+      "scalar": "original"
+     }
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "invalid-descent-through-scalar",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {
+       "scalar": {
+        "count": 0
+       }
+      },
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.scalar.count.key=bad"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override path"
+  },
+  {
+   "case": "leaf-assignment-to-new-list",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {},
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.rows=[{site: old}]",
+    "-o",
+    "settings.audit-fixture.rows.0.site=new"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "rows": [
+       {
+        "site": "new"
+       }
+      ]
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {}
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "nested-assignment-to-new-mapping",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {},
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.map={rows: [{site: {count: 1}}]}",
+    "-o",
+    "settings.audit-fixture.map.rows.0.site.count=4"
+   ],
+   "reference": {
+    "exit": 0,
+    "effective": {
+     "fixture": {
+      "map": {
+       "rows": [
+        {
+         "site": {
+          "count": 4
+         }
+        }
+       ]
+      }
+     },
+     "includes": []
+    },
+    "merged": {
+     "fixture": {}
+    }
+   },
+   "candidateDiagnostic": null
+  },
+  {
+   "case": "nested-assignment-to-new-collection",
+   "files": {
+    "first.json": {
+     "settings": {
+      "audit-fixture": {},
+      "artifacts-dir": "output",
+      "check-updates": false
+     },
+     "cli": {
+      "linter": {
+       "lint-and-exit": true
+      }
+     },
+     "execution": [
+      {
+       "scenario": {
+        "script": "unused.jmx"
+       }
+      }
+     ]
+    }
+   },
+   "argv": [
+    "-n",
+    "first.json",
+    "-o",
+    "settings.audit-fixture.rows=[{site: {count: 1}}]",
+    "-o",
+    "settings.audit-fixture.rows.0.site.count=4"
+   ],
+   "reference": {
+    "exit": 1,
+    "effective": null,
+    "merged": null
+   },
+   "candidateDiagnostic": "Invalid override path"
+  }
+ ]
+}

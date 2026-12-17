@@ -1,0 +1,212 @@
+# Contributing to MiniPerf
+
+Start with [AGENTS.md](AGENTS.md) and [the boundary between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md). MiniPerf owns test behavior. Keep local authoring, execution and inspection usable without a MaxoPerf account. MaxoPerf owns platform resources, authorization, scheduling and admission.
+
+## Native executor parity
+
+For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.
+
+For every supported API executor, require a deterministic export to its own runnable script or configuration. Keep native options namespaced and third-party keys verbatim. Support native dependencies and plugins, user-owned code before, between and after steps, tool plugins with typed inputs and outputs, custom thread groups or equivalent, and native schedulers. Persist source mappings and dependency and permission manifests. Preserve custom code during regeneration. Reject unsupported combinations before starting traffic. Document the effective load split, hooks and precedence.
+
+Compare exported execution on the native engine, the local CLI and managed workers. Check observed traffic, timing, isolation, credentials, lifecycle, assertions, failure criteria and artifacts. Require the external results loader to read every supported native result file using shared readers. Capture stream-only observations for replay and label unavailable data. Include failure cases, working examples, genuine terminal recordings and client parity evidence. Apply this review to new targets and existing targets whenever they change.
+
+Require a tested native runtime plugin per executor for live API decisions. Route decisions through the configured MiniPerf runtime. Keep model credentials, tool permissions and budgets in the runtime. Never charge business KPIs for bridge requests. Exercise real plugins under concurrency, explicit denial, timeout, cancellation, provider failure and worker loss. Prove frozen replay needs no inference.
+
+For executor or report changes update `src/executors/report-inventory.ts` with the actual files, matching reader keys and missing data. Build and run `node scripts/report-inventory.mjs` to refresh the reference. Run `node --test test/report-inventory.test.mjs` to check the session registry, compatibility classes and available readers. Also compare the native producer with offline replay. The inventory test checks coverage of names only.
+
+## Start with a reproducible test
+
+Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.
+
+```sh
+npm ci
+npm run pack:cli
+npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
+miniperf plan examples/journey/miniperf.yaml --explain --json
+```
+
+The plan should show the `reserve` scenario with one Chrome user and five steps. Planning leaves the browser closed and sends no requests.
+
+Describe the user action, expected effects and a failure that would catch an incorrect implementation. For a bug, reproduce it before changing the code and keep the regression test. Prefer a small fixture with an owned loopback target and an observable result. The [journey example](examples/journey/miniperf.yaml) and [SDK example](examples/journey/sdk.mjs) show two ways to exercise the engine.
+
+## Deliver the behavior through every relevant interface
+
+Implement the behavior once in the shared engine. Keep validation, defaults, permissions, cancellation, results and failure reasons consistent across callers. Reuse an existing command or tool when it already exposes the behavior. Clients should consume typed APIs or versioned machine output.
+
+**Account for every row in the pull request.** For each applicable interface, include a passing case and a negative case with tests or sanitized run evidence. Treat a missing implementation as a gap. Do not claim parity until every applicable interface is verified. If an interface already works unchanged, demonstrate that with the same fixture. For an exception, identify the constraint, cite evidence and describe what users see. Record unfinished work and its owner. An untested interface remains unverified.
+
+| Interface | What to check |
+| --- | --- |
+| [Engine](docs/journey-internals.md) and [YAML](docs/journeys.md) | Handwritten and generated files produce the same plan. Exercise validation, compilation, frozen replay and runtime evaluation where relevant. Check results and target effects. |
+| [Schemas](docs/schemas.md) | Align the parser, editor schema, generated types, fixtures and consumers. Test rejected input and an older valid file. |
+| CLI and [terminal UI](docs/terminal.md) | Update help and discovery. Check JSON, exit codes, piped and interactive behavior, keyboard access and recovery after errors. Keep display filters independent of the run verdict. |
+| [Library](src/index.ts) and [extension SDK](packages/sdk/README.md) | Exercise public exports, types, hooks and errors from a consumer. Test the installed package when exports or shipped files change. |
+| [Local MCP and assistant](docs/assistants.md) | Test tool discovery, argument validation, preview, approval and execution through a client. Ensure declined or stale actions have no effects. |
+| [AI providers](docs/inference-providers.md) and installed agents | Test affected compile and runtime paths separately. Cover supported capabilities, missing capabilities, invalid responses and timeouts. Never switch providers or share evidence silently. |
+| [Agent skill](agent-skill/SKILL.md) | Keep the [tool reference](agent-skill/references/tools.md), prerequisites, examples, expected results and recovery instructions current. Try the documented workflow from a clean workspace. |
+| [Managed runners](docs/maxoperf.md) | Compare the same reviewed revision locally and on compatible workers. Check archive contents, binding names, partition totals, result ingestion and final verdict. Record engine and worker versions, destination and observed limits. |
+
+For example, a new header option needs a target that records inherited and overridden headers. Check that the plan accepts the YAML, the SDK and CLI send one effective value, and a rejected configuration sends no traffic. For partitioned runs, compare total requests across workers with the local total.
+
+For every change, including docs, examples and tests, copy the [feature parity table](.github/pull_request_template.md) into the PR description. Use `changed`, `verified unchanged` or `out of scope` and give specific evidence or a reason in the final column. Mark missing checks `unverified` while drafting. The PR check flags incomplete rows when the change is ready for review. Reviewers verify the evidence itself, including whether each exception is justified.
+
+## Accept both YAML key styles
+
+Every new or changed MiniPerf-owned YAML option, including nested fields and step names, must accept `camelCase` and `kebab-case` with identical defaults, validation and behavior. Keep every previously accepted spelling. Use `camelCase` for generated examples and documentation, and show alternate spellings when teaching compatibility.
+
+For example, `rampUp` and `ramp-up` select the same option. Reject duplicates in the same mapping, including repeated identical keys and mixed spellings with equal values. Name the conflicting keys and location in the diagnostic. Separate mappings can choose different spellings.
+
+Resolve aliases only at known MiniPerf fields. Preserve literal user data and third-party keys, including scenario and variable names, headers, request bodies and tool arguments. A blanket recursive key conversion can change the test itself.
+
+Register each new multiword workload option at its grammar position in `src/workload-keys.ts`, including built-in reporter options. Run `npm run check:parity` after building. It walks the registered workload paths, checks dotted overrides and rejects mixed spellings in both orders. It also checks the journey and control schemas, shared flow steps and standalone tool and MCP server definitions. When adding a new YAML entry point, include its production normalizer in the parity suite so future keys inherit these checks. A key read directly in an executor can escape these checks, so reviewers must verify registration against new option reads.
+
+Include the following evidence in the YAML row of the PR.
+
+1. Parse two real YAML fixtures through the production loader. Change only the key spelling. Compare the resulting plan and observable behavior, and verify equivalent errors for invalid values. A test of a helper or a schema snapshot alone is insufficient.
+2. Exercise duplicate keys in both orders, missing and unknown options, an older valid file and a payload that must stay literal. Check that rejected input has no side effects.
+3. Keep the schema, editor completion, generated types, affected clients and documentation in sync. Validate both fixtures and the conflict case through the relevant interfaces, including managed readers. Follow the [verification steps](#verify-the-change) below.
+
+## Preserve compatibility and trust
+
+- Preserve existing YAML, lockfiles, CLI flags, exit codes, SDK and plugin contracts, MCP messages and saved results. Prefer additive changes. For an incompatible change, document version negotiation, migration and the behavior of older clients and workers. Test both directions.
+- Keep previews free of unapproved changes and load. Require explicit permission before running user code, sharing page data, writing files or launching billable work. Recheck the reviewed revision and destination before applying. Reconcile an uncertain launch using its original identity.
+- Use synthetic data. Keep credentials and sensitive payloads out of examples, logs, prompts, snapshots, artifacts and PR evidence. Test redaction on failures. Reject unsupported capabilities before side effects.
+- Bound work and propagate cancellation. On success, failure and interruption, drain results, restore the terminal, close browsers and sockets, reap owned child processes and remove only temporary files created by the run.
+
+## Verify the change
+
+Run focused tests while iterating. For example, after rebuilding, run `node --test test/journey-cli.test.mjs test/journey-schema.test.mjs`. Before review, run the following from the root with the PR base available locally. Substitute the actual base ref when targeting another branch.
+
+```sh
+npm test
+npm run check:schemas -- --base origin/main
+npm run check:parity
+```
+
+While working, `npm run test:affected -- --base main` runs only the test files your change can reach and prints why each was picked (`--list` only prints). It runs everything when a shared input or a file it cannot attribute changed. Pull request CI does the same, starting each job from the last commit that job passed. Put `[ci full-tests]` in a commit message or the pull request body to run everything. Pushes to main, release tags and the nightly run are always full.
+
+`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. The Linux native job also runs `npm run test:mcp` with `MINIPERF_K6_PATH` and `MINIPERF_TEST_CHROME` pointing to k6 and Chrome. This runs the client suites in [the MCP qualification entry point](test/qualify-mcp.mjs) and fails on skips or any discovered tool without a successful client call. Add new suites there and use [the test client](test/mcp-client.mjs). Only tool names are counted. Assert the actual effects and error cases in each suite.
+
+For native HTTP changes, run the [driver qualification suite](test/qualify-http-drivers.mjs) on Linux with the engines installed. Each selected engine must run both the frozen CLI test and the two-request MCP test. A missing executable, duplicate selection or skipped case fails qualification. Keep Chrome-only jobs independent of load tools. Add each new driver to its own toolchain job and to full qualification.
+
+```sh
+# Example for the k6 and JMeter job after building MiniPerf
+export MINIPERF_K6_PATH="$(command -v k6)"
+export MINIPERF_JMETER_PATH="$(command -v jmeter)"
+MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs
+```
+
+Follow the relevant [CI workflows](https://github.com/MaxoPerf/miniperf/actions) for browser, native executor, desktop and container changes. Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
+
+Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.
+
+## Review and support a change
+
+Ask a reviewer to reproduce the failure from a clean checkout and check the same fixture after the fix. For a regression, keep the smallest reproducer in the suite and record the affected versions, cause, fix and verification in the issue or change notes. Resolve correctness, compatibility, consent, accessibility and data loss findings before release.
+
+For long runs and external integrations, identify who owns each process, connection and temporary file. Bound retries, memory, disk use and shutdown time. Test interruption, unavailable dependencies and partial results. A failed transfer must leave a clear status and a safe recovery path. Show enough information in structured output to diagnose the failure while keeping secrets and private payloads out of logs. Keep local diagnostics usable offline.
+
+For changes to managed execution, include version compatibility, migration order, operational metrics, alerts and a recovery drill in the MaxoPerf change. After the one-way runner cutover, stop affected allocations and repair forward. State how an older client or worker behaves. Exercise real target effects and compare final results after retries. Distinguish tests on local infrastructure from hosted qualification. Publish breaking changes with migration instructions.
+
+## Release the CLI
+
+Check the [runtime inventory and notices](docs/distribution.md#inspect-the-release-inventory) for every candidate.
+
+Deploy MaxoPerf first. The CLI sends `engineKind: miniperf` and `ingest_kind: miniperf_ldjson`, which a MaxoPerf control plane accepts only from the release that added them; an older server refuses cloud test creation and live result batches. Before publishing, run a cloud test creation and a live upload from the candidate CLI against the deployed service and record both results with the release.
+
+Publish `@maxoperf/miniperf` with its bundled SDK. Keep the SDK workspace for internal builds, offline distribution and compatibility checks. Consumers use the `@maxoperf/miniperf/sdk` export.
+
+Use Node 22.22.0 and npm 10.9.4 for both independent clean builds. Compare the archive digest and CLI and SDK content hashes. Stop if either build differs.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run pack:cli
+node scripts/ci/qualify-npm.mjs --scoped --candidate
+node scripts/ci/qualify-npm.mjs --scoped
+node scripts/ci/release-inventory.mjs
+sha256sum release/maxoperf-miniperf-*.tgz
+```
+
+These two checks simulate the candidate and default tags on a loopback registry. Only a receipt with `source: public` verifies an actual registry installation.
+
+The check uses an isolated npm cache and global prefix. It verifies the executable, library, schemas, extension scaffolding and native HTTP execution against loopback.
+
+The scoped check also builds the offline worker installation from the checkout lock. It compares all first-party files in the installed CLI and SDK, including schemas, native helpers and runtime manifest fields. It accounts for the bundled SDK location and packaging metadata. Record the archive integrity and both content hashes printed by the check. Third-party dependencies and image identities need separate verification against the managed lock and image receipts.
+
+For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version and independent SHA-256. The build job has no publishing token. Both jobs compare the archive with that digest before staging through GitHub OIDC.
+
+Open **Staged Packages** on npmjs.com. Check the package, version, checksum and `candidate` tag against the reviewed artifact before approving with 2FA. The staging workflow never promotes a default release.
+
+### Compare the standalone image with the npm package
+
+After packing the CLI above, use Node 22.22.0 and npm 10.9.4 on Linux with Docker.
+
+```sh
+docker build --tag miniperf-ci:standalone .
+python3 scripts/ci/qualify-standalone.py miniperf-ci:standalone
+```
+
+The check resolves the local image ID once. Before starting it, the check compares its runtime receipt with an independent offline build and compares the installed CLI and SDK files with the scoped archive. CI changes one SDK file in a second image and requires the check to identify it even though the lockfiles still match.
+
+Compare the successful receipt's `identity.archiveSha256` and `identity.firstPartySha256` with the npm check. The image ID identifies the local Docker build. Registry signatures and hosted worker qualification need separate evidence.
+
+### Publish the standalone image
+
+After the npm review, dispatch **Publish the standalone MiniPerf image** on main with the same version and SHA-256. The first job builds and qualifies the image without write access and stops if it carries another archive. The second job pushes `ghcr.io/maxoperf/miniperf:candidate-VERSION`, refuses to replace an existing tag, and signs the registry digest and its receipt. It never moves `latest`. Keep `image-receipt.json` with the release records and follow [signature verification](docs/distribution.md#verify-release-signatures).
+
+### Verify each public installation
+
+After approval, dispatch **Verify public MiniPerf installation** on main with `candidate` and the same SHA-256. Preserve the workflow artifact and its run ID. After the Linux check, macOS and Windows runners download the same registry archive, compare its digest, install it and replay one loopback request. Every platform also runs an explicit cloud handoff against a loopback API stand-in. The installed CLI must review the saved test, decline piped approval and send no write; the confirmed start needs a terminal and is covered by `test/provider-handoff-cli.test.mjs`. This read-only check rejects a missing or incorrect tag, an early default promotion, a different tarball and a mismatch between the installed CLI and the worker. Complete the other release checks before authorizing any promotion.
+
+Once the approved promotion has made the same bytes the default, repeat with `latest`. This phase uses bare package names for both npx and global installation. Both phases check registry metadata and bytes before and after the consumer run. They exercise an external TypeScript plugin and a native HTTP journey.
+
+To reproduce locally, use the same clean build as above. Set `REVIEWED_SHA256` to the independently reviewed digest. Run each command only in its corresponding phase.
+
+```sh
+node scripts/ci/qualify-npm.mjs --scoped --public-tag=candidate --sha256="$REVIEWED_SHA256"
+node scripts/ci/qualify-npm.mjs --scoped --public-tag=latest --sha256="$REVIEWED_SHA256"
+```
+
+### Promote a release and roll it back
+
+Promotion is a manual step for a maintainer with publish rights, after both candidate checks and signature verification passed. First record what `latest` points to now. You need both values to roll back.
+
+```sh
+npm dist-tag ls @maxoperf/miniperf
+docker buildx imagetools inspect ghcr.io/maxoperf/miniperf:latest
+```
+
+Move the npm tag to the reviewed version and the image tag to the reviewed digest from `image-receipt.json`. npm asks for 2FA. Keep `--prefer-index=false` so the tag names the signed image manifest itself.
+
+```sh
+npm dist-tag add @maxoperf/miniperf@VERSION latest
+docker buildx imagetools create --prefer-index=false --tag ghcr.io/maxoperf/miniperf:latest ghcr.io/maxoperf/miniperf@sha256:DIGEST
+```
+
+Inspect both again. The image digest must equal `DIGEST`. Then run the public verification with `latest` and keep the before and after values with the release records.
+
+To roll back, run the same two commands with the recorded previous version and digest, inspect both, and record why. Rollback only moves tags. Published versions, image digests and signatures stay, so never unpublish or push different bytes under an existing version. Fix forward with a new version. If there was no earlier image, remove nothing and publish the fix.
+
+## Publish code and recordings
+
+Use the [documentation rules](AGENTS.md#keep-documentation-readable-and-executable) for every new guide, reference and sample. Give each code fence a language and each new source extension a lexer. Verify syntax colors and copy fidelity in the built site. Capture actual command output with a local fixture, label previews and plans precisely, and place the GIF by the relevant command. Check playback, reduced motion, download links and mobile layouts with the [site checks](site/README.md#verify-the-library).
+
+### Share native assertion plugins
+
+Maintain each native runtime generator in the public [MaxoPerf load-testing plugins repository](https://github.com/MaxoPerf/load-testing-plugins), under `<engine>/ai-runtime/plugin.ts`. Keep the application-specific launch policy, provider grants and budgets in MiniPerf. Give each new engine a public example, contract tests, Docker build and real native integration test. Never include private endpoints, credentials or customer data.
+
+After reviewing the public commit, check it out in a sibling clone and run `node scripts/runtime-plugins.mjs ../load-testing-plugins --sync`. Review the revision pin and generated diff. Run the same command without `--sync` to verify every byte. CI checks the pinned public commit. CLI users need no extra download at runtime.
+
+## Previous-release check
+
+`scripts/ci/journey-peers.sh` builds the revision it pins and checks that it and the current CLI read each other's projects. An annotated tag `journey-peer/<short revision>` keeps that revision reachable. Push the tag before merging the change that sets the pin, and do not delete it.
+
+## Adversarial simplicity review
+
+For every change, independently challenge the syntax, YAML, examples and agent instructions. Ask a reviewer to complete the common task from a clean directory using only the public guide. Identify fields that repeat defaults, avoidable commands, opaque identifiers, hidden prerequisites and needless shell or JSON processing. Try removing each one. Show the shortest working form first and put advanced controls beside the case that needs them.
+
+Compare the concise form to the explicit form on the same fixture. Verify equivalent plans, requests, checks, isolation, output and failure behavior. Preserve existing syntax, advanced controls, permissions and cost limits. Try a counterexample such as conflicting keys, a stale review, ambiguous matches or missing evidence. Record the before and after, execution evidence, and why any remaining complexity is necessary. A shorter example that changes behavior or omits a required safety decision fails review.
+
+## Feature matrix
+
+`docs/feature-matrix.json` lists every command, flag, tool, key, action, module and code a user can reach. `test/feature-matrix.test.mjs` fails until a new one has a document that names it in a heading or code span and a test with a `// feature: area/name` comment directly above it. Put the comment on a test that exercises the behavior.

@@ -1,0 +1,141 @@
+/** Browser session providers: where a journey's browser comes from and how its session is leased, paused and handed over. */
+export type SessionProviderKind='installed'|'downloaded'|'attached'|'fleet'|'third-party';
+export type SessionState='running'|'paused'|'takenOver'|'closed'|'expired';
+export const sessionProviderKinds:readonly SessionProviderKind[]=['installed','downloaded','attached','fleet','third-party'];
+/** What a provider actually implements. Unsupported operations are refused, never silently ignored. */
+export interface ProviderCapabilities {
+  browsers:readonly string[];
+  install:boolean;pause:boolean;takeover:boolean;
+  /** Maximum lease the provider grants in milliseconds. Absent means the provider has no lease limit. */
+  maxLeaseMs?:number;
+  video:boolean;trace:boolean;har:boolean;
+}
+export interface DiscoveredBrowser {browser:string;version?:string;path?:string;installed:boolean}
+export interface LaunchRequest {browser:string;version?:string;headless?:boolean;leaseMs?:number;
+  /** Also open a Chrome DevTools endpoint. Chromium family only. */
+  cdp?:boolean;
+  /** Also start chromedriver for WebDriver clients. Chromium family only. Implies `cdp`. */
+  webdriver?:boolean}
+/** Which automation protocols the session's endpoint speaks. */
+export interface SessionProtocols {playwright:boolean;cdp:boolean;webdriver:boolean}
+/** A WebDriver server for the session's browser. A client creates its WebDriver session with these capabilities. */
+export interface WebDriverAccess {endpoint:string;capabilities:{browserName:string;[option:string]:unknown}}
+export interface ProviderSession {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;webdriver?:WebDriverAccess;leaseMs?:number;protocols?:SessionProtocols}
+export interface SessionInfo {id:string;browser:string;endpoint?:string;cdpEndpoint?:string;webdriver?:WebDriverAccess;protocols?:SessionProtocols;state:SessionState;leaseExpiresAt?:number}
+export interface BrowserSessionProvider {
+  readonly kind:SessionProviderKind;readonly id:string;
+  capabilities():ProviderCapabilities;
+  discover(signal:AbortSignal):Promise<DiscoveredBrowser[]>;
+  install?(browser:string,signal:AbortSignal):Promise<DiscoveredBrowser>;
+  launch(request:LaunchRequest,signal:AbortSignal):Promise<ProviderSession>;
+  pause?(session:string):Promise<void>;
+  takeover?(session:string):Promise<void>;
+  resume?(session:string):Promise<void>;
+  close(session:string):Promise<void>;
+}
+export class SessionError extends Error {
+  constructor(readonly code:'unsupported'|'lease-expired'|'closed'|'state'|'unknown-session'|'unavailable',message:string){super(message);this.name='SessionError';}
+}
+interface Held {provider:BrowserSessionProvider;session:ProviderSession;state:SessionState;expiresAt?:number;timer?:ReturnType<typeof setTimeout>}
+
+/** Tracks every live session, enforces the lease and the allowed state changes. */
+export class BrowserSessionManager {
+  readonly #sessions=new Map<string,Held>();
+  readonly #providers=new Map<string,BrowserSessionProvider>();
+  constructor(providers:readonly BrowserSessionProvider[],private readonly now:()=>number=Date.now){
+    for(const provider of providers){
+      if(!sessionProviderKinds.includes(provider.kind)) throw new SessionError('unsupported',`Unknown session provider kind ${String(provider.kind)}`);
+      if(this.#providers.has(provider.id)) throw new SessionError('state',`Duplicate session provider ${provider.id}`);
+      this.#providers.set(provider.id,provider);
+    }
+  }
+  /** One row per provider: its kind and capability report. */
+  report(){return [...this.#providers.values()].map(p=>({id:p.id,kind:p.kind,...p.capabilities()}));}
+  #provider(id:string){
+    const provider=this.#providers.get(id);
+    if(!provider) throw new SessionError('unavailable',`No session provider ${id}`);
+    return provider;
+  }
+  async discover(providerId:string,signal:AbortSignal){return this.#provider(providerId).discover(signal);}
+  async install(providerId:string,browser:string,signal:AbortSignal){
+    const provider=this.#provider(providerId);
+    if(!provider.capabilities().install||!provider.install) throw new SessionError('unsupported',`Provider ${providerId} cannot install browsers`);
+    return provider.install(browser,signal);
+  }
+  async launch(providerId:string,request:LaunchRequest,signal:AbortSignal):Promise<SessionInfo> {
+    const provider=this.#provider(providerId),caps=provider.capabilities();
+    if(!caps.browsers.includes(request.browser)) throw new SessionError('unsupported',`Provider ${providerId} does not offer ${request.browser}`);
+    if(request.leaseMs!==undefined&&!(request.leaseMs>0&&Number.isFinite(request.leaseMs))) throw new SessionError('state','leaseMs must be a positive number');
+    if(caps.maxLeaseMs!==undefined&&request.leaseMs!==undefined&&request.leaseMs>caps.maxLeaseMs)
+      throw new SessionError('unsupported',`Provider ${providerId} grants at most ${caps.maxLeaseMs} ms, not ${request.leaseMs}`);
+    const session=await provider.launch(request,signal);
+    const leaseMs=session.leaseMs??request.leaseMs??caps.maxLeaseMs;
+    const held:Held={provider,session,state:'running'};
+    if(leaseMs!==undefined){
+      held.expiresAt=this.now()+leaseMs;
+      held.timer=setTimeout(()=>{void this.#expire(held);},leaseMs);
+      held.timer.unref?.();
+    }
+    this.#sessions.set(session.id,held);
+    return this.#info(held);
+  }
+  #info(held:Held):SessionInfo {
+    return {id:held.session.id,browser:held.session.browser,...(held.session.endpoint?{endpoint:held.session.endpoint}:{}),
+      ...(held.session.cdpEndpoint?{cdpEndpoint:held.session.cdpEndpoint}:{}),
+      ...(held.session.webdriver?{webdriver:held.session.webdriver}:{}),
+      ...(held.session.protocols?{protocols:held.session.protocols}:{}),state:held.state,
+      ...(held.expiresAt!==undefined?{leaseExpiresAt:held.expiresAt}:{})};
+  }
+  async #expire(held:Held){
+    if(held.state==='closed'||held.state==='expired') return;
+    held.state='expired';
+    clearTimeout(held.timer);
+    await held.provider.close(held.session.id).catch(()=>undefined);
+  }
+  #live(id:string):Held {
+    const held=this.#sessions.get(id);
+    if(!held) throw new SessionError('unknown-session',`Unknown session ${id}`);
+    // The timer may not have fired yet when the clock is controlled elsewhere.
+    if(held.state==='running'||held.state==='paused'||held.state==='takenOver'){
+      if(held.expiresAt!==undefined&&this.now()>=held.expiresAt){void this.#expire(held);throw new SessionError('lease-expired',`Session ${id} lease expired`);}
+      return held;
+    }
+    if(held.state==='expired') throw new SessionError('lease-expired',`Session ${id} lease expired`);
+    throw new SessionError('closed',`Session ${id} is closed`);
+  }
+  inspect(id:string):SessionInfo {return this.#info(this.#live(id));}
+  async pause(id:string){
+    const held=this.#live(id);
+    if(!held.provider.capabilities().pause||!held.provider.pause) throw new SessionError('unsupported',`Provider ${held.provider.id} cannot pause a session`);
+    if(held.state!=='running') throw new SessionError('state',`Cannot pause a ${held.state} session`);
+    await held.provider.pause(id);held.state='paused';
+  }
+  async takeover(id:string){
+    const held=this.#live(id);
+    if(!held.provider.capabilities().takeover||!held.provider.takeover) throw new SessionError('unsupported',`Provider ${held.provider.id} does not support human takeover`);
+    if(held.state!=='running'&&held.state!=='paused') throw new SessionError('state',`Cannot take over a ${held.state} session`);
+    await held.provider.takeover(id);held.state='takenOver';
+  }
+  async resume(id:string){
+    const held=this.#live(id);
+    if(held.state!=='paused'&&held.state!=='takenOver') throw new SessionError('state',`Cannot resume a ${held.state} session`);
+    if(!held.provider.resume) throw new SessionError('unsupported',`Provider ${held.provider.id} cannot resume a session`);
+    await held.provider.resume(id);held.state='running';
+  }
+  /** Closing is idempotent and also closes an expired session. */
+  async close(id:string){
+    const held=this.#sessions.get(id);
+    if(!held) throw new SessionError('unknown-session',`Unknown session ${id}`);
+    clearTimeout(held.timer);
+    if(held.state==='closed') return;
+    const wasExpired=held.state==='expired';
+    held.state='closed';
+    if(!wasExpired) await held.provider.close(id);
+  }
+  /** Close everything still open, for example on run cancellation. Errors do not stop the others. */
+  async closeAll(){
+    const results=await Promise.allSettled([...this.#sessions.keys()].map(id=>this.close(id)));
+    const failed=results.find(r=>r.status==='rejected') as PromiseRejectedResult|undefined;
+    if(failed) throw failed.reason;
+  }
+}

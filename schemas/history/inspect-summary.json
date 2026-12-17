@@ -1,0 +1,84 @@
+[
+  {
+    "id": "inspect-summary",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "inspect CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inspect-summary:1.0.0",
+      "title": "Saved run inspection",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "filter": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "selectionUnavailable": {
+              "type": "boolean"
+            },
+            "timingAvailable": {
+              "type": "boolean"
+            },
+            "p95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p99Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "count",
+            "timingAvailable",
+            "p95Ms",
+            "p99Ms"
+          ],
+          "additionalProperties": true
+        },
+        "evidence_retained": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "filter",
+        "summary",
+        "evidence_retained"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:696545e695c64196be84608eb62e8c24b5a0165d85ad45c6203fa1cd27d9d453",
+    "changes": "Initial saved run inspection output"
+  }
+]

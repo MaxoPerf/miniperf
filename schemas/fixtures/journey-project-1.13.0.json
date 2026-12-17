@@ -1,0 +1,59 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.13.0",
+    "value": {
+      "version": 1,
+      "mcp": {
+        "servers": {
+          "warehouse": {
+            "expectedVersion": "1.0.0",
+            "tunnel": "stock",
+            "path": "/mcp"
+          }
+        }
+      },
+      "tools": {
+        "inventory": {
+          "mcp": "warehouse",
+          "timeoutMs": 10000,
+          "functions": {
+            "policy": {
+              "resource": "warehouse://books/policy",
+              "ai": true
+            }
+          }
+        }
+      },
+      "scenarios": {
+        "policy": {
+          "steps": [
+            {
+              "call": "inventory.policy",
+              "save": "policy"
+            },
+            {
+              "assert": {
+                "expression": "policy === 'Reserve only books in stock.'"
+              }
+            },
+            {
+              "ai": {
+                "instruction": "Call inventory.policy",
+                "tools": [
+                  "inventory.policy"
+                ]
+              },
+              "save": "reviewed"
+            },
+            {
+              "assert": {
+                "expression": "reviewed === policy"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

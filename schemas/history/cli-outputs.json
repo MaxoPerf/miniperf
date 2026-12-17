@@ -1,0 +1,145 @@
+[
+  {
+    "id": "run-error",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:run-error:1.0.0",
+      "title": "Failed run JSON envelope",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:3bd4462bf88f8e30792914484d2a8936c5954ce91dc6ffd9f242ed4f7083e575",
+    "changes": "Initial version of the failure object a --json run prints on stdout."
+  },
+  {
+    "id": "editor-check",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "check --json CLI"
+    ],
+    "consumers": [
+      "editors",
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:editor-check:1.0.0",
+      "title": "Project check report",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "file": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "line",
+              "column",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "file",
+        "valid",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9",
+    "changes": "Initial version of the project diagnostics report."
+  },
+  {
+    "id": "editor-flow-extract",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "flow extract --json CLI"
+    ],
+    "consumers": [
+      "editors",
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:editor-flow-extract:1.0.0",
+      "title": "Flow extraction result",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "flow": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "written",
+        "flow",
+        "content",
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:2b4953c169e524cf84f6dac741f790cae53171c02787652e1c25aa7ff5a7248c",
+    "changes": "Initial version of the flow extraction preview and write result."
+  }
+]

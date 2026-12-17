@@ -1,0 +1,193 @@
+import { isNode, isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
+import { browserActions, controlActions } from './declarations.js';
+import { aliasFor } from './yaml-keys.js';
+
+const actionKeys = new Set<string>([
+  ...[...controlActions, ...browserActions].flatMap(key => [key, aliasFor(key)]),
+  'action',
+]);
+const scenarioFormats = new Set(['steps', 'requests', 'actions', 'script']);
+const loopBodies = new Set(['steps', 'do']);
+const browser = new Set<string>(browserActions);
+
+export function isLoopStep(step: { has(key: string): boolean }) {
+  return step.has('repeat') || step.has('for-each') || step.has(aliasFor('for-each'));
+}
+
+export function editableAction(step: unknown) {
+  if (isScalar(step))
+    return typeof step.value === 'string' && /^\s*use\s+\S/i.test(step.value);
+  if (!isMap(step)) return false;
+  const keys = step.items.filter(
+    ({ key }) => isScalar(key) && actionKeys.has(String(key.value)),
+  );
+  const action = step.get('action');
+  return (
+    keys.length === 1 &&
+    (!step.has('action') || (typeof action === 'string' && browser.has(action)))
+  );
+}
+
+type Location = { line: number; column: number };
+
+export class InvalidGuidance extends Error {
+  readonly diagnostic;
+
+  constructor(file: string, source: 'project' | 'flow', location: Location, message: string) {
+    super(`${file}:${location.line}:${location.column} ${message}`);
+    this.diagnostic = { code: 'invalid_guidance', source, ...location, message };
+  }
+}
+
+// Inspect only MiniPerf-owned scopes. Neither user text nor file names belong in MCP diagnostics.
+export function checkGuidance(
+  doc: Document, file: string, lines: LineCounter, node: unknown,
+  scope: 'project' | 'flow' | 'step' | 'ai' | 'defaults', source: 'project' | 'flow',
+) {
+  function resolve(value: unknown): unknown {
+    return isAlias(value) ? value.resolve(doc) : value;
+  }
+  const map = resolve(node);
+  if (!isMap(map)) return;
+  const goal = 'Use instruction for the goal inside an AI step.';
+  const list = 'Use directives with a list of short rules or {file: path} entries.';
+  function fail(at: unknown, message: string): never {
+    const { line, col } = lines.linePos(isNode(at) ? at.range?.[0] ?? 0 : 0);
+    throw new InvalidGuidance(file, source, { line, column: col }, message);
+  }
+  for (const { key, value } of map.items) {
+    if (!isScalar(key)) continue;
+    const name = key.value;
+    if (name === 'ai' && scope === 'project')
+      checkGuidance(doc, file, lines, value, 'defaults', source);
+    if (name === 'instruction' && scope !== 'ai') fail(key, goal);
+    if (name === 'directive') fail(key, list);
+    if (name !== 'directives' && name !== 'instructions') continue;
+    if (scope === 'defaults') fail(key, 'Put directives outside ai, alongside it. ' + list);
+    const entries = resolve(value);
+    // A flow argument can supply a whole list. Validate it after binding,
+    // where checkDirectivePaths also rejects dynamically selected files.
+    if (source === 'flow' && scope !== 'flow' && isScalar(entries) &&
+        typeof entries.value === 'string' && /^\$\{[A-Za-z_]\w*\}$/.test(entries.value)) continue;
+    if (name === 'instructions') {
+      if (!isSeq(entries) || (scope === 'ai' && !map.has('instruction'))) fail(key, goal + ' ' + list);
+      continue;
+    }
+    if (!isSeq(entries)) fail(key, list);
+    for (const item of entries.items) {
+      const entry = resolve(item);
+      if (isScalar(entry) && typeof entry.value === 'string' && entry.value.trim()) continue;
+      if (isMap(entry) && entry.items.length === 1) {
+        const path = resolve(entry.get('file', true));
+        if (isScalar(path) && typeof path.value === 'string' && path.value.trim()) continue;
+      }
+      fail(item ?? key, list);
+    }
+  }
+}
+
+export class ActionConflict extends Error {
+  readonly diagnostic;
+
+  constructor(
+    file: string,
+    source: 'project' | 'flow',
+    location: Location,
+    first: Location,
+    conflict: string,
+    advice: string,
+  ) {
+    super(`${file}:${location.line}:${location.column} ${conflict} at ${first.line}:${first.column}. ${advice}`);
+    this.diagnostic = {
+      code: 'conflicting_actions',
+      source,
+      ...location,
+      first,
+      message: conflict + '. ' + advice,
+    };
+  }
+}
+
+function checkConflicts(
+  node: unknown, names: Set<string>, file: string, lines: LineCounter, origin: 'project' | 'flow',
+) {
+  function position(offset: number) {
+    const { line, col } = lines.linePos(offset);
+    return { line, column: col };
+  }
+  if (!isMap(node)) return;
+  let first: { name: string; offset: number } | undefined;
+  for (const { key } of node.items) {
+    if (
+      !isScalar(key) ||
+      typeof key.value !== 'string' ||
+      !names.has(key.value)
+    )
+      continue;
+    const offset = key.range?.[0] ?? 0;
+    if (first) {
+      const advice = names === loopBodies
+        ? 'Choose a single loop body.'
+        : names === scenarioFormats
+          ? 'Choose a single scenario format.'
+          : 'Write each action as a separate step.';
+      throw new ActionConflict(
+        file,
+        origin,
+        position(offset),
+        position(first.offset),
+        key.value + ' conflicts with ' + first.name,
+        advice,
+      );
+    }
+    first = { name: key.value, offset };
+  }
+}
+
+export function checkScenarioFormat(node: unknown, file: string, lines: LineCounter) {
+  checkConflicts(node, scenarioFormats, file, lines, 'project');
+}
+
+// Only walk lists owned by step containers. A request body, tool argument or
+// compiled AI twin can have arbitrary keys, including "steps" and action names.
+export function checkSourceActions(
+  doc: Document,
+  file: string,
+  lines: LineCounter,
+  scenario?: string,
+) {
+  function resolve(node: unknown): unknown {
+    return isAlias(node) ? node.resolve(doc) : node;
+  }
+  let source: unknown = doc.contents;
+  if (scenario !== undefined && isMap(source)) {
+    const scenarios = resolve(source.get('scenarios', true));
+    source = isMap(scenarios) ? resolve(scenarios.get(scenario, true)) : undefined;
+  }
+  if (!isMap(source)) return;
+  const origin = scenario === undefined ? 'flow' : 'project';
+  checkGuidance(doc, file, lines, source, origin, origin);
+  if (scenario !== undefined) checkScenarioFormat(source, file, lines);
+  const pending = [source.get('steps', true)];
+  const visited = new Set<unknown>();
+  while (pending.length) {
+    const body = resolve(pending.pop());
+    if (!isSeq(body) || visited.has(body)) continue;
+    visited.add(body);
+    for (const item of body.items) {
+      const step = resolve(item);
+      if (!isMap(step)) continue;
+      checkConflicts(step, actionKeys, file, lines, origin);
+      if (step.has('ai') || step.has('use')) {
+        checkGuidance(doc, file, lines, step, 'step', origin);
+        checkGuidance(doc, file, lines, step.get('ai', true), 'ai', origin);
+      }
+      const loop = isLoopStep(step);
+      if (loop) checkConflicts(step, loopBodies, file, lines, origin);
+      if (step.has('if'))
+        pending.push(step.get('then', true), step.get('else', true));
+      if (step.has('transaction') || loop)
+        pending.push(step.get('steps', true), step.get('do', true));
+    }
+  }
+}

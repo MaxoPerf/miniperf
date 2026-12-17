@@ -1,0 +1,3208 @@
+{
+ "schema_version": "1.0.0",
+ "version": "0.1",
+ "scope": "every user-facing feature, where it is documented, who owns it and which test is marked for it; not a release qualification",
+ "areas": {
+  "commands": {
+   "concepts": "site/ref/cli.md#Choose a command",
+   "reference": [
+    "site/ref/cli.md"
+   ],
+   "owner": "CLI maintainers",
+   "audience": "every user",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "monitor": {
+     "doc": "site/guides/monitor-extension.md",
+     "test": "test/monitor-extension-guide.test.mjs"
+    },
+    "sdk": {
+     "doc": "packages/sdk/README.md",
+     "test": "packages/sdk/test/monitor-conformance.test.mjs"
+    },
+    "connect": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "import": {
+     "doc": "docs/executors.md",
+     "test": "test/import-version-capture.test.mjs"
+    },
+    "cloud": {
+     "doc": "site/guides/cloud-monitoring.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "project": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-freeze-cli.test.mjs"
+    },
+    "secret": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-secret-defaults.test.mjs"
+    },
+    "browser": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-cli.test.mjs"
+    },
+    "init": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "record": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-record-boundaries.test.mjs"
+    },
+    "doctor": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-doctor.test.mjs"
+    },
+    "ai": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/cli-spellings.test.mjs"
+    },
+    "check": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/editor.test.mjs"
+    },
+    "watch": {
+     "doc": "docs/editor.md",
+     "test": "test/editor.test.mjs"
+    },
+    "flow": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/editor.test.mjs"
+    },
+    "lsp": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/editor.test.mjs"
+    },
+    "tool": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/plugin-tools.test.mjs"
+    },
+    "inspect": {
+     "doc": "README.md",
+     "test": "test/inspect-tier.test.mjs"
+    },
+    "assistant": {
+     "doc": "docs/assistants.md",
+     "test": "test/assistant-comparison.test.mjs"
+    },
+    "mcp": {
+     "doc": "site/guides/mcp.md",
+     "test": "test/assistant-comparison.test.mjs"
+    },
+    "plan": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-free-plan.test.mjs"
+    },
+    "compile": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud-compile.test.mjs"
+    },
+    "run": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "jmx2yaml": {
+     "doc": "docs/converters.md",
+     "test": "test/converters.test.mjs"
+    },
+    "soapui2yaml": {
+     "doc": "docs/converters.md",
+     "test": "test/converters.test.mjs"
+    },
+    "swagger2yaml": {
+     "doc": "docs/converters.md",
+     "test": "test/converters.test.mjs"
+    }
+   },
+   "expected": "`miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory."
+  },
+  "mcpTools": {
+   "concepts": "docs/assistants.md#Local assistant and MCP",
+   "reference": [
+    "agent-skill/references/tools.md"
+   ],
+   "owner": "Assistant and MCP maintainers",
+   "audience": "agent authors",
+   "fixture": "examples/mcp-result-tools",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "compilation_compare": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "evidence_detail": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "evidence_list": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "flow_compare": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "flow_resolve": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "flow_suggest": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "journey_compile": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "monitor_replay": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "project_apply": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-includes.test.mjs"
+    },
+    "project_create": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "project_freeze_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-freeze-mcp.test.mjs"
+    },
+    "project_inspect": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-freeze-mcp.test.mjs"
+    },
+    "project_manifest": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "project_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-includes.test.mjs"
+    },
+    "project_tools": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "project_validate": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "results_explain": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-comparison.test.mjs"
+    },
+    "results_export_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "results_import_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-import-preview.test.mjs"
+    },
+    "compilation_activate": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "flow_pin": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "flow_rewrite": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "project_compile": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-project-compile.test.mjs"
+    },
+    "project_freeze": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-freeze-mcp.test.mjs"
+    },
+    "journey_debug": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-http-ai-debug.test.mjs"
+    },
+    "run_cancel": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "run_control": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "run_review": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "run_start": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "run_status": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "journey_http_ai_debug": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-http-ai-debug.test.mjs"
+    },
+    "journey_debug_control": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "journey_debug_snapshot": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "journey_debug_start": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "journey_debug_status": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "journey_ai_debug_control": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "browser_session": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-mcp.test.mjs"
+    },
+    "journey_ai_debug_start": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "journey_ai_debug_status": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "free_runtime_allowance": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/mcp-free-allowance.test.mjs"
+    },
+    "cloud_compile_status": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "cloud_review": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_sources": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_status": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_apply": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "cloud_compile": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_run": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "cloud_cancel": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-cloud.test.mjs"
+    }
+   },
+   "expected": "The fixture server answers each tool with the output shape in the tool schema; unknown input returns an error code from docs/errors.md."
+  },
+  "projectKeys": {
+   "concepts": "site/ref/journey.md#Project and scenario keys",
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
+   "owner": "Journey schema maintainers",
+   "audience": "test authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "driverVersion": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-driver-pin.test.mjs"
+    },
+    "instructions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-snapshots.test.mjs"
+    },
+    "directives": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "ai": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-import-ai.test.mjs"
+    },
+    "variablesLifetime": {
+     "doc": "docs/journeys.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "variables": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-variables.test.mjs"
+    },
+    "headers": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-http-trace.test.mjs"
+    },
+    "browser": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-browser-allocation.test.mjs"
+    },
+    "version": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-mcp-version.test.mjs"
+    },
+    "name": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "workspace": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-guidance.test.mjs"
+    },
+    "config": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/config.test.mjs"
+    },
+    "profiles": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-variables.test.mjs"
+    },
+    "datasets": {
+     "doc": "site/guides/performance.md",
+     "test": "test/api-native-datasets.test.mjs"
+    },
+    "pages": {
+     "doc": "docs/journeys.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "tools": {
+     "doc": "docs/native-tools.md",
+     "test": "test/journey-tools-external.test.mjs"
+    },
+    "mcp": {
+     "doc": "site/guides/mcp.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "hooks": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-hooks.test.mjs"
+    },
+    "execution": {
+     "doc": "site/ref/utilities.md",
+     "test": "test/lint.test.mjs"
+    },
+    "scenarios": {
+     "doc": "site/ref/workload.md",
+     "test": "test/http-journey-compile.test.mjs"
+    },
+    "headerRules": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-header-rules.test.mjs"
+    },
+    "monitors": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-monitors.test.mjs"
+    }
+   },
+   "expected": "The fixture project compiles; an unknown key is rejected with the key name in the diagnostic."
+  },
+  "executionKeys": {
+   "concepts": "site/ref/journey.md#Execution and pacing",
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
+   "owner": "Journey schema maintainers",
+   "audience": "test authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "scenario": {
+     "doc": "docs/journeys.md",
+     "test": "test/locust-data-config.test.mjs"
+    },
+    "executor": {
+     "doc": "docs/executors.md",
+     "test": "test/k6-native-executors.test.mjs"
+    },
+    "driver": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-native-driver.test.mjs"
+    },
+    "concurrency": {
+     "doc": "docs/executors.md",
+     "test": "test/kpi-concurrency-wire.test.mjs"
+    },
+    "iterations": {
+     "doc": "docs/executors.md",
+     "test": "test/robot-iterations.test.mjs"
+    },
+    "rampUp": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/api-native-ramp.test.mjs"
+    },
+    "holdFor": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "duration": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-pacing.test.mjs"
+    },
+    "arrivalRate": {
+     "doc": "docs/journeys.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "initialConcurrency": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "rampWorkers": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-native-ramp.test.mjs"
+    },
+    "browser": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-browser-allocation.test.mjs"
+    }
+   },
+   "expected": "The fixture execution compiles; an unsupported value is rejected before any traffic."
+  },
+  "scenarioKeys": {
+   "concepts": "site/ref/journey.md#Project and scenario keys",
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/workload.md",
+    "docs/schema-fields.md"
+   ],
+   "owner": "Journey schema maintainers",
+   "audience": "test authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "instructions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-snapshots.test.mjs"
+    },
+    "directives": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "ai": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-import-ai.test.mjs"
+    },
+    "variablesLifetime": {
+     "doc": "docs/journeys.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "variables": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-variables.test.mjs"
+    },
+    "headers": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-http-trace.test.mjs"
+    },
+    "browser": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-browser-allocation.test.mjs"
+    },
+    "steps": {
+     "doc": "docs/journeys.md",
+     "test": "test/jmeter-steps-exchange.test.mjs"
+    },
+    "flowSnapshot": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-native-plan.test.mjs"
+    },
+    "browsers": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "hooks": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-hooks.test.mjs"
+    },
+    "headerRules": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-header-rules.test.mjs"
+    },
+    "thinkTime": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/api-native-think-time.test.mjs"
+    }
+   },
+   "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
+  },
+  "aiKeys": {
+   "concepts": "site/ref/intent.md#Mode and guidance resolution",
+   "reference": [
+    "site/ref/intent.md",
+    "site/ref/journey.md",
+    "docs/schema-fields.md"
+   ],
+   "owner": "Journey schema maintainers",
+   "audience": "test authors and agent authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "instructions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-snapshots.test.mjs"
+    },
+    "directives": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "mode": {
+     "doc": "docs/journeys.md",
+     "test": "test/assistant-local-model.test.mjs"
+    },
+    "instruction": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/api-correlation-lock.test.mjs"
+    },
+    "action": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-compile.test.mjs"
+    },
+    "compiled": {
+     "doc": "docs/journey-internals.md",
+     "test": "test/journey-schema.test.mjs"
+    },
+    "input": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-form-inputs.test.mjs"
+    },
+    "tools": {
+     "doc": "docs/native-tools.md",
+     "test": "test/journey-tools-external.test.mjs"
+    },
+    "formInputs": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/http-journey-compile.test.mjs"
+    },
+    "data": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-native-datasets.test.mjs"
+    },
+    "allow": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/api-native-actions.test.mjs"
+    }
+   },
+   "expected": "The fixture AI block compiles and the lock records source and answers; a stale lock stops the run."
+  },
+  "toolKeys": {
+   "concepts": "site/ref/journey.md#Tool declarations and calls",
+   "reference": [
+    "site/ref/journey.md",
+    "docs/schema-fields.md",
+    "packages/sdk/README.md",
+    "agent-skill/references/tools.md"
+   ],
+   "owner": "Journey schema maintainers",
+   "audience": "test authors and extension authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "module": {
+     "doc": "site/ref/modules.md",
+     "test": "test/module-instances.test.mjs"
+    },
+    "package": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/journey-tool-pins.test.mjs"
+    },
+    "mcp": {
+     "doc": "site/guides/mcp.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "command": {
+     "doc": "site/ref/modules.md",
+     "test": "test/journey-tool-pins.test.mjs"
+    },
+    "args": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/alias-precedence.test.mjs"
+    },
+    "python": {
+     "doc": "docs/services-pip-install.md",
+     "test": "test/python-native-packages.test.mjs"
+    },
+    "interpreter": {
+     "doc": "site/ref/journey.md",
+     "test": "test/functional-prewarm.test.mjs"
+    },
+    "http": {
+     "doc": "docs/journeys.md",
+     "test": "test/classic-http-options.test.mjs"
+    },
+    "headers": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-http-trace.test.mjs"
+    },
+    "class": {
+     "doc": "site/ref/journey.md",
+     "test": "test/jmeter-class-alias.test.mjs"
+    },
+    "inject": {
+     "doc": "site/ref/journey.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "description": {
+     "doc": "site/ref/journey.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "timeoutMs": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/api-native-datasets.test.mjs"
+    },
+    "functions": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-native-actions.test.mjs"
+    }
+   },
+   "expected": "The fixture tool declaration compiles; an undeclared tool call is refused at run time."
+  },
+  "stepActions": {
+   "concepts": "site/ref/journey.md#Control flow and conditions",
+   "reference": [
+    "site/ref/journey.md",
+    "site/ref/intent.md",
+    "site/ref/browser.md",
+    "docs/schema-fields.md"
+   ],
+   "owner": "Journey engine maintainers",
+   "audience": "test authors",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "transaction": {
+     "doc": "docs/services.md",
+     "test": "test/final-stats-tiers.test.mjs"
+    },
+    "if": {
+     "doc": "docs/journeys.md",
+     "test": "test/apiritif-assertions.test.mjs"
+    },
+    "repeat": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-managed.test.mjs"
+    },
+    "for-each": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-actions.test.mjs"
+    },
+    "use": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flows.test.mjs"
+    },
+    "call": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flows.test.mjs"
+    },
+    "ai": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-import-ai.test.mjs"
+    },
+    "request": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/api-request-echoes.test.mjs"
+    },
+    "websocket": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-protocols.test.mjs"
+    },
+    "grpc": {
+     "doc": "docs/jmeter-grpc.md",
+     "test": "test/jmeter-grpc.test.mjs"
+    },
+    "assert": {
+     "doc": "docs/runtime-assertion.md",
+     "test": "test/runtime-assertion.test.mjs"
+    },
+    "resetVariables": {
+     "doc": "docs/journeys.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "go": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-native-actions.test.mjs"
+    },
+    "openWindow": {
+     "doc": "docs/executors.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "switchWindow": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-flow-actions.test.mjs"
+    },
+    "closeWindow": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "resizeWindow": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-flow-actions.test.mjs"
+    },
+    "maximizeWindow": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-flow-actions.test.mjs"
+    },
+    "switchFrame": {
+     "doc": "docs/executors.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "click": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "doubleClick": {
+     "doc": "docs/executors.md",
+     "test": "test/yaml-alias-edits.test.mjs"
+    },
+    "contextClick": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "mouseDown": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "mouseUp": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "mouseOver": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "mouseOut": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "submit": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-portable-gatling.test.mjs"
+    },
+    "type": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-provider.test.mjs"
+    },
+    "typeSecret": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "keys": {
+     "doc": "site/ref/browser.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "press": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-schema.test.mjs"
+    },
+    "select": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-nested-map.test.mjs"
+    },
+    "editContent": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-patch-values.test.mjs"
+    },
+    "drag": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-nested-map.test.mjs"
+    },
+    "wait": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-schema.test.mjs"
+    },
+    "waitFor": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "pauseFor": {
+     "doc": "docs/executors.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "assertText": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "assertValue": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "assertTitle": {
+     "doc": "site/ref/browser.md",
+     "test": "test/functional-native.test.mjs"
+    },
+    "assertPageContains": {
+     "doc": "docs/journeys.md",
+     "test": "test/connect.test.mjs"
+    },
+    "assertEval": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-script-vars.test.mjs"
+    },
+    "read": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "storeText": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "storeValue": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "storeCookie": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "setCookie": {
+     "doc": "docs/executors.md",
+     "test": "test/journey-browser.test.mjs"
+    },
+    "storeAttribute": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-variable-actions.test.mjs"
+    },
+    "storeUrl": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-patch-values.test.mjs"
+    },
+    "storeStorage": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-variable-actions.test.mjs"
+    },
+    "storeTitle": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "storeString": {
+     "doc": "site/ref/browser.md",
+     "test": "test/selenium-local-journey.test.mjs"
+    },
+    "storeEval": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/journey-script-vars.test.mjs"
+    },
+    "clearCookies": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-flow-actions.test.mjs"
+    },
+    "screenshot": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-screenshot.test.mjs"
+    },
+    "scriptEval": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/editor.test.mjs"
+    },
+    "echoString": {
+     "doc": "docs/executors.md",
+     "test": "test/selenium-action-gaps.test.mjs"
+    },
+    "upload": {
+     "doc": "docs/executors.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "download": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-record-boundaries.test.mjs"
+    },
+    "check": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "uncheck": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "scroll": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-nested-map.test.mjs"
+    },
+    "dialog": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "back": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "forward": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-check-title-actions.test.mjs"
+    },
+    "reload": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-hooks.test.mjs"
+    },
+    "hover": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-browser.test.mjs"
+    }
+   },
+   "expected": "Each action runs in the fixture journey and records one sample; a failed action records its verdict and stops the user."
+  },
+  "pluginContributions": {
+   "concepts": "packages/sdk/README.md#Contribution kinds",
+   "reference": [
+    "packages/sdk/README.md"
+   ],
+   "owner": "SDK maintainers",
+   "audience": "extension authors",
+   "fixture": "examples/extension",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "hooks": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/plugin-hooks.test.mjs"
+    },
+    "monitorSources": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/monitor-criteria.test.mjs"
+    },
+    "executors": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/functional-conformance.test.mjs"
+    },
+    "readers": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/import-universal.test.mjs"
+    },
+    "provisioners": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/install-preflight.test.mjs"
+    },
+    "services": {
+     "doc": "docs/services.md",
+     "test": "test/service-virtual-display.test.mjs"
+    },
+    "aggregators": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/sample-plugins.test.mjs"
+    },
+    "listeners": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/shell-verdict.test.mjs"
+    },
+    "reporters": {
+     "doc": "site/ref/modules.md",
+     "test": "test/plugins.test.mjs"
+    },
+    "installers": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/install-aliases.test.mjs"
+    },
+    "panels": {
+     "doc": "docs/terminal.md",
+     "test": "test/plugins.test.mjs"
+    },
+    "tools": {
+     "doc": "docs/native-tools.md",
+     "test": "test/journey-tools-external.test.mjs"
+    },
+    "inferenceProviders": {
+     "doc": "docs/inference-providers.md",
+     "test": "test/inference-example.test.mjs"
+    },
+    "mcpTools": {
+     "doc": "packages/sdk/README.md",
+     "test": "packages/sdk/test/conformance.test.mjs"
+    }
+   },
+   "expected": "The packed plugin installs into a clean project and the host lists its contributions; a stale catalog digest fails before traffic."
+  },
+  "executors": {
+   "concepts": "site/ref/workload.md#Execution fields",
+   "reference": [
+    "site/ref/executors.json"
+   ],
+   "owner": "Executor maintainers",
+   "audience": "test authors",
+   "fixture": "examples/api-load",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "ab": {
+     "doc": "docs/apiritif-expressions.md",
+     "test": "test/ab-exchanges.test.mjs"
+    },
+    "apiritif": {
+     "doc": "docs/executors.md",
+     "test": "test/apiritif-assertions.test.mjs"
+    },
+    "external": {
+     "doc": "docs/executors.md",
+     "test": "test/lint.test.mjs"
+    },
+    "external-results-loader": {
+     "doc": "packages/sdk/README.md",
+     "test": "test/arguments.test.mjs"
+    },
+    "gatling": {
+     "doc": "docs/gatling-generated.md",
+     "test": "test/api-portable-gatling.test.mjs"
+    },
+    "grinder": {
+     "doc": "docs/executors.md",
+     "test": "test/classic-grinder.test.mjs"
+    },
+    "jmeter": {
+     "doc": "docs/jmeter-csv.md",
+     "test": "test/api-portable-jmeter.test.mjs"
+    },
+    "junit": {
+     "doc": "docs/executors.md",
+     "test": "test/workload-spelling.test.mjs"
+    },
+    "k6": {
+     "doc": "site/guides/k6.md",
+     "test": "test/api-portable-k6.test.mjs"
+    },
+    "locust": {
+     "doc": "site/guides/locust.md",
+     "test": "test/api-portable-locust.test.mjs"
+    },
+    "mocha": {
+     "doc": "docs/executors.md",
+     "test": "test/mocha-case-cohort.test.mjs"
+    },
+    "molotov": {
+     "doc": "docs/executors.md",
+     "test": "test/import-molotov.test.mjs"
+    },
+    "newman": {
+     "doc": "docs/executors.md",
+     "test": "test/newman-evidence.test.mjs"
+    },
+    "nunit": {
+     "doc": "docs/dotnet-load.md",
+     "test": "test/dotnet-control.test.mjs"
+    },
+    "playwright": {
+     "doc": "site/guides/playwright.md",
+     "test": "test/functional-readers.test.mjs"
+    },
+    "pytest": {
+     "doc": "docs/executors.md",
+     "test": "test/pytest-options.test.mjs"
+    },
+    "remote-jmeter": {
+     "doc": "docs/executors.md",
+     "test": "test/remote.test.mjs"
+    },
+    "remote-junit": {
+     "doc": "docs/executors.md",
+     "test": "test/pytest-options.test.mjs"
+    },
+    "remote-playwright": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/import-remote-playwright.test.mjs"
+    },
+    "remote-pytest": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/remote-streaming.test.mjs"
+    },
+    "remote-selenium": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/import-manifest-native.test.mjs"
+    },
+    "robot": {
+     "doc": "docs/executors.md",
+     "test": "test/import-robot.test.mjs"
+    },
+    "selenium": {
+     "doc": "site/guides/selenium.md",
+     "test": "test/import-selenium.test.mjs"
+    },
+    "siege": {
+     "doc": "docs/executors.md",
+     "test": "test/classic-siege.test.mjs"
+    },
+    "testng": {
+     "doc": "docs/testng-source.md",
+     "test": "test/java-archive.test.mjs"
+    },
+    "tsung": {
+     "doc": "docs/executors.md",
+     "test": "test/classic-tsung.test.mjs"
+    },
+    "vegeta": {
+     "doc": "docs/executors.md",
+     "test": "test/import-vegeta.test.mjs"
+    },
+    "wdio": {
+     "doc": "docs/executors.md",
+     "test": "test/wdio-assertion.test.mjs"
+    },
+    "xunit": {
+     "doc": "docs/dotnet-load.md",
+     "test": "test/dotnet-control.test.mjs"
+    }
+   },
+   "expected": "The fixture executes with exit 0 and a non-empty result table; a deliberate failure exits 1 and counts the failed sample."
+  },
+  "hookEvents": {
+   "concepts": "site/ref/journey.md#Plugin hook events",
+   "reference": [
+    "site/ref/journey.md"
+   ],
+   "owner": "SDK maintainers",
+   "audience": "extension authors",
+   "fixture": "examples/reporter-panel-hook",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "expected": "A subscribed plugin hook runs at the named event, and each before event is closed by its after event.",
+   "features": {
+    "beforeLoad": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoad": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeValidate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterValidate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeCompile": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterCompile": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeResolve": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterResolve": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeSample": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterSample": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeAggregate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterAggregate": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeReport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterReport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeExport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterExport": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeRun": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterRun": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeWorker": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterWorker": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeUser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterUser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeIteration": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterIteration": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeScenario": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterScenario": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeTransaction": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterTransaction": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeStep": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterStep": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeRequest": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterRequest": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeTool": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterTool": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLoop": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoop": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLoopItem": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLoopItem": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeBranch": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterBranch": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "teardown": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onFailure": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onCancel": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeLine": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterLine": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onRetry": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "onSkip": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeDecision": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterDecision": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeInference": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterInference": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeQuestion": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterQuestion": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeSession": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterSession": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforePage": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterPage": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeBrowser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterBrowser": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "beforeNavigation": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    },
+    "afterNavigation": {
+     "doc": "site/ref/journey.md",
+     "test": "test/plugin-hook-matrix.test.mjs"
+    }
+   }
+  },
+  "workloadKeys": {
+   "concepts": "site/ref/workload.md#Module and setting fields",
+   "reference": [
+    "site/ref/workload.md",
+    "site/ref/modules.md",
+    "site/ref/utilities.md",
+    "site/ref/results.md",
+    "site/ref/browser.md"
+   ],
+   "owner": "Executor and service maintainers",
+   "audience": "Authors of classic `execution` workloads",
+   "fixture": "test/workload-fields.test.mjs",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "expected": "Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.",
+   "features": {
+    "account-id": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "additional-args": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "additional-classpath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "api-key-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "apiritif": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "artifacts-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "at-least": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "at-most": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "auto-assert-ok": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "auto-install": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "autodetect-xml": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "body-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "bridge-token": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "bridge-url": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cache-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "calibration-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "calibration-step-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "captureErrorBodies": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "caseIsolation": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "check-interval": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "chromeBinary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cli": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cli-aliases": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cloud": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cloud-mode": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "cohort-control": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "compile-target-java": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "concurrent-pool-size": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "console-jar": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "consoleJar": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "content-encoding": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "criteria": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-address": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-file-pattern": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-format": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-format-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-offset": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-source": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "data-sources": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "datadog": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dedicated-ips": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-address": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-empty": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-executor": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-location": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "delete-test-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "disable-native-api": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "downloads-disabled": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "driverPath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-csv": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-locations": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dump-xml": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "duplicates": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "dynatrace": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "elasticsearch": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "entity-selector": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "errors-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "exclude-categories": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "execution": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "exposure": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "extract-boundary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "fail-on-error": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "failed-labels": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "firefoxBinary": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "follow-redirects": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "force-parent-sample": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "from-variable": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "gatling": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "gatling-groups": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "geckodriverPath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "generate-flow-markers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "group-by": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "hold-for": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "http-defaults": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ignored-warnings": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "include-categories": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "include-timers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "included-configs": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "influxdb": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "install-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "jar-name": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "java-home": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "java-path": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "jmeter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "junit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "junit-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "k6": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "k6-version": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "known-hosts": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "launch-existing-test": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "lint-and-exit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "linter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "live-control": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "load-segment": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "load-source": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "locations-weighted": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "locust": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "loki": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "master-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "match-no": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maven-repository": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-age": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-gap": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "max-vus": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-auto-wait": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-sensitive-variables": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-start-variable-names": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "maxoperf-variables-lifetime": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mime-type": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mimir": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "miniperf-read-body-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "mocha": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "modules": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "molotov": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "new-relic": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "newman": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "noSandbox": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "nunit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "orphan-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "password-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "phantom-full-log": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "playwright": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "plugin-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "plugins-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "prepare-only": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "print-stacktrace": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "private-datacenter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "prometheus": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "protocol-handlers": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "proxy2jmx": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "public-report": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "pytest": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "python-path": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "query-key-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ramp-up": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ramp-up-exclude": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "random-order": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rc-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "recorder": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-jmeter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-junit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-os": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-playwright": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-pytest": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "remote-selenium": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-exclude-prefix": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-granularity": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "report-tests": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "reporting": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "requests": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "results-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "retrieve-resources": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "retrieve-resources-regex": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "reveal": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "robot": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-config": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-protocol": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "rte-server": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "run-at": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "run-items": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "sample-listeners": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenario-ref": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "scenarios": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "selenium": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "send-data": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "send-report-email": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "server-agent": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "services": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "session-id": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "settings": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "simple-output": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "skip-on-failure": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "smart-output": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ssh": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "start-at": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "start-timeout": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "store-cache": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "store-cookie": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "summary-labels": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-case": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-duration": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-id": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "test-type": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testClass": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testFilter": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testng": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testng-xml": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "testngClasspath": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "think-time": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "time-field": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "token-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "upload-artifacts": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "upload-files": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "use-dns-cache-mgr": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "username-env": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "variable-names": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "vegeta": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "wait-for-file": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "working-dir": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "xunit": {
+     "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    }
+   }
+  },
+  "modules": {
+   "concepts": "site/ref/modules.md#Select modules and understand defaults",
+   "reference": [
+    "site/ref/modules.md",
+    "site/ref/operator.md",
+    "site/ref/utilities.md",
+    "site/ref/results.md"
+   ],
+   "owner": "Executor and service maintainers",
+   "audience": "operators",
+   "fixture": "examples/monitoring",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "monitoring": {
+     "doc": "docs/monitoring-server-agent.md",
+     "test": "test/data-format-schemas.test.mjs"
+    },
+    "passfail": {
+     "doc": "site/ref/modules.md",
+     "test": "test/shell-verdict.test.mjs"
+    },
+    "shellexec": {
+     "doc": "docs/services.md",
+     "test": "test/install-preflight.test.mjs"
+    },
+    "junit-xml": {
+     "doc": "docs/executors.md",
+     "test": "test/workload-spelling.test.mjs"
+    },
+    "unpacker": {
+     "doc": "docs/services-unpacker.md",
+     "test": "test/service-unpacker.test.mjs"
+    },
+    "pip-install": {
+     "doc": "docs/services-pip-install.md",
+     "test": "test/pip-requirements.test.mjs"
+    },
+    "install-checker": {
+     "doc": "docs/services.md",
+     "test": "test/install-preflight.test.mjs"
+    },
+    "virtual-display": {
+     "doc": "docs/services.md",
+     "test": "test/service-virtual-display.test.mjs"
+    },
+    "android-emulator": {
+     "doc": "docs/services.md",
+     "test": "test/service-android-emulator.test.mjs"
+    },
+    "appium": {
+     "doc": "docs/services.md",
+     "test": "test/service-appium.test.mjs"
+    },
+    "jmx-rampup": {
+     "doc": "docs/services.md",
+     "test": "test/service-jmx-rampup.test.mjs"
+    },
+    "proxy2jmx": {
+     "doc": "docs/services-proxy-recorder.md",
+     "test": "test/proxy-recorder.test.mjs"
+    },
+    "screenshoter": {
+     "doc": "docs/services.md",
+     "test": "test/service-virtual-display.test.mjs"
+    },
+    "capturehar": {
+     "doc": "docs/services.md",
+     "test": "test/service-virtual-display.test.mjs"
+    },
+    "console": {
+     "doc": "docs/journeys.md",
+     "test": "test/module-instances.test.mjs"
+    },
+    "final-stats": {
+     "doc": "site/ref/modules.md",
+     "test": "test/final-stats-functional-cloud.test.mjs"
+    },
+    "influxdb-reporter": {
+     "doc": "docs/services.md",
+     "test": "test/service-influx.test.mjs"
+    },
+    "cloud": {
+     "doc": "docs/journey-internals.md",
+     "test": "test/cloud-cli-results.test.mjs"
+    },
+    "local": {
+     "doc": "docs/connect.md",
+     "test": "test/workload-resolution.test.mjs"
+    },
+    "consolidator": {
+     "doc": "docs/results.md",
+     "test": "test/consolidator-percentiles.test.mjs"
+    },
+    "functional-consolidator": {
+     "doc": "docs/results.md",
+     "test": "test/final-stats-functional-cloud.test.mjs"
+    },
+    "maxoperf": {
+     "doc": "docs/journeys.md",
+     "test": "test/maxoperf-provider.test.mjs"
+    }
+   },
+   "expected": "The fixture run reports the module output; a missing prerequisite fails with the install hint."
+  },
+  "cliFlags": {
+   "concepts": "site/ref/cli.md#Workload options",
+   "reference": [
+    "site/ref/options.json"
+   ],
+   "owner": "CLI maintainers",
+   "audience": "every user",
+   "fixture": "examples/checkout",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "http-port": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-http.test.mjs"
+    },
+    "http-token-env": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-http.test.mjs"
+    },
+    "headed": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-cli.test.mjs"
+    },
+    "lease": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-cli.test.mjs"
+    },
+    "version": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-cli.test.mjs"
+    },
+    "accept-ambiguous": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-correlation-cli.test.mjs"
+    },
+    "accept-correlation": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "account": {
+     "doc": "docs/journeys.md",
+     "test": "test/mcp-free-allowance.test.mjs"
+    },
+    "allow": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "allow-browser-ai": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "allow-browser-debug": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "allow-browser-scripts": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "allow-cloud": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "allow-cloud-cancel": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "allow-cloud-run": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "allow-evidence-details": {
+     "doc": "docs/assistants.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "allow-free-check": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-free-allowance.test.mjs"
+    },
+    "allow-generated": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-twins.test.mjs"
+    },
+    "allow-http-ai": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-http-ai-debug.test.mjs"
+    },
+    "allow-local-run": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "allow-monitor": {
+     "doc": "site/ref/cli.md",
+     "test": "test/journey-monitors.test.mjs"
+    },
+    "allow-token": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-sources.test.mjs"
+    },
+    "allow-writes": {
+     "doc": "docs/assistants.md",
+     "test": "test/assistant-includes.test.mjs"
+    },
+    "api-key-env": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-probe.test.mjs"
+    },
+    "api-key-header": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-provider-plugin.test.mjs"
+    },
+    "apply": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud-compile.test.mjs"
+    },
+    "approve-correlation": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "arg": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tool-add.test.mjs"
+    },
+    "args": {
+     "doc": "docs/journeys.md",
+     "test": "test/tool-workbench.test.mjs"
+    },
+    "as": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-import-mcp.test.mjs"
+    },
+    "ask": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "at": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud-review.test.mjs"
+    },
+    "authorize-generation": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud-compile.test.mjs"
+    },
+    "authorize-load": {
+     "doc": "docs/cli-boundaries.md",
+     "test": "test/journey-cloud-review.test.mjs"
+    },
+    "backup": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-activation.test.mjs"
+    },
+    "base": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "base-sequence": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "break": {
+     "doc": "docs/editor.md",
+     "test": "test/editor-debug.test.mjs"
+    },
+    "browser": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-record.test.mjs"
+    },
+    "browser-cdp": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "browser-endpoint": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "browsers": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-free-plan.test.mjs"
+    },
+    "cdp": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-local.test.mjs"
+    },
+    "webdriver": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-session-local.test.mjs"
+    },
+    "changed": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-input-drift.test.mjs"
+    },
+    "check": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-streaming.test.mjs"
+    },
+    "check-free": {
+     "doc": "site/guides/native-api.md",
+     "test": "test/editor.test.mjs"
+    },
+    "check-updates": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-sources.test.mjs"
+    },
+    "command": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tool-add.test.mjs"
+    },
+    "commit": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-libraries.test.mjs"
+    },
+    "compile-api-key-env": {
+     "doc": "site/guides/local-agents.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "compile-api-key-header": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "compile-endpoint": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "compile-model": {
+     "doc": "site/guides/local-agents.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "compile-only": {
+     "doc": "docs/journeys.md",
+     "test": "test/ai-provider-defaults.test.mjs"
+    },
+    "compile-provider": {
+     "doc": "docs/journeys.md",
+     "test": "test/editor.test.mjs"
+    },
+    "compile-stream": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "confirm": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-freeze-mcp.test.mjs"
+    },
+    "connect": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-import-editor-mcp.test.mjs"
+    },
+    "correlate": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/editor.test.mjs"
+    },
+    "no-correlate": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/api-autolink.test.mjs"
+    },
+    "save-recordings": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/api-autolink.test.mjs"
+    },
+    "cost-per-request": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-doctor.test.mjs"
+    },
+    "debug-asset": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "descriptions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tool-lifecycle.test.mjs"
+    },
+    "digest": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "direction": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "directive": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-guidance.test.mjs"
+    },
+    "element": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-snapshots.test.mjs"
+    },
+    "endpoint": {
+     "doc": "docs/journeys.md",
+     "test": "test/assistant-hosted-cli.test.mjs"
+    },
+    "env": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-public-env.test.mjs"
+    },
+    "evaluate-runtime": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-runtime.test.mjs"
+    },
+    "executable": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-record.test.mjs"
+    },
+    "executor": {
+     "doc": "site/guides/native-api.md",
+     "test": "test/api-native-flow-cli.test.mjs"
+    },
+    "expiry": {
+     "doc": "docs/maxoperf.md",
+     "test": "test/journey-cloud-review.test.mjs"
+    },
+    "explain": {
+     "doc": "docs/journeys.md",
+     "test": "test/http-journey-compile.test.mjs"
+    },
+    "expose": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-tunnels.test.mjs"
+    },
+    "frame-origin": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-record-boundaries.test.mjs"
+    },
+    "from": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-import-mcp.test.mjs"
+    },
+    "frozen": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "function": {
+     "doc": "docs/journeys.md",
+     "test": "test/tool-workbench.test.mjs"
+    },
+    "git": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-libraries.test.mjs"
+    },
+    "help": {
+     "doc": "site/ref/cli.md",
+     "test": "test/inspect.test.mjs"
+    },
+    "http": {
+     "doc": "docs/cli-boundaries.md",
+     "test": "test/tool-workbench.test.mjs"
+    },
+    "json": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "key": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "library": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-libraries.test.mjs"
+    },
+    "live": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "max-calls": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud-compile.test.mjs"
+    },
+    "max-decisions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "method": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-import-mcp.test.mjs"
+    },
+    "mode": {
+     "doc": "docs/assistants.md",
+     "test": "test/assistant-local-model.test.mjs"
+    },
+    "model": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-doctor.test.mjs"
+    },
+    "module": {
+     "doc": "docs/journeys.md",
+     "test": "test/tool-workbench.test.mjs"
+    },
+    "name": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud-sources.test.mjs"
+    },
+    "offline": {
+     "doc": "site/guides/services.md",
+     "test": "test/journey-installed-replay.test.mjs"
+    },
+    "only": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-freeze-cli.test.mjs"
+    },
+    "origin": {
+     "doc": "docs/journeys.md",
+     "test": "test/mcp-free-allowance.test.mjs"
+    },
+    "output": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "package": {
+     "doc": "docs/journeys.md",
+     "test": "test/tool-workbench.test.mjs"
+    },
+    "path": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-libraries.test.mjs"
+    },
+    "plain": {
+     "doc": "site/guides/import-results.md",
+     "test": "test/terminal-plain.test.mjs"
+    },
+    "plugin": {
+     "doc": "docs/assistants.md",
+     "test": "test/mcp-plugins.test.mjs"
+    },
+    "portable": {
+     "doc": "docs/executors.md",
+     "test": "test/api-intent-cli.test.mjs"
+    },
+    "preview": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "private": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-record.test.mjs"
+    },
+    "profile": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-secret-pipe.test.mjs"
+    },
+    "progress": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-progress.test.mjs"
+    },
+    "project": {
+     "doc": "docs/journeys.md",
+     "test": "test/remote.test.mjs"
+    },
+    "project-revision": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "provider": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-doctor.test.mjs"
+    },
+    "public-env": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "publish": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "publish-token": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "python": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tool-add.test.mjs"
+    },
+    "region": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "regions": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-worker-groups-cli.test.mjs"
+    },
+    "register": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "reset": {
+     "doc": "docs/journeys.md",
+     "test": "test/ai-provider-defaults.test.mjs"
+    },
+    "resource-sha256": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-resource-cloud.test.mjs"
+    },
+    "restore": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-snapshots.test.mjs"
+    },
+    "revision": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "run": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "runtime-api-key-env": {
+     "doc": "site/guides/local-agents.md",
+     "test": "test/api-free-native.test.mjs"
+    },
+    "runtime-api-key-header": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "runtime-budget": {
+     "doc": "site/guides/native-api.md",
+     "test": "test/api-correlation-provider.test.mjs"
+    },
+    "runtime-endpoint": {
+     "doc": "docs/journeys.md",
+     "test": "test/editor.test.mjs"
+    },
+    "runtime-mode": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "runtime-model": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-free-native.test.mjs"
+    },
+    "runtime-only": {
+     "doc": "docs/journeys.md",
+     "test": "test/ai-provider-defaults.test.mjs"
+    },
+    "runtime-origin": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "runtime-provider": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-free-plan.test.mjs"
+    },
+    "runtime-stream": {
+     "doc": "docs/journeys.md",
+     "test": "test/api-free-native.test.mjs"
+    },
+    "scenario": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-activation.test.mjs"
+    },
+    "seconds": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "secret": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-secret-pipe.test.mjs"
+    },
+    "secret-refs": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "send": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-probe.test.mjs"
+    },
+    "server": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-import-codex-mcp.test.mjs"
+    },
+    "share-evidence": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cloud.test.mjs"
+    },
+    "share-page": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "show": {
+     "doc": "docs/journeys.md",
+     "test": "test/ai-provider-defaults.test.mjs"
+    },
+    "show-guidance": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-guidance.test.mjs"
+    },
+    "show-source": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-freeze-cli.test.mjs"
+    },
+    "step": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-flow-rewrite.test.mjs"
+    },
+    "steps": {
+     "doc": "docs/editor.md",
+     "test": "test/editor.test.mjs"
+    },
+    "stream": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "suggest-pages": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "test": {
+     "doc": "docs/journey-internals.md",
+     "test": "test/journey-cloud-review.test.mjs"
+    },
+    "token-dir": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "token-env": {
+     "doc": "docs/journeys.md",
+     "test": "test/mcp-free-allowance.test.mjs"
+    },
+    "trust-tools": {
+     "doc": "site/ref/browser.md",
+     "test": "test/journey-live-compile.test.mjs"
+    },
+    "ttl": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "tunnel": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tunnel-origins.test.mjs"
+    },
+    "tunnel-refs": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-resource-cloud.test.mjs"
+    },
+    "tunnel-token": {
+     "doc": "docs/connect.md",
+     "test": "test/connect.test.mjs"
+    },
+    "type": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "until": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "url": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-cli.test.mjs"
+    },
+    "worker-groups": {
+     "doc": "site/guides/k6.md",
+     "test": "test/journey-worker-groups-cli.test.mjs"
+    },
+    "worker-partition": {
+     "doc": "docs/journey-internals.md",
+     "test": "test/journey-managed.test.mjs"
+    },
+    "workers": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-locust-csv.test.mjs"
+    },
+    "workspace": {
+     "doc": "docs/assistants.md",
+     "test": "test/assistant-comparison.test.mjs"
+    },
+    "write": {
+     "doc": "docs/editor.md",
+     "test": "test/tool-workbench.test.mjs"
+    }
+   },
+   "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
+  },
+  "errorCodes": {
+   "concepts": "docs/errors.md#Error codes and safe retries",
+   "reference": [
+    "docs/errors.md"
+   ],
+   "owner": "Journey engine maintainers",
+   "audience": "every user",
+   "fixture": "examples/journey",
+   "recovery": "docs/errors.md",
+   "qualification": "docs/distribution.md",
+   "features": {
+    "tool_error": {
+     "doc": "docs/journeys.md",
+     "test": "test/journey-tool-lifecycle.test.mjs"
+    },
+    "RUNTIME_AI_ACTION_UNCERTAIN": {
+     "doc": "docs/errors.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "RUNTIME_AI_ASSERTION_FALSE": {
+     "doc": "docs/errors.md",
+     "test": "test/api-native-broker.test.mjs"
+    },
+    "RUNTIME_AI_ASSERTION_UNCERTAIN": {
+     "doc": "docs/errors.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_BUDGET_EXCEEDED": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-api-broker.test.mjs"
+    },
+    "RUNTIME_AI_CALL_BUDGET_EXCEEDED": {
+     "doc": "docs/errors.md",
+     "test": "test/api-native-actions.test.mjs"
+    },
+    "RUNTIME_AI_CANCELLED": {
+     "doc": "docs/errors.md",
+     "test": "test/api-runtime-bridge.test.mjs"
+    },
+    "RUNTIME_AI_DECISION_LIMIT": {
+     "doc": "docs/errors.md",
+     "test": "test/mcp-local-operator.test.mjs"
+    },
+    "RUNTIME_AI_EVIDENCE_UNAVAILABLE": {
+     "doc": "docs/errors.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_HOOK_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_INVALID_STEP": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_NOT_AUTHORIZED": {
+     "doc": "docs/errors.md",
+     "test": "test/api-native-broker.test.mjs"
+    },
+    "RUNTIME_AI_OVERLOADED": {
+     "doc": "docs/errors.md",
+     "test": "test/api-runtime-queue.test.mjs"
+    },
+    "RUNTIME_AI_PROVIDER_REFUSED": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-api-runtime.test.mjs"
+    },
+    "RUNTIME_AI_PROVIDER_UNAVAILABLE": {
+     "doc": "docs/errors.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_QUEUE_TIMEOUT": {
+     "doc": "docs/errors.md",
+     "test": "test/api-runtime-queue.test.mjs"
+    },
+    "RUNTIME_AI_RECEIPT_UNCONFIRMED": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-api-broker.test.mjs"
+    },
+    "RUNTIME_AI_REQUEST_DENIED": {
+     "doc": "docs/errors.md",
+     "test": "test/api-native-actions.test.mjs"
+    },
+    "RUNTIME_AI_REQUEST_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "RUNTIME_AI_SAMPLED_OUT": {
+     "doc": "docs/errors.md",
+     "test": "test/api-runtime-queue.test.mjs"
+    },
+    "RUNTIME_AI_SOURCE_CHANGED": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-live-runtime.test.mjs"
+    },
+    "RUNTIME_AI_TARGET_CHANGED": {
+     "doc": "docs/errors.md",
+     "test": "test/http-journey-runtime.test.mjs"
+    },
+    "RUNTIME_AI_TARGET_UNCERTAIN": {
+     "doc": "docs/errors.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "RUNTIME_AI_TIMEOUT": {
+     "doc": "docs/errors.md",
+     "test": "test/api-runtime-bridge.test.mjs"
+    },
+    "RUNTIME_AI_VALUE_UNAVAILABLE": {
+     "doc": "docs/errors.md",
+     "test": "test/http-runtime-actions.test.mjs"
+    },
+    "conflicting_yaml_keys": {
+     "doc": "docs/errors.md",
+     "test": "test/error-docs.test.mjs"
+    },
+    "dataset_exhausted": {
+     "doc": "docs/errors.md",
+     "test": "test/agent-parity.test.mjs"
+    },
+    "free_exhausted": {
+     "doc": "docs/errors.md",
+     "test": "test/free-api-runtime.test.mjs"
+    },
+    "invalid_action_sequence": {
+     "doc": "docs/errors.md",
+     "test": "test/error-docs.test.mjs"
+    },
+    "invalid_runtime_action": {
+     "doc": "docs/errors.md",
+     "test": "test/assistant-mcp.test.mjs"
+    },
+    "invalid_step_action": {
+     "doc": "docs/errors.md",
+     "test": "test/assistant-mcp.test.mjs"
+    }
+   },
+   "expected": "The code appears with its retry guidance in docs/errors.md."
+  }
+ },
+ "claimGate": {
+  "forbiddenUnqualified": [
+   "fully supported",
+   "production-ready",
+   "drop-in replacement",
+   "100% compatible",
+   "guaranteed to work"
+  ],
+  "rule": "A support claim must name the version, platform and qualification that proves it; these blanket phrases are rejected in every document."
+ }
+}

@@ -1,0 +1,56 @@
+[
+  {
+    "id": "mcp-cloud-preview-input",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "action": "share",
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expiry": "1month"
+    }
+  },
+  {
+    "id": "mcp-cloud-preview-output",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "action": "share",
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expiry": "1month",
+      "startsTest": false,
+      "destination": {
+        "origin": "https://app.maxoperf.com",
+        "account": "acn-0000000001",
+        "project": "prj-0000000001",
+        "name": "shop"
+      },
+      "base": "0000000000000000000000000000000000000000000000000000000000000000",
+      "revision": "0000000000000000000000000000000000000000000000000000000000000000",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "previewId": "00000000-0000-4000-8000-000000000000"
+    }
+  },
+  {
+    "id": "mcp-cloud-apply-output",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "action": "share",
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expiry": "1month",
+      "startsTest": false,
+      "destination": {
+        "origin": "https://app.maxoperf.com",
+        "account": "acn-0000000001",
+        "project": "prj-0000000001",
+        "name": "shop"
+      },
+      "base": "0000000000000000000000000000000000000000000000000000000000000000",
+      "revision": "0000000000000000000000000000000000000000000000000000000000000000",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "applied": true,
+      "url": "https://app.maxoperf.com/share/miniperf/mpsr_example",
+      "expiresAt": "2026-12-28T10:00:00.000Z"
+    }
+  }
+]

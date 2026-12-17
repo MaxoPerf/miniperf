@@ -1,0 +1,23 @@
+# Generate k6 traffic with a shared origin and headers
+# The YAML load source selects generated k6 traffic. Both paths inherit X-Edition.
+# The detail request overrides X-Reader with the lowercase spelling x-reader and
+# the value detail.
+execution:
+  - executor: k6
+    scenario: library
+    loadSource: yaml
+    concurrency: 3
+    iterations: 4
+scenarios:
+  library:
+    defaultAddress: http://127.0.0.1:41417
+    headers:
+      X-Reader: demo
+      X-Edition: paperback
+    requests:
+      - url: /api/books
+        label: List books
+      - url: /books/17
+        label: Book details
+        headers:
+          x-reader: detail

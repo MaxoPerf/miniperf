@@ -1,0 +1,5 @@
+metric_name,timestamp,metric_value,name,status,expected_response,extra_tags
+http_req_duration,1700000001,30,Browse,200,true,
+http_reqs,1700000001,1,Browse,200,true,
+http_req_duration,1700000002,45,Pay,503,false,
+http_reqs,1700000002,1,Pay,503,false,

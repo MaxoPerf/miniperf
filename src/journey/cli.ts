@@ -1,0 +1,613 @@
+import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
+import {expandNativeApi} from './api-native-flows.js';
+import {closeSync,existsSync,mkdirSync,openSync,readFileSync,statSync,unlinkSync,writeFileSync} from 'node:fs';
+import {correlationCommand,readApiFile} from './api-correlation-cli.js';
+import {parseCorrelationJson} from './api-correlation.js';
+import {freeRuntimeAllowance,freeExhaustedAdvice} from './free-runtime.js';
+import {runtimeAiMessage,runtimeAiWarning,runtimeDemand,sharedBudget,type estimateRuntime} from './decision-budget.js';
+import {runNativeApi} from './api-native-run.js';
+import {apiExecutionCount,apiNativeGroups,previewApiGroups,runNativeApiGroups} from './api-native-groups.js';
+import {apiSourceMap,compileNativeApi,compilePortableApi} from './api-native-export.js';
+import {cliTunnels} from './tunnels.js';
+import {terminalQuestions} from './questions.js';
+import {takeControlOptions} from '../controls/environment.js';
+import {serveControlIpc} from '../controls/ipc.js';
+import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
+import {attachTerminal} from '../terminal/index.js';
+import {attachPlainTerminal} from '../terminal/plain.js';
+import {liveWindowMs,ResultAggregator} from '../results.js';
+import {parseArgs} from '../cli-options.js';
+import {resolve,dirname,join,basename} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {takeBroker} from './broker.js';
+import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
+import {loadProfile,stepTree} from '../terminal/plan.js';
+import {detectLook,transliterate} from '../terminal/chart.js';
+import {pausable} from './breakpoints.js';
+import {countSteps,fields,readProject} from './project.js';
+import {resolveSecrets} from './secret-defaults.js';
+import {planJourney,compileJourney,runJourney} from './api.js';
+import {redactRecordings} from './api-autolink.js';
+import {createProvider} from './provider.js';
+import {applyAiDefaults} from './provider-defaults.js';
+import {deterministic} from './deterministic.js';
+
+const help = `miniperf plan|compile|run [project.yaml]
+  --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
+  --portable            Package deterministic HTTP steps for a compatible load worker
+  --correlate           With compile: probe the target twice and link a value an earlier response returns to the request that needs it
+                        (compile does this by default when it generates HTTP requests; --no-correlate turns it off)
+  --save-recordings FILE  With compile --correlate: keep the recordings it made
+  --correlate FILE      With compile: link from these recordings instead of probing. With plan or compile --approve-correlation: compare JSON, public headers, redirects, form and text fields across recordings
+  --approve-correlation REVIEW  Use a saved review.json or input digest
+  --accept-correlation ID  Choose a review number or candidate ID (repeatable)
+  --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
+  --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
+  --explain             Show modes, guidance sources and estimated runtime decisions
+  --check-free          Check MaxoPerf allowance with plan, without sending the project
+  --show-guidance       Include raw guidance text with --explain
+  --directive TEXT      Append a temporary AI directive (repeatable)
+  --preview             Compile offline without writing a lock
+  --step ID             Compile one AI leaf by ID, path or ordinal
+  --until ID            Compile through a leaf in one scenario
+  --changed             Recompile changed steps
+  --only ID             With compile --executor: recompile only this request intent (repeatable). Others keep their lock entry
+  --ask                 Resolve ambiguous live clicks locally via stdin
+  --live                Execute one browser scenario once during compilation
+  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during --live compilation
+  --suggest-pages       Preview local page maps with --live --json
+  --share-page          Send accessible button and link names to the compile provider
+  --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
+  HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
+  Live users            Set initialConcurrency and a timed duration, then enter a target under c
+  Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
+  --scenario NAME       Select one scenario
+  --browsers LIST       Comma-separated browser matrix
+  --tunnel NAME=ENV     Bind a ready tunnel origin from an environment variable
+  --tunnel-token NAME=ENV  Send the connect session credential to that tunnel's MCP server
+  --browser-endpoint ENV  Run browser steps on the Playwright browser server URL in this variable
+  --browser-cdp ENV     Run Chromium steps on the CDP endpoint URL in this variable
+  --expose NAME=PORT    Publish a loopback port through a temporary public tunnel
+  --profile NAME        Select configuration profile
+  --worker-partition I/N  Managed frozen run with zero-based worker I of N
+  --frozen              Require reviewed AI actions without recompiling
+  --project-revision SHA256  Check a local frozen project and pin its results for upload
+  --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
+  --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
+  --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --runtime-provider maxoperf  Use free accountless visual or API evaluation
+  --stream              Receive HTTP model replies as SSE for a shared provider
+  --compile-stream      Stream only the compiler provider
+  --runtime-stream      Stream only the evaluator provider
+  --endpoint URL        Inference API base URL
+  --model NAME          Inference model
+  --api-key-env NAME    Read provider key from this environment variable
+  --api-key-header NAME Send that key verbatim in a gateway header instead of bearer authorization
+                        Use --compile-api-key-header or --runtime-api-key-header for one role
+  --secret NAME         Read this secret from the environment (repeatable). Names in \${secret.NAME} are found
+                        automatically; set values with 'miniperf secret set NAME'
+  --env NAME            Expose one named environment variable (repeatable)
+  --allow-generated      Execute model-generated actions without frozen replay
+  --trust-tools         Allow the project's tools and hooks to execute
+  --break STEP          Pause a local run before a step number or id (repeatable, one user)
+  --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
+  --output DIR          Save measured samples to this directory
+  --plain               Stream outcomes instead of opening the terminal dashboard
+  --json                Write machine-readable output (versioned for plan and compile)
+
+HTTP reads run once by default. For bodyless GET or HEAD requests only,
+request.retry can set attempts, delayMs and statuses. See examples/journey/retry.yaml.
+For built-in HTTP steps, saved request KPIs show mean time to headers (Latency in ms)
+across all hops. Elapsed time also includes retry delays and response body reads.`;
+
+function bindings(names:string[]=[]){
+  return Object.fromEntries(names.map(name=>{
+    if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw Error('Missing environment binding: '+name);
+    return [name,process.env[name]!];
+  }));
+}
+
+export async function journeyCommand(command:string,args:string[]) {
+  const secretFd=process.env.MAXOPERF_SECRET_FD;
+  delete process.env.MAXOPERF_SECRET_FD;
+  if(secretFd!==undefined&&secretFd!=='3')throw Error('Invalid managed secret descriptor');
+  const resourceGrant=takeResourceGrant();
+  const tunnelOrigins=takeTunnelOrigins();
+  const publicEnv=takePublicEnv();
+  const str={type:'string'} as const, flag={type:'boolean'} as const;
+  if(args.slice(0,args.indexOf('--')>>>0).some(arg=>arg==='-o'||/^-o[\w-]+\./.test(arg)))
+    throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
+  // A bare --correlate on compile means: produce the recordings yourself.
+  const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
+    'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
+    'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
+    'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
+    'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
+    stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
+    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
+  }});
+  if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
+      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
+  if(v.only&&(command!=='compile'||v.executor===undefined)) throw Error('Use --only with compile --executor');
+  if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
+  if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
+  if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
+  if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
+  if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
+  if(positionals.length>1) throw Error('Expected one project file');
+  const file=resolve(positionals[0]??'miniperf.yaml');
+  const broker=takeBroker();
+  const assignment=command==='run'?assignmentFromEnv():undefined;
+  if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
+  if(assignment?.captureErrorBodies||resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&(v.tunnel||v['tunnel-token']))){
+    // Public bindings and broker grants are reviewed together. Permit output
+    // and worker controls, never a local override of the reviewed inputs.
+    const allowed=['frozen','json','plain','progress','output','worker-partition'];
+    if(!assignment||!v.frozen||Object.keys(v).some(name=>!allowed.includes(name)))
+      throw Error('Managed capture, public environment, secret bindings, tunnel origins or runtime broker require an isolated frozen assignment');
+    if(resourceGrant){
+      if(broker||!tunnelOrigins)throw Error('Incompatible managed MCP resource grant');
+      assignment.resourceGrant=resourceGrant;
+    }
+    if(broker)assignment.broker=broker;
+  }
+  const compileCorrelation=command==='compile'&&v['approve-correlation']===undefined&&!v['accept-correlation'];
+  if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate))
+    throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');
+  if(!compileCorrelation&&(v['no-correlate']||v['save-recordings']!==undefined))throw Error('Use --no-correlate and --save-recordings with compile');
+  if(!compileCorrelation&&(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation'])){
+    const plan=command==='plan';
+    const allowed=['json','correlate','output',...(plan?['compile-provider','compile-model','compile-endpoint',
+      'compile-api-key-env','compile-api-key-header','compile-stream']:['approve-correlation','accept-correlation','accept-ambiguous'])];
+    const digest=v['approve-correlation'],ids=v['accept-correlation'];
+    if(plan&&v.output!==undefined&&!v.output.endsWith('.json'))throw Error('Save the correlation review to a new .json file');
+    if(assignmentFromEnv()||!v.correlate?.trim()||Object.keys(v).some(k=>!allowed.includes(k))||
+       !plan&&(command!=='compile'||!digest||!ids?.length||!v.output?.trim()))
+      throw Error('Use plan --correlate FILE or compile --correlate FILE --approve-correlation HASH --accept-correlation ID --output DIR');
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    process.on('SIGINT',stop);
+    process.on('SIGTERM',stop);
+    try{
+      const {signal}=controller;
+      if(plan)applyAiDefaults(v,{role:'compile',needed:true,managed:!!assignmentFromEnv()});
+      const config=plan?role('compile-'):undefined;
+      const key=config?.key;
+      const apiKey=key?bindings([key])[key]:undefined;
+      if(key&&!apiKey)throw Error('Empty provider key binding');
+      return await correlationCommand({file,recordings:v.correlate,json:v.json,signal,reviewFile:plan?v.output:undefined,
+        provider:config?createProvider({...config,apiKey,signal,inheritAgentKey:false}):undefined,
+        approval:plan?undefined:{digest:digest!,ids:ids!,output:v.output!,acceptAmbiguous:v['accept-ambiguous']}});
+    }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+  }
+  if(command==='run'&&!assignment&&v.executor===undefined){
+    // Defaults for repeated local runs. A flag always wins.
+    v.frozen??=process.env.MINIPERF_FROZEN==='1'||undefined;
+  }
+  if(v.executor!==undefined&&!canPackageApi(v.executor))
+    throw Error('Choose --executor '+nativeApiExecutorList);
+  if(v.portable&&(!canPackageApi(v.executor)||!['plan','compile'].includes(command)))
+    throw Error('Use --portable with plan or compile --executor '+nativeApiExecutorList);
+  if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
+    throw Error('Use --runtime-budget with run --executor');
+  const onUsage=(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
+    console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt);
+  function printAllowance(freeRuntime:Awaited<ReturnType<typeof freeRuntimeAllowance>>&ReturnType<typeof runtimeDemand>){
+    const {code,remaining,freeRemaining,resetAt,initialDecisions,peakDemand}=freeRuntime;
+    console.log('Free decisions remaining '+freeRemaining+' · per-run limit '+remaining+' · reset '+resetAt+' · no reservation');
+    const available=Math.min(remaining,freeRemaining);
+    if(code==='exhausted') console.log(freeExhaustedAdvice(resetAt));
+    else if(initialDecisions!==null&&initialDecisions>available) console.log('Initial demand exceeds the available decisions. Reduce the workload or compile repeated checks.');
+    else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
+    else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
+  }
+  if(v.executor!==undefined&&command==='run'){
+    const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
+      'runtime-endpoint','runtime-api-key-env','runtime-api-key-header','runtime-stream','json','trust-tools'];
+    const unsupported=Object.keys(v).find(k=>k!=='plain'&&!allowed.includes(k));
+    if(unsupported)throw Error('Unsupported --'+unsupported+' with run --executor.'+
+      (unsupported==='provider'?' Use --runtime-provider and --runtime-budget after reviewing the plan.':''));
+    if(assignmentFromEnv()||!v['allow-generated'])
+      throw Error('Use local run --executor with --allow-generated after reviewing the plan');
+    const config=role('runtime-');
+    const free=config?.provider==='maxoperf';
+    if(free&&(config.key||config.model||config.stream))throw Error('Free runtime does not accept a model or API key, or streaming');
+    const budget=v['runtime-budget'];
+    if(config?!budget||!/^([1-9]\d{0,4}|100000)$/.test(budget):budget!==undefined)
+      throw Error('Set --runtime-provider and --runtime-budget (1–100000) together');
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    process.on('SIGINT',stop);
+    process.on('SIGTERM',stop);
+    try{
+      const {signal}=controller;
+      const key=config?.key;
+      const apiKey=key?bindings([key])[key]:undefined;
+      if(key&&!apiKey)throw Error('Empty provider key binding');
+      const freeRuntime=free?{origin:config.endpoint,maxCalls:Number(budget),onUsage}:undefined;
+      const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
+        provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
+      const source=await readApiFile(file,16*1024*1024);
+      const expandGroup=(text:string)=>expandNativeApi(text,dirname(file)).yaml;
+      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,onWarning:(message:string)=>console.error(message),
+        ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
+      if(apiExecutionCount(source)>1){
+        const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandGroup);
+        console.log(v.json?JSON.stringify(grouped):[
+          grouped.ok?'PASS':'FAIL',v.executor,grouped.summary.groups+' groups',grouped.observed.requests+' requests',
+          grouped.observed.failed+' failed samples',grouped.runtime.passed+'/'+grouped.summary.runtimeCalls+' runtime checks passed',
+          ...grouped.groups.map(g=>'\n  '+(g.ok?'PASS ':'FAIL ')+g.name+' · '+g.observed.requests+' requests')
+        ].join(' · '));
+        return grouped.ok?0:3;
+      }
+      const result=await runNativeApi(expandGroup(source),v.executor,runOptions);
+      console.log(v.json?JSON.stringify(result):[
+        result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
+        result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
+      ].join(' · '));
+      return result.ok?0:3;
+    }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+  }
+  if(v.executor!==undefined){
+    if(!['plan','compile'].includes(command)||assignmentFromEnv()||
+       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
+      throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
+    if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
+    if(v.output){
+      const {lstat}=await import('node:fs/promises');
+      const existing=await lstat(v.output).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      if(existing)throw Error('Use --output with a new directory');
+    }
+    const source=await readApiFile(file,16*1024*1024);
+    if(command==='compile'&&apiExecutionCount(source)<=1){
+      let needed=false;
+      try{needed=(await import('./api-intent.js')).previewApiIntent(expandNativeApi(source,dirname(file)).yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
+      applyAiDefaults(v,{role:'compile',needed:needed&&!v.frozen,managed:false,detect:true});
+    }
+    // Written native files run outside MiniPerf, where nothing checks the pin. Refuse before any provider call.
+    if(command==='compile'&&!v.portable){
+      const {parse}=await import('yaml');
+      const top=parse(source,{maxAliasCount:50,logLevel:'error'}) as Record<string,unknown>|null;
+      if(top?.driverVersion!==undefined||top?.['driver-version']!==undefined)
+        throw Error('driverVersion cannot be enforced by written native files. Remove it or run with MiniPerf.');
+    }
+    const config=role('compile-');
+    if(apiExecutionCount(source)>1){
+      if(role('compile-')||v.portable)throw Error('Several executions compile one native project per group. Remove the provider and --portable options');
+      const groups=apiNativeGroups(source,text=>expandNativeApi(text,dirname(file)).yaml);
+      const preview=previewApiGroups(groups);
+      const compiled=command==='compile'?groups.map(group=>({group,...compileNativeApi(group.yaml,v.executor!)})):[];
+      if(v.output){
+        const directory=resolve(v.output);
+        mkdirSync(directory,{mode:0o700});
+        for(const {group,files} of compiled){
+          const folder=join(directory,group.name.replace(/[^A-Za-z0-9_.-]/g,'_'));
+          mkdirSync(folder,{mode:0o700});
+          for(const [name,text] of Object.entries(files))writeFileSync(join(folder,name),text,{mode:0o600,flag:'wx'});
+        }
+      }
+      if(command==='plan'){const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));if(warning)console.error(warning);}
+      console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-native-groups',{schemaVersion:'1.0.0',executor:v.executor,...preview})):[
+        v.executor+' · '+preview.totals.groups+' groups started together · '+preview.totals.users+' users · '+
+          preview.totals.requests+' planned requests · up to '+preview.totals.runtimeCalls+' runtime decisions',
+        ...preview.groups.map(g=>'  '+g.name+' · '+g.users+' users × '+g.iterations+' iterations'+
+          (g.rampUpMs?' · ramp '+g.rampUpMs+' ms':'')+' · '+g.requests+' requests'),
+        command==='compile'?(v.output?'Wrote one folder per group':'Would write one folder per group'):'Plan only. No request is sent.'
+      ].join('\n'));
+      return 0;
+    }
+    let {yaml}=expandNativeApi(source,dirname(file));
+    let compileCalls=0;
+    if(command==='plan'){
+      const {previewApiIntent}=await import('./api-intent.js');
+      ({yaml,compileCalls}=previewApiIntent(yaml));
+    }
+    // The lock sits beside the project. A step's hash covers its instruction, so editing one invalidates only that step.
+    const lockPath=file.replace(/\.ya?ml$/i,'')+'.intent-lock.json';
+    let intentLock:import('./api-intent.js').IntentLock|undefined;
+    if(config||v.frozen){
+      const controller=new AbortController();
+      const stop=()=>controller.abort();
+      process.on('SIGINT',stop);
+      process.on('SIGTERM',stop);
+      try{
+        const {signal}=controller;
+        const apiKey=config?.key?bindings([config.key])[config.key]:undefined;
+        if(config?.key&&!apiKey)throw Error('Empty provider key binding');
+        const {recompileApiIntent,parseIntentLock}=await import('./api-intent.js');
+        const result=await recompileApiIntent(yaml,config?createProvider({...config,apiKey,signal,inheritAgentKey:false}):undefined,
+          {signal,portable:v.portable,executor:v.executor,only:v.only,frozen:v.frozen,
+           lock:existsSync(lockPath)?parseIntentLock(readFileSync(lockPath,'utf8')):undefined});
+        ({yaml,lock:intentLock}=result);
+        signal.throwIfAborted();
+      }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+    }
+    const {summary,files,plan}=v.portable?await compilePortableApi(yaml,v.executor):compileNativeApi(yaml,v.executor);
+    if(!v.portable){
+      files['source-map.json']=apiSourceMap(v.executor,plan);
+      summary.files.push('source-map.json');
+    }
+    if(config||v.frozen||yaml!==source){
+      Object.assign(files,{'reviewed.yaml':yaml});
+      summary.files.push('reviewed.yaml');
+    }
+    if(v.output){
+      const directory=resolve(v.output);
+      mkdirSync(directory,{mode:0o700});
+      for(const [name,source] of Object.entries(files))
+        writeFileSync(join(directory,name),source,{mode:0o600,flag:'wx'});
+      if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
+    }
+    if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
+    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
+      initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
+    console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
+      ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
+      summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
+      summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
+      (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
+    ].join('\n'));
+    if(!v.json&&freeRuntime)printAllowance(freeRuntime);
+    return 0;
+  }
+  if(v.output!==undefined&&command!=='run')
+    throw Error('To export native files use compile --executor k6 --output scripts. Journey compilation writes its lock beside the project.');
+  if(v['worker-partition']!==undefined){
+    const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);
+    if(!assignment||!match) throw Error('Expected managed worker partition INDEX/COUNT');
+    assignment.partition={index:Number(match[1]),count:Number(match[2])};
+  }
+  if(v['project-revision']!==undefined&&command!=='run')throw Error('Use --project-revision with run --frozen');
+  if(v.expose&&assignmentFromEnv())throw Error('Managed assignments cannot expose local ports');
+  if(v.live&&(v.preview||v.frozen))throw Error('Live compilation cannot use preview or frozen mode');
+  const [remote,cdp]=[v['browser-endpoint'],v['browser-cdp']];
+  if(remote!==undefined||cdp!==undefined){
+    if(command!=='run'||assignmentFromEnv())throw Error('Use browser endpoint bindings with run on your machine');
+    if(remote!==undefined&&cdp!==undefined)throw Error('Choose one remote browser transport');
+  }
+  if((v.tunnel||v.expose)&&command!=='run'&&!v.live&&!(command==='compile'&&v.tunnel&&!v.expose&&v['trust-tools']))throw Error('Use tunnel bindings with run or compile --live');
+  const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
+  const selected=v.step!==undefined||v.until!==undefined;
+  if(command!=='run'&&v.break) throw Error('Use --break with run');
+  if(command==='plan'&&v.progress)throw Error('Use --progress with compile or run');
+  if(command!=='compile'&&(selected||v.changed||v.preview||v.live||v['share-page'])) throw Error('Use compile for partial selection or preview');
+  if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
+  function role(prefix:''|'compile-'|'runtime-'){
+    if(prefix==='runtime-'&&v['check-free'])return;
+    const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
+    const apiKeyHeader=v[`${prefix}api-key-header`];
+    const fields=[provider,model,endpoint,key,apiKeyHeader];
+    const stream=v[`${prefix}stream`];
+    if(!stream&&fields.every(value=>value===undefined)) return;
+    if((command==='plan'&&!(v.correlate&&prefix==='compile-'))||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
+    if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
+    if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
+    return {provider,model,endpoint,key,apiKeyHeader,stream};
+  }
+  if(command!=='plan'&&!assignment){
+    // Settings from the environment, `miniperf ai use` or an installed agent apply only when a step needs them.
+    let compile=false,runtimeAi=false;
+    try{
+      const plans=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans;
+      const modes=plans.flatMap(plan=>plan.resolution.map(row=>row.mode));
+      let ambiguous=false;
+      for(const plan of plans)countSteps(plan.steps,step=>{
+        if(step.ai===undefined)return;
+        const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
+        if(ai.compiled===undefined&&(typeof ai.instruction!=='string'||!deterministic(ai.instruction.trim())))ambiguous=true;
+      });
+      compile=!v.frozen&&modes.includes('compile-on-run')||command==='compile'&&!v.frozen&&ambiguous&&modes.some(m=>m!=='runtime');
+      runtimeAi=modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
+    }catch{/* the command reports an invalid project */}
+    if(!v['check-free']){
+      applyAiDefaults(v,{role:'compile',needed:compile,managed:false,detect:true});
+      applyAiDefaults(v,{role:'runtime',needed:runtimeAi,managed:false,detect:true});
+    }
+  }
+  const shared=role(''),compiler=role('compile-'),runtime=role('runtime-');
+  if(shared&&(compiler||runtime)) throw Error('Choose a shared provider or separate providers');
+  if(command==='plan'){
+    const engines:string[]=[],estimates:ReturnType<typeof estimateRuntime>[]=[];
+    const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
+      onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
+    const freeRuntime=v['check-free']
+      ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
+      :undefined;
+    const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
+    if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII
+      const write=console.log.bind(console);
+      console.log=(...parts:unknown[])=>write(...parts.map(part=>typeof part==='string'?transliterate(part,look):part));
+    }
+    if(!v.json){
+      console.log('Plan only. No request is sent to the target.');
+      process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:engines[index]==='http'})),look,columns));
+      console.log('\nScenarios');
+    }
+    if(v.json) console.log(JSON.stringify({schemaVersion:'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
+    else for(const [index,s] of summary.entries()) {
+      const http=engines[index]==='http';
+      const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
+      console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
+      (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
+      (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
+      (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
+      (s.rampWorkers?' across '+quantity(s.rampWorkers,'worker')+' independently':'')+
+      (s.durationMs?' · duration '+s.durationMs+' ms':'')+
+      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+(http?'HTTP journey'+(s.driver?' · '+s.driver:''):s.browsers.join(', ')));
+      if(s.coordination) console.log('  Shared state · use one managed worker or an explicit SDK coordinator across partitions');
+      if(s.tunnels?.length) console.log('  Required tunnels · '+s.tunnels.join(', '));
+      for(const [key,from] of Object.entries(s.config??{})) console.log('  config.'+key+' · from '+from);
+      const estimate=s.runtimeAI??estimates[index];
+      if(s.runtimeAI||estimate.perIteration!==0){
+        const {initialDecisions,peakDemand,perIteration}=estimate;
+        console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
+          quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
+      }
+      for(const use of s.pageUses??[])
+        console.log('  '+use.path+' · '+JSON.stringify(use.target)+' · '+JSON.stringify(use.file)+' · '+use.stamp.slice(0,12));
+      for(const item of s.resolution??[]){
+        const {source}=item;
+        const chain=source.calls.map(f=>JSON.stringify(f)).join(' → ')||'project';
+        console.log('  '+item.path+' · '+item.mode+' ('+item.modeSource+')'+(item.compiled?' · compiled action '+item.compiled:'')+' · '+chain+' '+source.path);
+        if(item.allow)console.log('    allows · '+item.allow.methods.join(', ')+' · '+item.allow.origins.join(', ')+
+          (item.allow.calls===undefined?'':' · up to '+quantity(item.allow.calls,'call')+' per user'));
+        for(const entry of item.guidance){
+          const origin=entry.file?JSON.stringify(entry.file):'directive '+(entry.index+1);
+          console.log('    '+entry.scope+' · '+origin+('text' in entry?' · '+JSON.stringify(entry.text):''));
+        }
+      }
+    }
+    if(!v.json){
+      console.log('\nSteps');
+      const seen=new Set<string>();
+      for(const plan of readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans)
+        if(!seen.has(plan.name)){seen.add(plan.name);process.stdout.write(stepTree(plan.name,pausable(plan.steps),look));}
+    }
+    const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
+    if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
+    if(!v.json&&freeRuntime)printAllowance(freeRuntime);
+    return 0;
+  }
+  const ipcOptions=takeControlOptions(command==='run'&&!assignment);
+  if(ipcOptions&&command!=='run') throw Error('Journey controls require run');
+  const controller=new AbortController();
+  const {signal}=controller;
+  const stop=()=>controller.abort();
+  // A managed supervisor escalates from graceful SIGINT to cancellation via SIGTERM.
+  const drain=assignment?new AbortController():undefined;
+  const interrupt=()=>drain&&!drain.signal.aborted?drain.abort():stop();
+  process.on('SIGINT',interrupt);
+  process.on('SIGTERM',stop);
+  try {
+    const configure=(config:ReturnType<typeof role>)=>{
+      if(!config) return;
+      const {key,...options}=config;
+      const apiKey=key?(v.preview?'preview':bindings([key])[key]):undefined;
+      if(key&&!apiKey) throw Error('Empty provider key binding');
+      const client=createProvider({...options,signal,apiKey,inheritAgentKey:config===shared});
+      if(!v.preview) return client;
+    };
+    const free=runtime?.provider==='maxoperf';
+    if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');
+    const source=shared??compiler;
+    // Validate before the run so a bad value never reaches an error message or a log.
+    let browserEndpoint:{wsEndpoint:string}|{cdp:string}|undefined;
+    const variable=remote??cdp;
+    if(variable!==undefined){
+      const value=bindings([variable])[variable];
+      const protocol=URL.parse(value)?.protocol??'';
+      if(!(remote!==undefined?/^wss?:$/:/^(?:https?|wss?):$/).test(protocol))
+        throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
+      browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
+    }
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+      env:v.preview?{}:publicEnv??bindings(v.env),
+      frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
+      freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
+      providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
+    if(command==='compile'){
+      // Claim the target before probing, so a bad path never costs the recordings.
+      let saveFd:number|undefined;
+      if(v['save-recordings']!==undefined){
+        try{saveFd=openSync(v['save-recordings'],'wx',0o600);}
+        catch(error){throw Error('Cannot save recordings to '+v['save-recordings']+': '+((error as NodeJS.ErrnoException).code==='EEXIST'?'the file already exists':(error as Error).message));}
+      }
+      try{
+      const recordings=v.correlate?parseCorrelationJson(await readApiFile(v.correlate,8*1024*1024)):undefined;
+      const {steps,scenarios,suggestions,linked}=await compileJourney(file,{
+        ...settings,correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
+        onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
+          receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
+        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
+        preview:v.preview,step:v.step,until:v.until,changed:v.changed,
+        onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
+          JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
+      });
+      console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',steps,scenarios,suggestions}):'Compiled '+steps+' steps');
+      if(linked){
+        // Probing sends real requests, so say so. JSON output keeps its published shape.
+        const say=v.json?console.error:console.log;
+        say('Sent '+linked.probes+' probe requests to the origins your sentences name to link responses');
+        if(v['save-recordings']!==undefined){
+          if(linked.recordings===undefined)throw Error('Nothing to save: no recordings were made. Use --save-recordings with compile --correlate.');
+          writeFileSync(saveFd!,JSON.stringify(redactRecordings(linked.recordings),null,1)+'\n');
+          say('Saved recordings to '+v['save-recordings']);
+        }
+        for(const line of [...linked.summary,...linked.warnings.map(w=>'Warning: '+w)])say(line);
+      }else if(saveFd!==undefined)throw Error('Nothing to save: no recordings were made. Use --save-recordings with compile --correlate.');
+      return 0;
+      }finally{
+        if(saveFd!==undefined){closeSync(saveFd);if(statSync(v['save-recordings']!).size===0)unlinkSync(v['save-recordings']!);}
+      }
+    }
+    const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
+    const interactive=!v.break&&!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+    const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
+      store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):
+      interactive&&!assignment?new ActiveControlRegistry({runId:randomUUID(),sessionId:randomUUID()}):undefined;
+    const aggregator=new ResultAggregator();
+    aggregator.liveWindowMs=liveWindowMs;
+    let users={active:0,stopped:0},stoppedByUser=false;
+    let meta:{title:string;users?:number;durationMs?:number}={title:basename(file)};
+    if(!v.json)try {
+      const plans=planJourney(file,selection);
+      meta={title:basename(file),users:plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),
+        ...(plans.every(p=>p.durationMs!==null)&&{durationMs:Math.max(...plans.map(p=>p.durationMs!))})};
+    }catch{/* The run itself reports an invalid project. */}
+    const terminal=interactive?attachTerminal({handoff:{project:file,results:directory},aggregator,meta,users:()=>users,onStop:()=>{stoppedByUser=true;stop();},controls:assignment?undefined:controls}):undefined;
+    // No dashboard: the same rows and summary a piped project run prints. The closing line below names the results.
+    const stream=!terminal&&!v.json?attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta,users:()=>users.active}):undefined;
+    const debug=v.break?(await import('./breakpoints.js')).breakpoints(v.break,{json:!!v.json,signal,abort:stop}):undefined;
+    const result=await (async()=>{
+      let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
+      try {
+        if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
+        const report=await runJourney(file,{...settings,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+          onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
+            receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
+          onJourneyOutcome:v.progress?event=>console.error(v.json?JSON.stringify({journeyOutcome:event}):
+            event.sampleKind+' '+event.position+' · user '+event.userId+' · '+event.outcome):
+            !v.json&&!terminal?event=>{
+              if(event.outcome==='skipped')console.log(event.sampleKind+' '+event.position+' · skipped');
+            }:undefined,
+          onExecutionStart:terminal?.refresh,
+          onUsers:(active,stopped)=>{users={active,stopped};},
+          sample:v.json&&!debug?undefined:s=>{
+            debug?.sample(s);
+            if(v.json)return;
+            aggregator.add(s);(terminal??stream)?.refresh();
+          }});
+        const stopped=stoppedByUser?{label:'STOPPED',notice:'Stopped before the run finished.'}:undefined;
+        terminal?.finish('completed',stopped);
+        stream?.finish('completed',stopped);
+        await terminal?.hold();
+        return report;
+      } catch(error) {
+        failure=error instanceof Error?error.message:String(error);
+        const ending=stoppedByUser?{label:'STOPPED',notice:'Stopped before the run finished.'}
+          :{notice:error instanceof Error?error.message:String(error),failed:true};
+        terminal?.finish(stoppedByUser?'completed':'failed',ending);
+        // A run refused before its first sample has nothing to report.
+        if(aggregator.transactionIndex('all').latestMs!==undefined)stream?.finish(stoppedByUser?'completed':'failed',ending);
+        await terminal?.hold();
+        if(!stoppedByUser) throw error;
+      } finally {
+        debug?.close();
+        try {
+          terminal?.dispose();
+          // The dashboard is gone: leave the figures in the scrollback.
+          if(terminal&&aggregator.transactionIndex('all').latestMs!==undefined)attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta})
+            .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined);
+        } finally {await ipc?.close();}
+      }
+    })();
+    if(!result) {
+      console.log('Run stopped before it finished. Results: '+directory);
+      return 1;
+    }
+    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
+    return 0;
+  } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
+}

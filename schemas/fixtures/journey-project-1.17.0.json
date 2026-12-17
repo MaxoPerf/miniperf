@@ -1,0 +1,28 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.17.0",
+    "value": {
+      "version": 1,
+      "config": {
+        "defaultHeaders": { "X-Store": "books", "X-Desk": "counter" }
+      },
+      "variables": {
+        "localHeaders": { "x-desk": "web" }
+      },
+      "headers": "${config.defaultHeaders}",
+      "scenarios": {
+        "books": {
+          "headers": "${localHeaders}",
+          "steps": [
+            {
+              "request": {
+                "url": "https://example.test/books"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

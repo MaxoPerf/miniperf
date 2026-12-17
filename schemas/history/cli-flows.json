@@ -1,0 +1,342 @@
+[
+  {
+    "id": "project-flow-fetch",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project fetch-flows --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-flow-fetch:1.0.0",
+      "title": "External flow download result",
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string"
+        },
+        "acquired": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "updates": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "scenario",
+        "acquired",
+        "files"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:f7d75eabbcb9de715d767a6df905f5171c1d8cec244baa7c653308c71dcf6794",
+    "changes": "Initial version of the project fetch-flows --json output."
+  },
+  {
+    "id": "project-flow-pin",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project pin-flows --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-flow-pin:1.0.0",
+      "title": "Flow snapshot review or pin",
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "scenario",
+        "snapshot",
+        "revision",
+        "added",
+        "removed",
+        "changed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:525347130f6c69fabdf251922627b0366ebd8096c93da0a66632379cf31340f5",
+    "changes": "Initial version of the project pin-flows --json output."
+  },
+  {
+    "id": "project-flow-suggest",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project flow-suggest --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-flow-suggest:1.0.0",
+      "title": "Reusable flow suggestions",
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string"
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "flow": {
+                "type": "string"
+              },
+              "from": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "flow",
+              "from",
+              "count",
+              "parameters",
+              "revision"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "scenario",
+        "suggestions"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:176da381e93b2a370ee273a030ad820713b5afc2adb0c5fb447c1c6b470b954e",
+    "changes": "Initial version of the project flow-suggest --json output."
+  },
+  {
+    "id": "project-flow-rewrite",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project flow-detach --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:project-flow-rewrite:1.0.0",
+      "title": "Flow call detach preview or applied flow rewrite",
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "step": {
+          "type": "string"
+        },
+        "flow": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "scenario",
+        "revision"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:7c2e159a3ef6e059a18ad48f63a0837d738807d5a5412ead48ea7f5457411403",
+    "changes": "Initial version of the project flow-detach --json output."
+  },
+  {
+    "id": "library-add",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project add-library --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:library-add:1.0.0",
+      "title": "Project library preview or write",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "name",
+        "directory",
+        "files",
+        "revision",
+        "applied"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:b8a1c39714abea541efa09d14656da48354f1aeb4b1c82a2d8ca6789b4e4647e",
+    "changes": "Initial version of the project add-library --json output."
+  },
+  {
+    "id": "journey-run-result",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-run-result:1.0.0",
+      "title": "Finished journey run",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "completed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:ec582201f108a6600fd1f2025c7da36762e43ccb0e49d46b04d635e3a9d08a62",
+    "changes": "Initial version of the run --json output."
+  }
+]

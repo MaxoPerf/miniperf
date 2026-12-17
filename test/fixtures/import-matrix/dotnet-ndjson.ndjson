@@ -1,0 +1,6 @@
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537091,"startTimeMs":1796997537026,"label":"Fixture::Witness","elapsedMs":131.39999999999998,"status":"passed"}
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537092,"startTimeMs":null,"label":"Fixture::Failure","elapsedMs":55.769,"status":"failed","failureKind":"assertion","message":"Expected 2","stacktrace":"at Fixture.Failure()"}
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537093,"startTimeMs":null,"label":"Suite::Suite.Skip","elapsedMs":null,"status":"skipped","message":"intentional"}
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537094,"startTimeMs":null,"label":"Suite::Suite.Bad","elapsedMs":0,"status":"failed","failureKind":"unknown","message":"Unexpected error"}
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537095,"startTimeMs":null,"label":"Suite::Suite.Check","elapsedMs":23,"status":"failed","failureKind":"assertion","message":"Values differ"}
+{"workerId":"worker_2","workerAdmittedAtMs":1796997536913,"iteration":2,"timestampMs":1796997537096,"startTimeMs":null,"label":"Fixture::Maybe","elapsedMs":null,"status":"unknown"}

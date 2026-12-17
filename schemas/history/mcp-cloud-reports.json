@@ -1,0 +1,485 @@
+[
+  {
+    "id": "mcp-cloud-preview-input",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "diff",
+            "push",
+            "pull",
+            "upload-results",
+            "share",
+            "unshare",
+            "claim",
+            "evidence"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+$"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expiry": {
+          "type": "string",
+          "enum": [
+            "1day",
+            "2weeks",
+            "1month",
+            "1year"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "action",
+        "path"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-preview-input:1.1.0"
+    },
+    "digest": "sha256:3e3326542c0a1ee37df9b5dbc8a0ea1ba86ed08c6e0ab25fd399f8af9cf03226",
+    "changes": "Share, claim and add evidence to stored reports with schemaVersion 1.1.0."
+  },
+  {
+    "id": "mcp-cloud-preview-output",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "diff",
+            "push",
+            "pull",
+            "upload-results",
+            "share",
+            "unshare",
+            "claim",
+            "evidence"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+$"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "destination": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "origin",
+            "account",
+            "project",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "base": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "string",
+              "const": "new"
+            }
+          ]
+        },
+        "baseSequence": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "secretCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "localReferenceCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "changed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unchanged": {
+          "type": "boolean"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "transactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "provenance": {
+          "type": "string",
+          "const": "external"
+        },
+        "trusted": {
+          "type": "boolean",
+          "const": false
+        },
+        "previewId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "expiry": {
+          "type": "string",
+          "enum": [
+            "1day",
+            "2weeks",
+            "1month",
+            "1year"
+          ]
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "url": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "consoleUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "action",
+        "path",
+        "startsTest",
+        "destination",
+        "base",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-preview-output:1.1.0"
+    },
+    "digest": "sha256:3132f015fb332d775e39b82ab73db4e64b829f3cd96162c1f907a605ece9047e",
+    "changes": "Share, claim and add evidence to stored reports with schemaVersion 1.1.0."
+  },
+  {
+    "id": "mcp-cloud-apply-output",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "diff",
+            "push",
+            "pull",
+            "upload-results",
+            "share",
+            "unshare",
+            "claim",
+            "evidence"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+$"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "destination": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "origin",
+            "account",
+            "project",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "base": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "string",
+              "const": "new"
+            }
+          ]
+        },
+        "baseSequence": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "secretCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "localReferenceCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "changed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unchanged": {
+          "type": "boolean"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "transactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "provenance": {
+          "type": "string",
+          "const": "external"
+        },
+        "trusted": {
+          "type": "boolean",
+          "const": false
+        },
+        "applied": {
+          "type": "boolean",
+          "const": true
+        },
+        "sequence": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expiry": {
+          "type": "string",
+          "enum": [
+            "1day",
+            "2weeks",
+            "1month",
+            "1year"
+          ]
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "url": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "consoleUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "action",
+        "path",
+        "startsTest",
+        "destination",
+        "base",
+        "revision",
+        "applied"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-apply-output:1.1.0"
+    },
+    "digest": "sha256:adb69ea64f71bce8d34e6fdcef52f93ad72375a99f28f9a9b97520ba3b691de8",
+    "changes": "Share, claim and add evidence to stored reports with schemaVersion 1.1.0."
+  }
+]

@@ -1,0 +1,128 @@
+[
+  {
+    "id": "journey-lock",
+    "version": "1.3.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "cart": {
+          "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "steps": [
+            {
+              "id": "steps[0]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "native",
+              "actions": [
+                {
+                  "pauseFor": "5s"
+                }
+              ]
+            },
+            {
+              "id": "steps[1]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "codex",
+              "actions": [
+                {
+                  "scriptEval": {
+                    "vars": {},
+                    "code": "document.title = \"done\""
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-lock",
+    "version": "1.3.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "shop": {
+          "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "steps": [
+            {
+              "id": "steps[1]",
+              "sourceHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "outputHash": "sha256:0a0c4fd81047a1d7ae91206ab7667de68e036eb1f30ae759db4879699810d21d",
+              "provider": "codex",
+              "actions": [
+                {
+                  "request": {
+                    "method": "POST",
+                    "url": "https://shop.example/api/orders",
+                    "form": {
+                      "name": "Ada"
+                    },
+                    "followRedirects": false
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-lock",
+    "version": "1.3.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "shop": {
+          "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "steps": [
+            {
+              "id": "steps[0]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "codex",
+              "actions": [
+                {
+                  "request": {
+                    "method": "POST",
+                    "url": "http://127.0.0.1:8787/orders",
+                    "status": 201,
+                    "followRedirects": false,
+                    "extract": {
+                      "orders": "$.orders[0].id"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "steps[1]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "codex",
+              "actions": [
+                {
+                  "request": {
+                    "method": "GET",
+                    "url": "http://127.0.0.1:8787/orders/lookup",
+                    "status": 200,
+                    "followRedirects": false,
+                    "query": {
+                      "ref": "${orders}"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

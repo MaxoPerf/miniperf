@@ -1,0 +1,48 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  sign-in:
+    sourceHash: sha256:d8a768a67c31db7e516c3561fd253d512ca938ea5a6a9ce3e574b044a0c8cd8f
+    steps:
+      - id: steps[1]
+        sourceHash: sha256:6265911b711c02cbd10f7b1627366a592b859ae44d3ec46d23172a56eeae5b35
+        outputHash: sha256:332a52612e3d45fd5cfd75f3f33f2114dc3a3bcc32ef86e333cac0d5f166fa3b
+        provider: codex
+        actions:
+          - type:
+              css: "#login-email"
+              value: ${secret.SHOPPER_EMAIL}
+      - id: steps[2]
+        sourceHash: sha256:eaed6d8bf474211721a2e09345d47b11c0b7240ed4ca5abf12f56d8d70cbdc26
+        outputHash: sha256:cc79ab4570da1f8ff1968b82162c758f8a29bf1df431e12ae5a583ec7d03d1af
+        provider: codex
+        actions:
+          - type:
+              css: "#login-password"
+              value: ${secret.SHOPPER_PASSWORD}
+      - id: steps[3]
+        sourceHash: sha256:d79506b854756b219d473f7a3d39186623507fb7d05b789d4dfda82d4d883ae2
+        outputHash: sha256:5b3cebe412d61ce4429b2e2807566559d193f817cc429b0502a47b26056a22b3
+        provider: native
+        actions:
+          - click:
+              role: button
+              name: Sign in
+      - id: steps[4]
+        sourceHash: sha256:53c11c2fe9f364cdfc634caff78ad80458573985a35cfea5c1fb6baa4d0e1c85
+        outputHash: sha256:72205e235330c76b23fed42193cdd63157b693523d5d1e710948b8855148bc11
+        provider: codex
+        actions:
+          - wait:
+              css: '[data-testid="nav-logout"]'
+              condition: visible
+              timeout: 30s
+      - id: steps[5]
+        sourceHash: sha256:cec7ab594a279615424f027769a4d354d84b37845414ef733e7933dd6bbbf122
+        outputHash: sha256:8e59755a70549ffcc52bcdc65ae635b5a08799549a5bb19e67b13e77d3afeca5
+        provider: codex
+        actions:
+          - click:
+              css: '[data-testid="nav-logout"]'
+    dependencyHashes:
+      maxomart-shop.md: 2ee43f1a3edaf68e89ae0acd74edabc598185f24855e066128f82ba33449eacf

@@ -1,0 +1,62 @@
+[
+  {
+    "id": "import-preview",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP results_import_preview"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:import-preview:1.0.0",
+      "title": "Result import preview",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transactions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcomes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "firstMs": {
+          "type": "number",
+          "x-unit": "epoch milliseconds"
+        },
+        "lastMs": {
+          "type": "number",
+          "x-unit": "epoch milliseconds"
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "events",
+        "transactions",
+        "outcomes"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:95c944afad32912dfc42dc555f6ea262982ebee6883bfe2359b6dada50334ee9",
+    "changes": "Initial version of the offline summary of what a result import would record."
+  }
+]

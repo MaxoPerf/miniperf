@@ -1,0 +1,92 @@
+# MiniPerf.io
+
+The static site builds from the checked-out docs, agent skill and tracked examples. The Lab is a browser simulation. The downloadable library runs on localhost and the visual assertion requires an image-capable agent.
+
+## Build and serve locally
+
+From the repository root with Node 22 and Python 3.11 or later, use a fresh output directory outside this checkout.
+
+```sh
+npm ci
+npm run pack:cli
+python3 -m venv ../miniperf-doc-tools
+../miniperf-doc-tools/bin/pip install -r site/requirements.txt
+../miniperf-doc-tools/bin/python site/build.py ../miniperf-public
+python3 -m http.server 8090 --bind 127.0.0.1 --directory ../miniperf-public
+```
+
+Open http://127.0.0.1:8090/ in a browser. Use Chrome and the command below to check the packaged forest examples against a loopback evaluator. This test detects cover pixels and removes the artwork for the failure case. It does not submit screenshots to a paid provider.
+
+```sh
+MINIPERF_TEST_CHROME=/usr/bin/google-chrome node --test test/journey-forest.test.mjs
+```
+
+Publish only the generated directory. Use npm or npx for user installations. Keep package build steps in maintainer documentation. Refresh the quickstart lock excerpt after changing the example. Update the developer guide, agent guide, Lab and browser tests together whenever the execution contract changes.
+
+The Checkout tab replays recorded MaxoMart screens without contacting the store. Its two-word checkout instruction uses the store context in maxomart.md. The example uses synthetic generation to reproduce the recorded demo values. The recorded screens predate the change from supplied to generated data. The lock records the reviewed SDK compiler response. The run used one guest, one iteration and an extra screenshot after confirmation. The visual evaluator checked the masked product image before submission. Run the offline consistency check with `node --test test/journey-checkout.test.mjs` after building. Never refresh the order by running the public site from CI.
+
+## Verify the library
+
+The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Docs** or **Reference** or search from the header. Each entry also has a direct link in `llms.txt`.
+
+After building, run these checks with the local server above running.
+
+```sh
+python3 site/check_library.py ../miniperf-public
+MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
+```
+
+## Add a guide or an example
+
+Write a Markdown guide under `site/guides/` with an H1 title, a short opening paragraph, working commands, expected observations and failure handling. Register the topic and navigation label in `site/catalog.py`. Guide links resolve relative to the Markdown file. Link to the actual fixture inside `examples/` so the generated page opens its article.
+
+Every tracked example YAML needs comments that explain the purpose and the important fields. Add a record keyed by repository path in `site/example-notes.json` with `title`, `why`, `read`, `verify` and `command`. Describe required permissions, traffic and file writes before the command. For a fragment, use an executable parent and explain the relationship. Verify the command and its failure case against the same CLI package as the download.
+
+### Highlight every code block
+
+Declare the language on every fenced block, including short commands and YAML fragments. For generated snippets use the same language class as the Markdown renderer. Add new file types to `LANGUAGES` in `site/syntax.py`. The shared build step escapes tokens, checks that their concatenation matches the input and uses the palette in `assets/docs.css`. Keep token markup out of Markdown, downloads and clipboard text. Plain text is for prose and output only.
+
+### Record the operation at the point of use
+
+Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. Never use help, lint or usage output as a demonstration. Use plan output only for planning, and identify offline reviews and loopback fixtures. Each executor must run and report its observed outcome. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
+
+Clips use a 120-column terminal (the live dashboard 100 by 24). Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
+
+Save a looping GIF and a same-size PNG poster under `site/assets/tours/`. The example basename is `example-` followed by the path below `examples/` in lowercase with runs of punctuation replaced by a single hyphen. Map guide recordings to a nearby command in `site/recordings.py`. Each YAML article shows its clip after the command. Keep keyboard controls, direct links and reduced-motion posters accessible. Refresh the recording when the example, CLI behavior or terminal layout changes.
+
+Update `site/captures.json` in the same change. Record the exact shell command, actual filtered standard output and error, exit code, caption and SHA-256 of both the GIF and the PNG. For interactive recordings document the keys pressed. For stitched walkthroughs list the source recordings in order. Never edit the measured output. Check that the last frame matches the result and that every command is legible. The build rejects untracked media, changed digests, missing outcomes, usage screens and incorrect command associations. The browser check exercises playback and reduced motion.
+
+Include the generated media in the change. Rebuild the package after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the package.
+
+## Re-record the clips
+
+`site/record.py` is the recorder. Run it after changing the CLI, a terminal view, an example or a command in `site/captures.json`.
+
+```sh
+npm run build
+python3 site/record.py --list            # every clip and whether this machine can record it
+python3 site/record.py                   # all recordable clips, one at a time (about 40 minutes)
+python3 site/record.py k6-live version   # only the named clips
+```
+
+It needs tmux, Python 3.11 or later with Pillow, DejaVu Sans Mono and Node 22. Nothing is downloaded. For each clip it creates a scratch copy of `examples/`, writes the fixture files that the guides tell the reader to save (`site/record_recipes.py` extracts them from the guide text), starts the loopback servers and runs the command from `captures.json` in a real bash inside tmux. The environment is fixed: `env -i`, a bare `$` prompt, an empty home folder, no MaxoPerf variables, 120 columns for text clips and 100 by 24 for the live dashboard. The frames come from `tmux capture-pane`; Pillow draws them (including the braille charts) and writes the GIF and the poster PNG.
+
+The recorder writes the output (what the terminal showed), exit code, image size and SHA-256 of both files back into `captures.json`, and refuses to save a clip when the exit code is not the expected one, the output reports an error although the command exited 0, or the output contains a home path, user name, host name, token-like text or a retired product name. `terminal-results` and `terminal-control` start the live k6 example and press the keys listed in `interaction`; they also write the four still screens that `docs/terminal.md` links (`terminal-explain`, `terminal-help`, `terminal-review`, `terminal-applied`). `compile` types the plan, compile and frozen replay commands in one terminal for the home page. Clock values and ports are those of the run. The target ports are fixed at 8787, 8789 and 41417, so stop anything that uses them first.
+
+Clips that drive third-party programs (ApacheBench, Siege, Tsung, Maven and Gatling, Python and npm test runners, .NET, a headed Chrome) read them from a folder you prepare outside the repository and name with `CLIP_TOOLS`; `site/record_tools.py` lists what each clip expects there, and the `MINIPERF_*_PATH` variables, `RECORD_EXTRA_PATH` (tool directories for `PATH`) and `CLIP_DISPLAY` (a private virtual display) locate the rest. Nothing is installed system-wide. The `remote-*` clips run against `site/record-bridge.mjs`, a loopback worker that serves one folder through the documented bridge contract. `cmd-record` opens Chrome on the virtual display and `site/record-click.py` plays the person: one real X click on **Reserve book**, then Enter in the terminal.
+
+## Re-record the hero clip
+
+`site/record_hero.py` records `assets/tours/hero.{gif,png,mp4,webm}` for the home page, the first docs page and the top of `README.md`. Part 1 runs `examples/hero/checkout-ramp.yaml` in the live terminal UI while 25 users start over 20 seconds (failed users stop, so about 11 are active at once; if that changes, update the caption in `README.md`, `site/index.html` and `site/recordings.py`). Part 2 runs `examples/hero/checkout-ai.yaml` with one `--break` per guidance line in a headed Chrome on a private virtual display (`CLIP_DISPLAY`, 1280x800); at each pause the recorder grabs the display, highlights the guidance line that is about to run and continues. With `HERO_KEY_FILE` (a shell env file) and `HERO_KEY_NAME` a hosted vision model answers the photo check; without them the loopback stand-in `site/record-inference.mjs` does. The caption names whichever answered. Set `HERO_SESSION` to a unique tmux session name, and free ports 8794 and 41417 first. The checkout steps run against the live demo store.
+
+The recorder checks terminal text, panel text and window titles for leaks, and `site/check_library.py` re-checks the stored output and asset hashes. Text inside the browser pixels is not scanned: look at every frame in the printed `hero-frames` folder before committing.
+
+```sh
+CLIP_DISPLAY=:99 python3 site/record_hero.py
+```
+
+## Keep the reference complete
+
+Document user installation with `npx @maxoperf/miniperf --help` or `npm install -g @maxoperf/miniperf`. Use the installed `miniperf` command for subsequent examples. State minimum versions for new features. Keep dry-run options and response field names literal.
+
+The build reads the option declarations in MiniPerf's journey commands and the registered executor maps from the local build. Update `site/options.mjs`, `site/ref/options.json` and the relevant manual parser references together when adding commands. Record new configuration, native capability boundaries and controls in `site/ref/`. Each executor requires an entry in `executors.json` and its own terminal capture. Check the directory, command filter, Markdown index and search links. Use a fresh build before running the website checks.

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.7.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "ai": {
+                "instruction": "Perform guest checkout",
+                "data": "synthetic"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

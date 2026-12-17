@@ -1,0 +1,81 @@
+import type {Frame} from 'playwright-core';
+import {isObject} from '../plan.js';
+import {assign,resetNames,resetVariables,scriptInputs,unsetVariable} from './variables.js';
+
+type Fields=Record<string,unknown>;
+type Access={read:string[];write:string[];reset:string[]};
+const actions=['scriptEval','storeEval','assertEval'];
+
+export function scriptAccess(step:Fields):Access|undefined {
+  const action=typeof step.action==='string'?step.action:actions.find(key=>Object.hasOwn(step,key));
+  if(!action||!actions.includes(action))return;
+  const spec=step.action===undefined?step[action]:step;
+  if(!isObject(spec)||!Object.hasOwn(spec,'vars'))return;
+  const vars=spec.vars;
+  try {
+    if(!isObject(vars)||Object.keys(vars).some(key=>!['read','write','reset'].includes(key)))throw Error();
+    const names=(key:string)=>{
+      const list=Object.hasOwn(vars,key)?resetNames(vars[key]):[];
+      if(list.includes('reset')||new Set(list).size!==list.length)throw Error();
+      return list;
+    };
+    return {read:names('read'),write:names('write'),reset:names('reset')};
+  }catch{throw Error('Script variables require read, write and reset lists of distinct ordinary names');}
+}
+
+export async function pageScript(frame:Frame,action:string,code:string,access:Access,scope:Fields){
+  const source=action==='scriptEval'?code:'return ('+code.replace(/[;\s]+$/,'')+'\n);';
+  // Only Playwright's page context compiles the source. Never concatenate
+  // resolved variable values into code, including strings containing quotes.
+  const fn=await frame.evaluateHandle('(function(vars){'+source+'\n})');
+  try {
+    const payload={...scriptInputs(scope,access.read,access.reset),write:access.write,reset:access.reset};
+    const result=await fn.evaluate(async (run,arg)=>{
+      const data:Record<string,string>=Object.assign(Object.create(null),arg.values);
+      const changes=new Map<string,string|null|false>();
+      const encode=(value:unknown)=>typeof value==='string'?value:JSON.stringify(value);
+      function reset(...keys:string[]){
+        for(const key of keys.length?keys:arg.reset){
+          if(!arg.reset.includes(key))throw Error('Unknown reset variable');
+          if(Object.hasOwn(arg.start,key))data[key]=arg.start[key];else delete data[key];
+          changes.set(key,false);
+        }
+      }
+      function set(key:string|symbol,value:unknown){
+        if(typeof key!=='string'||!arg.write.includes(key))throw Error('Undeclared variable write');
+        const text=encode(value);
+        if(text===undefined)delete data[key];else data[key]=text;
+        changes.set(key,text??null);
+        return true;
+      }
+      const vars=new Proxy(data,{
+        get(target,key){
+          if(key==='reset')return reset;
+          if(typeof key!=='string'||!Object.hasOwn(target,key))throw Error('Unknown script variable');
+          return target[key];
+        },
+        set:(_,key,value)=>set(key,value),
+        deleteProperty:(_,key)=>set(key,undefined),
+        defineProperty:()=>false,setPrototypeOf:()=>false,
+      });
+      const value=await (run as (vars:unknown)=>unknown)(vars);
+      return {ok:!!value,value:encode(value)??null,changes:[...changes]};
+    },payload);
+    // Treat everything returned by the page as untrusted, even Proxy effects.
+    if(typeof result.ok!=='boolean'||(result.value!==null&&typeof result.value!=='string')||
+      !Array.isArray(result.changes)||result.changes.some(change=>{
+        if(!Array.isArray(change)||change.length!==2)return true;
+        const [name,value]=change;
+        return value===false ? !access.reset.includes(name)
+          : !access.write.includes(name)||(value!==null&&typeof value!=='string');
+      }))
+      throw Error('Invalid script variable changes');
+    return {ok:result.ok,value:result.value,commit(){
+      for(const [name,value] of result.changes){
+        if(value===false)resetVariables(scope,[name]);
+        else if(value===null)unsetVariable(scope,name);
+        else assign(scope,name,value);
+      }
+    }};
+  } finally {await fn.dispose();}
+}

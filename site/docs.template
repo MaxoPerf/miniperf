@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+{% set section_title = 'Reference' if reference_section else 'Docs' %}
+<title>{{ title }} · MiniPerf {{ section_title }}</title>
+<meta name="description" content="{{ desc }}">
+<link rel="stylesheet" href="{{ root }}assets/catppuccin.css">
+<link rel="stylesheet" href="{{ root }}assets/brand.css">
+<link rel="stylesheet" href="{{ root }}assets/docs.css">
+<script defer src="{{ root }}assets/docs.js"></script>
+<script defer src="{{ root }}assets/common.js"></script>
+</head>
+<body data-root="{{ root }}">
+<a class="skip" href="#content">Skip to article</a>
+<header><div class="top">
+<a class="brand" href="{{ root or './' }}" aria-label="MiniPerf.io home"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a>
+<button class="navToggle" aria-expanded="false" aria-controls="rail">{{ section_title }}</button>
+<button class="searchOpen"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg> Search <span>all docs</span> <kbd>/</kbd></button>
+<nav aria-label="Resources"><a href="{{ root }}index.html#lab">Lab</a><a href="{{ root }}docs.html">Docs</a><a href="{{ root }}library/examples.html">Examples</a><a href="{{ root }}library/guide-local-agents.html">Agents</a><a href="{{ root }}library/guide-sdk.html">SDK</a></nav>
+<div class="repo">
+<a href="https://github.com/MaxoPerf/miniperf" title="Star MiniPerf on GitHub"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 .9 7-5.9-3.3-6.1 3.3 1-7-5-5 7-1z"/></svg>Star <span data-stars>0</span></a>
+<a href="https://github.com/MaxoPerf/miniperf/fork" title="Fork MiniPerf on GitHub"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v2q0 2 2 2h8q2 0 2-2V8M12 12v4"/></svg>Fork <span data-forks>0</span></a>
+</div>
+</div></header>
+<div class="layout">
+<aside id="rail"><a class="overview" href="{{ root }}docs.html">Getting started</a>
+<a class="overview" {% if reference_section=='reference' %}aria-current="page"{% endif %} href="{{ root }}library/reference.html">Reference library</a>
+{% if reference_section %}
+<nav aria-label="Reference">
+{% for key,label in sections.items() if reference_menu[key] %}
+<details {% if reference_section==key or (reference_section=='reference' and key=='commands') %}open{% endif %}>
+<summary>{{ label }}</summary>
+{% if key in ('commands','executors') %}
+<a {% if path=='library/'+key+'.html' %}aria-current="page"{% endif %} href="{{ root }}library/{{ key }}.html">Overview</a>
+{% endif %}
+{% for entry in reference_menu[key] %}
+<a {% if entry.href==path %}aria-current="page"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% endfor %}
+{% if key in groups %}
+{% for entry in catalog if entry.group==key and entry.kind=='Guide' %}
+<a class="related-guide" href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% endfor %}
+{% endif %}
+</details>
+{% endfor %}
+</nav>
+<a class="overview" href="{{ root }}library/">All guides and examples →</a>
+{% else %}
+<a href="{{ root }}library/commands.html">Commands and flags</a>
+<a href="{{ root }}library/executors.html">Executor directory</a>
+{% for topic,label in groups.items() %}
+<details {% if group==topic or (group=='home' and topic=='ai') %}open{% endif %}>
+<summary>{{ label }}</summary>
+<a href="{{ root }}library/topic-{{ topic }}.html">Overview</a>
+{% for entry in catalog if entry.group==topic and entry.kind=='Guide' %}
+<a {% if entry.href==path %}aria-current="page"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% endfor %}
+</details>
+{% endfor %}
+{% endif %}
+<div class="downloads"><a href="{{ root }}library/examples.html">YAML cookbook</a><a href="{{ root }}assets/miniperf-examples.zip" download>Example projects ↓</a><a href="{{ root }}llms-full.txt">Agent handbook ↗</a></div>
+</aside>
+<main id="content">
+<div class="crumb"><a href="{{ root }}library/">Library</a> <span>/</span> {% if reference_section and reference_section!='reference' %}<a href="{{ root }}library/reference.html">Reference library</a> <span>/</span> {% elif group in groups %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %} {{ kind }}</div>
+<h1>{{ title }}</h1>
+{% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+{% if markdown %}<div class="actions"><a href="{{ markdown }}">Markdown ↗</a><button data-md="{{ markdown }}">Copy for agent</button>{% if raw %}<a download="{{ download }}" href="{{ raw }}">Download source ↓</a>{% endif %}</div>{% endif %}
+<article>{{ body|safe }}</article>
+{% if entries %}
+<div class="filter"><input type="search" aria-label="Search library" placeholder="Filter by topic, title or filename"><output>{{ entries|length }} entries</output></div>
+{% for topic,label in groups.items() %}
+{% set items=entries|selectattr('group','equalto',topic)|list %}
+{% if items %}<section class="listing"><h2><a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a></h2>
+{% for row in items %}
+<a class="item" href="{{ root }}{{ row.href }}" data-source="{{ row.source }}" data-terms="{{ row.terms|default('') }}"><span>{{ row.title }}<small>{{ row.source }}</small></span><b>{{ row.kind }}</b></a>
+{% endfor %}
+</section>{% endif %}
+{% endfor %}
+{% endif %}
+<footer><a class="brand" href="{{ root or './' }}" aria-label="MiniPerf.io home"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a><a href="{{ root }}library/">All topics</a><a href="{{ root }}library/examples.html">YAML cookbook →</a></footer>
+</main>
+<aside class="outline"><strong>On this page</strong><nav aria-label="On this page"></nav><a href="{{ root }}library/guide-install.html">Install MiniPerf ↗</a></aside>
+</div>
+<dialog><form method="dialog"><input id="find" aria-label="Search all docs" type="search" placeholder="Search guides, YAML, tools…"><button>Close</button></form><div id="matches"></div></dialog>
+</body></html>

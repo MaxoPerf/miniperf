@@ -1,0 +1,23 @@
+# Set SHOP_URL to a page with a Book field, a Reserve button and a status element.
+# Then run: SHOP_URL=http://127.0.0.1:8080 miniperf run run.yaml --env SHOP_URL --trust-tools
+version: 1
+browser: chrome
+tools:
+  shop:
+    module: reserve-page.mjs
+    class: ReservePage
+    inject: [page]
+    functions:
+      reserve: {parameters: [book]}
+execution:
+  - scenario: reserve
+    concurrency: 1
+    iterations: 1
+scenarios:
+  reserve:
+    steps:
+      - go: "${env.SHOP_URL}"
+      - call: shop.reserve
+        with: {book: Dune}
+        save: status
+      - assert: {expression: "status == 'Reserved Dune'"}

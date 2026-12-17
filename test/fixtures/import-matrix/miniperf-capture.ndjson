@@ -1,0 +1,5 @@
+{"format":"miniperf-capture","version":1}
+{"timestamp":1760000000000,"sampleKind":"transaction","label":"checkout","outcome":"passed","elapsedMs":10}
+{"timestamp":1760000000000,"sampleKind":"transaction","label":"checkout","outcome":"failed_assertion","elapsedMs":90,"error":{"code":"","message":"price mismatch"}}
+{"timestamp":1760000001000,"sampleKind":"transaction","label":"checkout","outcome":"passed","elapsedMs":11}
+{"timestamp":1760000002000,"sampleKind":"transaction","label":"checkout","outcome":"passed","elapsedMs":40}

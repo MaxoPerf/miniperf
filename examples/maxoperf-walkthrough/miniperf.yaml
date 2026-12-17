@@ -1,0 +1,13 @@
+# Run one project locally and in the cloud
+# The same file runs on your machine and on MaxoPerf managed workers.
+# The API key is a secret reference: pass it with --secret SHOP_API_KEY, never as a value in this file.
+version: 1
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: https://example.com/
+          method: GET
+          status: 200
+          headers:
+            X-Api-Key: ${secret.SHOP_API_KEY}

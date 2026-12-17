@@ -1,0 +1,3 @@
+<robot schemaversion="5"><suite name="Books"><test name="Browse">
+    <kw name="No time"><status status="PASS"/></kw>
+    <status status="PASS" start="2026-03-08T02:30:00+01:00"/></test></suite></robot>

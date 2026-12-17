@@ -1,0 +1,31 @@
+[
+  {
+    "id": "journey-lock",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "browse": {
+          "sourceHash": "sha256:88db762889538f16d62ab382df130d79edafa8aae36dac1c2ea34a4d8043d359",
+          "steps": [
+            {
+              "id": "steps[0]",
+              "sourceHash": "sha256:422247d6d71d7a591246b77bee6123b80ed2733b1650a0609840749d5296c105",
+              "provider": "native",
+              "outputHash": "sha256:2b9ed7424d070b07634f859ae0377e3bffa53277b3e51e5a850f23be03e68cf1",
+              "actions": [
+                {
+                  "click": {
+                    "role": "button",
+                    "name": "Reserve book"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

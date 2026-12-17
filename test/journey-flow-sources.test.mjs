@@ -1,0 +1,268 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,readdir} from 'node:fs/promises';
+import {execFile,execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {promisify} from 'node:util';
+import {parse} from 'yaml';
+import * as sdk from '@maxoperf/miniperf';
+import {readProject} from '../dist/journey/project.js';
+
+async function temp(t){
+  const root=await mkdtemp(join(tmpdir(),'flow-src-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  return root;
+}
+async function write(root,files){
+  for(const [name,body] of Object.entries(files)){
+    await mkdir(join(root,name,'..'),{recursive:true});
+    await writeFile(join(root,name),body);
+  }
+}
+async function project(t,ref,sources){
+  const root=await temp(t),cache=await temp(t);
+  process.env.MINIPERF_FLOW_CACHE=cache;
+  await write(root,{'miniperf.yaml':'scenarios: {main: {steps: [{use: "'+ref+'"}]}}\n','flow-sources.yaml':JSON.stringify({version:1,sources})});
+  return {root,cache,file:join(root,'miniperf.yaml')};
+}
+// fetch, review, pin, then replay with sources, cache and declarations gone
+async function pinAndReplay({root,cache,file},offlineCheck,options={}){
+  const fetched=await sdk.fetchFlowSources(file,'main',options);
+  const again=await sdk.fetchFlowSources(file,'main',{offline:true});
+  assert.deepEqual(again.files,fetched.files);
+  assert.equal(again.acquired,0);
+  await offlineCheck?.();
+  assert.throws(()=>sdk.planJourney(file),/Missing immutable pin/);
+  const review=sdk.previewFlowSnapshot(file,'main');
+  await sdk.pinJourneyFlows(file,'main',review.revision);
+  await rm(cache,{recursive:true,force:true});
+  await rm(join(root,'flow-sources.yaml'));
+  return readProject(file).plans[0];
+}
+const git=(cwd,...args)=>execFileSync('git',['-c','user.name=speedy-develop','-c','user.email=dev@example.test',...args],{cwd,encoding:'utf8'}).trim();
+
+test('git sources are fetched by commit, stay at that commit and replay offline',async t=>{
+  const repo=await temp(t);
+  git(repo,'init','-q');
+  await write(repo,{'flows/login.yaml':'steps: [{use: form}]','flows/form.yaml':'steps: [{ai: "Click #first"}]'});
+  git(repo,'add','.');git(repo,'commit','-qm','one');
+  const sha=git(repo,'rev-parse','HEAD');
+  await write(repo,{'flows/form.yaml':'steps: [{ai: "Click #second"}]'});
+  git(repo,'commit','-qam','two');
+  const p=await project(t,'git://shared@'+sha+'/flows/login.yaml',{shared:{git:'file://'+repo}});
+  const plan=await pinAndReplay(p,()=>rm(repo,{recursive:true}));
+  assert.match(JSON.stringify(plan.steps),/#first/);
+});
+
+test('git rejects mutable revisions, option-like and credential URLs, traversal and symlinks',async t=>{
+  const repo=await temp(t);
+  git(repo,'init','-q');
+  await write(repo,{'flows/a.yaml':'steps: [{ai: "Click #a"}]'});
+  execFileSync('ln',['-s','a.yaml',join(repo,'flows/link.yaml')]);
+  git(repo,'add','.');git(repo,'commit','-qm','one');
+  const sha=git(repo,'rev-parse','HEAD');
+  const fails=async(ref,url,message)=>{
+    const {file}=await project(t,ref,{s:{git:url}});
+    await assert.rejects(sdk.fetchFlowSources(file,'main'),error=>{
+      assert.doesNotMatch(error.message,/hunter2/);
+      return message.test(error.message);
+    });
+  };
+  await fails('git://s@main/flows/a.yaml','file://'+repo,/40/);
+  await fails('git://s@'+sha+'/flows/a.yaml','--upload-pack=touch /tmp/x',/https, ssh or file/);
+  await fails('git://s@'+sha+'/flows/a.yaml','ext::sh -c id',/https, ssh or file/);
+  await fails('git://s@'+sha+'/flows/a.yaml','https://user:hunter2@example.test/r.git',/credentials/);
+  await fails('git://s@'+sha+'/flows/../a.yaml','file://'+repo,/path/);
+  await fails('git://s@'+sha+'/flows/link.yaml','file://'+repo,/regular file/);
+  await fails('git://other@'+sha+'/flows/a.yaml','file://'+repo,/flow-sources/);
+});
+
+async function server(t,routes){
+  const seen=[];
+  const http=createServer((req,res)=>{
+    seen.push({url:req.url,auth:req.headers.authorization,account:req.headers['x-account-id']});
+    const body=routes[req.url];
+    if(body===undefined){res.writeHead(404).end();return;}
+    res.writeHead(200,{'content-type':Buffer.isBuffer(body)?'application/octet-stream':'application/json'});
+    res.end(Buffer.isBuffer(body)?body:JSON.stringify(body));
+  });
+  await new Promise(done=>http.listen(0,'127.0.0.1',done));
+  t.after(()=>{http.closeAllConnections();http.close();});
+  return {origin:'http://127.0.0.1:'+http.address().port,seen};
+}
+
+test('packages are pinned by version and integrity without running lifecycle scripts',async t=>{
+  const dir=await temp(t);
+  await write(dir,{'package.json':JSON.stringify({name:'@acme/flows',version:'1.2.3',scripts:{prepack:'exit 1',install:'exit 1'}}),
+    'flows/login.yaml':'steps: [{ai: "Click #packaged"}]'});
+  execFileSync('npm',['pack','--ignore-scripts','--silent'],{cwd:dir});
+  const tarball=await readFile(join(dir,'acme-flows-1.2.3.tgz'));
+  const integrity='sha512-'+createHash('sha512').update(tarball).digest('base64');
+  const routes={};
+  const {origin}=await server(t,routes);
+  routes['/@acme%2fflows/1.2.3']={dist:{tarball:origin+'/flows.tgz',integrity}};
+  routes['/flows.tgz']=tarball;
+  const ref='package://catalog@1.2.3/flows/login.yaml';
+  const bad=await project(t,ref,{catalog:{npm:'@acme/flows',registry:origin,integrity:{'1.2.3':'sha512-'+'A'.repeat(86)+'=='}}});
+  await assert.rejects(sdk.fetchFlowSources(bad.file,'main'),/integrity/);
+  const missing=await project(t,ref,{catalog:{npm:'@acme/flows',registry:origin,integrity:{}}});
+  await assert.rejects(sdk.fetchFlowSources(missing.file,'main'),/integrity/);
+  const p=await project(t,ref,{catalog:{npm:'@acme/flows',registry:origin,integrity:{'1.2.3':integrity}}});
+  await assert.rejects(sdk.fetchFlowSources(p.file,'main',{offline:true}),/offline/i);
+  const plan=await pinAndReplay(p);
+  assert.match(JSON.stringify(plan.steps),/#packaged/);
+});
+
+// feature: cliFlags/allow-token
+test('workspace flow versions and their nested pins are acquired with a bearer token',async t=>{
+  const base='/v1/workspaces/wsp_1/flows';
+  const routes={
+    [base+'?q=login&pageSize=200']:{items:[{id:'flw-1',name:'login'}],total:1},
+    [base+'/flw-1/versions/3']:{version:3,flowId:'flw-1',
+      source:[{lineId:'a',text:'Use form with WHO=${USER}'}],
+      params:[{name:'USER',kind:'literal',required:false,default:{kind:'literal',text:'reader'}}],
+      flowPins:[{flowId:'flw-2',name:'form',version:2}]},
+    [base+'?q=form&pageSize=200']:{items:[{id:'flw-2',name:'form'}],total:1},
+    [base+'/flw-2/versions/2']:{version:2,flowId:'flw-2',source:[{lineId:'b',text:'Click Buy for ${WHO}'}],
+      params:[{name:'WHO',kind:'literal',required:true}],flowPins:[]},
+  };
+  const {origin,seen}=await server(t,routes);
+  const p=await project(t,'maxoperf://team@3/flows/login.yaml',
+    {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
+  delete process.env.FLOW_TEST_TOKEN;
+  await assert.rejects(sdk.fetchFlowSources(p.file,'main'),/FLOW_TEST_TOKEN/);
+  process.env.FLOW_TEST_TOKEN='secret-token';
+  // The project file alone cannot send an environment variable anywhere.
+  await assert.rejects(sdk.fetchFlowSources(p.file,'main'),/--allow-token/);
+  await assert.rejects(sdk.fetchFlowSources(p.file,'main',{tokens:{FLOW_TEST_TOKEN:'https://other.test'}}),/--allow-token/);
+  assert.equal(seen.length,0);
+  const cli=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'project','fetch-flows',p.file,'--scenario','main','--allow-token','FLOW_TEST_TOKEN='+origin,'--json'],{env:process.env});
+  assert.doesNotMatch(cli.stdout+cli.stderr,/secret-token|Click Buy/);
+  assert.ok(seen.every(r=>r.auth==='Bearer secret-token'&&r.account==='acc_1'));
+  for(const name of await readdir(p.cache,{recursive:true}))
+    assert.doesNotMatch(await readFile(join(p.cache,name),'utf8').catch(()=>''),/secret-token/);
+  const plan=await pinAndReplay(p);
+  assert.match(JSON.stringify(plan.steps),/Click Buy for reader/);
+  assert.deepEqual(plan.resolution[0].source.calls,['maxoperf://team@3/flows/login.yaml','maxoperf://team@2/flows/form.yaml']);
+});
+
+test('imported MaxoPerf lines keep literal quotes and run onrun on Use lines only',async()=>{
+  const {importAIEditorLines,importAIInstructions}=await import('../dist/journey/import-ai.js');
+  const step=rows=>parse(importAIEditorLines(rows).yaml).scenarios.main.steps[0].steps;
+  const [called,inherited]=step([
+    {lineId:'a',text:'Use open with PATH="C:\\temp", DIR="C:\\Users", TOKEN=secret:READER',executionMode:'onrun'},
+    {lineId:'b',text:'Use open',executionMode:'auto'},
+  ]);
+  assert.deepEqual(called.with,{PATH:'C:\\temp',DIR:'C:\\Users',TOKEN:'${secret.READER}'});
+  assert.equal(called.mode,'compile-on-run');
+  assert.equal(inherited.mode,undefined);
+  assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].mode,'compile-on-run');
+  assert.throws(()=>step([{lineId:'a',text:'Click Buy',executionMode:'onrun'}]),/Use line only/);
+  assert.throws(()=>importAIInstructions('@onrun Click Buy'),/Use line only/);
+  assert.throws(()=>importAIInstructions('Use open with A="x'),/flow name and arguments/);
+});
+
+// feature: cliFlags/check-updates
+test('workspace flows keep their default mode and report newer versions',async t=>{
+  const base='/v1/workspaces/wsp_1/flows';
+  const item=(id,name,compileMode)=>({id,name,compileMode,latestVersion:1});
+  const flow=(source,flowPins=[])=>({source:source.map((text,i)=>({lineId:'l'+i,text})),params:[],flowPins});
+  const login=item('flw-1','login','runtime'),form=item('flw-2','form','onrun');
+  const routes={
+    [base+'?q=login&pageSize=200']:{items:[login]},
+    [base+'/flw-1/versions/1']:flow(['Click Sign in','Type reader into Name','Use form'],[{flowId:'flw-2',name:'form',version:1}]),
+    [base+'?q=form&pageSize=200']:{items:[form]},
+    [base+'/flw-2/versions/1']:flow(['Click Buy']),
+  };
+  const {origin}=await server(t,routes);
+  const p=await project(t,'maxoperf://team@1/flows/login.yaml',
+    {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
+  process.env.FLOW_TEST_TOKEN='secret-token';
+  const tokens={FLOW_TEST_TOKEN:origin};
+  const current=await sdk.fetchFlowSources(p.file,'main',{tokens,checkUpdates:true});
+  assert.deepEqual(current.updates,[]);
+  const cli=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'project','fetch-flows',p.file,'--scenario','main','--check-updates','--allow-token','FLOW_TEST_TOKEN='+origin,'--json'],{env:process.env});
+  assert.deepEqual(JSON.parse(cli.stdout).updates,[]);
+  const modes=sdk.fetchFlowSources(p.file,'main',{offline:true,checkUpdates:true});
+  await assert.rejects(modes,/--offline/);
+  login.latestVersion=3;
+  form.compileMode='compiled';
+  const {updates}=await sdk.fetchFlowSources(p.file,'main',{tokens,checkUpdates:true});
+  assert.deepEqual(updates,[
+    {path:'maxoperf://team@1/flows/form.yaml',pinned:1,latest:1,mode:'compiled'},
+    {path:'maxoperf://team@1/flows/login.yaml',pinned:1,latest:3},
+  ]);
+  delete routes[base+'?q=form&pageSize=200'];
+  routes[base+'?q=form&pageSize=200']={items:[]};
+  const gone=await sdk.fetchFlowSources(p.file,'main',{tokens,checkUpdates:true});
+  assert.deepEqual(gone.updates[0],{path:'maxoperf://team@1/flows/form.yaml',pinned:1,deleted:true});
+  const review=sdk.previewFlowSnapshot(p.file,'main');
+  await sdk.pinJourneyFlows(p.file,'main',review.revision);
+  const {resolution}=readProject(p.file).plans[0];
+  // Only the line Runtime AI can decide runs live. The nested flow keeps its own default.
+  assert.deepEqual(resolution.map(item=>item.mode),['runtime','compiled','compile-on-run']);
+  for(const [mode,message] of [['runtime',/no step it can decide/],['later',/does not know/]]){
+    routes[base+'?q=typed&pageSize=200']={items:[item('flw-3','typed',mode)]};
+    routes[base+'/flw-3/versions/1']=flow(['Type reader into Name']);
+    const bad=await project(t,'maxoperf://team@1/flows/typed.yaml',
+      {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
+    await assert.rejects(sdk.fetchFlowSources(bad.file,'main',{tokens}),message);
+  }
+});
+
+// One workspace flow at version 1, plus any child flows it calls, fetched, pinned and planned.
+async function workspaceModes(t,flows){
+  const base='/v1/workspaces/wsp_1/flows',routes={};
+  const names=Object.keys(flows);
+  for(const [index,name] of names.entries()){
+    const {compileMode,source}=flows[name];
+    routes[base+'?q='+name+'&pageSize=200']={items:[{id:'flw-'+index,name,compileMode}]};
+    routes[base+'/flw-'+index+'/versions/1']={params:[],
+      source:source.map((line,i)=>({lineId:name+i,...(typeof line==='string'?{text:line}:line)})),
+      flowPins:names.map((child,i)=>({flowId:'flw-'+i,name:child,version:1}))};
+  }
+  const {origin}=await server(t,routes);
+  const p=await project(t,'maxoperf://team@1/flows/'+names[0]+'.yaml',
+    {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
+  process.env.FLOW_TEST_TOKEN='secret-token';
+  await sdk.fetchFlowSources(p.file,'main',{tokens:{FLOW_TEST_TOKEN:origin}});
+  const review=sdk.previewFlowSnapshot(p.file,'main');
+  await sdk.pinJourneyFlows(p.file,'main',review.revision);
+  const plan=readProject(p.file).plans[0];
+  return {modes:plan.resolution.map(item=>item.mode),actions:plan.steps.map(step=>step.ai.action)};
+}
+const pinned={text:'Click Buy',pin:[{by:'css',value:'#buy'}]};
+
+test('a pinned workspace line can be fetched under every default mode and an @onrun Use',async t=>{
+  for(const [compileMode,mode] of [['compiled','compiled'],['onrun','compiled'],['runtime','runtime']])
+    assert.deepEqual((await workspaceModes(t,{buy:{compileMode,source:[pinned]}})).modes,[mode]);
+  const nested=await workspaceModes(t,{
+    parent:{compileMode:'compiled',source:[{text:'Use child',executionMode:'onrun'}]},
+    child:{compileMode:'compiled',source:[pinned,'Click Pay']},
+  });
+  assert.deepEqual(nested.modes,['compiled','compile-on-run']);
+});
+
+test('a workspace Check line never turns into a text assertion on its own',async t=>{
+  const lines=['Click Buy','Check Remember me','Type reader into Name','Verify the total'];
+  const flowDefault=await workspaceModes(t,{buy:{compileMode:'runtime',
+    source:[...lines,{text:'Check the terms box',executionMode:'runtime'}]}});
+  assert.deepEqual(flowDefault.modes,['runtime','compiled','compiled','runtime','compiled']);
+  assert.deepEqual(flowDefault.actions,['act',undefined,undefined,'assert',undefined]);
+  // An inherited Runtime AI mode takes the action the line names, as for the flow's own default.
+  const called=await workspaceModes(t,{
+    parent:{compileMode:'compiled',source:[{text:'Use child',executionMode:'runtime'}]},
+    child:{compileMode:'compiled',source:lines},
+  });
+  assert.deepEqual(called.modes,['runtime','compiled','compiled','runtime']);
+  assert.deepEqual(called.actions,['act',undefined,undefined,'assert']);
+});
+
+test('a workspace line stored as skipped is omitted, as MaxoPerf omits it',async t=>{
+  const {actions}=await workspaceModes(t,{buy:{compileMode:'compiled',source:[{text:'Click Buy',pin:[{by:'css',value:'#buy'}]},{text:'Click Pay',skip:true},{text:'Click Done',skip:false}]}});
+  assert.equal(actions.length,2);
+  await assert.rejects(workspaceModes(t,{all:{compileMode:'compiled',source:[{text:'Click Pay',skip:true}]}}),/no active lines/);
+});

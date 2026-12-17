@@ -1,0 +1,584 @@
+{
+ "k6 x passing": {
+  "code": 0,
+  "served": 6,
+  "kpi": 6,
+  "outcomes": {
+   "passed": 6,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "k6 x error-status": {
+  "code": 0,
+  "served": 4,
+  "kpi": 4,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 4,
+   "failed_assertion": 0
+  }
+ },
+ "k6 x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "k6 x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "locust x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "locust x error-status": {
+  "code": 1,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "locust x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "locust x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta x passing": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 10,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta x error-status": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 10,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 10,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta x ramp-iteration-budget": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 10,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "gatling x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "gatling x error-status": {
+  "code": 1,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "gatling x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "gatling x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "k6 authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "k6 authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "k6 authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "jmeter authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "locust authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "locust authored x error-status": {
+  "code": 1,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "locust authored x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "locust authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta authored x passing": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 10,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta authored x error-status": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 10,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 10,
+   "failed_assertion": 0
+  }
+ },
+ "vegeta authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 10,
+  "kpi": 10,
+  "outcomes": {
+   "passed": 10,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "ab x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "ab x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "ab x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "ab x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "siege x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 8
+  }
+ },
+ "molotov authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "molotov authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "grinder authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "grinder authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": null
+ },
+ "grinder authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": null
+ },
+ "grinder authored x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x no-result": {
+  "code": 0,
+  "served": 0,
+  "kpi": 2,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 2,
+   "failed_assertion": 0
+  }
+ },
+ "gatling authored x ramp-iteration-budget": {
+  "code": 0,
+  "served": 27,
+  "kpi": 27,
+  "outcomes": {
+   "passed": 27,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x passing": {
+  "code": 0,
+  "served": 12,
+  "kpi": 12,
+  "outcomes": {
+   "passed": 12,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x error-status": {
+  "code": 0,
+  "served": 8,
+  "kpi": 8,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 8,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x no-result": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ },
+ "siege authored x ramp-iteration-budget": {
+  "code": 1,
+  "served": 0,
+  "kpi": 0,
+  "outcomes": {
+   "passed": 0,
+   "failed_error_code": 0,
+   "failed_assertion": 0
+  }
+ }
+}

@@ -1,0 +1,15 @@
+# Browse a category and open a product
+version: 1
+browser: {name: chrome, viewport: {width: 1600, height: 1000}}
+scenarios:
+  browse:
+    directives: [{file: maxomart-shop.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog
+      - ai: Open the Books category
+      - ai: Check the heading is Books
+      - ai:
+          mode: runtime
+          instruction: Ensure at least 6 items are available on screen
+      - ai: Open the first product
+      - ai: Check the title is Advanced Novel

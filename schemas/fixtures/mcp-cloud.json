@@ -1,0 +1,77 @@
+[
+  {
+    "id": "mcp-cloud-preview-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "action": "push",
+      "path": "miniperf.yaml"
+    }
+  },
+  {
+    "id": "mcp-cloud-preview-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "action": "push",
+      "path": "miniperf.yaml",
+      "startsTest": false,
+      "destination": {
+        "origin": "https://example.test",
+        "account": "acn-1",
+        "project": "prj-1",
+        "name": "library"
+      },
+      "base": "new",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "fileCount": 1,
+      "bytes": 220,
+      "secretCount": 0,
+      "environmentCount": 0,
+      "localReferenceCount": 0,
+      "added": 1,
+      "changed": 0,
+      "removed": 0,
+      "unchanged": false,
+      "previewId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  {
+    "id": "mcp-cloud-apply-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "previewId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  {
+    "id": "mcp-cloud-apply-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "action": "push",
+      "path": "miniperf.yaml",
+      "startsTest": false,
+      "destination": {
+        "origin": "https://example.test",
+        "account": "acn-1",
+        "project": "prj-1",
+        "name": "library"
+      },
+      "base": "new",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "fileCount": 1,
+      "bytes": 220,
+      "secretCount": 0,
+      "environmentCount": 0,
+      "localReferenceCount": 0,
+      "added": 1,
+      "changed": 0,
+      "removed": 0,
+      "unchanged": false,
+      "sequence": 1,
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "applied": true
+    }
+  }
+]

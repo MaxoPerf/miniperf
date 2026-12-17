@@ -1,0 +1,28 @@
+[
+  {
+    "id": "scenario-kpi-untimed",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": 1,
+      "source_kind": "kpi_timing_unavailable",
+      "timestamp": 100,
+      "scenario_id": "s",
+      "scenario_ref": "suite",
+      "executor": "pytest",
+      "label": "case",
+      "sample_kind": "transaction",
+      "step_label": "",
+      "outcome": "unclassified",
+      "count": 2,
+      "timed_count": 1,
+      "known_failures": 1,
+      "timed_sum_rt_ms": 0,
+      "timed_sumsq_rt_ms": 0,
+      "timed_min_rt_ms": 0,
+      "timed_max_rt_ms": 0,
+      "timed_rt_hist": {
+        "0": 1
+      }
+    }
+  }
+]

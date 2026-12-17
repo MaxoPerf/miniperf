@@ -1,0 +1,42 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.21.1",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "s": {
+          "steps": [
+            {
+              "select": {
+                "css": "#many",
+                "value": [
+                  "a",
+                  "c"
+                ]
+              }
+            },
+            {
+              "drag": {
+                "source": {
+                  "css": "#a"
+                },
+                "target": {
+                  "css": "#b"
+                },
+                "sourcePosition": {
+                  "x": 1,
+                  "y": 2
+                },
+                "targetPosition": {
+                  "x": 3,
+                  "y": 4
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

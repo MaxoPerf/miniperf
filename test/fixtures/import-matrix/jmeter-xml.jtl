@@ -1,0 +1,1 @@
+<testResults><httpSample t="30" ts="1700000001000" s="true" lb="Browse" rc="200" rm="OK"/><httpSample t="45" ts="1700000002000" s="false" lb="Pay" rc="503" rm="Unavailable"/></testResults>

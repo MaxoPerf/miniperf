@@ -1,0 +1,25 @@
+[
+  {
+    "id": "mcp-cloud-sources-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0"
+    }
+  },
+  {
+    "id": "mcp-cloud-sources-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "startsTest": false,
+      "sources": [
+        {
+          "name": "library",
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": 1,
+          "createdAt": "2026-01-02T03:04:05Z"
+        }
+      ]
+    }
+  }
+]

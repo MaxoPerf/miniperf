@@ -1,0 +1,78 @@
+[
+  {
+    "id": "plugin-manifest",
+    "version": "1.1.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "SDK plugins",
+      "host"
+    ],
+    "consumers": [
+      "SDK plugins",
+      "host"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:plugin-manifest:1.1.0",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "packageVersion": {
+          "type": "string"
+        },
+        "sdkVersion": {
+          "type": "string"
+        },
+        "configSchema": {
+          "type": "object"
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sampleKinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "optionalCapabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        }
+      },
+      "required": [
+        "id",
+        "packageVersion",
+        "sdkVersion",
+        "configSchema",
+        "hooks",
+        "sampleKinds",
+        "controls",
+        "capabilities"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:1c27082d6bfd753692f39650f9a99a92ad4a162e598c58882f0b9c179f56ef79",
+    "changes": "Add optional optionalCapabilities: host capabilities a plugin can run without, negotiated at load instead of refusing the plugin."
+  }
+]

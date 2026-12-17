@@ -1,0 +1,16 @@
+---
+description: MiniPerf feature parity, documentation and tests
+alwaysApply: true
+---
+
+Apply [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) to every change. Check each interface in the [delivery checklist](../../.github/pull_request_template.md), including the local MCP server, assistant and agent skill. Verify docs, examples and behavior before completion.
+
+For MiniPerf-owned YAML keys, support `camelCase` and `kebab-case` equally. Keep existing spellings, use `camelCase` examples and reject duplicates in the same mapping. Preserve literal user data and third-party keys. Require [real parser tests and schema, editor, client and documentation checks](../../CONTRIBUTING.md#accept-both-yaml-key-styles).
+
+For every terminal GIF, enforce the [real operation and outcome rule](../../AGENTS.md#keep-documentation-readable-and-executable). Reject help, lint, fabricated output and unrelated recordings. Require the actual executor run or command result, poster, matching capture evidence and passing site checks.
+
+For every API test feature and executor change apply [native executor parity](../../CONTRIBUTING.md#native-executor-parity). Cover browser/API intent parity, unified YAML, native script export, plugins and user code, tools, native scheduling and custom groups, and shared live and offline result readers. Require each executor’s tested live AI plugin to use the configured MiniPerf runtime. Verify frozen execution makes zero inference calls. Require actual target execution evidence.
+
+Maintain shared native runtime plugins in the public MaxoPerf/load-testing-plugins repository first. Follow the [plugin sync procedure](../../CONTRIBUTING.md#share-native-assertion-plugins) and verify the pinned copies, public examples and real engine tests before delivery.
+
+Always run an adversarial simplicity review of syntax, YAML and examples. Compare the shortest working path with full explicit behavior, including failure cases. Keep compatibility, advanced controls, approvals and budgets intact. Require before/after evidence under “Adversarial simplicity review” in CONTRIBUTING.md.

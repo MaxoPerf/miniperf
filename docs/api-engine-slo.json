@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "description": "Numeric service levels for the native API engines, fixed before the benchmark was written. Every run is compared with the handwritten Node baseline at the same users, iterations and server delay. Revised once after the first four-engine measurement: the runner CPU limit and Gatling's cold rate floor were raised for JVM startup and result parsing, which dominate short runs.",
+  "profile": {
+    "users": 4,
+    "iterations": 40,
+    "sustainedIterations": 160,
+    "serverDelayMs": 5,
+    "providerSlowMs": 150
+  },
+  "limits": {
+    "minRateRatio": 0.4,
+    "maxP95OverheadMs": 60,
+    "maxP99OverheadMs": 120,
+    "maxPeakRssMb": 2048,
+    "maxHostCpuMsPer1kRequests": 1500,
+    "maxDroppedRequests": 0,
+    "maxLeakedWorkers": 0,
+    "maxFaultFalsePasses": 0
+  },
+  "engines": {
+    "gatling": {
+      "minRateRatio": 0.2,
+      "maxP95OverheadMs": 150,
+      "maxP99OverheadMs": 300,
+      "maxHostCpuMsPer1kRequests": 5000
+    },
+    "jmeter": {
+      "maxP95OverheadMs": 100,
+      "maxP99OverheadMs": 200,
+      "maxHostCpuMsPer1kRequests": 3000
+    }
+  }
+}

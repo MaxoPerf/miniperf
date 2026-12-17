@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {compileJourney,runJourney} from '@maxoperf/miniperf';
+
+const browserName=process.env.MINIPERF_WAIT_BROWSER;
+const executablePath=browserName?undefined:process.env.MINIPERF_TEST_CHROME;
+const native={skip:!executablePath&&!browserName,timeout:60000};
+
+for(const runtime of [false,true])test((runtime?'runtime action':'compiled action')+' waits for both fetch and XHR during live and frozen playback',native,async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.pending-'));
+  const traffic=[];
+  const server=createServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    traffic.push(req.url);
+    if(req.url!=='/')return setTimeout(()=>res.end('ok'),req.url==='/fetch'?850:req.url==='/xhr'?700:0);
+    res.setHeader('content-type','text/html');
+    res.end(`<span id=spinner>Loading</span><button id="load">Start</button><button id="save">Save</button>
+      <button id="pay">Pay</button><script>
+      let ready=false,saved=false;
+      load.onclick=async()=>{await (await fetch('/fetch')).text(); ready=true};
+      save.onclick=()=>{
+        const xhr=new XMLHttpRequest();
+        xhr.onload=()=>{saved=true;setTimeout(()=>spinner.remove(),400)};
+        xhr.open('GET',ready?'/xhr':'/early-save');
+        xhr.send();
+      };
+      pay.onclick=()=>fetch(saved&&!document.querySelector('#spinner')?'/pay':'/early-pay');
+      </script>`);
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const file=join(dir,'miniperf.yaml');
+  const steps=[{go:'http://127.0.0.1:'+server.address().port},
+    runtime?{ai:{action:'act',mode:'runtime',instruction:'Click Start'}}:{ai:'Click CSS #load'},
+    {ai:'Click CSS #save'},{ai:'Wait for #spinner to disappear'},{ai:'Click CSS #pay'}];
+  let decisions=0;
+  const runtimeProvider=runtime?{async decide(prompt,e){
+    decisions++;
+    return {schemaVersion:2,observationId:e.observationId,kind:'action',op:'click',targetRef:e.elements.find(row=>row.clickable).ref};
+  }}:undefined;
+  await writeFile(file,JSON.stringify({scenarios:{cart:{browsers:[browserName??'chrome'],browser:{executablePath,timeout:'8s'},steps}}}));
+  const signal=AbortSignal.timeout(45000);
+  await compileJourney(file,{signal,live:true,trustTools:true,evaluateRuntime:runtime,runtimeProvider});
+  await runJourney(file,{signal,frozen:true,trustTools:true,runtimeProvider,directory:join(dir,'out')});
+  assert.equal(decisions,runtime?2:0);
+  const expected=['/','/fetch','/xhr','/pay'];
+  assert.deepEqual(traffic,[...expected,...expected]);
+});
+
+test('long polls are capped twice per session and cannot stall subsequent actions', {timeout:20000},async t=>{
+  const {EventEmitter}=await import('node:events');
+  const {watchPageRequests}=await import('../dist/journey/pending.js');
+  const context=new EventEmitter();
+  const controller=new AbortController();
+  const wait=watchPageRequests(context,controller.signal);
+  const frame={isDetached:()=>false,page:()=>({isClosed:()=>false})};
+  const request={resourceType:()=>'fetch',frame:()=>frame};
+  const warnings=[];
+  t.mock.method(process,'emitWarning',(message,options)=>warnings.push([message,options.code]));
+  context.emit('request',request);
+  await wait(frame,'click');
+  await wait(frame,'type');
+  assert.equal(warnings.length,2);
+  assert.deepEqual(warnings.map(w=>w[1]),['MINIPERF_SETTLE_CAPPED','MINIPERF_SETTLE_CAPPED']);
+  assert.equal(context.listenerCount('request'),0);
+  await wait(frame,'click');
+  assert.equal(warnings.length,2);
+});
+
+test('pending requests are frame scoped, failures release them and cancellation is immediate',{timeout:3000},async()=>{
+  const {EventEmitter}=await import('node:events');
+  const {watchPageRequests}=await import('../dist/journey/pending.js');
+  const context=new EventEmitter();
+  const controller=new AbortController();
+  const wait=watchPageRequests(context,controller.signal);
+  const frame={isDetached:()=>false,page:()=>({isClosed:()=>false})};
+  const request={resourceType:()=>'xhr',frame:()=>frame};
+  context.emit('request',request);
+  await wait({...frame},'click');
+  context.emit('requestfailed',request);
+  await wait(frame,'type');
+  context.emit('request',request);
+  const pending=wait(frame,'click');
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+});

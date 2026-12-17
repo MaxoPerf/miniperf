@@ -1,0 +1,14 @@
+# Bind a browser destination by tunnel name
+# The go step appends /record to the library tunnel binding. The instruction names
+# #reserve and the final text check looks for Reserved.
+version: 1
+name: Library through a named tunnel
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: "${tunnel.library}/record"
+      - ai: "Click #reserve"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
