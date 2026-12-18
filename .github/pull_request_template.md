@@ -24,6 +24,20 @@
 | Regression and integration tests | | |
 | Managed workers and MaxoPerf integration | | |
 
+## THE BIG 6
+
+<!-- Required for all changes, including docs. See CONTRIBUTING.md. Use changed, verified unchanged or out of scope. Link local and managed evidence, examples and limitations or give a reason for unrelated changes. Shared evidence can be referenced by name. -->
+
+| Executor target | Status | Evidence and documentation or reason |
+| --- | --- | --- |
+| JMeter | | |
+| k6 HTTP | | |
+| k6 browser | | |
+| Gatling | | |
+| Locust | | |
+| Selenium | | |
+| Playwright | | |
+
 ## Verification
 
 <!-- Include commands, versions, counts and skips. Separate simulated results from real runs. For managed changes, compare local and worker results for the same revision. Keep credentials and private data out of evidence. -->
