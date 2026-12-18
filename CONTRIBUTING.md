@@ -30,6 +30,16 @@ Use a public branch of [MiniPerf](https://github.com/MaxoPerf/miniperf) for the 
 
 A push updates source. Publishing the website requires a separate manual [Site workflow](.github/workflows/site.yml) dispatch with `deploy=true`. For npm, [stage the reviewed archive](#release-the-cli), obtain approval, [verify the public candidate](#verify-each-public-installation) and complete the release checks before [separate manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` again. Check each channel independently before recommending a new command or download.
 
+## THE BIG 6
+
+Six executor families require seven independent checks. Review JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright in design, implementation, testing and documentation. Check each new execution feature against all seven targets in local MiniPerf and managed MaxoPerf.
+
+The baseline for each target is multiple tested versions with exact pins, automatic executor and dependency installation, native plugin installation, generation from basic YAML, native input **and** runnable export, inline native extensions and targeted native plan changes. Use shared YAML operations with engine-specific snippets and validation. These are contributor requirements. Describe current support only where verified.
+
+For **every documentation change**, including examples, generated references, help, recordings and agent guidance, check all seven targets. Give readers comparable prerequisites, runnable examples, results and limits. Link to shared material and show the target-specific differences. Label the tested versions, local and managed behavior and any gaps. A page about one executor may link to the comparison. Keep the two k6 paths separately discoverable.
+
+Complete each target row in the pull request. Link to success and failure evidence and the relevant documentation for affected features. Cite existing proof for unchanged behavior. Explain why unrelated edits have no effect. A missing implementation is a gap and cannot be marked out of scope to pass review. Block omissions and unsupported claims.
+
 ## Native executor parity
 
 For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.
