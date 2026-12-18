@@ -1,0 +1,13 @@
+# Sign in over HTTP, hand the cookie to the browser, then send the browser cookies with an API call.
+# The server address comes from SHOP_URL.
+version: 1
+browser: chrome
+scenarios:
+  visit:
+    steps:
+      - request: {url: "${env.SHOP_URL}/login", method: POST, cookieTransfer: to-browser}
+      - go: ${env.SHOP_URL}/account
+      - assertText: {locators: [{by: css, value: h1}], expected: Signed in}
+      - request: {url: "${env.SHOP_URL}/whoami", cookieTransfer: from-browser}
+execution:
+  - scenario: visit

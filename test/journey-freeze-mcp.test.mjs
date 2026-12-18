@@ -142,7 +142,7 @@ test('freeze approval identifies compiler-only exclusions without disclosing too
 test('CLI and local MCP report scheduled calls and partial exclusions without exposing tool configuration',async t=>{
   const {workspace,file}=await fixture(t);
   const doc=JSON.parse(source);
-  const stock=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  const stock=parse(await readFile('examples/api/journey/mcp-tunnel.yaml','utf8'));
   doc.tools={...stock.tools,private:{module:'private-locator.mjs',functions:{lookup:{ai:true}}}};
   doc.mcp=stock.mcp;
   doc.scenarios.policy=stock.scenarios.policy;

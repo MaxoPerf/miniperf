@@ -40,7 +40,7 @@ The combined UTF-8 prompt and context budget is at most 64 KiB. Each provider de
 
 Providers declaring `toolProposals: true` may yield up to eight `{type: 'tool-proposal', name, arguments}` events with up to 8 KiB of JSON arguments per proposal. The CLI prints these proposals as data after completion. Applying an edit or running a tool requires its own normal user action.
 
-The [example provider package](../examples/inference-provider/index.mjs) is this contribution with its manifest. Install its directory in a project, then use `--plugin local-inference-provider --provider example:chat`.
+The [example provider package](../examples/ai/inference-provider/index.mjs) is this contribution with its manifest. Install its directory in a project, then use `--plugin local-inference-provider --provider example:chat`.
 
 ## Compile and run journeys
 
@@ -81,8 +81,8 @@ Local stubs and loopback endpoints do not certify a live provider. Run `--send` 
 
 `status` is `preview` for an offline preview. With `--send` it is one of `passed`, `unsupported_operation`, `unauthorized`, `rate_limited`, `unavailable`, `invalid_response`, `invalid_request` or `not_observed`. Only `passed` certifies the check. Treat every other value as not certified; MiniPerf never retries on another provider.
 
-A developer example that gates a release on one adapter is [qualify.mjs](../examples/inference-provider/qualify.mjs). It runs the checks you name and exits 0 only when every one is `passed`. Set `KEY_HEADER` for a gateway that expects the key in its own header.
+A developer example that gates a release on one adapter is [qualify.mjs](../examples/ai/inference-provider/qualify.mjs). It runs the checks you name and exits 0 only when every one is `passed`. Set `KEY_HEADER` for a gateway that expects the key in its own header.
 
 ```sh
-node examples/inference-provider/qualify.mjs claude compile vision cancel
+node examples/ai/inference-provider/qualify.mjs claude compile vision cancel
 ```

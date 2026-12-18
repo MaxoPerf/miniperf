@@ -9,7 +9,7 @@ A percentile comes from a histogram of response times. MiniPerf stores transacti
 Filtering selects a population before the percentile is read. Merge frequencies, never percentiles: averaging two workers' p95 values is wrong.
 
 ```sh
-node examples/result-aggregator.mjs
+node examples/extensions/result-aggregator/result-aggregator.mjs
 miniperf inspect DIR --plain --filter=passed
 miniperf inspect DIR --plain --filter=failed_error_code
 ```
@@ -21,11 +21,11 @@ Expect 19 passed transactions with a p99 of 10 ms and, unfiltered, one slow 503 
 Select `dataFormat: functional-ldjson` on an `external-results-loader` execution. Each UTF-8 line is one case with `test_suite`, `test_case`, `status`, epoch `start_time` and `duration` in seconds. Keep those names exactly. Omit `errorsFile`, because each case carries its own error.
 
 ```sh
-cd examples/functional-replay
+cd examples/performance/functional-replay
 miniperf -n replay.yml
 ```
 
-The [saved cases](../examples/functional-replay/cases.ldjson) are the input. Open `checkout.xml`: it holds four cases, including a skipped case, a failed assertion and a broken test. A successful import can contain failed tests, so read the report before treating the run as passing.
+The [saved cases](../examples/performance/functional-replay/cases.ldjson) are the input. Open `checkout.xml`: it holds four cases, including a skipped case, a failed assertion and a broken test. A successful import can contain failed tests, so read the report before treating the run as passing.
 
 ## Find out why a request failed
 

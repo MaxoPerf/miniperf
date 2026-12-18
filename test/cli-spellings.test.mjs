@@ -31,8 +31,8 @@ test('future options preserve attached values, short forms and the end marker',(
 // feature: commands/ai
 test('CLI dispatch and nested commands agree for single and double dashes',()=>{
   const run=(args,bin='cli')=>execFileSync(process.execPath,['dist/'+bin+'.js',...args],{encoding:'utf8',timeout:15000});
-  for(const args of [['plan','examples/journey/forest.yaml','-explain'],['project','schema','lock','-json'],
-    ['project','pack','examples/mixed-load/group.yaml','-json'],['sdk','-help'],['mcp','-help'],
+  for(const args of [['plan','examples/api/journey/forest.yaml','-explain'],['project','schema','lock','-json'],
+    ['project','pack','examples/performance/mixed-load/group.yaml','-json'],['sdk','-help'],['mcp','-help'],
     ['cloud','-help'],['assistant','hosted','-help'],['ai','probe','-help']]){
     assert.equal(run(args),run([...args.slice(0,-1),'-'+args.at(-1)]));
   }

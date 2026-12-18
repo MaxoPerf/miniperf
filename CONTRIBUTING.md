@@ -12,13 +12,17 @@ Use the [maintainer skill](.cursor/skills/miniperf-docs/SKILL.md) for every chan
 | Task or troubleshooting | Guides in `site/guides/` and mapped articles in `docs/` | Link the exact reference and a runnable project. Show failure and recovery. |
 | YAML field or action | Schema or grammar and the [Journey](site/ref/journey.md), [browser](site/ref/browser.md) or [Workload](site/ref/workload.md) reference | Check both spellings, exact anchor, format, version, guide and example. |
 | CLI or output | Command declaration, [option discovery](site/options.mjs) and [CLI](site/ref/cli.md) or [results](site/ref/results.md) reference | Verify help, aliases, defaults, errors, JSON and exit status. A changed default needs a reference edit even if the name stays the same. |
-| Engine, monitoring or plugin | Registry and [executor](site/ref/executors.json), [module](site/ref/modules.md) or [SDK](packages/sdk/README.md) reference | Document prerequisites, capabilities and limits. Include a setup guide, real recording and sample. |
-| Provider, MCP or assistant | Integrations setup and [generated tool reference](agent-skill/references/tools.md) | Check agent discovery, permissions, SDK and relevant examples. |
+| Engine, monitoring or plugin | Registry and [executor](site/ref/executors.json), [module](site/ref/modules.md) or [SDK](packages/sdk/README.md) reference | Document prerequisites, capabilities and limits. Link [Extending MiniPerf](site/guides/extending.md) to a runnable sample and recording. Check activation and the result. |
+| Provider, MCP or assistant | Integrations setup and [generated tool reference](agent-skill/references/tools.md) | Check agent discovery, permissions, SDK and the [extension examples](site/guides/extending.md). |
 | Managed interaction | [MiniPerf handoff](docs/maxoperf.md) in Integrations and MaxoPerf hosted docs | Cross-link with tested versions and cloud limits. Keep shared syntax in MiniPerf. |
 | Example or media | Examples in `examples/<topic>/<project>/`, project index, [notes](site/example-notes.json) and [captures](site/captures.json) | Check prerequisites, canonical paths, consumers, accurate demonstration, poster, alt text, source and ZIP. |
 | Internal work only | Developer internals when affected | Explain why reader guidance still applies and show the checks that support that conclusion. |
 
 Authors link destinations and verification in the PR or explain each unchanged decision with evidence. Reviewers follow those links as readers and agents, compare the reference with help and runtime, inspect recordings and reproduce a success and failure. Request corrections before approval. Confirm the checks in the PR narrative or a review comment outside the feature parity table. Placement depends on manual review.
+
+For every MiniPerf.io change, follow the [SEO and Google Search review](.cursor/skills/miniperf-docs/SKILL.md#seo-and-google-search) from design through publication. Compare the old and new URLs, rendered text, metadata, links, robots rules and sitemap. Include the local audit and manual findings in the PR. Track live checks separately.
+
+After editing an input with an existing compatibility copy, run `node scripts/ci/sync-example-inputs.mjs --write` from the repository root, then omit `--write` to compare them. This refreshes only tracked compatibility files.
 
 ### Where changes ship
 
@@ -46,12 +50,12 @@ Use Node.js 22.12 or newer and npm. From the repository root, install the locked
 npm ci
 npm run pack:cli
 npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
-miniperf plan examples/journey/miniperf.yaml --explain --json
+miniperf plan examples/api/journey/miniperf.yaml --explain --json
 ```
 
 The plan should show the `reserve` scenario with one Chrome user and five steps. Planning leaves the browser closed and sends no requests.
 
-Describe the user action, expected effects and a failure that would catch an incorrect implementation. For a bug, reproduce it before changing the code and keep the regression test. Prefer a small fixture with an owned loopback target and an observable result. The [journey example](examples/journey/miniperf.yaml) and [SDK example](examples/journey/sdk.mjs) show two ways to exercise the engine.
+Describe the user action, expected effects and a failure that would catch an incorrect implementation. For a bug, reproduce it before changing the code and keep the regression test. Prefer a small fixture with an owned loopback target and an observable result. The [journey example](examples/api/journey/miniperf.yaml) and [SDK example](examples/api/journey/sdk.mjs) show two ways to exercise the engine.
 
 ## Deliver the behavior through every relevant interface
 

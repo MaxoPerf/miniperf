@@ -13,7 +13,7 @@ const bin=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 test('the documented exit codes and JSON error are what the CLI returns',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-exit-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  await cp(fileURLToPath(new URL('../examples/checkout',import.meta.url)),dir,{recursive:true});
+  await cp(fileURLToPath(new URL('../examples/performance/checkout',import.meta.url)),dir,{recursive:true});
   const run=async args=>{
     const result=await promisify(execFile)(process.execPath,[bin,...args],{cwd:dir,timeout:60_000}).catch(error=>error);
     return {code:result.code??0,stdout:result.stdout,all:result.stdout+result.stderr};

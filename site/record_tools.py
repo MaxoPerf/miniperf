@@ -10,7 +10,7 @@ import json, os, re
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent
-LOAD_LAB = ['node', 'examples/load-lab/server.mjs']         # port 8787
+LOAD_LAB = ['node', 'examples/engines/load-lab/server.mjs']         # port 8787
 ITEMS = 'item\natlas\nnovel\n'
 
 
@@ -225,7 +225,7 @@ def recipes():
         'executor-nunit': lab('executor-nunit', setup=[f'cp -R {t}/dotnet-built/nunit build']),
         'executor-xunit': lab('executor-xunit', setup=[f'cp -R {t}/dotnet-built/xunit build']),
         'executor-external-results-loader': lab('executor-external-results-loader', setup=[
-            'cp examples/load-lab/gatling.yaml gatling.yaml',   # a finished Gatling run supplies the binary log
+            'cp examples/engines/load-lab/gatling.yaml gatling.yaml',   # a finished Gatling run supplies the binary log
             'miniperf -n -q -o settings.artifactsDir=gl gatling.yaml', 'cp gl/gatling-*/results/*/simulation.log simulation.log', 'rm -rf gl gatling.yaml']),
         'executor-remote-jmeter': remote('executor-remote-jmeter', {'books.jmx': lambda: example('load-lab/books.jmx')}),
         'executor-remote-pytest': remote('executor-remote-pytest', {'tests/test_shop.py': PY_BOOKS}),
@@ -235,10 +235,10 @@ def recipes():
             f'mkdir -p tools build cls; cp {t}/jars/junit.jar tools/junit-platform-console-standalone.jar',
             'javac -nowarn -cp tools/junit-platform-console-standalone.jar -d cls BooksTest.java 2>/dev/null', 'jar cf build/books-tests.jar -C cls .']),
         # peer.mjs is the repository's own bookstore plus a ServerAgent-protocol fixture on port 8790
-        'example-monitoring-three-sources-yaml': dict(lab=dict(cwd='examples/monitoring', servers=[['node', 'examples/monitoring/peer.mjs']]), timeout=90),
+        'example-monitoring-three-sources-yaml': dict(lab=dict(cwd='examples/integrations/monitoring', servers=[['node', 'examples/integrations/monitoring/peer.mjs']]), timeout=90),
         # A scripted person: Chrome opens on a virtual display (CLIP_DISPLAY), the click arrives as real X input.
-        'cmd-record': dict(lab=dict(servers=[['node', 'examples/journey/server.mjs'], [str(t / 'venv/bin/python'), '-I', str(SITE / 'record-click.py'), os.environ.get('CLIP_DISPLAY', ':99')]]),
+        'cmd-record': dict(lab=dict(servers=[['node', 'examples/api/journey/server.mjs'], [str(t / 'venv/bin/python'), '-I', str(SITE / 'record-click.py'), os.environ.get('CLIP_DISPLAY', ':99')]]),
                            timeout=90),
-        'example-load-lab-selenium-yaml': dict(lab=dict(cwd='examples/load-lab', servers=[LOAD_LAB], setup=[f'ln -s {t}/venv .venv']), timeout=240),
-        'example-load-lab-playwright-yaml': dict(lab=dict(cwd='examples/load-lab', servers=[LOAD_LAB], setup=use_modules('npm-pw')), timeout=240),
+        'example-load-lab-selenium-yaml': dict(lab=dict(cwd='examples/engines/load-lab', servers=[LOAD_LAB], setup=[f'ln -s {t}/venv .venv']), timeout=240),
+        'example-load-lab-playwright-yaml': dict(lab=dict(cwd='examples/engines/load-lab', servers=[LOAD_LAB], setup=use_modules('npm-pw')), timeout=240),
     }

@@ -66,7 +66,7 @@ test('rejects stale approvals, dependency drift and incomplete or damaged locks 
 test('a pinned copy passes archive inspection and Chrome replays both checks without inference',
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:45000},async t=>{
   const {createServer}=await import('node:http');
-  const {libraryRequest}=await import('../examples/journey/server.mjs');
+  const {libraryRequest}=await import('../examples/api/journey/server.mjs');
   const {packJourney,inspectFrozenJourneyBundle}=await import('@maxoperf/miniperf');
   let traffic=0,calls=0;
   const server=createServer((req,res)=>{if(req.url==='/record')traffic++;libraryRequest(req,res);});
@@ -75,7 +75,7 @@ test('a pinned copy passes archive inspection and Chrome replays both checks wit
   const dir=await mkdtemp(join(process.cwd(),'.freeze-live-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const file=join(dir,'miniperf.yaml'),output=join(dir,'copy'),archive=join(dir,'review.json');
-  const project=parse(await readFile(new URL('../examples/journey/compile-on-run.yaml',import.meta.url),'utf8'));
+  const project=parse(await readFile(new URL('../examples/api/journey/compile-on-run.yaml',import.meta.url),'utf8'));
   project.scenarios.reserve.steps[0].go='http://127.0.0.1:'+server.address().port+'/record';
   project.browser={executablePath:process.env.MINIPERF_TEST_CHROME};
   await writeFile(file,stringify(project));
@@ -143,7 +143,7 @@ test('freeze leaves compiler-only MCP grants and server code on the author machi
   const shared=parse(await readFile(flow,'utf8'));
   shared.steps[0].ai.tools=['stock.policy'];
   await writeFile(flow,stringify(shared));
-  await writeFile(join(root,'warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await writeFile(join(root,'warehouse.mjs'),await readFile('examples/api/journey/warehouse.mjs'));
   await writeFile(file,stringify(doc));
   let calls=0;
   const compiler={async compile(_,access){
@@ -203,7 +203,7 @@ test('mixed freeze removes compiler-only declarations and keeps a shared MCP ser
   const {file,output,flow,signal,compileProvider}=await fixture(t);
   const root=join(file,'..');
   const doc=parse(await readFile(file,'utf8'));
-  const stock=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  const stock=parse(await readFile('examples/api/journey/mcp-tunnel.yaml','utf8'));
   doc.tools={...stock.tools,local:{module:'private.mjs',functions:{find:{ai:true}}},
     author:{mcp:'warehouse',functions:{select:{ai:true}}},
     helper:{mcp:'private',functions:{pick:{ai:true}}}};
@@ -236,7 +236,7 @@ test('mixed freeze removes compiler-only declarations and keeps a shared MCP ser
 test('frozen review binds exact MCP reads and separates provider evidence from worker reads',async t=>{
   const {inspectFrozenPlan}=await import('../dist/journey/api.js');
   const {file,signal}=await fixture(t);
-  const doc=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  const doc=parse(await readFile('examples/api/journey/mcp-tunnel.yaml','utf8'));
   const inspect=async input=>{
     await writeFile(file,stringify(input));
     await compileJourney(file,{signal});

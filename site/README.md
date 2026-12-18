@@ -33,8 +33,11 @@ After building, run these checks with the local server above running.
 
 ```sh
 python3 site/check_library.py ../miniperf-public
+python3 site/check_seo.py ../miniperf-public
 MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
 ```
+
+Before publishing, follow the [SEO and Google Search review](../.cursor/skills/miniperf-docs/SKILL.md#seo-and-google-search). The local audit walks the rendered links from the homepage, checks metadata and compares indexable pages with the sitemap. Review the search result copy for each changed page. Verify production headers and indexing separately after release.
 
 ## Add a guide or an example
 

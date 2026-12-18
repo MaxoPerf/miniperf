@@ -3,7 +3,7 @@ import json,re,html,os
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
-from reference import references
+from reference import document_entries,references
 from syntax import highlight,LANGUAGES
 from recordings import clip,inline,lookup,topics,guides as guide_clips,captures,hero_text,hero_clip
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
@@ -12,7 +12,7 @@ groups={
  'setup':'Install and configure','ai':'AI and compilation','browser':'Browser testing',
  'agents':'Agents and MCP','data':'API, data and flows','load':'Performance testing',
  'engines':'Load executors','monitoring':'Monitoring','results':'Results and debugging',
- 'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services'
+ 'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services','extending':'Extending MiniPerf'
 }
 navigation=json.loads(Path('navigation.json').read_text())
 routes=navigation['guides']
@@ -33,7 +33,7 @@ short={
  'performance':'Design a load test','resize':'Resize an API test','monitoring':'Monitor a slowdown',
  'cloud-monitoring':'Monitor cloud runs','results':'Read a verdict','cloud-scale':'Scale a mixed test',
  'tunnels':'Reach private targets','cloud':'Upload a journey','extension':'Build an extension',
- 'services':'Tools and lifecycle hooks','sdk':'Scaffold a plugin',
+ 'extending':'Extending MiniPerf','services':'Tools and lifecycle hooks','sdk':'Scaffold a plugin',
  **{v.lower():v for v in ['k6','JMeter','Gatling','Locust','Selenium','Playwright']}
 }
 refs={
@@ -109,6 +109,7 @@ def article_meta(text):
     return json.loads(match[1]) if match else {}
 
 def group_for(src):
+    if remap(src,moves).startswith('examples/extensions/'):return 'extending'
     src=remap(src,legacy)
     path=Path(src)
     if src.startswith('examples/'):
@@ -122,6 +123,25 @@ def group_for(src):
                 'checkout':'results','functional-replay':'results','mcp-result-tools':'agents','connect':'cloud','http-runtime':'ai','api-load':'load','inference-provider':'ai','hero':'load','apachebench':'engines',
                 'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}.get(area,'data')
     return next((g for g,names in refs.items() if path.stem in names.split()),'tools')
+
+def search_description(title,kind,lead,body,outline):
+    """Use the page's actual answer and examples, including for generated references."""
+    if kind=='Topic':
+        return title+'. '+', '.join(lead.split(' · ')[:3])+'.' if lead else title
+    paragraph=re.search(r'<p>(.+?)</p>',body,re.S)
+    opening=lead or (html.unescape(re.sub('<[^>]+>','',paragraph[1])) if paragraph else '')
+    opening=' '.join(opening.split())
+    if not opening:
+        opening=', '.join(item['title'] for item in outline[:3])
+    if not lead:
+        opening=title+'. '+opening
+    if len(opening)<=175:return opening
+    sentences=re.split(r'(?<=[.!?])\s+',opening)
+    summary=sentences[0]
+    for part in sentences[1:]:
+        if len(summary)+len(part)>=175:break
+        summary+=' '+part
+    return summary if len(summary)<=175 else summary[:170].rsplit(' ',1)[0].rstrip('.,')+'…'
 
 def render(out,mp,tracked,pages,revision):
     version=json.loads((mp/'package.json').read_text())['version']
@@ -181,6 +201,11 @@ def render(out,mp,tracked,pages,revision):
         catalog.append(entry)
         content[file]=dict(body=body,lead=lead,markdown=file[:-5]+'.md',plain=plain,raw=raw)
     def target(dest,src):
+        # Published package links must use the examples and pages from this build.
+        if dest.startswith(origin+'library/'):return dest[len(origin+'library/'):]
+        if dest.startswith((origin+'assets/',origin+'llms')):return '../'+dest[len(origin):]
+        if dest=='https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md':
+            return 'guide-extending.html'
         if re.match(r'^(?:[a-z]+:|/)',dest):return dest
         if dest.startswith('#'):
             if src.startswith('site/') and dest[1:] in short:return 'guide-'+dest[1:]+'.html'
@@ -188,7 +213,7 @@ def render(out,mp,tracked,pages,revision):
         if dest.startswith('../assets/'):return dest
         if dest.startswith(('assets/','index.html','llms.txt','docs.html')):return '../'+dest
         if re.match(r'^[\w-]+\.html(?:#|$)',dest):return dest
-        if dest.startswith('library/'):return dest[8:]
+        if dest.startswith('library/') and dest.partition('#')[0].endswith('.html'):return dest[8:]
         raw,_,fragment=dest.partition('#')
         name=os.path.normpath(os.path.join(os.path.dirname(src),unquote(raw)))
         if name.startswith('site/assets/'):file='../'+name[5:]
@@ -196,6 +221,8 @@ def render(out,mp,tracked,pages,revision):
             file='guide-'+Path(name).stem+'.html'
         else:file=links.get(name,'https://github.com/MaxoPerf/miniperf/blob/'+revision+'/'+name)
         return file+('#'+fragment if fragment else '')
+    def plain_links(text,src):
+        return re.sub(r'\]\(([^)]+)\)',lambda m:']('+target(m[1],src)+')',text)
     def convert(source,src):
         body=markdown.markdown(source,extensions=['tables','fenced_code','toc','sane_lists','attr_list'])
         return re.sub('href="([^"]+)"',lambda m:'href="'+esc(target(html.unescape(m[1]),src))+'"',body)
@@ -221,12 +248,12 @@ def render(out,mp,tracked,pages,revision):
                     caption='# Inspect each action in order. Only the visual check stays live.'
                     body+='<h2>Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
                     source+='\n## Recorded checkout actions\n\n```yaml\n'+caption+'\n'+recorded.rstrip()+'\n```\n'
-                    body='<p><a href="../index.html#lab">Replay the checkout Lab ↗</a> · <a href="../assets/maxomart-checkout.zip">Download the recorded checkout ↓</a></p>'+body
+                    body='<p><a href="../#lab">Replay the checkout Lab ↗</a> · <a href="../assets/maxomart-checkout.zip">Download the recorded checkout ↓</a></p>'+body
                 if key in ['k6','jmeter','gatling','locust','selenium','playwright']:
                     body+='<h2>Continue to MaxoPerf</h2><p>Check which scripts and data sources you can transfer in '+guide_link('cloud-scale')+'.</p>'
                 if key in ['monitoring','cloud-monitoring']:
                     body+='<h2>Explore monitoring</h2><p><a href="docs-monitoring-graphite.html">Graphite</a> · <a href="docs-monitoring-server-agent.html">ServerAgent</a> · '+guide_link('cloud-monitoring' if key=='monitoring' else 'monitoring')+'</p>'
-                plain=re.sub(r'\]\(([^)]+)\)',lambda m:']('+target(m[1],src)+')',source)
+                plain=plain_links(source,src)
             else:
                 p=pages[key]
                 title,lead=p['title'],p['desc']
@@ -250,7 +277,7 @@ def render(out,mp,tracked,pages,revision):
         if name in notes:
             if not any(line.strip().startswith('#') or '  #' in line for line in text.splitlines()):raise ValueError('Missing comments in '+name)
             item=notes[name]
-            guide=routes[group].split()[0]
+            guide='first-api' if name=='examples/api/first-run/books.yaml' else routes[group].split()[0]
             if '/load-lab/' in name:guide=stem.split('-')[0]
             if '/extension/' in name:guide='extension' if stem=='run' else 'services'
             if stem in ['checkout','forest','resize','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
@@ -305,6 +332,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         elif name.endswith('.md'):
             meta=article_meta(text) if name.startswith('examples/') else {}
             if meta:text=re.sub(r'<!-- navigation .*? -->\n?','',text)
+            text,meta['entries']=document_entries(name,text)
             heading=re.search(r'^# (.+)$',text,re.M)
             title=heading[1] if heading else name
             if name=='packages/sdk/README.md':title='MiniPerf extension SDK'
@@ -322,7 +350,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                     assert marker in body
                     body=body.replace(marker,figure+marker)
             body=re.sub('<h1[^>]*>.*?</h1>','',body,count=1)
-            plain=re.sub(r'\]\(([^)]+)\)',lambda m:']('+target(m[1],name)+')',text)
+            plain=plain_links(text,name)
             add(name,file,title,group,'Reference',body,plain,**meta)
         else:
             title=name.removeprefix('examples/')
@@ -342,7 +370,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         flags=' '.join(sorted(set(re.findall(r'--[a-z][a-z0-9-]*',source))))
         source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if kind=='Executor' else key+'.md')
         meta={'id':'ref.'+key,'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
-        add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,source,**meta)
+        add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,plain_links(source,source_file),**meta)
         catalog[-1]['terms']=keywords+' '+flags
     split_links(navigation['splits'],content)
     for row in catalog+subentries:
@@ -370,7 +398,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         article=content[Path(landing['href']).name]
         links_md=''.join(f'\n- [{r["source"]}]({Path(r["href"]).name})' for r in members if r!=landing)
         if links_md:
-            listing='\n\n## Project files\n'+links_md+'\n'
+            heading='All files in this project' if '## Project files' in article['plain'] else 'Project files'
+            listing=f'\n\n## {heading}\n'+links_md+'\n'
             article['plain']+=listing
             article['body']+=markdown.markdown(listing)
     for article in content.values():
@@ -399,7 +428,10 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         indexable=kind!='Source' and not row.get('supporting')
         if indexable:sitemap.append(canonical)
         if row.get('supporting'):title+=' · '+row['source']
-        desc=lead or f'{title} in MiniPerf. Browse the related guides, examples and reference files.'
+        if kind=='Topic':title+=' guides and examples'
+        desc=search_description(title,kind,lead,body,outline)
+        for image,size in [('monitoring.svg',(760,358)),('tours/terminal-explain.png',(1010,468)),('tours/terminal-applied.png',(1010,468))]:
+            body=body.replace(f'src="../assets/{image}" />',f'src="../assets/{image}" width="{size[0]}" height="{size[1]}" />')
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
             versions=version_targets(version,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
@@ -411,7 +443,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
         return '<div class="tiles">'+''.join(f'<a class="crate" href="{href}"><i>↗</i><b>{esc(title)}</b><small>{esc(text)}</small></a>' for href,title,text in items)+'</div>'
-    for section,description in [('Guides','Learn by doing. Choose a task and follow a worked example.'),('Integrations','Connect an assistant, monitor your test or move a reviewed project to MaxoPerf.')]:
+    for section,description in [('Guides','Follow a MiniPerf tutorial to test an API, record a browser journey, run a load test or build a plugin. Each guide includes a working example.'),('Integrations','Connect an assistant, monitor your test or move a reviewed project to MaxoPerf.')]:
         publish(navigation['destinations'][section],section,'home',section,lead=description,entries=menus[section])
     publish('library/commands.html','Command line reference','setup','Reference',
         lead='Choose an operation or filter by flag. Each command lists its own options, short forms and value types.',
@@ -422,7 +454,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                     ('executors.html','Executor directory','Compare inputs, prerequisites and controls.'),
                     ('ref-workload.html','Workload YAML','Execution profiles, scenarios and overrides.'),
                     ('ref-browser.html','Browser actions','Page objects, selectors and assertions.'),
-                    ('ref-intent.html','AI intent and runtime','Compile actions and control live evaluation.')]),
+                    ('ref-intent.html','AI intent and runtime','Compile actions and control live evaluation.'),
+                    ('guide-extending.html','Extending MiniPerf','Find the right SDK interface and a working example.')]),
         lead='Filter by command, flag, YAML key, engine or topic. Each entry has a Markdown version for agents.',entries=lookups)
     engines=[row for row in lookups if row['kind']=='Executor']
     publish('library/executors.html','Executor directory','engines','Reference',
@@ -445,7 +478,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         ('library/guide-performance.html','Design a load test','Choose a rate, feed CSV rows and set a pass criterion.'),
         ('library/docs-terminal.html','Read the live terminal','Watch a k6 run, inspect p95 and confirm a load change.'),
         ('library/guide-monitoring.html','Investigate a slowdown','Match local counters with measured application latency.'),
-        ('library/guide-extension.html','Write an extension','Pass parameters into your own executor, service and hooks.'),
+        ('library/guide-extending.html','Extending MiniPerf','Choose a plugin, provider or hook and test it locally.'),
         ('library/guide-cloud-scale.html','Move to MaxoPerf','Check portability and the worker split before launching.')])
     first='library/guide-first-api.html' if 'first-api' in short else 'library/guide-install.html'
     paths=tiles([
@@ -480,7 +513,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             if row['group']==group:
                 href=row['href']
                 index.append(f"- [{row['title']}]({href}) · [Markdown]({href[:-5]}.md) · {row['source']}")
-    index+=['','## Direct reference entries','']+[f"- [{r['title']}]({r['href']})" for r in subentries]
+    index+=['','## Direct reference entries','']+[f"- [{r['title']}]({r['href']}) · [Markdown]({r['href'].partition('#')[0][:-5]}.md)" for r in subentries]
     (out/'llms.txt').write_text('\n'.join(index)+'\n')
     full=[article['plain'] for article in content.values()]
     (out/'llms-full.txt').write_text('# MiniPerf handbook\n\nLinks in each article resolve relative to library/.\n\n'+'\n\n---\n\n'.join(full))

@@ -31,7 +31,7 @@
       "ai": false
     }
   ],
-  "commands": "# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\nminiperf compile examples/journey/sign-in.yaml\n# Review the lock before replay.\nminiperf run examples/journey/sign-in.yaml --frozen",
+  "commands": "# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\nminiperf compile examples/api/journey/sign-in.yaml\n# Review the lock before replay.\nminiperf run examples/api/journey/sign-in.yaml --frozen",
   "steps": [
     "Sign in",
     "Details",

@@ -2,9 +2,11 @@
 
 A journey combines named scenarios, a schedule and ordered steps in one YAML file. Use this reference to place configuration, pass data between steps and control how MiniPerf makes HTTP requests. It covers the native journey runner. External load executors use their own workload settings.
 
+Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). Follow [API requests and variables](guide-api-data.html) or open the [runnable Books lookup](examples-journey-lookup-yaml.html).
+
 ## Smallest useful API journey
 
-Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.
+Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/api/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.
 
 ```yaml
 version: 1
@@ -57,7 +59,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `datasets` | Project | Named row sources assigned to users or visits. |
 | `variables`, `variablesLifetime` | Project or scenario | Declared values and persistence policy. Scenario settings override project defaults. |
 | `headers` | Project, scenario, transaction | Inherited headers. Override an API request inside `request.headers`. |
-| `tools`, `mcp.servers` | Project | Namespaces for callable methods and MCP server connections. |
+| `tools`, `mcp` | Project | Namespaces for callable methods and `mcp.servers` connections. |
 | `hooks` | Project, scenario or executable step | Ordered tool calls attached to lifecycle events. |
 | `browser` | Project or scenario | Browser name or options. Scenario settings overlay project settings. |
 | `browsers` | Scenario | Distinct browser names for a matrix. `--browsers` overrides the list. |
@@ -68,7 +70,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 
 ## Execution and pacing
 
-Set `rampWorkers` on the built-in `http` executor to give each worker its own ramp.
+See [Workload YAML](ref-workload.html#execution-fields) for external executors. The schedules below apply only to Journey YAML.
 
 Each schedule selects one scenario. Use `--scenario browse` to select entries for just that scenario. For duration fields, bare numbers mean seconds. Explicit units include `ms`, `s`, `m`, `h` and `d`. Combine units as `1m30s`. Fields ending in `Ms` take milliseconds.
 
@@ -82,6 +84,8 @@ Each schedule selects one scenario. Use `--scenario browse` to select entries fo
 | `rampUp` | Stagger first starts across this interval. Default zero. |
 | `holdFor` | Admission time after the ramp. |
 | `duration` | Total admission time including ramp. Choose either this or `holdFor`. In-flight work may finish after the deadline. |
+| `rampWorkers` | Optional integer from 1 through `concurrency`. Split the `http` ramp into groups matching the worker count. Omit for one shared ramp. |
+| `browser` | Select one browser by name for this execution. |
 | `arrivalRate` | Positive iteration starts per second shared across users and browsers in this execution. Slow visits can reduce throughput. |
 | `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. |
 
@@ -207,13 +211,13 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 | Action | Required and optional keys |
 | --- | --- |
 | `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. When every top-level entry is a transaction, MiniPerf omits the implicit scenario transaction. |
-| `for-each` | Run nested steps once for each item of an array. |
-| `websocket`, `grpc` | [Protocol steps](../../docs/journeys.md) with the same assertions and extraction as `request`. |
-| `download` | Expect a file download from a browser step. |
+| `websocket`, `grpc` | [Protocol steps](../../site/guides/protocols.md#call-websocket-and-grpc-services) with the same assertions and extraction as `request`. |
+| `request` | Send an HTTP request with a required URL. See [request fields](#http-request-keys) for headers, body and retries. |
+| `ai` | Supply an instruction string or mapping. See [AI intent](ref-intent.html#step-syntax) for permissions and runtime limits. |
 | `if` | Condition plus `then` list and optional `else` list. Only the chosen branch runs. |
 | `assert` | Boolean, expression or comparison mapping. A false result records an assertion failure. The separate `{css: ..., text: ...}` form checks a browser element. |
 | `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. |
-| `forEach` | Array, array reference, CSV window or `{elements: ...}` for browser targets. `as` defaults to `item`. Optional `index` names the zero-based index. |
+| `forEach` or `for-each` | Array, array reference, CSV window or `{elements: ...}` for browser targets. `as` defaults to `item`. Optional `index` names the zero-based index. |
 | `resetVariables` | List of plain variable names to restore or remove. |
 | `use` | Expand a shared flow before compilation. |
 | `call` | Execute a declared tool. Pass `with` and optionally `save` the result. |
@@ -299,7 +303,7 @@ Preview a snapshot with `miniperf project pin-flows books.yaml --scenario browse
 
 ### External flow snapshot migration
 
-A nested call such as `./form.yaml` inherits its parent’s external source and revision. If a legacy child pin points to a local path, follow the [offline migration review](docs-journeys.html#migrate-a-snapshot-that-used-local-child-paths) before restoring. Never substitute a local file by name.
+A nested call such as `./form.yaml` inherits its parent’s external source and revision. If a legacy child pin points to a local path, follow the [offline migration review](../../site/guides/pinned-flows.md#migrate-a-snapshot-that-used-local-child-paths) before restoring. Never substitute a local file by name.
 
 ## Tool declarations and calls
 
@@ -313,13 +317,23 @@ Review code and destinations before enabling `--trust-tools`. Local code runs wi
 | `http` | HTTP(S) endpoint with optional `headers`. |
 | `mcp` | Alias under `mcp.servers`. Choose `command` with optional `args` and `env`, `url` with optional `headers`, or `tunnel` with `path`. Optional `expectedVersion` checks the server version. |
 
-Common keys are `description`, `timeoutMs` (default 60,000) and `functions`. When provided, `functions` restricts the available methods. Function metadata accepts `description`, `parameters` and `ai`. A fixed MCP `resource` URI requires a parameterless read. An AI tool also needs an explicit per-step grant.
+| Option | Requirement and default |
+| --- | --- |
+| `class`, `inject` | A class name requires the list `[page]` for browser access. |
+| `args` | Optional list of string arguments for a command. |
+| `interpreter` | Optional executable name or path for a Python tool. |
+| `headers` | Optional mapping for an HTTP connection. |
+| `description` | Optional string describing the tool. |
+| `timeoutMs` | Optional integer from 1 to 2,147,483,647 milliseconds. Default 60,000. |
+| `functions` | Optional map of method names to method declarations. |
+
+When provided, `functions` restricts the available methods. Function metadata accepts `description`, `parameters` and `ai`. A fixed MCP `resource` URI requires a parameterless read. An AI tool also needs an explicit per-step grant.
 
 ```yaml
-# Project fragment using examples/journey/catalog.mjs
+# Project fragment using examples/api/journey/catalog.mjs
 tools:
   catalog:
-    module: ./examples/journey/catalog.mjs
+    module: ./examples/api/journey/catalog.mjs
     functions: {link: {}}
     timeoutMs: 5000
 scenarios:
@@ -359,9 +373,18 @@ Project phase endings, scenario `after` and loop `afterEach` run during cleanup 
 
 A `beforeRequest` hook can return a header mapping via `save: step.headers`. The request specification has already resolved at that point. Use a step’s `before` hook to supply variables referenced in its URL or body. For response values created by extraction, use the step’s `after` hook. Project `afterRequest` runs before extraction writes reach the variable scope.
 
+Each event key is optional. Its value is an ordered list of hook calls. Leave it out to run no calls at that point. For custom plugin events, see [SDK hooks](#plugin-hook-events).
+
+| Hook key | Value |
+| --- | --- |
+| `call` | Required string naming a declared tool method. |
+| `with` | Optional mapping of method arguments. |
+| `save` | Optional string naming the destination for the returned value. |
+| `sensitive` | Optional boolean. Use `true` to mask the saved result in failure messages and runtime AI inputs. |
+
 ## Plugin hook events
 
-A packed extension subscribes a hook to events by name. Plugin hooks see every project phase above and the host phases that project YAML cannot hook. Unknown names are rejected at load. Each `before` event is closed by its `after` event, also when the phase fails. See the reporter, panel and hook example in `examples/reporter-panel-hook`.
+A packed extension subscribes a hook to events by name. Plugin hooks see every project phase above and the host phases that project YAML cannot hook. Unknown names are rejected at load. Each `before` event is closed by its `after` event, also when the phase fails. See the reporter, panel and hook example in `examples/extensions/reporter-panel-hook`.
 
 | Group | Events | When |
 | --- | --- | --- |

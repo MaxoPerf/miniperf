@@ -6,8 +6,8 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent
 GUIDES = SITE / 'guides'
 
-JOURNEY = ['node', 'examples/journey/server.mjs']          # port 41417
-LOAD_LAB = ['node', 'examples/load-lab/server.mjs']         # port 8787
+JOURNEY = ['node', 'examples/api/journey/server.mjs']          # port 41417
+LOAD_LAB = ['node', 'examples/engines/load-lab/server.mjs']         # port 8787
 INTERACTIVE = {'terminal-results', 'terminal-control'}
 
 
@@ -21,12 +21,12 @@ def recipe(key, row):
         if key in (tool := record_tools.recipes()):
             return tool[key]
     if key.startswith('example-load-lab-'):
-        return dict(lab=dict(cwd='examples/load-lab', servers=[LOAD_LAB]))
+        return dict(lab=dict(cwd='examples/engines/load-lab', servers=[LOAD_LAB]))
     if key.startswith('example-monitoring-'):
-        return dict(lab=dict(cwd='examples/monitoring', servers=[['node', 'examples/monitoring/server.mjs']]), timeout=90)
+        return dict(lab=dict(cwd='examples/integrations/monitoring', servers=[['node', 'examples/integrations/monitoring/server.mjs']]), timeout=90)
     if key.startswith('example-extension-'):
         more = ['miniperf compile journey.yaml >/dev/null'] if key.endswith('journey-yaml') else []
-        return dict(lab=dict(cwd='examples/extension', setup=EXTENSION + more))
+        return dict(lab=dict(cwd='examples/extensions/extension', setup=EXTENSION + more))
     if key.startswith('executor-'):
         guide = json.loads((GUIDES.parent / 'ref/executors.json').read_text())[key[9:]]
         return dict(lab=dict(files={key[9:] + '.yaml': re.search(r'```yaml\n(.*?)```', guide, re.S)[1], 'items.csv': 'item\natlas\nnovel\n'},
@@ -42,22 +42,22 @@ def recipe(key, row):
     if key == 'example-page-object-run-yaml':
         page = ('<!doctype html><label>Book <input id="book"></label><button>Reserve</button><p role="status"></p>'
                 "<script>document.querySelector('button').onclick=()=>{document.querySelector('[role=status]').textContent='Reserved '+document.querySelector('#book').value}</script>")
-        return dict(lab=dict(cwd='examples/page-object', servers=[['node', '-e', f"require('http').createServer((q, r) => r.end({json.dumps(page)})).listen(41418, '127.0.0.1')"]]), timeout=120)
+        return dict(lab=dict(cwd='examples/browser/page-object', servers=[['node', '-e', f"require('http').createServer((q, r) => r.end({json.dumps(page)})).listen(41418, '127.0.0.1')"]]), timeout=120)
     if key == 'example-guided-secrets-yaml':   # the token lives in the process environment, never in the typed command
         server = "require('http').createServer((q, r) => r.writeHead(q.headers.authorization === 'Bearer example-api-token' ? 200 : 401).end('{}')).listen(41418, '127.0.0.1')"
-        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]], env={'LIBRARY_URL': 'http://127.0.0.1:41418', 'API_TOKEN': 'example-api-token'}), timeout=120)
+        return dict(lab=dict(cwd='examples/browser/guided', servers=[['node', '-e', server]], env={'LIBRARY_URL': 'http://127.0.0.1:41418', 'API_TOKEN': 'example-api-token'}), timeout=120)
     if key == 'example-guided-session-transfer-yaml':
         server = ("require('http').createServer((q, r) => q.url === '/login' ? r.writeHead(204, {'set-cookie': 'session=demo; Path=/'}).end() "
                   ": r.writeHead(200, {'content-type': 'text/html'}).end(/session=demo/.test(q.headers.cookie) ? '<h1>Signed in</h1>' : '<h1>Signed out</h1>')).listen(41418, '127.0.0.1')")
-        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]]), timeout=120)
+        return dict(lab=dict(cwd='examples/browser/guided', servers=[['node', '-e', server]]), timeout=120)
     if key == 'example-guided-tool-sources-yaml':
         server = ("require('http').createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => "
                   "r.end(JSON.stringify({schemaVersion: 1, result: JSON.parse(b).arguments.cents}))) }).listen(41418, '127.0.0.1')")
-        return dict(lab=dict(cwd='examples/guided', servers=[['node', '-e', server]]), timeout=120)
+        return dict(lab=dict(cwd='examples/browser/guided', servers=[['node', '-e', server]]), timeout=120)
     if key == 'example-api-load-shop-yaml':
-        return dict(lab=dict(servers=[['node', 'examples/api-load/server.mjs']]))
+        return dict(lab=dict(servers=[['node', 'examples/performance/api-load/server.mjs']]))
     if key == 'example-http-runtime-shop-yaml':
-        return dict(lab=dict(servers=[['node', 'examples/http-runtime/server.mjs']]))
+        return dict(lab=dict(servers=[['node', 'examples/ai/http-runtime/server.mjs']]))
     if key in ('runtime-eval', 'cmd-ai-probe'):
         model = 'tiles' if key == 'cmd-ai-probe' else 'forest'
         return dict(lab=dict(servers=[['node', str(SITE / 'record-inference.mjs')]], env={'ENDPOINT': 'http://127.0.0.1:41417/v1'}), timeout=120)
@@ -87,7 +87,7 @@ EXTENSION = ['npm init -y >/dev/null', 'npm install --ignore-scripts --install-l
 
 # Clips whose real command drives a third-party program that is not installed here (set by the first failed run).
 NEEDS_EXTERNAL_TOOL = set()   # every clip can be recorded once the programs are prepared (see record_tools.py)
-JOURNEY_RUNS = {'run-datasets', 'run-retry', 'run-state', 'replay-project'}
+JOURNEY_RUNS = {'example-api-first-run-books-yaml', 'run-datasets', 'run-retry', 'run-state', 'replay-project'}
 API = lambda: fence('native-api.md', 'Save this as `api.yaml`')
 JTL = "timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,25,checkout,200,OK,true\n"
 STORE = lambda: fence('correlation.md', 'Save the following as `store.mjs`')
@@ -104,8 +104,8 @@ CUSTOM = {
     'native-verdict': dict(lab=dict(files={'api.yaml': API, 'check.mjs': lambda: fence('native-api.md', 'Save the following as `check.mjs`')},
                                     setup=['rm node_modules', 'mkdir -p node_modules/@maxoperf', 'ln -s "$MINIPERF_ROOT" node_modules/@maxoperf/miniperf']), timeout=180),
     'cmd-ai-discover': dict(lab=dict()),
-    'example-jvm-junit-run-yaml': dict(lab=dict(cwd='examples/jvm-junit', setup=['cp "$MINIPERF_TEST_JUNIT_JAR" console.jar']), timeout=180),
-    'example-python-pytest-run-yaml': dict(lab=dict(cwd='examples/python-pytest')),
+    'example-jvm-junit-run-yaml': dict(lab=dict(cwd='examples/engines/jvm-junit', setup=['cp "$MINIPERF_TEST_JUNIT_JAR" console.jar']), timeout=180),
+    'example-python-pytest-run-yaml': dict(lab=dict(cwd='examples/engines/python-pytest')),
     'cmd-project-add-library': dict(lab=dict(files={'miniperf.yaml': 'version: 1\nscenarios:\n  main:\n    steps:\n      - go: http://127.0.0.1:41417/\n',
                                                    'repo/pages/login-page.ts': 'export class LoginPage {}\n'},
                                              setup=['git -C repo init -q', 'git -C repo -c user.name=lab -c user.email=lab@example.invalid add .',
@@ -117,9 +117,9 @@ CUSTOM = {
     'cmd-project-import-ai': dict(lab=dict(setup=['cp examples/journey/reserve.txt .'])),
     'cmd-project-import-mcp': dict(lab=dict(cwd='examples/journey')),
     'cmd-project-tools': dict(lab=dict(cwd='examples/journey')),
-    'convert-jmx': dict(lab=dict(cwd='examples/load-lab')),
+    'convert-jmx': dict(lab=dict(cwd='examples/engines/load-lab')),
     'sdk-scaffold': dict(lab=dict()),
-    'sdk-check': dict(lab=dict(cwd='examples/extension', setup=EXTENSION)),
+    'sdk-check': dict(lab=dict(cwd='examples/extensions/extension', setup=EXTENSION)),
     'import-formats': dict(lab=dict()),
     'import-results': dict(lab=dict(files={'good.jtl': 'timeStamp,elapsed,label,responseCode,success,failureMessage\n1710000000000,40,Checkout,200,true,\n1710000000100,60,Checkout,200,true,\n',
                                             'import.yaml': lambda: fence('import-results.md', 'Save the following as `import.yaml`')})),

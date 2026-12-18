@@ -40,7 +40,7 @@ download "$archive/pool/universe/t/tsung/tsung_1.8.0-0.1_${arch}.deb" tsung.deb 
 download "https://archive.ubuntu.com/ubuntu/pool/main/a/apache2/apache2_2.4.66.orig.tar.gz" httpd.tar.gz 442184763b60936471b88a91275f79d2407733b7aac27e345f270e8bc31c3d49
 tar -xzf httpd.tar.gz httpd-2.4.66/support/ab.c
 apt_retry install -y --no-install-recommends gcc patch apache2-dev libssl-dev
-sh "$repo/examples/apachebench/build.sh" httpd-2.4.66/support/ab.c "$dir/ab-exchange"
+sh "$repo/examples/engines/apachebench/build.sh" httpd-2.4.66/support/ab.c "$dir/ab-exchange"
 printf 'MINIPERF_TEST_AB_EXCHANGE_BIN=%s/ab-exchange\n' "$dir" >> "$GITHUB_ENV"
 # Install signed repository dependencies, then install the exact local archives we verified.
 apt_retry satisfy -y --no-install-recommends "$(dpkg-deb -f ab.deb Depends)" "$(dpkg-deb -f siege.deb Depends)" "$(dpkg-deb -f tsung.deb Depends)"

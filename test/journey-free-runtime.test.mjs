@@ -1,4 +1,4 @@
-import {libraryRequest} from '../examples/journey/server.mjs';
+import {libraryRequest} from '../examples/api/journey/server.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -92,7 +92,7 @@ test('the managed reservation example also runs locally against an accountless e
   const root=await mkdtemp(join(tmpdir(),'reservation-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file='managed-reservation.yaml';
-  await copyFile(resolve('examples/journey',file),join(root,file));
+  await copyFile(resolve('examples/api/journey',file),join(root,file));
   const requests=[];
   const library=createServer((req,res)=>{
     if(req.url==='/favicon.ico')return res.writeHead(204).end();

@@ -1,0 +1,21 @@
+# Preview a mixed JMeter and k6 project
+
+From the folder containing `examples/`, use the installed MiniPerf CLI. Review [purchase.js](purchase.js) beside group.yaml. Packing without an output file previews the files locally. A managed run needs a reachable target, authorized workers and a budget.
+
+```sh
+miniperf project pack examples/performance/mixed-load/group.yaml --json
+```
+
+Expect both files and a revision. Restore the script if the preview fails. No upload or launch occurs and there is no archive to clean up.
+
+[Watch the project preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-mixed-load-group-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-mixed-load-group-yaml.png)
+
+## Project files
+
+- [Split a mixed workload across two workers](group.yaml)
+- [Nest requests inside named transactions](grouped-requests.yaml)
+- [Package a request list beside an authored k6 script](load.yaml)
+- [Count requests in a generated Locust test](locust.yaml)
+- [Generate k6 traffic with a shared origin and headers](requests.yaml)
+
+[All examples](../../README.md)

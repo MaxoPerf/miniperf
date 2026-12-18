@@ -2,22 +2,22 @@
 
 Start with five virtual users. JMeter runs the catalog request six times and k6 runs the purchase request four times. Both send a GET to `/record`. You can check the ten requests locally, inspect the split across workers and review exactly which files will leave your machine.
 
-Use the [MiniPerf CLI](#install), Java and Bash. Start from the MiniPerf checkout. The cloud steps require a compatible MaxoPerf deployment, project editor and test runner access, available quota and a worker image certified for distributed JMeter and k6 runs.
+Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Java and Bash. Start from the MiniPerf checkout. The cloud steps require a compatible MaxoPerf deployment, project editor and test runner access, available quota and a worker image certified for distributed JMeter and k6 runs.
 
 ## Run the two executors together
 
-Start the [library server](../../examples/journey/server.mjs) in one terminal.
+Start the [library server](../../examples/api/journey/server.mjs) in one terminal.
 
 ```bash
-node examples/journey/server.mjs
+node examples/api/journey/server.mjs
 ```
 
-In another terminal, copy [group.yaml](../../examples/mixed-load/group.yaml) and [purchase.js](../../examples/mixed-load/purchase.js) into a fresh directory. Keep the two files together.
+In another terminal, copy [group.yaml](../../examples/performance/mixed-load/group.yaml) and [purchase.js](../../examples/performance/mixed-load/purchase.js) into a fresh directory. Keep the two files together.
 
 ```bash
 set -euo pipefail
 mkdir mixed
-cp examples/mixed-load/group.yaml examples/mixed-load/purchase.js mixed/
+cp examples/performance/mixed-load/group.yaml examples/performance/mixed-load/purchase.js mixed/
 miniperf -n -o settings.defaultExecutor=jmeter \
   -o settings.artifactsDir=./local-results mixed/group.yaml
 miniperf inspect ./local-results --plain
@@ -53,18 +53,18 @@ Each worker gets a share of each scenario. The smaller scenario has two users, s
 
 Try `miniperf project pack FILE.yaml --json` first. The same packaging check runs during `cloud push`. A failure here stops the upload before registration. A successful pack checks the file format and referenced assets. MaxoPerf still checks the worker image, placement and account limits.
 
-The [load lab](../../examples/load-lab/server.mjs) uses a separate YAML per executor. Keep the lab's local files intact.
+The [load lab](../../examples/engines/load-lab/server.mjs) uses a separate YAML per executor. Keep the lab's local files intact.
 
 | Lab file | What to change in a separate portable copy |
 | --- | --- |
-| [jmeter.yaml](../../examples/load-lab/jmeter.yaml) | Keep the generated requests and `dataSources`. Change the loopback origin in the absolute URL and retain `?item=${item}`. Omit `defaultAddress` for this substitution. JMX and live control stay local. |
-| [k6.yaml](../../examples/load-lab/k6.yaml) | Keep `loadSource: yaml` and `files: [items.csv]` on the execution. Change the loopback URL inside [k6.js](../../examples/load-lab/k6.js). Choose a service that returns the item ID in the HTML expected by the script. |
+| [jmeter.yaml](../../examples/engines/load-lab/jmeter.yaml) | Keep the generated requests and `dataSources`. Change the loopback origin in the absolute URL and retain `?item=${item}`. Omit `defaultAddress` for this substitution. JMX and live control stay local. |
+| [k6.yaml](../../examples/engines/load-lab/k6.yaml) | Keep `loadSource: yaml` and `files: [items.csv]` on the execution. Change the loopback URL inside [k6.js](../../examples/engines/load-lab/k6.js). Choose a service that returns the item ID in the HTML expected by the script. |
 | [Generated k6 lookups](k6.md#use-one-csv-row-per-k6-iteration) | Keep `loadSource: yaml` on the execution and `dataSources: [books.csv]` on the scenario. Omit `dataOffset`. Managed workers advance one row per iteration. |
-| [locust.yaml](../../examples/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/mixed-load/locust.yaml), concurrency and either iterations or a [time budget](#time-a-locust-or-gatling-request-list). For [CSV lookups](locust.md#search-a-catalog-with-one-csv-row-per-request), use `dataSources: [items.csv]` and `?item=${csv.item}`. Omit `dataOffset` and verify the Locust worker capability. |
-| [Gatling](../../examples/load-lab/gatling.yaml) | Use a [flat request list](gatling.md#pack-a-generated-gatling-request-list) with `loadSource: yaml`, concurrency, [a time budget](#time-a-locust-or-gatling-request-list) or iterations, `dataSources: [items.csv]` and `/?item=${csv.item}`. Remove local feeder settings, assertions, cache and think time options. Verify the worker supports Gatling CSV. |
-| [Playwright](../../examples/load-lab/playwright.yaml) and [Selenium](../../examples/load-lab/selenium.yaml) | These executor scripts run locally. Reauthor supported browser or HTTP behavior as a native journey for managed replay. |
+| [locust.yaml](../../examples/engines/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/performance/mixed-load/locust.yaml), concurrency and either iterations or a [time budget](#time-a-locust-or-gatling-request-list). For [CSV lookups](locust.md#search-a-catalog-with-one-csv-row-per-request), use `dataSources: [items.csv]` and `?item=${csv.item}`. Omit `dataOffset` and verify the Locust worker capability. |
+| [Gatling](../../examples/engines/load-lab/gatling.yaml) | Use a [flat request list](gatling.md#pack-a-generated-gatling-request-list) with `loadSource: yaml`, concurrency, [a time budget](#time-a-locust-or-gatling-request-list) or iterations, `dataSources: [items.csv]` and `/?item=${csv.item}`. Remove local feeder settings, assertions, cache and think time options. Verify the worker supports Gatling CSV. |
+| [Playwright](../../examples/engines/load-lab/playwright.yaml) and [Selenium](../../examples/engines/load-lab/selenium.yaml) | These executor scripts run locally. Reauthor supported browser or HTTP behavior as a native journey for managed replay. |
 
-The JMeter and native k6 lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
+The JMeter and native k6 lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/engines/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
 
 Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../docs/journeys.md#package-a-jmeter-terminal-session) also requires exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.
 
@@ -98,7 +98,7 @@ Check both workers for `durationMs: 4000`, `rampMs: 1000` and `totalIterations: 
 
 ## Time a Locust or Gatling request list
 
-Save `search.yaml` beside [items.csv](../../examples/load-lab/items.csv). Use the same ramp plus hold as JMeter. Omit `iterations`. Start with explicit HTTP `requests`. Scripts and exported API `steps` cannot use this schedule.
+Save `search.yaml` beside [items.csv](../../examples/engines/load-lab/items.csv). Use the same ramp plus hold as JMeter. Omit `iterations`. Start with explicit HTTP `requests`. Scripts and exported API `steps` cannot use this schedule.
 
 ```yaml
 execution:

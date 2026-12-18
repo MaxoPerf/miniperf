@@ -16,8 +16,8 @@ test('the documented HTTP runtime example compiles offline and runs against its 
   const root=await mkdtemp(join(tmpdir(),'http-example-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=join(root,'shop.yaml');
-  await writeFile(file,(await readFile(resolve('examples/http-runtime/shop.yaml'),'utf8')).replaceAll('8787',String(port)));
-  const server=spawn(process.execPath,[resolve('examples/http-runtime/server.mjs')],{env:{PORT:String(port)},stdio:['ignore','pipe','inherit']});
+  await writeFile(file,(await readFile(resolve('examples/ai/http-runtime/shop.yaml'),'utf8')).replaceAll('8787',String(port)));
+  const server=spawn(process.execPath,[resolve('examples/ai/http-runtime/server.mjs')],{env:{PORT:String(port)},stdio:['ignore','pipe','inherit']});
   t.after(()=>server.kill());
   const origin='http://127.0.0.1:'+port;
   for(let i=0;;i++){

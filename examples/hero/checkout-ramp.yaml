@@ -3,7 +3,7 @@
 # errors. A user stops after a failed step, so far fewer than 25 are active at once (about 11)
 # and this ramp shows 503. status and assert also turn a 500 or a declined payment into a
 # failed sample.
-# Start the target first: node examples/hero/checkout-server.mjs
+# Start the target first: node examples/starter/hero/checkout-server.mjs
 execution:
   - executor: http
     scenario: checkout

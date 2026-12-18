@@ -389,14 +389,14 @@ test('one tunnel project works through CLI discovery, frozen replay and SDK AI c
   const {readFile}=await import('node:fs/promises');
   const {compileJourney}=await import('../dist/index.js');
   const root=await workspace(t), file=join(root,'shop.yaml');
-  const service=spawn(process.execPath,['examples/journey/warehouse-http.mjs'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']});
+  const service=spawn(process.execPath,['examples/api/journey/warehouse-http.mjs'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']});
   t.after(()=>service.kill());
   const [line]=await once(service.stdout,'data',{signal:AbortSignal.timeout(10000)});
   const address=String(line).trim();
   const cli=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,['dist/cli.js',...args,'--json'],{
     env:{...process.env,STOCK:address},timeout:15000
   })).stdout);
-  const yaml=await readFile('examples/journey/mcp-tunnel.yaml','utf8');
+  const yaml=await readFile('examples/api/journey/mcp-tunnel.yaml','utf8');
   await writeFile(file,yaml);
   const connect=['project','tools',file,'--connect','inventory','--trust-tools'];
   await assert.rejects(cli(...connect),/Missing tunnel stock/);

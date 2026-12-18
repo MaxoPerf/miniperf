@@ -13,7 +13,7 @@ const doc=readFileSync(join(root,'docs/ai-negative-journeys.md'),'utf8');
 test('a stale lock stops a frozen run offline and recompiling fixes it',()=>{
   const work=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'stale-lock-'));
   try{
-    for(const f of ['guidance.yaml','reserve.yaml','style.md'])cpSync(join(root,'examples/journey',f),join(work,f));
+    for(const f of ['guidance.yaml','reserve.yaml','style.md'])cpSync(join(root,'examples/api/journey',f),join(work,f));
     const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:work,encoding:'utf8'});
     const compiled=run('compile','guidance.yaml');
     assert.equal(compiled.status,0,compiled.stderr);

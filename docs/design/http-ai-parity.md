@@ -66,5 +66,5 @@ The response of a follow-up request becomes the evidence for the next `ai` step.
 | native drivers k6, JMeter, Locust and Gatling | `assert`, `act`, `type`, `read`, `tools` | added |
 | MCP `journey_http_ai_debug` | all four actions. Follow-ups stay on the granted fixture origin. No tools or driver follow-ups | added |
 | `plan --explain` lists destinations | `resolution[].allow` | added |
-| runnable example for the guide | `examples/http-runtime` | added |
+| runnable example for the guide | `examples/ai/http-runtime` | added |
 | recording for the guide | none | gap |

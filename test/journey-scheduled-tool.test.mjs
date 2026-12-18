@@ -133,9 +133,9 @@ test('live compilation requires explicit trust and runs a scheduled tool once on
 
 test('a pinned stdio resource can be read directly and scheduled with no arguments',async t=>{
   const {file,settings,lock}=await fixture(t);
-  const example=await readFile('examples/journey/resource.yaml','utf8');
+  const example=await readFile('examples/api/journey/resource.yaml','utf8');
   await writeFile(file,example);
-  await writeFile(join(file,'..','warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await writeFile(join(file,'..','warehouse.mjs'),await readFile('examples/api/journey/warehouse.mjs'));
   await compileJourney(file,settings);
   const content=await readFile(lock,'utf8');
   assert.doesNotMatch(content,/warehouse:\/\/books|Reserve only books/);

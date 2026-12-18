@@ -54,7 +54,7 @@ Ctrl-C ends a native run with a non-zero exit and keeps the requests the engine 
 | `gatling` | Java or Scala sources, [compiled JARs](gatling-generated.md#run-a-jar-compiled-against-gatling-395) or [generated HTTP requests](gatling-generated.md) | The 3.13.5 binary and 3.9.5 text simulation logs supply measured labels and durations. Every KO has a verdict. A failed check counts as an assertion failure. The implicit HTTP status check, transport errors and other messages count as errors. So does a check renamed with `.name(...)`, because Gatling logs only the custom name. |
 | `locust` | [YAML requests](#run-a-locust-request-list) or a Python locustfile, including [resizable local sessions](live-control.md#authored-locust-http-sessions) | The request listener records individual requests, duration and native verdict. |
 | `molotov` | Python scenario with multiple requests and processes | Worker events separate HTTP requests from scenario exceptions. [How the reader finalizes the last record](results.md#end-of-a-molotov-json-report). |
-| `ab` | Fixed HTTP GET, including concurrent and keep-alive requests | A [pinned ApacheBench build](../examples/apachebench/README.md) records each response status with its native timing and can capture failed exchanges. Stock GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run with or without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
+| `ab` | Fixed HTTP GET, including concurrent and keep-alive requests | A [pinned ApacheBench build](../examples/engines/apachebench/README.md) records each response status with its native timing and can capture failed exchanges. Stock GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run with or without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
 | `siege` | Native URL file or generated workload | Per-request native output includes duration, URL, size and HTTP status. Concurrency reflects the configured target. |
 | `tsung` | Generated HTTP session | Protocol dump records include elapsed time and status. An explicit XML plan requires text protocol dumps for this reader. |
 | `vegeta` | Rate-limited HTTP workload | Native results supply request latency, HTTP status or a transport failure. [Failed request capture](vegeta.md) can retain the measured response. |
@@ -415,11 +415,11 @@ Siege expands `$(ITEM)` from the generated URL file. A scenario `script` selects
 
 For a custom Siege configuration, set `rc-file: custom.rc` on the execution. Both input paths resolve from the project directory. Keep verbose CSV output with full URLs and display IDs enabled. Disable timestamp prefixes. MiniPerf rejects unreadable records and empty reports. Use trusted configuration files and flags. MiniPerf splits `modules.siege.cmdline` on spaces and passes the arguments directly to Siege. Native flags can change the workload or output format.
 
-ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/apachebench/README.md).
+ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/engines/apachebench/README.md).
 
 ## Share a target across generated requests
 
-For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](journeys.md#share-an-origin-across-requests).
+For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](../site/guides/pack-requests.md#share-an-origin-across-requests).
 
 ## Adjust a supplied JMeter test plan
 
@@ -482,16 +482,16 @@ Use literal local file paths. Relative paths resolve from the project directory 
 
 ## Check generated JMeter responses
 
-Run [the assertion example](../examples/load-lab/jmeter-assertions.yaml) from the repository root with Java and JMeter available. In one terminal start the local Books server.
+Run [the assertion example](../examples/engines/load-lab/jmeter-assertions.yaml) from the repository root with Java and JMeter available. In one terminal start the local Books server.
 
 ```sh
-node examples/load-lab/server.mjs
+node examples/engines/load-lab/server.mjs
 ```
 
 In a second terminal, run two requests and inspect the results.
 
 ```sh
-miniperf -n -o settings.artifacts-dir=./artifacts/checks examples/load-lab/jmeter-assertions.yaml
+miniperf -n -o settings.artifacts-dir=./artifacts/checks examples/engines/load-lab/jmeter-assertions.yaml
 miniperf inspect ./artifacts/checks --plain
 ```
 
@@ -552,7 +552,7 @@ For local Python tasks replace the scenario with `script: work.py` and an option
 
 ### Rotate search terms in generated Locust requests
 
-Save a UTF-8 `books.csv` with a `title` header and two rows, `C++` and `Maps & Trails`. Put this file next to the YAML. Start `node examples/load-lab/server.mjs` from the repository root. In another terminal run `miniperf -n search.yaml` from the directory containing both files.
+Save a UTF-8 `books.csv` with a `title` header and two rows, `C++` and `Maps & Trails`. Put this file next to the YAML. Start `node examples/engines/load-lab/server.mjs` from the repository root. In another terminal run `miniperf -n search.yaml` from the directory containing both files.
 
 ```yaml
 # search.yaml
@@ -571,7 +571,7 @@ scenarios:
 
 Check the server log for the first title, the second and then the first again. The worker shares one cursor across users and consumes a row per client request. Supply raw values and let MiniPerf URL-encode them. Use one adjacent public CSV with unique ASCII identifier headers. Keep private data out of query strings. The scenario also accepts `data-sources`.
 
-Set scenario `dataOffset: 1` locally to begin with the second row. Omit the offset in [portable plans](journeys.md#package-a-generated-locust-request-list). Managed workers receive consecutive ranges of request positions. CSV input excludes Locust master mode and error body capture.
+Set scenario `dataOffset: 1` locally to begin with the second row. Omit the offset in [portable plans](../site/guides/pack-requests.md#package-a-generated-locust-request-list). Managed workers receive consecutive ranges of request positions. CSV input excludes Locust master mode and error body capture.
 
 ## Coordinate Locust workers
 
@@ -680,7 +680,7 @@ execution:
 | `hold-for: 5s` | `--vus 3 --duration 5s` |
 | `ramp-up: 2s` and `hold-for: 5s` | `--stage 2s:3 --stage 3s:3` |
 
-With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. The local adapter ignores iterations on a timed run and rounds durations down to whole seconds. A [portable timed script](journeys.md#package-a-timed-native-k6-script) requires exact seconds and rejects an iteration count. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
+With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. The local adapter ignores iterations on a timed run and rounds durations down to whole seconds. A [portable timed script](../site/guides/pack-requests.md#package-a-timed-native-k6-script) requires exact seconds and rejects an iteration count. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
 
 For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
 
@@ -700,7 +700,7 @@ For a native script with no `load-source`, a literal `externally-controlled` any
 
 **Managed workers** (`MAXOPERF_RUN_ID` set) run the YAML load unless the execution says `loadSource: script`; a portable v2 script always gets the YAML `per-vu-iterations` scenario in place of its own. Load flags in `modules.k6.cmdline` stop the run before traffic starts. With `loadSource: script`, `concurrency` is the declared peak VUs of the whole run and `holdFor` its declared duration. Before launch MiniPerf reads the schedule with `k6 inspect`, refuses more VUs than `concurrency` or a schedule longer than `holdFor` plus 30 seconds of graceful stop, and runs exactly the inspected scenarios. It also refuses the `externally-controlled` executor, which never ends. `setupTimeout` and `teardownTimeout` are lowered to at most `holdFor` and never above k6's 60-second default, and `K6_SETUP_TIMEOUT` and `K6_TEARDOWN_TIMEOUT` stop the run. Every worker keeps the same `concurrency` and gets its own `loadSegment`. A `k6/browser` script needs `loadSource: script`, and the worker must set `MINIPERF_ALLOW_K6_BROWSER=1` after authorizing browser use. Browser launch settings such as `K6_BROWSER_EXECUTABLE_PATH` and `K6_BROWSER_ARGS` pass from the worker environment to k6.
 
-For [weighted inspection](journeys.md#preview-weighted-worker-groups), MiniPerf divides the users of each execution among groups, then among their workers. For example, a group of two workers sharing seven k6 users at three iterations each gets budgets of 12 and 9 iterations. A timed script keeps the full schedule on each worker. Group weights apply only to offline planning.
+For [weighted inspection](../site/guides/plan-workers.md#preview-weighted-worker-groups), MiniPerf divides the users of each execution among groups, then among their workers. For example, a group of two workers sharing seven k6 users at three iterations each gets budgets of 12 and 9 iterations. A timed script keeps the full schedule on each worker. Group weights apply only to offline planning.
 
 ### Preserve per-user API repetitions
 
@@ -710,14 +710,14 @@ Change the reviewed source and compile again to adjust concurrency or iterations
 
 ### Include CSV input with a portable k6 script
 
-The [book lookup](../examples/load-lab/k6.yaml) puts `files: [items.csv]` on its k6 execution alongside `iterations`. Keep the script and CSV beside the YAML. The [script](../examples/load-lab/k6.js) uses `open('./items.csv')` to read the declared file. Each virtual user starts its own row sequence and each worker has the entire dataset. Plan for duplicate rows across users and workers.
+The [book lookup](../examples/engines/load-lab/k6.yaml) puts `files: [items.csv]` on its k6 execution alongside `iterations`. Keep the script and CSV beside the YAML. The [script](../examples/engines/load-lab/k6.js) uses `open('./items.csv')` to read the declared file. Each virtual user starts its own row sequence and each worker has the entire dataset. Plan for duplicate rows across users and workers.
 
 For a portable native script, set positive integer `concurrency`. Choose one schedule.
 
 - **Counted.** Set positive integer `iterations`. Use `loadSource: yaml` or omit the key.
-- **Timed.** Set `loadSource: yaml`, remove `iterations` and provide `holdFor`. An optional `rampUp` uses part of that time. In the [timed book lookup](journeys.md#package-a-timed-native-k6-script), four users with a 6s hold and a 2s ramp produce `--stage 2s:4 --stage 4s:4`.
+- **Timed.** Set `loadSource: yaml`, remove `iterations` and provide `holdFor`. An optional `rampUp` uses part of that time. In the [timed book lookup](../site/guides/pack-requests.md#package-a-timed-native-k6-script), four users with a 6s hold and a 2s ramp produce `--stage 2s:4 --stage 4s:4`.
 
-Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](journeys.md#package-csv-inputs-for-k6-and-jmeter).
+Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](../site/guides/pack-requests.md#package-csv-inputs-for-k6-and-jmeter).
 
 ### Count generated k6 requests
 
@@ -728,13 +728,13 @@ For a scenario with `requests`, each k6 iteration runs the entire list in order.
 | `load-source: yaml` | 12 | 24 | Yes |
 | Omitted `load-source` | 4 | 8 | No |
 
-Existing local generated workloads keep their global iteration budget. Check the multiplier before adding `load-source: yaml` for packaging. k6 shares the total across virtual users, so a faster user can complete more iterations than a slower one. Reserve `load-source: script` for a native script. Try the [loopback example and worker preview](journeys.md#package-generated-k6-requests).
+Existing local generated workloads keep their global iteration budget. Check the multiplier before adding `load-source: yaml` for packaging. k6 shares the total across virtual users, so a faster user can complete more iterations than a slower one. Reserve `load-source: script` for a native script. Try the [loopback example and worker preview](../site/guides/pack-requests.md#package-generated-k6-requests).
 
 For generated requests, `load-source: yaml` requires explicit positive integers for both counts. Remove `hold-for`, `ramp-up`, `throughput`, `steps`, `live-control` and `cohort-control`. Clear competing native schedules in `modules.k6.cmdline` and the environment, including `K6_VUS`, `K6_ITERATIONS`, `K6_DURATION` and `K6_CONFIG`, before retrying.
 
 ### Reuse one CSV row across generated k6 requests
 
-Start `node examples/load-lab/server.mjs` from the repository root. In another terminal, save `lookup.yaml` beside [items.csv](../examples/load-lab/items.csv) and run `miniperf -n lookup.yaml` from that directory.
+Start `node examples/engines/load-lab/server.mjs` from the repository root. In another terminal, save `lookup.yaml` beside [items.csv](../examples/engines/load-lab/items.csv) and run `miniperf -n lookup.yaml` from that directory.
 
 ```yaml
 execution:
@@ -752,7 +752,7 @@ scenarios:
       - /?item=${csv.item} # Same row as the search above.
 ```
 
-Check the server log for two requests with `atlas`, then two with `novel`. Generated k6 selects a row once per iteration across the worker’s users. The index wraps after the last row. To start locally with `novel`, set `dataOffset: 1` beside `dataSources`. Remove the offset before [packing the project](journeys.md#package-generated-k6-requests).
+Check the server log for two requests with `atlas`, then two with `novel`. Generated k6 selects a row once per iteration across the worker’s users. The index wraps after the last row. To start locally with `novel`, set `dataOffset: 1` beside `dataSources`. Remove the offset before [packing the project](../site/guides/pack-requests.md#package-generated-k6-requests).
 
 Use one adjacent public CSV with unique ASCII identifier headers. Keep the placeholder as a whole query value and let MiniPerf encode the raw cell. Leave live control and failed response body capture off. For example, the raw cell `C++` arrives as `?q=C%2B%2B` and `Maps & Trails` arrives as `?q=Maps%20%26%20Trails`.
 
@@ -950,7 +950,7 @@ MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Tie
 
 The readers redact recognized sensitive patterns, but labels, URL paths, failure text and stack traces can still reveal private data. Review the source and local artifacts before sharing. Replay cannot recover HTTP evidence from these snapshots. It ignores Locust exchange bodies and Vegeta headers and bodies, and never opens Playwright attachment paths.
 
-The final command writes a local [external report](journeys.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
+The final command writes a local [external report](../site/guides/exchange.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
 
 ## Export a portable JMeter API project
 
@@ -961,9 +961,9 @@ miniperf compile reviewed.yaml --executor jmeter --portable --output load-jmeter
 miniperf project pack load-jmeter/load.yaml --json
 ```
 
-The SDK equivalent is `compilePortableJmeter(yaml)` from `@maxoperf/miniperf`. Its `files` mapping contains only `load.yaml`. Each assigned worker generates its JMX locally and stages the pinned correlation helper when needed. For example, `extract: {order: '$.orders[0].id'}` saves the first order ID for a later same-origin `query: {ref: '${order}'}`. See [indexed extraction and approval](journeys.md#correlate-a-string-inside-a-json-array).
+The SDK equivalent is `compilePortableJmeter(yaml)` from `@maxoperf/miniperf`. Its `files` mapping contains only `load.yaml`. Each assigned worker generates its JMX locally and stages the pinned correlation helper when needed. For example, `extract: {order: '$.orders[0].id'}` saves the first order ID for a later same-origin `query: {ref: '${order}'}`. See [indexed extraction and approval](../site/guides/correlation.md#correlate-a-string-inside-a-json-array).
 
-For direct JMeter use, omit `--portable` to generate `main.jmx` and any required companions. For managed execution, use the portable `load.yaml` in [project exchange](journeys.md#exchange-projects-with-maxoperf). Confirm the target is reachable and authorized, verify deployment and worker compatibility, then [register and review the exact revision](journeys.md#register-and-launch-a-managed-revision) before launching. Compilation and local package review start no cloud work.
+For direct JMeter use, omit `--portable` to generate `main.jmx` and any required companions. For managed execution, use the portable `load.yaml` in [project exchange](../site/guides/exchange.md#exchange-projects-with-maxoperf). Confirm the target is reachable and authorized, verify deployment and worker compatibility, then [register and review the exact revision](../site/guides/launch.md#register-and-launch-a-managed-revision) before launching. Compilation and local package review start no cloud work.
 
 ## Export a portable Locust API project
 
@@ -976,13 +976,13 @@ miniperf project pack load-locust/load.yaml --json
 
 The only file to transfer is `load.yaml`. A compatible worker generates the Python script, request data and correlation helper locally. Use `miniperf -n load-locust/load.yaml` for local execution after reviewing the target. For a direct `locustfile.py` export, omit `--portable`.
 
-Each user repeats the entire sequence, including indexed extraction and same-origin query reuse. Two users × three iterations × two requests budgets 12 requests. A standard Locust `requests` list with the same counts budgets six individual requests. Keep the portable schedule fixed without overrides. Edit the reviewed source and recompile to change the load. Check worker compatibility before [project exchange](journeys.md#exchange-projects-with-maxoperf).
+Each user repeats the entire sequence, including indexed extraction and same-origin query reuse. Two users × three iterations × two requests budgets 12 requests. A standard Locust `requests` list with the same counts budgets six individual requests. Keep the portable schedule fixed without overrides. Edit the reviewed source and recompile to change the load. Check worker compatibility before [project exchange](../site/guides/exchange.md#exchange-projects-with-maxoperf).
 
 Check the request counts with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. A status mismatch or failed extraction ends the current visit. The failed assertion retains the HTTP response code. With failed-exchange capture enabled, portable Locust omits the query string from the recorded URL to keep extracted IDs out of that field. Response bodies may still contain IDs. Review the evidence before sharing it.
 
 ## Run a generated Gatling request list
 
-For a flat list of HTTP requests, choose `executor: gatling`, `loadSource: yaml` and fixed positive `concurrency` and `iterations`. Each user repeats the entire list. An optional adjacent public CSV supplies one row per iteration. See the [local example](gatling-generated.md#run-a-portable-request-list) and [cloud readiness checks](journeys.md#package-generated-gatling-requests). For deterministic API `steps` with extraction, use the export below.
+For a flat list of HTTP requests, choose `executor: gatling`, `loadSource: yaml` and fixed positive `concurrency` and `iterations`. Each user repeats the entire list. An optional adjacent public CSV supplies one row per iteration. See the [local example](gatling-generated.md#run-a-portable-request-list) and [cloud readiness checks](../site/guides/pack-requests.md#package-generated-gatling-requests). For deterministic API `steps` with extraction, use the export below.
 
 ## Export a portable Gatling API project
 
@@ -1131,7 +1131,7 @@ miniperf project pack terminal.yaml --revision REVISION --output terminal.json
 miniperf project inspect terminal.json --revision REVISION --frozen --workers 1 --json
 ```
 
-Look for `plan.jmeterRte: true`, one user and one iteration. These commands do not connect to the terminal. The archive contains the YAML. The local server and plugin files stay outside it. Before [managed registration](journeys.md#package-a-jmeter-terminal-session), select an authorized destination reachable by the worker, check the transport and repeat the review. Disable failed-exchange capture.
+Look for `plan.jmeterRte: true`, one user and one iteration. These commands do not connect to the terminal. The archive contains the YAML. The local server and plugin files stay outside it. Before [managed registration](../site/guides/pack-requests.md#package-a-jmeter-terminal-session), select an authorized destination reachable by the worker, check the transport and repeat the review. Disable failed-exchange capture.
 
 ### Selenium flow markers
 

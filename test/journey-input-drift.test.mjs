@@ -166,7 +166,7 @@ test('the published quickstart lock replays the current project and lookup flow'
   const root=mkdtempSync(join(tmpdir(),'quickstart-lock-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   for(const name of ['miniperf.yaml','lookup.yaml','catalog.mjs'])
-    copyFileSync(new URL('../examples/journey/'+name,import.meta.url),join(root,name));
+    copyFileSync(new URL('../examples/api/journey/'+name,import.meta.url),join(root,name));
   copyFileSync(new URL('../site/quickstart-lock.yaml',import.meta.url),join(root,'miniperf.lock.yaml'));
   await compileJourney(join(root,'miniperf.yaml'),{signal:t.signal,frozen:true});
 });

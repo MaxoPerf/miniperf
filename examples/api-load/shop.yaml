@@ -1,7 +1,7 @@
 # Create an order and check it with 100 users over 1 minute.
-# Start the target first: node examples/api-load/server.mjs
-# Then: miniperf compile examples/api-load/shop.yaml
-#       miniperf run examples/api-load/shop.yaml --frozen
+# Start the target first: node examples/performance/api-load/server.mjs
+# Then: miniperf compile examples/performance/api-load/shop.yaml
+#       miniperf run examples/performance/api-load/shop.yaml --frozen
 # Compile turns each sentence into a request, tries the requests against the target twice and
 # links the order id the first response returns to the request that needs it.
 # The last step asks an AI for every user. At 100 users use an API provider (miniperf ai use openai),

@@ -2,16 +2,18 @@
 
 Suppose your checkout test needs to measure how long a local catalog lookup takes. You want one timing per lookup, a configurable number of reads and a clear failure if the book is out of stock. Build an executor that sends each observation to MiniPerf. You can inspect the resulting transactions with the same CLI you use for other workloads.
 
-This example reads [two book quantities](../../examples/extension/plugin/stock.json) from disk. It needs Node.js 22.12 or later and npm. No browser, account or running store is required.
+This example reads [two book quantities](../../examples/extensions/extension/plugin/stock.json) from disk. It needs Node.js 22.12 or later and npm. No browser, account or running store is required.
 
 ## Install the example in a separate project
 
-Unpack the [example projects](assets/miniperf-examples.zip) and inspect the [package metadata](../../examples/extension/plugin/package.json) and [plugin code](../../examples/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
+Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and inspect the [package metadata](../../examples/extensions/extension/plugin/package.json) and [plugin code](../../examples/extensions/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
+
+This exercise requires the bundled SDK in MiniPerf 0.1.1 or later. If npm still offers 0.1.0, use a reviewed package built from a 0.1.1 checkout in place of the package name below, or wait for the release. Check the version before continuing.
 
 In a POSIX shell, copy the example to a new directory. The `--install-links` flag installs a copy of the plugin so the lockfile records its version.
 
 ```sh
-cp -R examples/extension stock-lab
+cp -R examples/extensions/extension stock-lab
 cd stock-lab
 npm init -y
 npm install --ignore-scripts --install-links @maxoperf/miniperf ./plugin
@@ -19,11 +21,11 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 miniperf --version
 ```
 
-Use version 0.1.1 or later for the bundled SDK. The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The bundled SDK has its own version, `0.1.0`.
+The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The bundled SDK has its own version, `0.1.0`.
 
 ## Connect YAML to the executor
 
-Open [run.yaml](../../examples/extension/run.yaml). The package name tells MiniPerf what to load. The manifest ID `stock` and the executor key `lookup` select the implementation.
+Open [run.yaml](../../examples/extensions/extension/run.yaml). The package name tells MiniPerf what to load. The manifest ID `stock` and the executor key `lookup` select the implementation.
 
 ```yaml
 # Register the plugin package, then select its executor and input parameters.
@@ -40,7 +42,7 @@ scenarios:
 
 The empty request list keeps the work local. MiniPerf passes the execution settings, including `params`, to `create`. The manifest's `configSchema` requires a nonempty SKU and an integer from 1 through 20 for `reads`. Keep your options inside `params` so they have a clear boundary with host fields such as `scenarioId`.
 
-The [implementation](../../examples/extension/plugin/index.mjs) keeps `completed` inside `create` so parallel instances have separate counters. The central hook measures the file read, JSON parsing and lookup. It stops timing before waiting for the host to accept the sample.
+The [implementation](../../examples/extensions/extension/plugin/index.mjs) keeps `completed` inside `create` so parallel instances have separate counters. The central hook measures the file read, JSON parsing and lookup. It stops timing before waiting for the host to accept the sample.
 
 ```js
 async check({ signal, emit }) {
@@ -69,12 +71,16 @@ async check({ signal, emit }) {
 
 ## Test the code and the installed package
 
-Run the [Node tests](../../examples/extension/verify.test.mjs) against the source, then exercise the installed copy. The checker uses the manifest's example configuration and verifies that [invalid.json](../../examples/extension/invalid.json) with zero reads fails validation.
+This example plugin is unsigned. After reviewing the installed copy, use `--allow-unsigned-plugin` only for the commands below in this isolated directory. Without that approval the workload stops before reading the catalog. Keep signature checks enabled for other projects.
+
+Start with a clean output directory. If `results` already exists, preserve it under a new name before each run. Inspecting a folder that contains several runs can fail with `Multiple retained KPI files`.
+
+Run the [Node tests](../../examples/extensions/extension/verify.test.mjs) against the source, then exercise the installed copy. The checker uses the manifest's example configuration and verifies that [invalid.json](../../examples/extensions/extension/invalid.json) with zero reads fails validation.
 
 ```sh
 node --test verify.test.mjs
 miniperf sdk check node_modules/local-stock-probe/index.mjs --invalid invalid.json
-miniperf -n run.yaml
+miniperf -n --allow-unsigned-plugin run.yaml
 miniperf inspect results --filter=passed > summary.json
 node -p 'require("./summary.json").summary.outcomes.passed'
 ```
@@ -85,9 +91,9 @@ Try changing the parameters without editing the original file.
 
 ```sh
 sed 's/atlas, reads: 3/primer, reads: 5/' run.yaml > five.yaml
-miniperf -n five.yaml
+miniperf -n --allow-unsigned-plugin five.yaml
 sed 's/reads: 3/reads: 0/' run.yaml > invalid.yaml
-miniperf -n invalid.yaml
+miniperf -n --allow-unsigned-plugin invalid.yaml
 ```
 
 The first run should complete five reads. The second run should exit with code 1 and name `/params/reads`. To test the other error path, replace `atlas` with `unknown`. The configuration is valid, but `prepare` rejects the missing book.
@@ -96,4 +102,4 @@ The first run should complete five reads. The second run should exit with code 1
 
 After editing `plugin/`, run the Node tests again. To refresh the installed copy, bump the version in both `plugin/package.json` and `manifest.packageVersion`, reinstall with `npm install --ignore-scripts --install-links ./plugin`, and repeat the SDK check. For a fresh TypeScript project, run `miniperf sdk scaffold my-probe --typescript` in a directory where `my-probe` does not exist.
 
-Next, [check the input catalog before a run and use the same package in a journey](#services).
+Next, [check the input catalog before a run and use the same package in a journey](services.md).

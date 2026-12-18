@@ -53,7 +53,7 @@ The exporter replaces nonempty strings under keys ending in `password`, `secret`
 
 ```sh
 # From the examples checkout, keep the generated file beside items.csv.
-jmx2yaml examples/load-lab/books.jmx -o examples/load-lab/books-converted.yaml
+jmx2yaml examples/engines/load-lab/books.jmx -o examples/engines/load-lab/books-converted.yaml
 
 # Preserve a separate source copy while producing JSON.
 jmx2yaml -j -d original.jmx -o reviewed.json visits.jmx
@@ -171,10 +171,10 @@ A misspelled mode currently behaves like `none`. Check the spelling in automatio
 
 Compare generated scenario names and request counts with the source. Check every destination, method, data file, script, assertion and credential binding. Then check concurrency, iterations and hold time together. If a converter omitted behavior that matters to the test, restore it or keep the source workload.
 
-For an approved loopback target, start the Books fixture in a separate terminal with `node examples/load-lab/server.mjs`. The following command **starts traffic** using the reviewed JMX conversion from above. Here `-o` belongs to the MiniPerf runner and sets a configuration override.
+For an approved loopback target, start the Books fixture in a separate terminal with `node examples/engines/load-lab/server.mjs`. The following command **starts traffic** using the reviewed JMX conversion from above. Here `-o` belongs to the MiniPerf runner and sets a configuration override.
 
 ```sh
-miniperf -n examples/load-lab/books-converted.yaml -o settings.default-executor=jmeter
+miniperf -n examples/engines/load-lab/books-converted.yaml -o settings.default-executor=jmeter
 ```
 
 Expect one reader and two lookups, first atlas and then novel. Confirm the request order in the server log and compare the run results with the original JMX.

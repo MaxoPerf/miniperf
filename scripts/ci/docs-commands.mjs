@@ -10,7 +10,8 @@ const help = (...args) => {
   const run = spawnSync(cli[0], [...cli.slice(1), ...args, '--help'], {encoding: 'utf8', shell: process.platform === 'win32' && !process.argv[2]});
   return run.status === 0 ? run.stdout + run.stderr : undefined;
 };
-const files = ['README.md', ...readdirSync('docs').filter(name => name.endsWith('.md')).map(name => join('docs', name))];
+const files = ['README.md', ...['docs', 'site/guides'].flatMap(dir =>
+  readdirSync(dir).filter(name => name.endsWith('.md')).map(name => join(dir, name)))];
 const commands = [];
 for (const file of files) {
   let fenced = false;

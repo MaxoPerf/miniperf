@@ -1,0 +1,16 @@
+# Create an order and check it with 100 users over 1 minute.
+# Start the target first: node examples/performance/api-load/server.mjs
+# Then: miniperf compile examples/performance/api-load/shop.yaml
+#       miniperf run examples/performance/api-load/shop.yaml --frozen
+# Compile turns each sentence into a request, tries the requests against the target twice and
+# links the order id the first response returns to the request that needs it.
+# The last step asks an AI for every user. At 100 users use an API provider (miniperf ai use openai),
+# a local agent such as codex serves only a few decisions at once.
+version: 1
+execution: [{executor: http, scenario: shop, concurrency: 100, rampUp: 1m}]
+scenarios:
+  shop:
+    steps:
+      - ai: Create an order at http://127.0.0.1:8787/orders and expect 201
+      - ai: Check that order at http://127.0.0.1:8787/orders/lookup and expect 200
+      - ai: {mode: runtime, instruction: The order is paid}

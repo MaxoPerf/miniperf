@@ -289,7 +289,7 @@ test('the published dataset example keeps each reader and assigns six distinct t
   await new Promise(done=>target.listen(0,'127.0.0.1',done));
   t.after(()=>target.close());
   const file=join(root,'datasets.yaml');
-  const example=await readFile('examples/journey/datasets.yaml','utf8');
+  const example=await readFile('examples/api/journey/datasets.yaml','utf8');
   await writeFile(file,example.replace('41417',String(target.address().port)));
   await runJourney(file,{directory:options.directory,signal:options.signal});
   assert.deepEqual(hits.sort(),['Ada/visit-1','Ada/visit-4','Lee/visit-3','Lee/visit-6','Sam/visit-2','Sam/visit-5']);

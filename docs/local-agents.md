@@ -35,29 +35,29 @@ The agent runs locally and can forward data to its model provider. A compiler ca
 From the directory containing `examples`, start the local library in one terminal. Keep it running while you try the next commands in a second terminal in the same directory.
 
 ```sh
-node examples/journey/server.mjs
+node examples/api/journey/server.mjs
 ```
 
-Open [the visual test](../examples/journey/forest.yaml). It asks “Ensure page shows a picture of a book with a forest cover”. Run the check with the agent you just probed.
+Open [the visual test](../examples/api/journey/forest.yaml). It asks “Ensure page shows a picture of a book with a forest cover”. Run the check with the agent you just probed.
 
 ```sh
-miniperf run examples/journey/forest.yaml --runtime-provider codex --json
+miniperf run examples/api/journey/forest.yaml --runtime-provider codex --json
 ```
 
 ## 3. Compile once and review the lock
 
-[The combined example](../examples/journey/forest-agent.yaml) adds a reservation before the visual assertion. The compiler chooses how to press the button. A native text assertion checks the status. The evaluator inspects the cover on each run.
+[The combined example](../examples/api/journey/forest-agent.yaml) adds a reservation before the visual assertion. The compiler chooses how to press the button. A native text assertion checks the status. The evaluator inspects the cover on each run.
 
 ```sh
-miniperf compile examples/journey/forest-agent.yaml --compile-provider codex
+miniperf compile examples/api/journey/forest-agent.yaml --compile-provider codex
 ```
 
-Inspect `examples/journey/forest-agent.lock.yaml`. Check the generated action and the target before replay. Confirm that the action selects the Reserve book button and the cover check contains `runtime: assert`. Run `miniperf plan examples/journey/forest-agent.yaml --explain` and look for `runtime (lock)`. If your agent chose a text check, use explicit runtime mode like the standalone forest example and recompile. If the lock already matches, the compiler can reuse it without a model call.
+Inspect `examples/api/journey/forest-agent.lock.yaml`. Check the generated action and the target before replay. Confirm that the action selects the Reserve book button and the cover check contains `runtime: assert`. Run `miniperf plan examples/api/journey/forest-agent.yaml --explain` and look for `runtime (lock)`. If your agent chose a text check, use explicit runtime mode like the standalone forest example and recompile. If the lock already matches, the compiler can reuse it without a model call.
 
 ## 4. Replay with a visual evaluator
 
 ```sh
-miniperf run examples/journey/forest-agent.yaml --frozen --runtime-provider codex --json
+miniperf run examples/api/journey/forest-agent.yaml --frozen --runtime-provider codex --json
 ```
 
 Frozen replay keeps compiled actions fixed. The runtime assertion still needs a fresh visual decision, so its outcome can vary. To switch the evaluator, replace `codex` with `claude`, `cursor` or `agy`. Probe the new agent first. Stop the library with Ctrl+C when finished.
@@ -67,8 +67,8 @@ Frozen replay keeps compiled actions fixed. The runtime assertion still needs a 
 Example with Codex compiling and Claude Code evaluating. Set the two environment variables securely in your shell first. Pass only their names to MiniPerf. Review the lock between commands.
 
 ```sh
-miniperf compile examples/journey/forest-agent.yaml --compile-provider codex --compile-api-key-env CODEX_API_KEY
-miniperf run examples/journey/forest-agent.yaml --frozen --runtime-provider claude --runtime-api-key-env ANTHROPIC_API_KEY --json
+miniperf compile examples/api/journey/forest-agent.yaml --compile-provider codex --compile-api-key-env CODEX_API_KEY
+miniperf run examples/api/journey/forest-agent.yaml --frozen --runtime-provider claude --runtime-api-key-env ANTHROPIC_API_KEY --json
 ```
 
-For a specific model, add `--compile-model` or `--runtime-model` followed by a model your CLI supports. For local inference servers, use [separate model endpoints](journeys.md#choose-separate-models-for-compilation-and-runtime). To let your agent author and debug tests by calling MiniPerf, [connect the MCP server](assistants.md#connect-a-client).
+For a specific model, add `--compile-model` or `--runtime-model` followed by a model your CLI supports. For local inference servers, use [separate model endpoints](../site/guides/choose-provider.md#choose-separate-models-for-compilation-and-runtime). To let your agent author and debug tests by calling MiniPerf, [connect the MCP server](assistants.md#connect-a-client).

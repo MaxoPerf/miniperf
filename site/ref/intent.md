@@ -4,7 +4,7 @@ Use an `ai` step to describe a browser action or a check. Compilation resolves i
 
 ## Step syntax
 
-This journey uses the library fixture served by `node examples/journey/server.mjs`. Its first AI step resolves locally. The second needs an image-capable evaluator.
+This journey uses the library fixture served by `node examples/api/journey/server.mjs`. Its first AI step resolves locally. The second needs an image-capable evaluator.
 
 ```yaml
 version: 1
@@ -204,6 +204,15 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 
 Use either a shared provider or phase-specific providers. Each set of options requires its own provider name. Keep keys out of YAML and command arguments. Supply the name of an environment variable that holds the key.
 
+For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` settings, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. Managed assignments use the reviewed settings.
+
+| Value | Shared | Compile | Runtime |
+| --- | --- | --- | --- |
+| Provider name | `MINIPERF_AI_PROVIDER` | `MINIPERF_COMPILE_PROVIDER` | `MINIPERF_RUNTIME_PROVIDER` |
+| Model ID | `MINIPERF_AI_MODEL` | `MINIPERF_COMPILE_MODEL` | `MINIPERF_RUNTIME_MODEL` |
+| API base URL | `MINIPERF_AI_ENDPOINT` | `MINIPERF_COMPILE_ENDPOINT` | `MINIPERF_RUNTIME_ENDPOINT` |
+| Name of the key variable | `MINIPERF_AI_API_KEY_ENV` | `MINIPERF_COMPILE_API_KEY_ENV` | `MINIPERF_RUNTIME_API_KEY_ENV` |
+
 | Setting | Shared | Compiler | Evaluator |
 | --- | --- | --- | --- |
 | Adapter | `--provider` | `--compile-provider` | `--runtime-provider` |
@@ -227,7 +236,7 @@ Use `miniperf plan project.yaml --check-free --json` to compare local demand wit
 
 ### Provider isolation and cancellation
 
-For [separate compilation and runtime models](docs-journeys.html#choose-separate-models-for-compilation-and-runtime), create one SDK adapter per role with `createJourneyProvider`. Each keeps its original settings. Share an abort signal to stop both roles together. After cancellation, check for provider charges and completed tool calls before retrying.
+For [separate compilation and runtime models](../../site/guides/choose-provider.md#choose-separate-models-for-compilation-and-runtime), create one SDK adapter per role with `createJourneyProvider`. Each keeps its original settings. Share an abort signal to stop both roles together. After cancellation, check for provider charges and completed tool calls before retrying.
 
 Installed agents use a temporary working directory and a limited environment. They may contact a remote service. Phase-specific adapters pass keys only through explicit bindings. Shared adapters and probes can inherit the named CLI key. Unset those keys before probing a saved login. Check the CLI account and billing mode separately. Agent adapters accept optional model selection and reject endpoint and streaming overrides. At most four installed agent processes run concurrently per MiniPerf process.
 
@@ -250,7 +259,7 @@ Repeat `--env NAME` for public `${env.NAME}` values and `--secret NAME` for priv
 The compiler and evaluator receive only advertised project methods. Declare each method under `tools.<namespace>.functions.<method>` with `ai: true`, grant the exact name in the step, then authorize trusted local execution with `--trust-tools`. An agent’s personal MCP configuration does not automatically grant the test those methods.
 
 ```yaml
-# Keep warehouse.mjs from examples/journey beside this project.
+# Keep warehouse.mjs from examples/api/journey beside this project.
 version: 1
 mcp:
   servers:

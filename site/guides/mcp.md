@@ -6,10 +6,10 @@ The MCP client starts `miniperf mcp` over standard input and output. You don’t
 
 ## Connect a workspace
 
-Install Node.js 22.12 or later and the [MiniPerf CLI](#install). On macOS or Linux, unpack the [example projects](assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
+Install Node.js 22.12 or later and the [MiniPerf CLI](https://miniperf.io/library/guide-install.html). On macOS or Linux, unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
 
 ```sh
-cd examples/journey
+cd examples/api/journey
 pwd
 command -v miniperf
 node debug-fixture.mjs
@@ -17,7 +17,7 @@ node debug-fixture.mjs
 
 Leave this terminal running. The fixture listens on `http://127.0.0.1:8080`. Keep that address consistent in the client configuration and test. In another terminal, open the same directory.
 
-Choose one configuration below. Start with read-only access. Replace `/absolute/path/to/examples/journey` with the directory you copied. Use the absolute path to the MiniPerf executable if the client doesn’t inherit your shell’s PATH.
+Choose one configuration below. Start with read-only access. Replace `/absolute/path/to/examples/api/journey` with the directory you copied. Use the absolute path to the MiniPerf executable if the client doesn’t inherit your shell’s PATH.
 
 ### Codex
 
@@ -26,7 +26,7 @@ Add this entry to `~/.codex/config.toml` and start a fresh session. See [Codex M
 ```toml
 [mcp_servers.miniperf]
 command = "miniperf"
-args = ["mcp", "--workspace", "/absolute/path/to/examples/journey"]
+args = ["mcp", "--workspace", "/absolute/path/to/examples/api/journey"]
 ```
 
 ### Claude Code, Cursor, or Antigravity
@@ -38,7 +38,7 @@ For [Claude Code](https://code.claude.com/docs/en/mcp), save this JSON as `mcp.j
   "mcpServers": {
     "miniperf": {
       "command": "miniperf",
-      "args": ["mcp", "--workspace", "/absolute/path/to/examples/journey"]
+      "args": ["mcp", "--workspace", "/absolute/path/to/examples/api/journey"]
     }
   }
 }
@@ -58,7 +58,7 @@ Replace the existing `args` array with the following array and reconnect. Keep t
 
 ```json
 [
-  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "mcp", "--workspace", "/absolute/path/to/examples/api/journey",
   "--allow-writes", "--allow-local-run", "http://127.0.0.1:8080"
 ]
 ```
@@ -135,7 +135,7 @@ Use a local model that supports structured responses at `/v1/chat/completions`. 
 
 ```json
 [
-  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "mcp", "--workspace", "/absolute/path/to/examples/api/journey",
   "--allow-local-run", "http://127.0.0.1:8080",
   "--allow-http-ai", "http://127.0.0.1:1234", "local-model"
 ]
@@ -161,7 +161,7 @@ Install Google Chrome. For this read-only debugging session, replace the server 
 
 ```json
 [
-  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "mcp", "--workspace", "/absolute/path/to/examples/api/journey",
   "--allow-browser-debug", "http://127.0.0.1:8080"
 ]
 ```
@@ -211,7 +211,7 @@ If k6 is outside the trusted search path, set `MINIPERF_K6_PATH` to its absolute
 
 ## Estimate native API decisions before exporting
 
-Save the [API guide](#native-api) example as `api.yaml` in the workspace. In a read-only session ask your agent to compare the four export targets. Here is the first tool call.
+Save the [API guide](native-api.md) example as `api.yaml` in the workspace. In a read-only session ask your agent to compare the four export targets. Here is the first tool call.
 
 ```json
 {"name":"journey_compile","arguments":{"path":"api.yaml","executor":"k6"}}

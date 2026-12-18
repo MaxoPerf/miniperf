@@ -119,7 +119,7 @@ Check that choice 1 shows `reserve` → `$.reservation.id` → `lookup` → `ref
 
 ## Ask a model for a second opinion
 
-This step is optional. The example uses a local Chat Completions server. Change the endpoint and model for your installation. You can also use an installed agent such as `--compile-provider codex` with its existing authentication. Check the [agent setup guide](#local-agents) first.
+This step is optional. The example uses a local Chat Completions server. Change the endpoint and model for your installation. You can also use an installed agent such as `--compile-provider codex` with its existing authentication. Check the [agent setup guide](local-agents.md) first.
 
 ```sh
 miniperf plan shop.yaml --correlate visits.json --compile-provider local \
@@ -145,7 +145,7 @@ miniperf plan reviewed/api.yaml --executor k6
 miniperf run reviewed/api.yaml --executor k6 --allow-generated
 ```
 
-Expect 12 measured requests, zero failures and zero runtime decisions. The CLI generates a clean project for this run. To inspect the standalone script and helper, use `miniperf compile reviewed/api.yaml --executor k6 --output scripts`. Replace `k6` with `jmeter`, `locust` or `gatling` after [setting up the engine](#native-api). Stop the store with Ctrl+C.
+Expect 12 measured requests, zero failures and zero runtime decisions. The CLI generates a clean project for this run. To inspect the standalone script and helper, use `miniperf compile reviewed/api.yaml --executor k6 --output scripts`. Replace `k6` with `jmeter`, `locust` or `gatling` after [setting up the engine](native-api.md). Stop the store with Ctrl+C.
 
 ## Correlate a string inside a JSON array
 
@@ -186,7 +186,7 @@ await observe('lookup', '/lookup?ref=' + encodeURIComponent(orders[0].id), 'GET'
 
 Start the modified store with `node store.mjs`. In another terminal, run `node record.mjs` to capture two real visits. Keep the store running for replay. The following review works offline.
 
-For JSON, discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
+For JSON, discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ. A candidate marked `ambiguous` has several matching producers. The review lists the rivals in `alternatives` (producer and path, never a value) and a SHA-256 `evidence` hash of the values seen across visits. Approving an ambiguous candidate fails unless you also pass `--accept-ambiguous`. Explicit extract rules always win.
 
 ```sh
 miniperf plan unbound.yaml --correlate visits.json --output order-review.json
@@ -497,7 +497,7 @@ Use `--json` on the plan command to emit a machine-readable review. Automation c
 
 ## Review with a local agent
 
-Call `journey_compile` over the [local MCP server](#mcp) with the following arguments. Use workspace-relative files of at most 1 MiB each. The server compares recordings without sending them to a provider, creating files or starting a test.
+Call `journey_compile` over the [local MCP server](mcp.md) with the following arguments. Use workspace-relative files of at most 1 MiB each. The server compares recordings without sending them to a provider, creating files or starting a test.
 
 ```json
 {"path":"shop.yaml","correlate":"visits.json"}
@@ -519,9 +519,9 @@ scenarios:
 ```
 
 ```sh
-node examples/api-load/server.mjs   # in another terminal
-miniperf compile examples/api-load/shop.yaml
-miniperf run examples/api-load/shop.yaml --frozen
+node examples/performance/api-load/server.mjs   # in another terminal
+miniperf compile examples/performance/api-load/shop.yaml
+miniperf run examples/performance/api-load/shop.yaml --frozen
 ```
 
 Compile writes `shop.lock.yaml` with one request per sentence, taking the status from "expect 201". When a request needs a value an earlier response returned, compile finds it on the first run:

@@ -1,0 +1,26 @@
+# Debug four runtime decisions in one form
+# The /app fixture accepts sample-input. The type action enters it, act presses
+# Send, read saves status and the final AI instruction checks fixture-result.
+version: 1
+scenarios:
+  demo:
+    steps:
+      - go: http://127.0.0.1:8080/app
+      - ai:
+          mode: runtime
+          action: type
+          instruction: Fill the name field
+          input: sample-input
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Press Send
+      - ai:
+          mode: runtime
+          action: read
+          instruction: Read the status paragraph
+        save: status
+      - ai:
+          mode: runtime
+          instruction: The status says fixture-result
+      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: "${status}"}

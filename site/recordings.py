@@ -6,13 +6,40 @@ import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
+    'extending': ('sdk-scaffold', 'miniperf sdk scaffold', 'Create a TypeScript plugin package with the SDK'),
+    'draft-instructions': ('cmd-project-import-ai', 'miniperf project import-ai', 'The draft maps five numbered instruction lines to stable YAML step IDs.'),
+    'record-browser': ('cmd-record', 'miniperf record', 'Chrome captured the visit and the Reserve book click as two YAML steps.'),
+    'compile-review': ('example-journey-live-yaml', 'miniperf plan examples/api/journey/live.yaml --explain', 'Inspect the execution plan for live.yaml'),
+    'coordinate-workers': ('example-journey-shared-workers-yaml', 'miniperf plan examples/api/journey/shared-workers.yaml --explain', 'Inspect the execution plan for shared-workers.yaml'),
+    'agent-edits': ('mcp-session', 'miniperf mcp', 'A local MCP client lists the project tools exposed over standard input and output.'),
+    'project-tools': ('cmd-project-tools', 'miniperf project tools', 'The offline catalog shows lookup accepts a SKU and requires warehouse version 1.0.0.'),
+    'pace-users': ('example-journey-resize-yaml', 'miniperf plan examples/api/journey/resize.yaml --explain', 'Inspect the execution plan for resize.yaml'),
+    'user-data': ('run-datasets', 'miniperf run examples/api/journey/datasets.yaml --json', 'Three readers make six visits using a new ticket each time. All six pass.'),
+    'login-session': ('example-guided-session-transfer-yaml', 'cookieTransfer', 'A session cookie from an HTTP sign-in reaches the browser and returns with an API call.'),
+    'browser-sessions': ('example-journey-browsers-yaml', 'miniperf plan examples/api/journey/browsers.yaml --explain', 'Inspect the execution plan for browsers.yaml'),
+    'http-decisions': ('example-http-runtime-shop-yaml', 'miniperf compile examples/ai/http-runtime/shop.yaml', 'Compile the shop project locally before runtime evaluation'),
+    'request-hooks': ('example-journey-loop-hooks-yaml', 'miniperf plan examples/api/journey/loop-hooks.yaml --explain', 'Inspect the execution plan for loop-hooks.yaml'),
+    'protocols': ('run-retry', 'miniperf run examples/api/journey/retry.yaml --json', 'The local readiness check passes. The fixture returns HTTP 200 on the first attempt.'),
+    'extract-values': ('example-journey-quoted-fields-yaml', 'miniperf plan examples/api/journey/quoted-fields.yaml --explain', 'Inspect the execution plan for quoted-fields.yaml'),
+    'pack-requests': ('example-mixed-load-requests-yaml', 'miniperf project pack examples/performance/mixed-load/requests.yaml --json', 'Review the files and revision for requests.yaml'),
+    'plan-workers': ('example-mixed-load-load-yaml', 'miniperf project pack examples/performance/mixed-load/load.yaml --json', 'Review the files and revision for load.yaml'),
+    'exchange': ('upload-review', 'miniperf project pack examples/api/journey/miniperf.yaml --json', "Review the local project's file list before upload"),
+    'launch': ('example-mixed-load-group-yaml', 'miniperf project pack examples/performance/mixed-load/group.yaml --json', 'Review the files and revision for group.yaml'),
+    'bind-project': ('example-journey-mcp-tunnel-yaml', 'miniperf plan examples/api/journey/mcp-tunnel.yaml --explain', 'Inspect the execution plan for mcp-tunnel.yaml'),
+    'approve-runtime': ('example-journey-managed-reservation-yaml', 'miniperf plan examples/api/journey/managed-reservation.yaml --explain', 'Inspect the execution plan for managed-reservation.yaml'),
+    'pinned-flows': ('guidance', 'miniperf plan examples/api/journey/guidance.yaml --explain --show-guidance', 'The reservation inherits five directives, ending with the instruction to reserve one copy.'),
+    'frozen-replay': ('example-journey-reviewed-form-yaml', 'miniperf plan examples/api/journey/reviewed-form.yaml --explain', 'Inspect the execution plan for reviewed-form.yaml'),
+    'choose-provider': ('example-journey-providers-yaml', 'miniperf plan examples/api/journey/providers.yaml --explain', 'Inspect the execution plan for providers.yaml'),
+    'page-map': ('example-journey-named-twins-yaml', 'miniperf plan examples/api/journey/named-twins.yaml --explain', 'Inspect the execution plan for named-twins.yaml'),
+    'loop-items': ('example-journey-counter-yaml', 'miniperf plan examples/api/journey/counter.yaml --explain', 'Inspect the execution plan for counter.yaml'),
+    'first-api': ('example-api-first-run-books-yaml', 'miniperf run examples/api/first-run/books.yaml --json', 'One local Books request completes with zero failures. The recording hides the results path with jq.'),
     'correlation': ('correlation','miniperf plan shop.yaml', 'Discover a changing ID from two visits'),
     'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
     'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
     'native-api': ('native-api', 'miniperf plan api.yaml', 'Export a single plan to all four native engines'),
     'install': ('version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
-    'start': ('replay-project', 'miniperf compile examples/journey/miniperf.yaml', 'Replay the compiled library journey'),
+    'start': ('replay-project', 'miniperf compile examples/', 'Replay the compiled library journey'),
     'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Review the checkout plan locally'),
     'compilation': ('compile-native', 'compile examples', 'Compile the reservation flow'),
     'ai': ('compile-project', 'compile', 'Compile five library steps'),
@@ -42,9 +69,10 @@ for engine in ('k6','jmeter','gatling','locust','playwright','selenium'):
 
 topics = dict(setup='installation',ai='compilation',browser='playwright',agents='local-agents',
               data='api-data',load='performance',engines='controls',monitoring='monitoring',
-              results='results',cloud='cloud-scale',tools='extension')
+              results='results',cloud='cloud-scale',tools='extension',extending='extending')
 
 captures=json.loads(Path('captures.json').read_text())
+old_paths=json.loads(Path('navigation.json').read_text())['moves']
 
 def verify_captures():
     files={p.stem:p for p in Path('assets').rglob('*.gif')}
@@ -88,16 +116,18 @@ def clip(key,caption):
         transcript=(f'<details class="transcript"><summary>Command and output · exit {row["exit"]}</summary>'
                     f'<pre><code class="language-bash">{command}</code></pre>'
                     f'<pre><code class="language-text">{output}</code></pre></details>')
+    if any(path+'/' in row.get('command','') for path in old_paths):
+        caption='Original folder layout · '+caption
     return (f'<figure><img alt="{caption}" width="{width}" height="{height}" data-motion="{base}" src="{base}.png">'
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
-HERO_SERVER='node examples/hero/checkout-server.mjs'
-HERO_CMDS='export AI_ENDPOINT=https://openrouter.ai/api/v1\nexport AI_MODEL=openai/gpt-4o\nexport AI_API_KEY=your-api-key\nminiperf run examples/hero/checkout-ramp.yaml\nminiperf run examples/hero/checkout-ai.yaml --frozen \\\n  --runtime-provider byo \\\n  --runtime-model "$AI_MODEL" \\\n  --runtime-endpoint "$AI_ENDPOINT" \\\n  --runtime-api-key-env AI_API_KEY'
+HERO_SERVER='node examples/starter/hero/checkout-server.mjs'
+HERO_CMDS='export AI_ENDPOINT=https://openrouter.ai/api/v1\nexport AI_MODEL=openai/gpt-4o\nexport AI_API_KEY=your-api-key\nminiperf run examples/starter/hero/checkout-ramp.yaml\nminiperf run examples/starter/hero/checkout-ai.yaml --frozen \\\n  --runtime-provider byo \\\n  --runtime-model "$AI_MODEL" \\\n  --runtime-endpoint "$AI_ENDPOINT" \\\n  --runtime-api-key-env AI_API_KEY'
 HERO_CAPTION='Recording: 25 users start over 20 seconds against a local checkout. A user stops after a failed step, so at most 11 are active at once. In the AI-guided part, the guidance panel is added to the recording, and the run was paused with <code>--break</code> before each line. The photo check is answered by GPT-4o, a hosted vision model, through OpenRouter.'
 def hero_text():
     block=lambda text:('<div class="code"><button data-copy="">Copy</button><pre><code class="language-bash">'
                        +html.escape(text)+'</code></pre></div>')
-    return ('<p>To run what the recording shows, install MiniPerf as in step 1 and clone the <a href="https://github.com/MaxoPerf/miniperf">repository</a>. Start the local checkout on 127.0.0.1:8794 in one terminal and leave it running:</p>'+block(HERO_SERVER)
+    return ('<p>To run what the recording shows, install MiniPerf and clone the <a href="https://github.com/MaxoPerf/miniperf">repository</a>. Start the local checkout on 127.0.0.1:8794 in one terminal and leave it running:</p>'+block(HERO_SERVER)
             +'<p>In a second terminal, run the load test (it ends FAILED on purpose, because the checkout returns errors), then the AI-guided test. The AI test needs Chrome and a vision model. AI_ENDPOINT is the HTTPS base URL of an OpenAI-compatible API, AI_MODEL a model that reads images and AI_API_KEY your key for it. The first two values below are the ones used in the recording:</p>'+block(HERO_CMDS)
             +'<p>checkout-ai.yaml runs against the public demo store <a href="https://demo.maxoperf.com">https://demo.maxoperf.com</a>. Each run keeps its dashboard open at the end. Press <code>q</code> when it finishes.</p>')
 

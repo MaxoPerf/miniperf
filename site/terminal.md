@@ -1,6 +1,6 @@
 ## Watch a live k6 run
 
-Open the [live control lab](../site/guides/controls.md) and start the [timed k6 example](../examples/load-lab/k6-live.yaml) in an interactive terminal. Keep the fixture running in a separate terminal. These clips show actual screens from one local run. The pauses give you time to read each screen.
+Open the [live control lab](../site/guides/controls.md) and start the [timed k6 example](../examples/engines/load-lab/k6-live.yaml) in an interactive terminal. Keep the fixture running in a separate terminal. These clips show actual screens from one local run. The pauses give you time to read each screen.
 
 ### Read the dashboard
 

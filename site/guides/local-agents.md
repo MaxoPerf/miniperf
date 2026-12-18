@@ -6,7 +6,7 @@ MiniPerf starts the installed CLI on your machine. The CLI may send instructions
 
 ## Choose a signed-in CLI or an API key
 
-Install the [MiniPerf CLI](#install), Node.js 22.12 or later, and Google Chrome. Install one of the following agent CLIs under the same OS account that runs MiniPerf. Start with the CLI’s default model.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Node.js 22.12 or later, and Google Chrome. Install one of the following agent CLIs under the same OS account that runs MiniPerf. Start with the CLI’s default model.
 
 | MiniPerf provider | Sign in interactively | Key accepted by the adapter | How MiniPerf sends a screenshot |
 | --- | --- | --- | --- |
@@ -62,24 +62,24 @@ Look for `"status":"passed"` for each job you plan to use. To pin a model, pass 
 
 ## Compile the reservation
 
-[Download the examples](assets/miniperf-examples.zip) and unpack them. In another terminal, start the fixture from the directory containing `examples` and leave it running.
+[Download the examples](https://miniperf.io/assets/miniperf-examples.zip) and unpack them. In another terminal, start the fixture from the directory containing `examples` and leave it running.
 
 ```sh
-node examples/journey/server.mjs
+node examples/api/journey/server.mjs
 ```
 
 From that same directory in your agent terminal, inspect the combined test offline. The first plan shows two automatic instructions. The compile command sends unresolved instructions to the selected CLI. The second plan uses the new lock.
 
 ```sh
-TEST=examples/journey/forest-agent.yaml
+TEST=examples/api/journey/forest-agent.yaml
 miniperf plan "$TEST" --explain
 miniperf compile "$TEST" --compile-provider "$AGENT"
 miniperf plan "$TEST" --explain
 ```
 
-Read `examples/journey/forest-agent.lock.yaml` before running. Verify that the click selects **Reserve book**, the YAML checks for **Reserved**, and the final visual instruction resolves to `runtime: assert`. Look for `runtime (lock)` in the plan. A matching lock can save a provider call. To compare compilers from scratch, use separate fresh copies of the example.
+Read `examples/api/journey/forest-agent.lock.yaml` before running. Verify that the click selects **Reserve book**, the YAML checks for **Reserved**, and the final visual instruction resolves to `runtime: assert`. Look for `runtime (lock)` in the plan. A matching lock can save a provider call. To compare compilers from scratch, use separate fresh copies of the example.
 
-If the compiler produced a text check for the artwork, stop and inspect the instruction. Use the explicit runtime form from `examples/journey/forest.yaml` for the cover step and recompile.
+If the compiler produced a text check for the artwork, stop and inspect the instruction. Use the explicit runtime form from `examples/api/journey/forest.yaml` for the cover step and recompile.
 
 ```yaml
 # Use an explicit live check if the compiler chooses a text assertion.
@@ -97,36 +97,36 @@ miniperf run "$TEST" --frozen --runtime-provider "$AGENT" --json
 Check for zero failures and a visual decision. The evaluator receives masked screenshot data and page metadata. Masking has limits. Keep private information off the page. To test vision alone, run the standalone example.
 
 ```sh
-miniperf run examples/journey/forest.yaml --runtime-provider "$AGENT" --json
+miniperf run examples/api/journey/forest.yaml --runtime-provider "$AGENT" --json
 ```
 
-To exercise the failure case, temporarily move `examples/journey/forest.svg` out of the fixture directory and rerun the standalone example. The cover should fail even though the book title stays visible. Restore the file. Stop the fixture with Ctrl+C when finished.
+To exercise the failure case, temporarily move `examples/api/journey/forest.svg` out of the fixture directory and rerun the standalone example. The cover should fail even though the book title stays visible. Restore the file. Stop the fixture with Ctrl+C when finished.
 
 ## Separate credentials and providers
 
 Use phase-specific options to choose different agents. Supply secrets through your environment or a secret manager. Pass the variable **name** to MiniPerf. In a fresh example directory, compile with Claude Code, inspect the lock, then evaluate with Codex.
 
 ```sh
-miniperf compile examples/journey/forest-agent.yaml \
+miniperf compile examples/api/journey/forest-agent.yaml \
   --compile-provider claude --compile-model sonnet \
   --compile-api-key-env ANTHROPIC_API_KEY
-miniperf plan examples/journey/forest-agent.yaml --explain
+miniperf plan examples/api/journey/forest-agent.yaml --explain
 ```
 
 ```sh
-miniperf run examples/journey/forest-agent.yaml --frozen \
+miniperf run examples/api/journey/forest-agent.yaml --frozen \
   --runtime-provider codex --runtime-api-key-env CODEX_API_KEY --json
 ```
 
 MiniPerf starts Claude Code with `--bare` when passing a key. To compile with an Antigravity login and evaluate with a Cursor key, use the same review process in a fresh copy. Antigravity always uses the CLI login.
 
 ```sh
-miniperf compile examples/journey/forest-agent.yaml --compile-provider agy
-miniperf plan examples/journey/forest-agent.yaml --explain
+miniperf compile examples/api/journey/forest-agent.yaml --compile-provider agy
+miniperf plan examples/api/journey/forest-agent.yaml --explain
 ```
 
 ```sh
-miniperf run examples/journey/forest-agent.yaml --frozen \
+miniperf run examples/api/journey/forest-agent.yaml --frozen \
   --runtime-provider cursor --runtime-api-key-env CURSOR_API_KEY --json
 ```
 
@@ -144,7 +144,7 @@ miniperf ai probe --provider byo --endpoint "$BASE_URL" \
 Repeat with `--send` to test vision. Probe the compiler with `--model "$TEXT_MODEL" --check compile` in place of the vision settings. When both probes pass, the next command sends instructions to your endpoint.
 
 ```sh
-miniperf compile examples/journey/forest-agent.yaml \
+miniperf compile examples/api/journey/forest-agent.yaml \
   --compile-provider byo --compile-endpoint "$BASE_URL" \
   --compile-model "$TEXT_MODEL" --compile-api-key-env INFERENCE_KEY
 ```
@@ -152,7 +152,7 @@ miniperf compile examples/journey/forest-agent.yaml \
 Review the compilation lock, then run the test.
 
 ```sh
-miniperf run examples/journey/forest-agent.yaml --frozen \
+miniperf run examples/api/journey/forest-agent.yaml --frozen \
   --runtime-provider byo --runtime-endpoint "$BASE_URL" \
   --runtime-model "$VISION_MODEL" --runtime-api-key-env INFERENCE_KEY --json
 ```

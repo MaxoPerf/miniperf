@@ -1,0 +1,30 @@
+# Read a fixed resource from a local MCP server
+# MiniPerf can launch warehouse.mjs over stdio. The inventory.policy function
+# points to warehouse://books/policy. The first read saves policy and the AI-
+# assisted read saves reviewed.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      command: node
+      args: [warehouse.mjs]
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+scenarios:
+  policy:
+    steps:
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+      - ai:
+          instruction: Call inventory.policy
+          tools: [inventory.policy]
+        save: reviewed
+      - assert: {expression: "reviewed === policy"}

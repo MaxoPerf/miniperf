@@ -2,9 +2,11 @@
 
 Use these actions in a MiniPerf journey under `scenarios.<name>.steps`. The native driver uses Playwright. Each virtual user opens an isolated browser context on demand and keeps it across iterations. A browser matrix gives **each** browser the configured concurrency. Two users on two browsers can open four sessions.
 
+Follow the [selector guide](guide-selectors.html) or open the [runnable browser example](examples-journey-browse-yaml.html). An action mapping uses the browser timeout of 15 seconds unless you set `browser.timeout` or a per-action `timeout`. The latter wins. For missing elements check the active frame before increasing the timeout.
+
 ## A complete browser journey
 
-Save this as `books.yaml`. Start `node examples/journey/server.mjs` from the examples checkout. In a second terminal run `miniperf run books.yaml --json` with Chrome installed. Expect one completed iteration and zero failures.
+Save this as `books.yaml`. Start `node examples/api/journey/server.mjs` from the examples checkout. In a second terminal run `miniperf run books.yaml --json` with Chrome installed. Expect one completed iteration and zero failures.
 
 ```yaml
 version: 1
@@ -45,6 +47,7 @@ Set `browser` to a name or an options mapping at project or scenario level. Scen
 | `frameOrigin` or `frame-origin` | Exact HTTP or HTTPS origin | Restricts child-frame text input to this origin throughout the frame hierarchy. Use a value such as `http://127.0.0.1:41417` without a trailing slash. Requires journey-project 1.18.0. |
 | `wsEndpoint` | URL string | Connect to a compatible Playwright server over `ws` or `wss`. Requires trust. |
 | `cdp` | URL string | Connect to Chromium over HTTP, HTTPS, WS or WSS. Requires trust. |
+| `video`, `har`, `trace` | legacy path strings | For CLI replay use `recording` booleans. Combining these paths with a recording or artifact directory fails. |
 | `recording` | mapping | Optional boolean fields `har`, `trace` and `video`. Requires trust. |
 
 Choose at most one remote transport. Omit both `headless` and `executablePath` for remote sessions. A connection opens a new context. Review endpoints, executables, scripts and files before enabling `--trust-tools`. That flag grants trust across the project.
@@ -174,7 +177,7 @@ The examples in the tables are individual step mappings. Prefix each with `- ` i
 
 Element actions, storage reads and page scripts use the selected frame. URL and title reads refer to the current tab.
 
-The [browser recorder](docs-journeys.html#start-from-a-browser) adds `switchFrame` steps for nested same-origin frames. Interacting with a cross-origin frame or a frame inside a shadow root prevents saving. Before replay, verify each frame destination and review the return to the main page.
+The [browser recorder](../../site/guides/record-browser.md#start-from-a-browser) adds `switchFrame` steps for nested same-origin frames. Interacting with a cross-origin frame or a frame inside a shadow root prevents saving. Before replay, verify each frame destination and review the return to the main page.
 
 ## Pointer and form actions
 
@@ -193,6 +196,9 @@ The [browser recorder](docs-journeys.html#start-from-a-browser) adds `switchFram
 | `select: {css: "#size", option: large}` | Select one option by string value or label. |
 | `check: "#agree"`, `uncheck: "#agree"` | Set the checked state on a compatible control. |
 | `submit: "#order"` | Request form submission on a form or its associated control. Otherwise invoke the element's click method. |
+| `screenshot: receipt.png` | Capture the page in a new PNG or JPEG file. Requires trust. |
+| `scriptEval: {code: "return document.title"}`, `storeEval: {expression: document.title}` | Run trusted JavaScript. See [script permissions](#scripts-and-recording). |
+| `download: {css: "#receipt", file: receipt.pdf}` | Click the target and save the download. Requires journey-project 1.20.0, `--trust-tools` and a new filename without directories. |
 | `upload: {css: "#file", file: "fixtures/book.txt"}` | Set a file input. Use `files: [a.txt, b.txt]` for multiple files. Requires trust and literal paths inside the project. Recompile after editing files. |
 
 For a fill with a `by` selector, write `type: {target: {by: name, value: email}, value: Ada}`. This keeps the selector value separate from the string to fill.
@@ -220,7 +226,9 @@ For a fill with a `by` selector, write `type: {target: {by: name, value: email},
 
 | Example | Comparison |
 | --- | --- |
-| `assertText: {css: h1, expected: Books}` | Rendered inner text. Collapse whitespace and trim both strings, then compare exactly. |
+| `wait: {css: h1}`, `waitFor: {css: h1}` | Require an element. Checks visibility unless you select another condition above. |
+| `pauseFor: 250ms` | Pause for a duration instead of waiting for a change. |
+| `assertText: {css: h1, expected: Books}` | Required selector or named target and `expected` string. Collapse whitespace and trim both strings, then compare rendered inner text exactly. Optional `timeout` overrides `browser.timeout` (default `15s`). On timeout, check the [selector](guide-selectors.html) and the [expected page state](#a-complete-browser-journey). |
 | `assert: {css: h1, text: Books}` | Compact CSS-only version of `assertText`. |
 | `assertValue: {css: "#quantity", expected: "2"}` | Input value using the same whitespace normalization. |
 | `assertTitle: {expected: Library}` | Exact tab title, including whitespace. Also accepts `assertTitle: Library`. |

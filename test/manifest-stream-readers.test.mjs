@@ -7,7 +7,7 @@ import {replayExecutors} from '../dist/executors/replay.js';
 
 const loader='external-results-loader';
 const epoch=1700000000000;
-const cases=(await readFile(new URL('../examples/functional-replay/cases.ldjson',import.meta.url),'utf8')).trimEnd();
+const cases=(await readFile(new URL('../examples/performance/functional-replay/cases.ldjson',import.meta.url),'utf8')).trimEnd();
 const jmeter='<testResults><httpSample t="30" ts="1700000001000" s="false" lb="cart &amp; pay" rc="200" rm="OK">'+
   '<assertionResult><failure>true</failure><failureMessage>missing</failureMessage></assertionResult>'+
   '<responseData>private-response</responseData></httpSample></testResults>';

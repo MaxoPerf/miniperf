@@ -4,17 +4,17 @@ Did the app slow down or did your laptop run out of capacity? Run two k6 users a
 
 ## Run the experiment
 
-Use the [MiniPerf CLI](#install) on Linux. Download the [examples](assets/miniperf-examples.zip) and unpack them. Check the [installation guide](installation.md) for k6 before the first run. Start the [fixture](../../examples/monitoring/server.mjs) in one terminal.
+Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) on Linux. Download the [examples](https://miniperf.io/assets/miniperf-examples.zip) and unpack them. Check the [installation guide](installation.md) for k6 before the first run. Start the [fixture](../../examples/integrations/monitoring/server.mjs) in one terminal.
 
 ```sh
-cd examples/monitoring
+cd examples/integrations/monitoring
 node server.mjs
 ```
 
-Open another terminal in the unpacked directory. Inspect [books.yaml](../../examples/monitoring/books.yaml). It sends requests only to port 8789 on your machine. The tool resolver may need the internet to install k6.
+Open another terminal in the unpacked directory. Inspect [books.yaml](../../examples/integrations/monitoring/books.yaml). It sends requests only to port 8789 on your machine. The tool resolver may need the internet to install k6.
 
 ```sh
-cd examples/monitoring
+cd examples/integrations/monitoring
 miniperf -n books.yaml
 node timeline.mjs books-results
 ```
@@ -29,7 +29,7 @@ Stop the server with Ctrl+C. Restart it before each run to reset its clock. Use 
 | Graphite_logs_application.csv | Configured delay in milliseconds and active requests at the target | When did the target change? |
 | maxoperf-kpis.ldjson | Observed requests and elapsed time by label and second | What did users experience? |
 
-The [timeline script](../../examples/monitoring/timeline.mjs) filters to the Books transaction and the all-outcomes series. It joins seconds, omits unavailable values and computes the mean from total milliseconds and count. Adding COMBINED would count the requests twice.
+The [timeline script](../../examples/integrations/monitoring/timeline.mjs) filters to the Books transaction and the all-outcomes series. It joins seconds, omits unavailable values and computes the mean from total milliseconds and count. Adding COMBINED would count the requests twice.
 
 ## Read the result
 
@@ -179,7 +179,7 @@ ls queues/monitor-*.csv
 
 At 1,000 ms for orders and 501 ms for refunds, only `returns.queue.lag` fails. Expect exit 3. Add `limit: 501ms` under the second `with` alongside `queue` and run with a fresh artifact directory. At the same readings both checks pass. An absent `RETURN_QUEUE` stops the run before either query.
 
-Use parameters for nonsecret values only. Keep credential names such as `tokenEnv` in the template. See [monitor template fields](library/ref-modules.html#monitor-templates) for value types and pinning.
+Use parameters for nonsecret values only. Keep credential names such as `tokenEnv` in the template. See [monitor template fields](https://miniperf.io/library/ref-modules.html#monitor-templates) for value types and pinning.
 
 ### Handle spikes and missing readings
 
@@ -199,7 +199,7 @@ A reading at or below 1s resets a pending breach. Once triggered, a failure surv
 
 A service with criteria takes one more reading of its signals after the workload, so an end-of-test check never judges a reading taken before it. ServerAgent cannot be polled, so MiniPerf waits for its next reading, at most 60 seconds. A final reading that does not arrive is a gap. Evidence age (`max-gap`) is measured to the end of the workload. An absent reading is named in the warning and the check as `timeout`, `stale`, `partial`, `missing` or `malformed` when the source says so. A replay reports the same cause. `monitor-results.json` in the artifacts directory lists the checks and, per signal source, the number of polls, failed polls and dropped polls. In the one-request exercise, a fresh zero gives two observations and exit 0. An empty Prometheus result, a stale zero or a truncated series gives zero observations, two gaps and exit 3. Replay the recording to verify the counts and exit code. Check the endpoint, query, units, clock and credential binding if the CSV has no numeric row.
 
-Use `policy: warn` for an advisory check or `required: false` only when missing evidence is acceptable. See [monitoring sources and criteria](library/ref-modules.html#monitoring-sources) for all ten adapters, supported query dialects and limits.
+Use `policy: warn` for an advisory check or `required: false` only when missing evidence is acceptable. See [monitoring sources and criteria](https://miniperf.io/library/ref-modules.html#monitoring-sources) for all ten adapters, supported query dialects and limits.
 
 ### Check whether the queue recovered
 
@@ -339,7 +339,7 @@ Use the [local control guide](../../docs/live-control.md) for supported changes.
 
 ## Collect all three sources on Linux
 
-Stop the original server first. From `examples/monitoring`, start [peer.mjs](../../examples/monitoring/peer.mjs) with `node peer.mjs`. It serves the bookstore and Graphite on port 8789 and a small ServerAgent protocol fixture on port 8790. Both bind to loopback. Run the [three-source example](../../examples/monitoring/three-sources.yaml) from the same directory in another terminal.
+Stop the original server first. From `examples/integrations/monitoring`, start [peer.mjs](../../examples/integrations/monitoring/peer.mjs) with `node peer.mjs`. It serves the bookstore and Graphite on port 8789 and a small ServerAgent protocol fixture on port 8790. Both bind to loopback. Run the [three-source example](../../examples/integrations/monitoring/three-sources.yaml) from the same directory in another terminal.
 
 ```sh
 miniperf -n three-sources.yaml

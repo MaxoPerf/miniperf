@@ -4,7 +4,7 @@
 
 Both CLIs can work with saved tests and request cloud runs. That overlap is intentional and can grow. Shared operations use the same platform APIs and rules for permissions, test identity and run state. Keep execution semantics in MiniPerf and platform decisions in MaxoPerf when adding an integration. Command defaults and approval flags vary by workflow.
 
-These examples target development builds. Check the installed commands before scripting them. Project exchange and managed runs require a matching MaxoPerf API, and execution requires compatible workers. See [running MiniPerf from source](../README.md#run-from-source).
+These examples target development builds. Check the installed commands before scripting them. Project exchange and managed runs require a matching MaxoPerf API, and execution requires compatible workers. See [building MiniPerf from source](distribution.md#build-and-install-an-offline-bundle).
 
 | Goal | Start here | Effect |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ These examples target development builds. Check the installed commands before sc
 | Check compilation offline | `miniperf compile miniperf.yaml --preview --json` | Leaves the lock unchanged |
 | Compare platform resources with Git | `maxoperf plan --review --json` | Reads the platform and returns a review fingerprint |
 | Edit a saved interactive HTTP test | `maxoperf export-miniperf "$TEST_ID" --http --json` | Previews export and returns a revision |
-| Publish a local project or report | [MiniPerf cloud exchange](journeys.md#exchange-projects-with-maxoperf) | Push and result upload preview by default. Applying either transfers data without starting a run |
+| Publish a local project or report | [MiniPerf cloud exchange](../site/guides/exchange.md#exchange-projects-with-maxoperf) | Push and result upload preview by default. Applying either transfers data without starting a run |
 | Launch a registered MiniPerf revision | [MiniPerf cloud run](#preview-a-managed-run) | Previews the exact load by default |
 | Gate CI on an existing saved test | `maxoperf run --test-id "$TEST_ID" --no-apply --junit reports/maxoperf.xml` | Starts a real run, waits and writes JUnit results |
 
@@ -43,13 +43,13 @@ miniperf compile catalog/project/miniperf.yaml
 miniperf run catalog/project/miniperf.yaml --frozen --json
 ```
 
-Frozen replay checks compiled actions. Requests still reach the target and runtime AI can still call a provider. Review the [frozen run guide](journeys.md#understand-a-frozen-run) before adding tools or credentials.
+Frozen replay checks compiled actions. Requests still reach the target and runtime AI can still call a provider. Review the [frozen run guide](../site/guides/frozen-replay.md#understand-a-frozen-run) before adding tools or credentials.
 
 Preview a new saved copy with `maxoperf import-miniperf "$TEST_ID" --http --directory catalog --name "Reservation check" --json`. After approval, repeat with `--apply --revision "$IMPORT_REV"` using the **import** preview's revision. This creates a separate functional HTTP test and leaves the original intact.
 
 ## Preview a managed run
 
-First [register a frozen revision](journeys.md#register-and-launch-a-managed-revision). Use its private review file and the same HTTPS origin, account, project and name. Set a fresh `LAUNCH_KEY` for a new run. The cloud extension reads a bearer token from the variable named by `--token-env`.
+First [register a frozen revision](../site/guides/launch.md#register-and-launch-a-managed-revision). Use its private review file and the same HTTPS origin, account, project and name. Set a fresh `LAUNCH_KEY` for a new run. The cloud extension reads a bearer token from the variable named by `--token-env`.
 
 ```bash
 target=(--origin "$MAXOPERF_ORIGIN" --account "$MAXOPERF_ACCOUNT_ID"
@@ -57,7 +57,7 @@ target=(--origin "$MAXOPERF_ORIGIN" --account "$MAXOPERF_ACCOUNT_ID"
 miniperf cloud run cart.review.json "${target[@]}" --key "$LAUNCH_KEY" --json
 ```
 
-Expect `startsTest: false`. Check the revision, targets, region, duration, users and worker count. Starting billable load requires repeating the command with `--apply --authorize-load --confirm "$CONFIRM"`, using this preview's `confirm` digest. After an interrupted launch, [check the receipt](journeys.md#check-a-launch-without-starting-work) with the original key before retrying. A new key can start another run.
+Expect `startsTest: false`. Check the revision, targets, region, duration, users and worker count. Starting billable load requires repeating the command with `--apply --authorize-load --confirm "$CONFIRM"`, using this preview's `confirm` digest. After an interrupted launch, [check the receipt](../site/guides/launch.md#check-a-launch-without-starting-work) with the original key before retrying. A new key can start another run.
 
 **For agents**, use [local MCP inspection](assistants.md#inspect-a-project-before-editing) or the JSON previews above. Present the proposed effects and destination for approval. Keep platform fingerprints, export and import revisions, and launch confirmations separate. A successful preview grants no permission to write or launch.
 

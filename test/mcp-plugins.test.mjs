@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js',import.meta.url));
-const example = fileURLToPath(new URL('../examples/mcp-result-tools',import.meta.url));
+const example = fileURLToPath(new URL('../examples/integrations/mcp-result-tools',import.meta.url));
 async function connect(t, workspace, flags) {
   const client = new Client({name:'external-extension-reader',version:'1'});
   const transport = new StdioClientTransport({command:process.execPath,args:[cli,'mcp','--workspace',workspace,'--allow-unsigned-plugin',...flags],stderr:'pipe'});

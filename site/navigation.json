@@ -53,7 +53,8 @@
     "monitoring": "monitoring monitor-extension cloud-monitoring",
     "results": "results import-results",
     "cloud": "cloud-scale tunnels cloud",
-    "tools": "extension services sdk"
+    "extending": "extending extension services",
+    "tools": "sdk"
   },
   "articles": {
     "Get started": "guide.first-api guide.install",

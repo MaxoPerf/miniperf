@@ -57,15 +57,15 @@ test('default MCP serves trusted installed guidance and validates the documented
   });
   await inspectServer(root,[],async client=>{
     const validate=path=>client.callTool({name:'project_validate',arguments:{path}});
-    const example=await validate('examples/journey/miniperf.yaml');
-    const quoted=await validate('examples/journey/quoted-fields.yaml');
+    const example=await validate('examples/api/journey/miniperf.yaml');
+    const quoted=await validate('examples/api/journey/quoted-fields.yaml');
     assert.equal(JSON.parse(quoted.content[0].text).valid,true,quoted.content[0].text);
     assert.equal(JSON.parse(example.content[0].text).valid,true,example.content[0].text);
-    const shared=JSON.parse((await validate('examples/journey/shared-workers.yaml')).content[0].text);
+    const shared=JSON.parse((await validate('examples/api/journey/shared-workers.yaml')).content[0].text);
     assert.equal(shared.valid,true);
     assert.equal(shared.plan.scenarios[0].concurrency,2);
     assert.equal(shared.plan.scenarios[0].coordination,'shared-v1');
-    const resized=JSON.parse((await validate('examples/journey/resize.yaml')).content[0].text);
+    const resized=JSON.parse((await validate('examples/api/journey/resize.yaml')).content[0].text);
     assert.equal(resized.valid,true);
     assert.equal(resized.plan.scenarios[0].initialConcurrency,2);
     assert.equal(resized.plan.scenarios[0].concurrency,4);
@@ -122,7 +122,7 @@ test('review requires per-interface evidence and flags unverified, omitted or du
 test('the MCP client plans both native YAML styles and rejects conflicting keys',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'mini-spelling-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));
-  const source=await read('examples/journey/resize.yaml');
+  const source=await read('examples/api/journey/resize.yaml');
   const alternate=source.replace('initialConcurrency:', 'initial-concurrency:').replace('holdFor:', 'hold-for:').replace('arrivalRate:', 'arrival-rate:');
   await inspectServer(workspace,[],async client=>{
     async function validate(text){
@@ -136,8 +136,8 @@ test('the MCP client plans both native YAML styles and rejects conflicting keys'
       return result.plan.scenarios;
     };
     assert.deepEqual(await plan(alternate),await plan(source));
-    const sequence=await read('examples/journey/compile-on-run.yaml');
-    const form=await read('examples/journey/reviewed-form.yaml');
+    const sequence=await read('examples/api/journey/compile-on-run.yaml');
+    const form=await read('examples/api/journey/reviewed-form.yaml');
     assert.deepEqual(await plan(form),await plan(form.replaceAll('assertText','assert-text')));
     assert.deepEqual(await plan(sequence),await plan(sequence.replaceAll('assertText','assert-text')));
     const invalid=await validate(sequence.replace('click, assertText','private-action, assertText'));
@@ -155,7 +155,7 @@ test('the MCP client plans both native YAML styles and rejects conflicting keys'
 test('MCP validates dataset capacity without returning names or row contents',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'mini-dataset-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));
-  const source=await read('examples/journey/datasets.yaml');
+  const source=await read('examples/api/journey/datasets.yaml');
   await inspectServer(workspace,[],async client=>{
     const validate=async text=>{
       await writeFile(join(workspace,'case.yaml'),text);

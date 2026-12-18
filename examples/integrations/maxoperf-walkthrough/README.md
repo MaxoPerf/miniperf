@@ -1,0 +1,17 @@
+# Review an API journey before a managed run
+
+From the folder containing `examples/`, use the installed MiniPerf CLI. Keep the secret reference intact. Preview offline. Never send a credential to the placeholder URL. A launch needs a target you control, platform access and budget approval.
+
+```sh
+miniperf plan examples/integrations/maxoperf-walkthrough/miniperf.yaml
+```
+
+Expect a GET in the plan. If parsing fails, restore the secret reference. This preview starts no traffic or managed resources. Discard the working copy when done.
+
+[Watch the offline GET preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-maxoperf-walkthrough-miniperf-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-maxoperf-walkthrough-miniperf-yaml.png)
+
+## Project files
+
+- [Run one project locally and in the cloud](miniperf.yaml)
+
+[All examples](../../README.md)

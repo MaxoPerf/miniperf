@@ -1,0 +1,12 @@
+# Send a bearer token that never enters the project, the lock or the results
+# The token comes from the environment of the process: run with --env SITE --secret CATALOG_TOKEN.
+version: 1
+scenarios:
+  catalog:
+    steps:
+      - request:
+          method: GET
+          url: "${env.SITE}/api/books"
+          auth:
+            bearer: "${secret.CATALOG_TOKEN}"
+          status: 200

@@ -8,15 +8,15 @@ import { pathToFileURL } from 'node:url';
 import { areas } from '../scripts/features.mjs';
 
 // Every packable example extension is packed, installed into an empty external project and loaded by name.
-const examples = ['extension/plugin', 'reporter-panel-hook', 'browser-provider', 'inference-provider',
-  'mcp-result-tools', 'secret-provider', 'shared-state-provider', 'reader-plugin', 'pipeline-plugin'];
+const examples = ['extensions/extension/plugin', 'extensions/reporter-panel-hook', 'extensions/browser-provider', 'ai/inference-provider',
+  'integrations/mcp-result-tools', 'extensions/secret-provider', 'extensions/shared-state-provider', 'extensions/reader-plugin', 'extensions/pipeline-plugin'];
 
 const shown = {
-  'extension/plugin': 'examples/extension/verify.test.mjs', 'reporter-panel-hook': 'examples/reporter-panel-hook/verify.test.mjs',
-  'browser-provider': 'examples/browser-provider/verify.test.mjs', 'inference-provider': 'test/inference-example.test.mjs',
-  'mcp-result-tools': 'test/mcp-plugins.test.mjs', 'secret-provider': 'examples/secret-provider/verify.test.mjs',
-  'shared-state-provider': 'examples/shared-state-provider/verify.test.mjs', 'reader-plugin': 'examples/reader-plugin/verify.test.mjs',
-  'pipeline-plugin': 'examples/pipeline-plugin/verify.test.mjs',
+  'extensions/extension/plugin': 'examples/extensions/extension/verify.test.mjs', 'extensions/reporter-panel-hook': 'examples/extensions/reporter-panel-hook/verify.test.mjs',
+  'extensions/browser-provider': 'examples/extensions/browser-provider/verify.test.mjs', 'ai/inference-provider': 'test/inference-example.test.mjs',
+  'integrations/mcp-result-tools': 'test/mcp-plugins.test.mjs', 'extensions/secret-provider': 'examples/extensions/secret-provider/verify.test.mjs',
+  'extensions/shared-state-provider': 'examples/extensions/shared-state-provider/verify.test.mjs', 'extensions/reader-plugin': 'examples/extensions/reader-plugin/verify.test.mjs',
+  'extensions/pipeline-plugin': 'examples/extensions/pipeline-plugin/verify.test.mjs',
 };
 
 test('every extension kind has a packed example with a behaviour test', async () => {

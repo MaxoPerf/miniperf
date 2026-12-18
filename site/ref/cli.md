@@ -1,6 +1,6 @@
 # MiniPerf CLI options and aliases
 
-Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Check `miniperf --version` before using both long option spellings, available from 0.1.1.
+Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Check `miniperf --version` before using one-dash long options, available from 0.1.1 for commands using the shared parser. Use double dashes for `browser serve`, `secret` and the unsigned plugin override.
 
 ## Choose a command
 
@@ -57,11 +57,20 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf browser` | Manage local browser sessions. |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
 
+## Choose a YAML format
+
+| If your test contains | Use | Keep out of this format |
+| --- | --- | --- |
+| `scenarios.<name>.steps` with actions like `request` or `assertText` | [Journey YAML for the Books API](ref-journey.html#smallest-useful-api-journey) | Classic settings such as `settings.defaultExecutor` and `modules.jmeter`. |
+| An executor in `execution` that runs a script or a request list | [Workload YAML for JMeter](ref-workload.html#smallest-useful-workload) | Journey actions inside a workload HTTP request. Keep the external engine's script in its own language. |
+
+Both formats can have an `execution` list. A Journey schedule selects `journey`, `http` or `browser`. A Workload can select a [registered executor](executors.html). Check one project at a time with `miniperf plan books.yaml` for the journey or `miniperf -lint catalog.yaml` for the workload.
+
 ## Workload options
 
 ```sh
 miniperf --help
-miniperf -lint examples/load-lab/k6.yaml
+miniperf -lint examples/engines/load-lab/k6.yaml
 miniperf --install-tools -o modules.install-checker.include=k6
 ```
 
@@ -76,7 +85,23 @@ miniperf --install-tools -o modules.install-checker.include=k6
 | `--no-system-configs` | `-n` | Skip system, bundled and user defaults. Supply the configuration your workload needs. |
 | `--allow-monitor KIND` | | Authorize one trusted monitor kind for a workload. Repeat for additional kinds. |
 | `--exclude-failed-transactions` | | Set the console filter to passed without changing the saved verdict. |
+| `--allow-unsigned-plugin` | | Opt in to running trusted local unsigned code. Review [plugin trust](ref-operator.html#plugin-trust) first. Use the double dash. |
 | `--` | | Treat remaining workload arguments as filenames. |
+
+## Additional command options
+
+| Operation | Options | Usage and limits |
+| --- | --- | --- |
+| `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |
+| `monitor sources` | `--plugin PACKAGE` | List sources. Repeat for additional trusted plugins. |
+| `secret set NAME` | `--for FILE`, `--any-project` | Default scope is miniperf.yaml. Repeat `--for` to allow named files. Only grant every project access after review. Use double dashes. |
+| `import FILE` | `--format NAME`, `--format-version N` | Supply the [reader name](../../docs/import-formats.md). Specify its version if needed. |
+| `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Choose fresh destinations for results and report. Use one output style. |
+| `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |
+
+## Logging
+
+The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to choose where early messages go. Once configuration succeeds, a newly created early file moves into the run directory and logging continues there. An existing explicit file stays in place and the run gets a redacted copy. With an occupied destination, the run uses `miniperf-1.log`, then the next available number. An explicit path that is already the final file opens for append when its contents need no redaction. If configuration fails before handoff, the CLI reports the surviving log path at INFO level. Use `--log ''` for console-only output.
 
 ## Authorize monitoring
 

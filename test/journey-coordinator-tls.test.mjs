@@ -156,7 +156,7 @@ test('two frozen CLI workers read separate TLS files and reject ambiguous assign
       tls:{host,port:hub.port,serverName,ca,...client},token:hub.tokens[index],
     }),{mode:0o600});
   }
-  const run=(index,extra={})=>exec(process.execPath,[resolve('dist/cli.js'),'run',resolve('examples/journey/shared-workers.yaml'),
+  const run=(index,extra={})=>exec(process.execPath,[resolve('dist/cli.js'),'run',resolve('examples/api/journey/shared-workers.yaml'),
     '--json','--frozen','--worker-partition',index+'/2','--output',join(root,'out-'+index)],{
     cwd:root,signal:t.signal,timeout:18000,killSignal:'SIGKILL',
     env:{PATH:process.env.PATH,HOME:root,MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerIds[index],
@@ -210,7 +210,7 @@ test('supervisor relays isolated CLI sockets and refuses a different runner befo
   ]}));
   async function run(index,override={}){
     const runnerId=runnerIds[index];
-    const child=spawn(process.execPath,[resolve('dist/cli.js'),'run',resolve('examples/journey/shared-workers.yaml'),
+    const child=spawn(process.execPath,[resolve('dist/cli.js'),'run',resolve('examples/api/journey/shared-workers.yaml'),
       '--json','--frozen','--worker-partition',index+'/2','--output',join(root,'out-'+index)],{
       cwd:root,signal:t.signal,timeout:14000,killSignal:'SIGKILL',stdio:['ignore','pipe','pipe','ignore','pipe'],
       env:{PATH:process.env.PATH,HOME:root,MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,
@@ -269,7 +269,7 @@ test('revoking a supervisor relay breaks the roster and interrupts a remote wait
 });
 
 test('the SDK launcher example completes both frozen partitions with private descriptors',linux,async t=>{
-  const {launchPartition}=await import('../examples/journey/shared-relay.mjs');
+  const {launchPartition}=await import('../examples/api/journey/shared-relay.mjs');
   const {hub,ca,clients}=await fixture(t);
   const root=await mkdtemp(join(tmpdir(),'mp-relay-example-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -278,7 +278,7 @@ test('the SDK launcher example completes both frozen partitions with private des
     {executor:'journey',scenarioRef:'handoff',executionIndex:0,scenarioId:'scn-0000000001',artifactStem:'00-scn-0000000001'},
   ]}));
   const results=await Promise.allSettled(runnerIds.map((runnerId,index)=>launchPartition({
-    cli:resolve('dist/cli.js'),file:resolve('examples/journey/shared-workers.yaml'),
+    cli:resolve('dist/cli.js'),file:resolve('examples/api/journey/shared-workers.yaml'),
     manifestPath,output:join(root,runnerId),signal:t.signal,
     identity:{runId,runnerId,partition:{index,count:2}},
     shared:{tls:{host,port:hub.port,serverName,ca,...clients[index]},token:hub.tokens[index]}

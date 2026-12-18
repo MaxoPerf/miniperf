@@ -2,6 +2,8 @@
 
 Use a classic workload to run a native test script, generate HTTP requests or replay saved results. Each entry in `execution` selects an engine, a scenario and a load profile. The engine determines what an iteration counts. For a versioned journey with `scenarios.<name>.steps`, use the journey format in a separate file.
 
+Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). For a [load test](guide-performance.html), start with [a runnable JMeter project](examples-load-lab-jmeter-yaml.html). Keep scenario names, headers, payloads, engine IDs and third-party options literal. Choose one spelling per MiniPerf key. A conflicting pair fails even if the two values match.
+
 ## Smallest useful workload
 
 Save this as `catalog.yaml`. Start an HTTP server you control on port 8080 that serves `/items` and `/stock`. With both endpoints responding directly, expect 12 requests across two users.
@@ -34,11 +36,39 @@ miniperf -o execution.0.concurrency=1 -o execution.0.iterations=1 catalog.yaml
 
 The first command lints the composed configuration. The second runs the test. The third sends one user through the list once. Linting checks structure and common spelling mistakes. Executor preparation also checks engine options, native dependencies and input files.
 
+## Run a live HTTP test
+
+Run an existing local HTTP service with the following `example.yml`. Set the URL to a service you control. The k6 adapter resolves its native executable from the configured tool path or the tool cache.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: checkout
+    concurrency: 1
+    iterations: 3
+scenarios:
+  checkout:
+    requests:
+      - label: health
+        url: http://127.0.0.1:8080/health
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
+```sh
+miniperf -lint example.yml
+miniperf example.yml
+```
+
+On an interactive terminal, press `f` to change the displayed outcome population and `e` to inspect available failure evidence. In CI, a triggered failure criterion returns exit code 3. See the [result format and worked example](../../docs/results.md).
+
 ## Top-level keys
 
 | Key | Shape | Purpose and default |
 | --- | --- | --- |
-| `execution` | List of mappings | Define one entry per workload. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
+| `execution` | List of mappings | Define one entry per workload. [Choose an executor](executors.html) and set [execution fields](#execution-fields). With bundled defaults, omitting `executor` selects JMeter. Use an explicit executor when skipping defaults. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
 | `scenarios` | Name to mapping | Reuse the same script or request list across executions. Names are literal and case sensitive. |
 | `settings` | Mapping | Set run-wide defaults, output, environment and result processing. |
 | `modules` | Module ID to mapping | Configure tools, providers, services and reporters. Use `modules.jmeter.path` for a binary or `modules.local.capacity` to cap active executions. |
@@ -48,7 +78,7 @@ The first command lints the composed configuration. The second runs the test. Th
 | `reporting` | List | Same entry shape as services. Bundled reporters are `final-stats` and `console`. Add `passfail` with `criteria` to enforce thresholds. |
 | `includedConfigs` | List of paths or URLs | Load additional documents after the positional inputs. |
 | `cliAliases` | Name to mapping | Define reusable configuration patches selected with the workload file, such as `-smoke` or `--smoke`. |
-| `cli.linter` | Mapping | Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
+| `cli.linter` | Mapping | Place `linter` under `cli`. Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
 | `version`, `installId` | Metadata | Recognized by the classic linter. A root `version` together with scenario `steps` selects journey handling. |
 
 ## Run settings
@@ -118,6 +148,21 @@ cliAliases:
 miniperf catalog.yaml profiles.yaml -smoke
 miniperf catalog.yaml profiles.yaml -smoke -o execution.0.iterations=2
 ```
+
+## Defaults from an installed package
+
+A package can contribute configuration files by shipping a JSON index at its package root. The host exports the machine filename for package authors. For example, a packaging step can write an index for a bundled YAML file.
+
+```js
+import {writeFileSync} from 'node:fs';
+import {packageDefaultsIndex} from '@maxoperf/miniperf';
+
+writeFileSync(packageDefaultsIndex, JSON.stringify(['defaults/30-team.yml']));
+```
+
+Include the index and its named documents in the published tarball. The CLI reads these files as base configuration without importing the package entrypoint. It searches visible npm installation directories from the current project and the runner, including scoped packages and workspace links. The nearest installation of each package name wins. Members must be regular files within the package. A malformed index is ignored, while a named missing file fails configuration loading.
+
+System files live in `/etc/miniperf.d`, or `/usr/local/etc/miniperf.d` on macOS. The personal configuration is `~/.miniperf-rc`. Base documents merge in filename order. For the same filename, system files precede bundled defaults, followed by installed packages. The personal configuration, authored inputs and command-line overrides apply afterward. Use `--no-system-configs` to skip this discovery.
 
 ## Overrides and aliases
 
@@ -468,7 +513,7 @@ Alongside `execution` and `scenarios` the root must contain exactly `modules: {j
 | `waitFor.text` | Optional on CONNECT and SEND_INPUT. Include both `regex` and `timeout`. The screen text must be 1–256 literal letters, numbers, spaces or characters from `_:/-`. |
 | Timeouts | A positive integer followed by `ms`, `s` or `m`, up to five minutes. Examples include `300ms` and `4s`. |
 
-Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](docs-journeys.html#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
+Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../site/guides/pack-requests.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
 
 ## CSV input for generated request lists
 
@@ -553,6 +598,7 @@ These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `rem
 | `python-path` | `locust`, `molotov` | Python executable used to build the run environment. |
 | `auto-install` | `locust`, `molotov` | Install the engine into a temporary environment. Default `true` for Locust only. |
 | `disable-native-api` | `k6` | `true` turns off the k6 control API that live reporting reads. |
+| `miniperf-read-body-files` | `gatling` | Boolean, default false. Enable only to [read request body files](../../docs/gatling-generated.md) from a trusted project. |
 | `java-home` | `gatling` | Java installation. `MINIPERF_GATLING_JAVA_HOME` is the fallback. |
 | `maven-repository` | `gatling` | Repository for Gatling libraries. Not accepted with Gatling 3.9.5. |
 | `additional-classpath` | `gatling`, `junit`, `testng` | Extra JARs and class directories. |

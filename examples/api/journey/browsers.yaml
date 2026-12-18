@@ -1,0 +1,14 @@
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
+version: 1
+browser: firefox
+scenarios:
+  library:
+    browser:
+      viewport: {width: 720, height: 800}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}

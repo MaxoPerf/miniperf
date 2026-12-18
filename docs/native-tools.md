@@ -93,6 +93,6 @@ With a warm cache this example runs offline. A missing or corrupt cached file st
 
 For a native k6 entry script, `concurrency: 2` and `iterations: 3` request six total iterations. A positive `hold-for` selects duration. A positive `ramp-up` selects stages. With no load settings the default is one iteration. The native arguments from `modules.k6.cmdline` follow the generated settings.
 
-For a [portable timed script](journeys.md#package-a-timed-native-k6-script), set `loadSource: yaml`, positive integer `concurrency` and `holdFor` in whole seconds such as `30s`. Omit `iterations`. The hold includes any `rampUp`.
+For a [portable timed script](../site/guides/pack-requests.md#package-a-timed-native-k6-script), set `loadSource: yaml`, positive integer `concurrency` and `holdFor` in whole seconds such as `30s`. Omit `iterations`. The hold includes any `rampUp`.
 
 When `loadSource` is omitted and the entry script contains the literal `externally-controlled`, its declared scenarios own the load. The check reads the entry file, including comments. A declaration in a separately imported file requires the literal in the entry file for this behavior.

@@ -32,7 +32,7 @@ const actionLine=/^\s*- (?:go|storeText):|^            - (?!file:)\w+:|^\s*mode:
 for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS)){
   const flow=FLOWS[name],work=mkdtempSync(join(process.env.TMPDIR??tmpdir(),'flow-'));
   try{
-    const source=readFileSync(root+`examples/journey/${name}.yaml`,'utf8');
+    const source=readFileSync(root+`examples/api/journey/${name}.yaml`,'utf8');
     const lock=parse(readFileSync(root+`site/assets/flows/${name}.lock.yaml`,'utf8')).scenarios[name].steps;
     const project=parse(source),scenario=project.scenarios[name];
     // Pin each AI instruction to its recorded actions.
@@ -72,7 +72,7 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS)
       return {title:scene.title,image:`../assets/shop/${name}-${i+1}.jpg`,line:starts[scene.after],detail:scene.detail,ai:!!actions[scene.after].runtime};
     });
     const commands=(name==='sign-in'?'# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\n':'')+
-      `miniperf compile examples/journey/${name}.yaml\n# Review the lock before replay.\nminiperf run examples/journey/${name}.yaml --frozen`;
+      `miniperf compile examples/api/journey/${name}.yaml\n# Review the lock before replay.\nminiperf run examples/api/journey/${name}.yaml --frozen`;
     mkdirSync(root+'site/assets/flows',{recursive:true});
     writeFileSync(root+`site/assets/flows/${name}.json`,JSON.stringify({source,compiled,scenes,commands,steps:flow.steps,noun:flow.noun,replayNote:flow.replayNote,intent:flow.intent},null,2)+'\n');
     console.log(name,scenes.length,'scenes',actions.length,'actions');

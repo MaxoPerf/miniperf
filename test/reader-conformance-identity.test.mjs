@@ -8,7 +8,7 @@ import {conformReader} from '@maxoperf/miniperf/reader-conformance';
 
 const dir=await mkdtemp(join(tmpdir(),'reader-identity-'));
 after(()=>rm(dir,{recursive:true,force:true}));
-await cp(new URL('../examples/reader-plugin/',import.meta.url),dir,{recursive:true});
+await cp(new URL('../examples/extensions/reader-plugin/',import.meta.url),dir,{recursive:true});
 const source=await readFile(join(dir,'index.js'),'utf8');
 const spoofing=source.replace("kind: 'observation',","kind: 'observation', executor: 'spoof', scenarioId: 'spoof', scenarioRef: 'spoof',");
 if(spoofing===source)throw Error('example plugin changed; update the spoofed fields');

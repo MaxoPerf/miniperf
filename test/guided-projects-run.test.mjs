@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { firefox } from 'playwright-core';
-import { libraryRequest } from '../examples/journey/server.mjs';
+import { libraryRequest } from '../examples/api/journey/server.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(root, 'dist/cli.js');
@@ -53,7 +53,7 @@ async function cli(args, cwd, env = {}) {
 test('scheduling: checkout-ramp.yaml adds users over the ramp instead of all at once', async t => {
   const dir = await scratch(t);
   const { seen, origin } = await serve(t, (request, response) => setTimeout(() => response.end('Order Confirmed!'), 100));
-  const file = await project(dir, 'examples/hero/checkout-ramp.yaml',
+  const file = await project(dir, 'examples/starter/hero/checkout-ramp.yaml',
     [['http://127.0.0.1:8794', origin], ['concurrency: 25', 'concurrency: 4'], ['rampUp: 20s', 'rampUp: 4s'], ['holdFor: 8s', 'holdFor: 1s']]);
   const result = await cli(['run', file], dir);
   assert.equal(result.code, 0, result.output);
@@ -67,18 +67,18 @@ test('headers: quoted-fields.yaml sends X-Reader, and the server refuses a run w
   const dir = await scratch(t);
   const { seen, origin } = await serve(t, libraryRequest);
   const edits = [['http://127.0.0.1:41417', origin]];
-  const passed = await cli(['run', await project(dir, 'examples/journey/quoted-fields.yaml', edits)], dir);
+  const passed = await cli(['run', await project(dir, 'examples/api/journey/quoted-fields.yaml', edits)], dir);
   assert.equal(passed.code, 0, passed.output);
   assert.deepEqual(seen.map(hit => hit.headers['x-reader']), ['reader', 'reader']);
-  const failed = await cli(['run', await project(dir, 'examples/journey/quoted-fields.yaml', [...edits, ['X-Reader: reader', 'X-Other: reader']])], dir);
+  const failed = await cli(['run', await project(dir, 'examples/api/journey/quoted-fields.yaml', [...edits, ['X-Reader: reader', 'X-Other: reader']])], dir);
   assert.notEqual(failed.code, 0, failed.output);
 });
 
 test('user-isolation: state.yaml keeps each virtual user\'s own value between its visits', async t => {
   const dir = await scratch(t);
   const { seen, origin } = await serve(t, libraryRequest);
-  await cp(join(root, 'examples/journey/lookup.yaml'), join(dir, 'lookup.yaml'));
-  const result = await cli(['run', await project(dir, 'examples/journey/state.yaml', [['http://127.0.0.1:41417', origin]])], dir);
+  await cp(join(root, 'examples/api/journey/lookup.yaml'), join(dir, 'lookup.yaml'));
+  const result = await cli(['run', await project(dir, 'examples/api/journey/state.yaml', [['http://127.0.0.1:41417', origin]])], dir);
   assert.equal(result.code, 0, result.output);
   const visits = {};
   for (const hit of seen) visits[hit.headers['x-reader']] = (visits[hit.headers['x-reader']] ?? 0) + 1;
@@ -90,7 +90,7 @@ test('secrets: secrets.yaml sends the token, never saves it and stops without it
   const token = 'guided-token-5e1c9a';
   const { seen, origin } = await serve(t, (request, response) =>
     response.writeHead(request.headers.authorization === 'Bearer ' + token ? 200 : 401).end('{}'));
-  const file = await project(dir, 'examples/guided/secrets.yaml');
+  const file = await project(dir, 'examples/browser/guided/secrets.yaml');
   const env = { LIBRARY_URL: origin, API_TOKEN: token };
   const passed = await cli(['run', file, '--env', 'LIBRARY_URL', '--secret', 'API_TOKEN'], dir, env);
   assert.equal(passed.code, 0, passed.output);
@@ -106,7 +106,7 @@ test('secrets: secrets.yaml sends the token, never saves it and stops without it
 
 test('failure-criteria and filtered-hdr: run.yml fails on the hidden checkout error and filters its percentiles', async t => {
   const dir = await scratch(t);
-  await cp(join(root, 'examples/checkout'), dir, { recursive: true });
+  await cp(join(root, 'examples/performance/checkout'), dir, { recursive: true });
   const run = await cli(['-o', 'settings.artifactsDir=results', 'run.yml'], dir);
   assert.equal(run.code, 3, run.output);
   const all = await cli(['inspect', 'results', '--plain'], dir);
@@ -123,7 +123,7 @@ test('failure-criteria and filtered-hdr: run.yml fails on the hidden checkout er
 test('timing: quoted-fields.yaml reports at least the delay the server adds', async t => {
   const dir = await scratch(t);
   const { origin } = await serve(t, (request, response) => setTimeout(() => libraryRequest(request, response), 300));
-  const file = await project(dir, 'examples/journey/quoted-fields.yaml', [['http://127.0.0.1:41417', origin]]);
+  const file = await project(dir, 'examples/api/journey/quoted-fields.yaml', [['http://127.0.0.1:41417', origin]]);
   const result = await cli(['run', file], dir);
   assert.equal(result.code, 0, result.output);
   // Two requests in one transaction, each delayed by 300 ms.
@@ -133,7 +133,7 @@ test('timing: quoted-fields.yaml reports at least the delay the server adds', as
 test('browser-families: browsers.yaml reserves a book in Firefox', { skip: !existsSync(firefox.executablePath()) && 'Playwright Firefox is not installed' }, async t => {
   const dir = await scratch(t);
   const { seen, origin } = await serve(t, libraryRequest);
-  const result = await cli(['run', await project(dir, 'examples/journey/browsers.yaml', [['http://127.0.0.1:41417', origin]])], dir);
+  const result = await cli(['run', await project(dir, 'examples/api/journey/browsers.yaml', [['http://127.0.0.1:41417', origin]])], dir);
   assert.equal(result.code, 0, result.output);
   assert.match(seen[0].headers['user-agent'], /Firefox\//);
 });
@@ -153,7 +153,7 @@ for (const [executor, edits, hits] of [
     assert.ok(block.includes(from), executor + ' guide no longer contains ' + from);
     block = block.replace(from, to);
   }
-  await cp(join(root, 'examples/load-lab/server.mjs'), join(dir, 'examples/load-lab/server.mjs'));
+  await cp(join(root, 'examples/engines/load-lab/server.mjs'), join(dir, 'examples/engines/load-lab/server.mjs'));
   await writeFile(join(dir, 'project.yaml'), block);
   const result = await cli(['project.yaml'], dir);
   assert.equal(result.code, 0, result.output);

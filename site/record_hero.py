@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Record the hero clip (site/assets/tours/hero.gif, .png, .mp4, .webm) from the built CLI.
 
-Part 1: `miniperf run examples/hero/checkout-ramp.yaml` in the live terminal UI while 25 users start over 20 s and the local checkout starts failing.
-The local target (examples/hero/checkout-server.mjs) runs in the environment, not in the typed command.
-Part 2: `miniperf run examples/hero/checkout-ai.yaml` with one --break per guidance line, and the runtime provider read from AI_PROVIDER, AI_MODEL and AI_ENDPOINT shell variables. Chrome runs headed
+Part 1: `miniperf run examples/starter/hero/checkout-ramp.yaml` in the live terminal UI while 25 users start over 20 s and the local checkout starts failing.
+The local target (examples/starter/hero/checkout-server.mjs) runs in the environment, not in the typed command.
+Part 2: `miniperf run examples/starter/hero/checkout-ai.yaml` with one --break per guidance line, and the runtime provider read from AI_PROVIDER, AI_MODEL and AI_ENDPOINT shell variables. Chrome runs headed
 on the private display CLIP_DISPLAY (1280x800). Each frame composes a grab of that display (the page only, tab strip and address bar cropped),
 the guidance panel with the line being executed highlighted (taken from the run's own pause before each step) and the top of the terminal UI.
 The visual check calls a hosted vision model (HERO_KEY_FILE) or the loopback fixture in site/record-inference.mjs. Terminal text, panel text and window titles are checked with the leak
@@ -28,7 +28,7 @@ CHECKOUT_PORT = 8794
 W, H = 1280, 720
 STYLE = R.Style(12, 22, 19.9, 40, 8, W, H)   # 100 columns by 32 rows fill the frame
 ENDPOINT = f'http://127.0.0.1:{STUB_PORT}/v1'
-CMD1 = 'miniperf run examples/hero/checkout-ramp.yaml'
+CMD1 = 'miniperf run examples/starter/hero/checkout-ramp.yaml'
 BREAKS = ('1', '2', '3.1', '4', '5.1', '6')   # one pause before every guidance line (3 and 5 hold several actions)
 # With HERO_KEY_FILE (a shell env file) and HERO_KEY_NAME a hosted vision model answers the photo check; without, the loopback stand-in does.
 KEY = (os.environ['HERO_KEY_FILE'], os.environ['HERO_KEY_NAME']) if os.environ.get('HERO_KEY_FILE') else None
@@ -36,7 +36,7 @@ MODEL = os.environ.get('HERO_MODEL', 'openai/gpt-4o')
 AI_ENV = ({'AI_PROVIDER': 'byo', 'AI_MODEL': MODEL, 'AI_ENDPOINT': 'https://openrouter.ai/api/v1'} if KEY
           else {'AI_PROVIDER': 'local', 'AI_MODEL': 'lake', 'AI_ENDPOINT': ENDPOINT})
 # The typed command names variables, so frames carry no vendor name or key.
-CMD2 = ('miniperf run examples/hero/checkout-ai.yaml --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" '
+CMD2 = ('miniperf run examples/starter/hero/checkout-ai.yaml --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" '
         '--runtime-endpoint "$AI_ENDPOINT" ' + ('--runtime-api-key-env LIVE_KEY ' if KEY else '') + ' '.join(f'--break {b}' for b in BREAKS))
 ANSWERED = (f'answered by a hosted vision model ({MODEL} through OpenRouter)' if KEY
             else 'answered by a local scripted stand-in provider, not a hosted model')
@@ -50,7 +50,7 @@ HL = (249, 226, 175)   # the highlighted guidance line (Catppuccin yellow)
 def guidance_lines():
     """The project's guidance lines in order, one per journey step (the host is dropped from go)."""
     out = []
-    for raw in (R.ROOT / 'examples/hero/checkout-ai.yaml').read_text().splitlines():
+    for raw in (R.ROOT / 'examples/starter/hero/checkout-ai.yaml').read_text().splitlines():
         m = re.match(r'\s+- (go|ai|storeText): ?(.*)$', raw) or re.match(r'\s+instruction: (.*)$', raw)
         if not m:
             continue
@@ -190,7 +190,7 @@ def main():
     R.free_port_check([CHECKOUT_PORT, int(STUB_PORT)])
     os.environ['PORT'] = STUB_PORT
     R.WORK.mkdir(parents=True, exist_ok=True)
-    lab = R.Lab('hero1', servers=[['node', 'examples/hero/checkout-server.mjs']])   # the target runs in the environment
+    lab = R.Lab('hero1', servers=[['node', 'examples/starter/hero/checkout-server.mjs']])   # the target runs in the environment
     try:
         frames, t1 = film('hero1', lab, CMD1, limit=80)
     finally:

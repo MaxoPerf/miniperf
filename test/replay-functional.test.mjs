@@ -6,7 +6,7 @@ import {resolve,join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createReplayReader} from '../dist/executors/replay.js';
 
-const example=resolve('examples/functional-replay');
+const example=resolve('examples/performance/functional-replay');
 const input=await readFile(join(example,'cases.ldjson'),'utf8');
 async function fixture(t,body=input){
   const dir=await mkdtemp(join(tmpdir(),'functional-replay-'));

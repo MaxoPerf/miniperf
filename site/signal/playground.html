@@ -3,7 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MiniPerf playground</title>
+<meta name="theme-color" content="#09090e">
+<title>MiniPerf Lab | Explore browser and API tests</title>
+<meta name="description" content="Inspect a recorded checkout, sign-in or product search. Compare the test instructions with compiled YAML, then try a simulated API load test.">
+<link rel="canonical" href="https://miniperf.io/signal/playground.html">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MiniPerf">
+<meta property="og:url" content="https://miniperf.io/signal/playground.html">
+<meta property="og:title" content="MiniPerf Lab | Explore browser and API tests">
+<meta property="og:description" content="Inspect a recorded checkout, sign-in or product search. Compare the test instructions with compiled YAML, then try a simulated API load test.">
+<meta property="og:image" content="https://miniperf.io/assets/tours/hero.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="MiniPerf terminal showing throughput, latency and 16 failed requests in the checkout load test">
+<meta name="twitter:card" content="summary_large_image">
 <base target="_top">
 <link rel="stylesheet" href="../assets/catppuccin.css">
 <style>
@@ -20,7 +34,7 @@ svg{display:block;flex:none}.ico{height:18px;width:18px;fill:none;stroke:current
 .row,.choices,.tabs,.address,.steps,.step,.run,.copy,.hint{display:flex;align-items:center}
 .between{justify-content:space-between}
 .bar{background:linear-gradient(var(--ctp-surface0),var(--ctp-mantle));border-bottom:1px solid var(--line);padding:11px 20px;gap:12px}
-.labname{font-weight:600;letter-spacing:-.03em;font-size:17px;gap:8px}.labname .ico{color:var(--acid);height:22px;width:22px}
+.labname{margin:0;font-weight:600;letter-spacing:-.03em;font-size:17px;gap:8px}.labname .ico{color:var(--acid);height:22px;width:22px}
 .choices{gap:4px;flex-wrap:wrap}.choices button,.tabs button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;gap:8px;color:var(--ctp-subtext1);font-size:14px;font-weight:500;line-height:1.2}
 .choices button{border:1px solid transparent;border-radius:7px}.choices button:hover,.tabs button:hover,.copy:hover,.step:hover{color:var(--ctp-text);background:var(--ctp-surface0)}
 .choices button[aria-pressed=true]{background:color-mix(in srgb,var(--ctp-mauve) 8%,transparent);border-color:color-mix(in srgb,var(--ctp-mauve) 48%,transparent);color:var(--acid)}
@@ -122,7 +136,7 @@ h2{font-size:clamp(20px,2.38vw,29px);font-weight:500;letter-spacing:-.037em;line
 </defs></svg>
 <section class="wrap lab" id="lab" aria-label="Interactive test playground">
 <div class="bar row between">
-<div class="row labname"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10"/><circle cx="12" cy="18" r=".7"/></svg>Playground</div>
+<h1 class="row labname"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10"/><circle cx="12" cy="18" r=".7"/></svg>MiniPerf Lab</h1>
 <div class="choices" role="group" aria-label="Choose a test intent">
 <button data-test="checkout" aria-pressed="true"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h3l3 12h10l2-9H7"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>Checkout</button>
 <button data-test="sign-in" aria-pressed="false"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21q0-7 8-7t8 7"/></svg>Sign in</button>
@@ -139,7 +153,7 @@ h2{font-size:clamp(20px,2.38vw,29px);font-weight:500;letter-spacing:-.037em;line
 <div id="shop">
 <div class="chrome"><i></i><i></i><i></i><span id="scene">MaxoMart</span>
 <a id="full" target="_blank" rel="noopener" title="Open full screenshot in a new tab" aria-label="Open full screenshot in a new tab"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M9 5H5v14h14v-4"/></svg></a></div>
-<div class="still"><img id="shot" width="1280" height="800" hidden alt=""><span id="fallback" role="status">Loading recording…</span></div>
+<div class="still"><img id="shot" width="1280" height="800" hidden alt="MaxoMart checkout recording"><span id="fallback" role="status">Loading recording…</span></div>
 </div>
 <div id="demo">
 <div class="chrome"><i></i><i></i><i></i><div class="address"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span id="url">127.0.0.1:8787/orders</span></div></div>
@@ -148,7 +162,7 @@ h2{font-size:clamp(20px,2.38vw,29px);font-weight:500;letter-spacing:-.037em;line
 </div>
 <div class="controls row"><button class="btn run" id="run"><svg class="ico" aria-hidden="true"><use href="#go"/></svg><span>Compile intent</span></button><div class="steps" role="group" aria-label="Inspect simulated step"></div><div class="state" role="status">Ready</div></div>
 </section>
-<p class="hint"><span hidden></span>
+<p class="hint"><noscript>To explore the interactive Lab, enable JavaScript or <a href="../library/guide-checkout.html">read the checkout guide</a>.</noscript><span hidden></span>
 <a target="_top" href="../assets/miniperf-examples.zip">Download examples ↓</a>
 <a target="_top" id="example" href="../library/guide-runtime.html">Runtime AI guide ↗</a>
 <a target="_top" href="../library/docs-local-agents.html">Use your local agent ↗</a></p>
@@ -187,11 +201,11 @@ scenarios:
               query:
                 ref: \${orders}          # fresh for every user`,
 replay:`# Terminal 1 · from the unzipped examples
-node examples/api-load/server.mjs
+node examples/performance/api-load/server.mjs
 
 # Terminal 2 · compile once, then run
-miniperf compile examples/api-load/shop.yaml
-miniperf run examples/api-load/shop.yaml --frozen`,
+miniperf compile examples/performance/api-load/shop.yaml
+miniperf run examples/performance/api-load/shop.yaml --frozen`,
 steps:['100 users · 1 min','Create order','Auto-correlate ID','AI check'],lines:[6,7,8],clines:[11,19],initial:5,
 compiledTitle:'Compiled, with the order ID linked',compiledNote:'Compile ran the requests twice, saw the order ID change and linked it. No recordings needed.',
 intentTitle:'Plain sentences',intentNote:'Say what to do. Compile writes the requests and finds the order ID by itself.',link:'examples'}
@@ -315,7 +329,7 @@ function frame(scene){
  if(image.getAttribute('src')===scene.image&&(!image.complete||image.naturalWidth))return;
  image.hidden=true;link.hidden=true;fallback.hidden=false;
  fallback.textContent='Loading screenshot…';
- image.alt='MaxoMart — '+scene.title;
+ image.alt='MaxoMart '+scene.title+'. '+scene.detail;
  image.onload=()=>{
   image.hidden=false;fallback.hidden=true;link.href=scene.image;link.hidden=false;
   if(!reduced.matches)image.animate([{opacity:.55},{opacity:1}],{duration:225});
@@ -408,7 +422,7 @@ function select(key){
  $$('.tabs button,#copy,#run').forEach(b=>b.disabled=false);
  $$('.choices button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.test===mode)));
  buildSteps();
- $('#example').href=flow&&key!=='checkout'?'../library/examples-journey-'+key+'-yaml.html':'../docs.html?theme=signal#'+sample.link;
+ $('#example').href=flow&&key!=='checkout'?'../library/examples-journey-'+key+'-yaml.html':key==='load'?'../library/examples.html':'../library/guide-checkout.html';
  $('#example').textContent=key==='load'?'More examples ↗':'Run '+(sample.noun??key)+' locally ↗';
  $('.label span').textContent=sample.label;$('h2').textContent=sample.intent??'';
  move(-1);

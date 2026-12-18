@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {lastProof, receiptName, select, selection} from '../scripts/test-affected.mjs';
@@ -103,4 +103,24 @@ test('a lane is proven only by its own newest success on an ancestor', async () 
 test('the default run leaves the qualification scripts to their own lanes', async () => {
   const {npmSuite} = await import('../scripts/test-affected.mjs');
   assert.deepEqual(npmSuite(['test/qualify-http-drivers.mjs', 'test/a.test.mjs']), ['test/a.test.mjs']);
+});
+
+test('a nested fixture selects its own verifier even with a computed filename', t => {
+  const {root, write} = repository(t);
+  const fixture = 'examples/api/books/data/books.csv';
+  const verifier = 'examples/api/books/verify.test.mjs';
+  write(fixture);
+  write(verifier);
+  write('examples/api/orders/verify.test.mjs');
+  const result = select({root, changed: [fixture]});
+  assert.equal(result.full, false);
+  assert.deepEqual(result.tests, [verifier]);
+});
+
+test('full discovery includes every example verifier exactly once', () => {
+  const expected = readdirSync(new URL('../examples/', import.meta.url), {recursive: true})
+    .filter(path => path.endsWith('/verify.test.mjs')).map(path => 'examples/' + path).sort();
+  const actual = selection({env: {}}).tests.filter(path => path.startsWith('examples/'));
+  assert.ok(expected.length >= 17);
+  assert.deepEqual(actual, expected);
 });

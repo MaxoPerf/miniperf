@@ -55,7 +55,7 @@
   },
   "recording": {
    "level": "intermediate",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/record-browser.md",
    "text": "miniperf record"
   },
   "debugging": {
@@ -149,22 +149,22 @@
   },
   "ai-incremental-compilation": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/compile-review.md",
    "heading": "Diagnose and compile incrementally"
   },
   "ai-answers": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/compile-review.md",
    "heading": "Answer an ambiguous click during live compilation"
   },
   "ai-pinning": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/pinned-flows.md",
    "heading": "Pin a scenario to a reviewed flow version"
   },
   "ai-visual-steps": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/compile-review.md",
    "heading": "Require evidence for a visual check"
   },
   "ai-runtime-modes": {
@@ -174,17 +174,17 @@
   },
   "ai-page-maps": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/pinned-flows.md",
    "heading": "Share and edit a page map"
   },
   "ai-nested-flows": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/pinned-flows.md",
    "heading": "Return API values from nested flows"
   },
   "ai-directives": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/pinned-flows.md",
    "heading": "Trace shared instructions and AI mode"
   },
   "ai-guest-limits": {
@@ -214,7 +214,7 @@
   },
   "ai-tool-calling": {
    "level": "advanced",
-   "doc": "docs/journeys.md",
+   "doc": "site/guides/project-tools.md",
    "heading": "Let AI consult a tool"
   },
   "ai-recover-stale-lock": {
@@ -236,6 +236,41 @@
    "level": "advanced",
    "doc": "docs/ai-negative-journeys.md",
    "heading": "Recover from quota exhaustion"
+  },
+  "first-local-api-run": {
+   "level": "beginner",
+   "doc": "site/guides/first-api.md",
+   "heading": "Check the first book"
+  },
+  "recover-from-401": {
+   "level": "beginner",
+   "doc": "site/guides/first-api.md",
+   "heading": "Reproduce a 401 and recover"
+  },
+  "load": {
+   "level": "beginner",
+   "doc": "site/guides/pace-users.md",
+   "heading": "Schedule local load"
+  },
+  "browser": {
+   "level": "beginner",
+   "doc": "site/guides/record-browser.md",
+   "heading": "Start from a browser"
+  },
+  "ai": {
+   "level": "beginner",
+   "doc": "site/guides/compile-review.md",
+   "heading": "Compile against a live browser"
+  },
+  "existing-scripts": {
+   "level": "beginner",
+   "doc": "site/guides/controls.md",
+   "heading": "Match the control to the workload"
+  },
+  "agents": {
+   "level": "beginner",
+   "doc": "site/guides/agent-edits.md",
+   "heading": "Connect an editor agent"
   }
  },
  "gaps": {}
