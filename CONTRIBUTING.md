@@ -2,6 +2,30 @@
 
 Start with [AGENTS.md](AGENTS.md) and [the boundary between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md). MiniPerf owns test behavior. Keep local authoring, execution and inspection usable without a MaxoPerf account. MaxoPerf owns platform resources, authorization, scheduling and admission.
 
+## Documentation placement
+
+Use the [maintainer skill](.cursor/skills/miniperf-docs/SKILL.md) for every change. During design, select all applicable rows and find the existing article ID, owner and format. Reuse an entry before adding one. Update the linked material in the same change.
+
+| Change | Canonical home | Also check |
+| --- | --- | --- |
+| First use or installation | Get started and the [README quickstart](README.md) | Compare installation and the first verdict on GitHub, npm and the website. |
+| Task or troubleshooting | Guides in `site/guides/` and mapped articles in `docs/` | Link the exact reference and a runnable project. Show failure and recovery. |
+| YAML field or action | Schema or grammar and the [Journey](site/ref/journey.md), [browser](site/ref/browser.md) or [Workload](site/ref/workload.md) reference | Check both spellings, exact anchor, format, version, guide and example. |
+| CLI or output | Command declaration, [option discovery](site/options.mjs) and [CLI](site/ref/cli.md) or [results](site/ref/results.md) reference | Verify help, aliases, defaults, errors, JSON and exit status. A changed default needs a reference edit even if the name stays the same. |
+| Engine, monitoring or plugin | Registry and [executor](site/ref/executors.json), [module](site/ref/modules.md) or [SDK](packages/sdk/README.md) reference | Document prerequisites, capabilities and limits. Include a setup guide, real recording and sample. |
+| Provider, MCP or assistant | Integrations setup and [generated tool reference](agent-skill/references/tools.md) | Check agent discovery, permissions, SDK and relevant examples. |
+| Managed interaction | [MiniPerf handoff](docs/maxoperf.md) in Integrations and MaxoPerf hosted docs | Cross-link with tested versions and cloud limits. Keep shared syntax in MiniPerf. |
+| Example or media | Examples in `examples/<topic>/<project>/`, project index, [notes](site/example-notes.json) and [captures](site/captures.json) | Check prerequisites, canonical paths, consumers, accurate demonstration, poster, alt text, source and ZIP. |
+| Internal work only | Developer internals when affected | Explain why reader guidance still applies and show the checks that support that conclusion. |
+
+Authors link destinations and verification in the PR or explain each unchanged decision with evidence. Reviewers follow those links as readers and agents, compare the reference with help and runtime, inspect recordings and reproduce a success and failure. Request corrections before approval. Confirm the checks in the PR narrative or a review comment outside the feature parity table. Placement depends on manual review.
+
+### Where changes ship
+
+Use a public branch of [MiniPerf](https://github.com/MaxoPerf/miniperf) for the engine, local clients, docs, examples and site. Keep managed integration in the private MaxoPerf repository. Develop shared runtime plugins in the [public plugin repository first](#share-native-assertion-plugins). Keep secrets and internal evidence off all public branches and out of PRs.
+
+A push updates source. Publishing the website requires a separate manual [Site workflow](.github/workflows/site.yml) dispatch with `deploy=true`. For npm, [stage the reviewed archive](#release-the-cli), obtain approval, [verify the public candidate](#verify-each-public-installation) and complete the release checks before [separate manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` again. Check each channel independently before recommending a new command or download.
+
 ## Native executor parity
 
 For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.

@@ -26,6 +26,9 @@
 
 ## Verification
 
+<!-- Author: Apply CONTRIBUTING.md#documentation-placement. Link the affected guides, exact reference entries, examples and recordings with checks here. For unchanged guidance, explain why and cite evidence. -->
+<!-- Reviewer: Confirm here or in a review comment which links, passing and failing cases, media and exceptions you checked. Request changes for missing evidence or a stale default, even when parity passes. -->
+
 <!-- Include commands, versions, counts and skips. Separate simulated results from real runs. For managed changes, compare local and worker results for the same revision. Keep credentials and private data out of evidence. -->
 
 - [ ] `npm test`
