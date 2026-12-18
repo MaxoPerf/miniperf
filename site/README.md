@@ -38,9 +38,15 @@ MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://1
 
 ## Add a guide or an example
 
-Write a Markdown guide under `site/guides/` with an H1 title, a short opening paragraph, working commands, expected observations and failure handling. Register the topic and navigation label in `site/catalog.py`. Guide links resolve relative to the Markdown file. Link to the actual fixture inside `examples/` so the generated page opens its article.
+Write a Markdown guide under `site/guides/` with an H1 title, a short opening paragraph, working commands, expected observations and failure handling. Guide links resolve relative to the Markdown file. Link to the actual fixture inside `examples/` so the generated page opens its article.
+
+Use `site/navigation.json` for the ordered guide groups, primary destinations, related IDs, project moves and split pages. The public ID of `site/guides/selectors.md` is `guide.selectors`. A new guide can declare its group and label directly below its H1 with `<!-- navigation {"group":"browser","short":"Select a button","destination":"Guides"} -->`. Register its verified clip in `recordings.guides`. Keep old headings and link each one to the replacement section. For retired headings, map the original filename stem and anchor to the new library-relative path under `splits`. For example, `{"docs-journeys":{"old-heading":"guide-api-data.html#new-heading"}}` keeps the bookmark and adds a Markdown link.
+
+The reference generator can supply a fourth tuple member with article metadata and `entries`. Each entry includes a unique `id`, a `title`, and the exact `anchor` in the rendered source. Use Markdown heading attributes such as `{#assertText}`. Include applicable `aliases`, `format`, `topic`, `owner` and `related` IDs. The build reads the current version from package.json. Add a version to `versions` only after verifying its published site. Give it a version string, a site-relative `root` ending with a slash and a list of available `paths`. Missing equivalents point to that version’s documentation home.
 
 Every tracked example YAML needs comments that explain the purpose and the important fields. Add a record keyed by repository path in `site/example-notes.json` with `title`, `why`, `read`, `verify` and `command`. Describe required permissions, traffic and file writes before the command. For a fragment, use an executable parent and explain the relationship. Verify the command and its failure case against the same CLI package as the download.
+
+Use repository-relative canonical paths for `project` (the project directory) and `entrypoint` (the runnable parent). Describe the project through `testType`, `executor`, `difficulty`, `requires`, `location` and `format` using strings or lists. The project README is its landing page. Files and recordings stay reachable from there and the full directory. Map each old project prefix to its new prefix in `moves`. The old path still determines the public HTML, Markdown, raw source filename and recording ID. Use the canonical source as the notes key even when shipping a working compatibility copy. Run `python -m unittest discover -s site -p test_navigation.py` before rebuilding.
 
 ### Highlight every code block
 

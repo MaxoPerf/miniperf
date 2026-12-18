@@ -14,13 +14,15 @@ groups={
  'engines':'Load executors','monitoring':'Monitoring','results':'Results and debugging',
  'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services'
 }
-routes={
- 'setup':'start install installation','ai':'checkout compilation ai runtime native-api',
- 'browser':'forest selectors playwright selenium','agents':'local-agents mcp agents',
- 'data':'api-data correlation flows','load':'performance resize','engines':'controls k6 jmeter gatling locust',
- 'monitoring':'monitoring monitor-extension cloud-monitoring','results':'results import-results',
- 'cloud':'cloud-scale tunnels cloud','tools':'extension services sdk'
-}
+navigation=json.loads(Path('navigation.json').read_text())
+routes=navigation['guides']
+destinations=[dict(title=k,href=v) for k,v in navigation['destinations'].items()]
+primary={key:title for title,keys in navigation['articles'].items() for key in keys.split()}
+moves=navigation['moves']
+legacy={new:old for old,new in moves.items()}
+old_projects={p.split('/')[1] for p in moves}
+facets=('testType','executor','difficulty','requires','location','format')
+origin='https://miniperf.io/'
 short={
  'native-api':'Export API tests','monitor-extension':'Build a monitor','import-results':'Import saved results',
  'correlation':'Automatic correlation','api-data':'API requests and variables','controls':'CSV and live controls',
@@ -51,18 +53,90 @@ example_groups={
  'tools':'sdk-hooks loop-hooks activate',
 }
 esc=html.escape
+
+def remap(name,mapping):
+    for src,dest in mapping.items():
+        if name==src or name.startswith(src+'/'):
+            return dest+name[len(src):]
+    return name
+
+def public_file(name):
+    stable=remap(name,legacy)
+    return re.sub('[^a-zA-Z0-9_-]','-',stable.removesuffix('.md'))+'.html'
+
+def recording(name):
+    return 'example-'+re.sub('[^a-z0-9]+','-',remap(name,legacy)[9:].lower())
+
+def register(index,key,src):
+    if key in index:
+        raise ValueError(f'Duplicate {key}: {index[key]} and {src}')
+    index[key]=src
+
+def version_targets(version,path,archives):
+    targets=[dict(version=version,href=None,current=True)]
+    for archive in archives:
+        equivalent=path in archive['paths']
+        target=archive['root']+(path if equivalent else 'docs.html')
+        targets.append(dict(version=archive['version'],href=target,current=False,home=not equivalent))
+    return targets
+
+def split_links(splits,content):
+    for parent,links in splits.items():
+        for anchor,destination in links.items():
+            path,_,section=destination.partition('#')
+            if path not in content or (section and f'id="{section}"' not in content[path]['body']):
+                raise ValueError(f'Stale split target {parent}#{anchor} → {destination}')
+            article=content[parent+'.html']
+            if f'id="{anchor}"' in article['body']:
+                raise ValueError(f'Duplicate fragment {parent}#{anchor}')
+            label=anchor.replace('-',' ').capitalize()
+            article['body']+=f'<h2 id="{esc(anchor)}"><a href="{esc(destination)}">{esc(label)}</a></h2>'
+            article['plain']+=f'\n## [{label}]({destination})\n'
+
+def headings(body):
+    outline=[]
+    def heading(m):
+        level,attrs,title=m.groups()
+        found=re.search('id="([^"]+)"',attrs)
+        anchor=found[1] if found else 'section-'+str(len(outline)+1)
+        outline.append(dict(level=int(level),title=html.unescape(re.sub('<[^>]*>','',title)),anchor=anchor))
+        return m[0] if found else f'<h{level} id="{anchor}"{attrs}>{title}</h{level}>'
+    body=re.sub(r'<h(2)([^>]*)>(.*?)</h2>',heading,body,flags=re.S)
+    return re.sub(r'<h([234])\b(?![^>]*\btabindex=)',r'<h\1 tabindex="-1"',body),outline
+
+def article_meta(text):
+    match=re.search(r'<!-- navigation (.*?) -->',text)
+    return json.loads(match[1]) if match else {}
+
 def group_for(src):
+    src=remap(src,legacy)
     path=Path(src)
     if src.startswith('examples/'):
         area=path.parts[1]
+        topics={'api':'data','README.md':'data','extensions':'tools','starter':'setup','performance':'load',
+                'integrations':'cloud','browser':'browser','engines':'engines','ai':'ai'}
+        if area in topics:return topics[area]
         if area=='journey':
             return next((g for g,names in example_groups.items() if path.stem in names.split()),'data')
         return {'extension':'tools','monitoring':'monitoring','load-lab':'engines','git-library':'tools','jvm-junit':'engines','python-pytest':'engines','mixed-load':'load',
                 'checkout':'results','functional-replay':'results','mcp-result-tools':'agents','connect':'cloud','http-runtime':'ai','api-load':'load','inference-provider':'ai','hero':'load','apachebench':'engines',
-                'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}[area]
-    return next(g for g,names in refs.items() if path.stem in names.split())
+                'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}.get(area,'data')
+    return next((g for g,names in refs.items() if path.stem in names.split()),'tools')
 
 def render(out,mp,tracked,pages,revision):
+    version=json.loads((mp/'package.json').read_text())['version']
+    owners={}
+    for area in json.loads((mp/'docs/feature-matrix.json').read_text())['areas'].values():
+        for name in area['reference']:
+            owners.setdefault(name,area['owner'])
+    routes=navigation['guides'].copy()
+    guide_meta={}
+    for path in sorted(Path('guides').glob('*.md')):
+        meta=guide_meta[path.stem]=article_meta(path.read_text())
+        if not any(path.stem in keys.split() for keys in routes.values()):
+            group=meta.get('group','setup' if path.stem=='first-api' else 'data')
+            routes[group]+=' '+path.stem
+            short[path.stem]=meta.get('short',path.read_text().splitlines()[0].removeprefix('# '))
     template=Environment(loader=FileSystemLoader('.'),autoescape=True,undefined=StrictUndefined).get_template('docs.template')
     library=out/'library'
     library.mkdir()
@@ -70,37 +144,60 @@ def render(out,mp,tracked,pages,revision):
     for file in ('example-notes','extra-notes','monitor-notes'):
         notes.update(json.loads(Path(file+'.json').read_text()))
     sources=sorted(f for f in tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'] if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/'))  # generated locks are not cookbook entries
-    assert set(notes)=={f for f in sources if f.endswith(('.yaml','.yml'))},'Update the YAML cookbook for every example'
-    links={name:re.sub('[^a-zA-Z0-9_-]','-',name.removesuffix('.md'))+'.html' for name in sources}
-    assert len(set(links.values()))==len(links)
+    # Compatibility copies share the original public file with their canonical project.
+    tracked_sources=set(sources)
+    sources=[src for src in sources if (new:=remap(src,moves))==src or new not in tracked_sources]
+    missing=set(notes)^{f for f in sources if f.endswith(('.yaml','.yml'))}
+    if missing:raise ValueError(f'Update the YAML cookbook for {sorted(missing)}')
+    links={name:public_file(name) for name in sources}
+    for name,file in list(links.items()):
+        links[remap(name,legacy)]=file
     catalog=[]
     content={}
-    full=[]
-    def add(src,file,title,group,kind,body,plain='',lead='',raw='',label=''):
-        entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title)
+    ids={}
+    by_file={}
+    subentries=[]
+    def add(src,file,title,group,kind,body,plain='',lead='',raw='',label='',**meta):
+        key=meta.get('id',file[:-5])
+        register(ids,key,src)
+        register(by_file,file,src)
+        default='Examples' if src.startswith('examples/') else 'Guides' if kind=='Guide' else 'Reference'
+        entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title,
+                   id=key,destination=primary.get(key,default),topic=groups[group],order=len(catalog),
+                   owner=owners.get(src,'MiniPerf maintainers'),aliases=[],version=version,format=kind,terms='',
+                   related=navigation['related'].get(key,[]))
+        details=meta.pop('entries',[])
+        entry.update(meta)
+        if entry['destination'] not in navigation['destinations']:raise ValueError(src)
+        if src.startswith('examples/') and src!='examples/README.md':
+            old=remap(src,legacy)
+            directory='/'.join(src.split('/')[:2 if src.split('/')[1] in old_projects else 3])
+            if entry.setdefault('project',directory)!=directory:raise ValueError(f'Stale project for {src}: {entry["project"]}')
+            if old!=src:entry['aliases']=[*entry['aliases'],old]
+        for item in details:
+            register(ids,item['id'],src)
+            if f'id="{item["anchor"]}"' not in body:raise ValueError(f'Stale anchor in {src}: {item["anchor"]}')
+            subentries.append({**entry,'related':[],'aliases':[],**item,'parent':key,'href':entry['href']+'#'+item['anchor']})
         catalog.append(entry)
-        md=''
-        if plain:
-            md=file.removesuffix('.html')+'.md'
-            (library/md).write_text(plain)
-            full.append(plain)
-        content[file]=dict(body=body,lead=lead,markdown=md,raw=raw)
+        content[file]=dict(body=body,lead=lead,markdown=file[:-5]+'.md',plain=plain,raw=raw)
     def target(dest,src):
         if re.match(r'^(?:[a-z]+:|/)',dest):return dest
         if dest.startswith('#'):
             if src.startswith('site/') and dest[1:] in short:return 'guide-'+dest[1:]+'.html'
             return dest
         if dest.startswith('../assets/'):return dest
-        if dest.startswith(('assets/','index.html')):return '../'+dest
+        if dest.startswith(('assets/','index.html','llms.txt','docs.html')):return '../'+dest
+        if re.match(r'^[\w-]+\.html(?:#|$)',dest):return dest
         if dest.startswith('library/'):return dest[8:]
         raw,_,fragment=dest.partition('#')
         name=os.path.normpath(os.path.join(os.path.dirname(src),unquote(raw)))
-        if name.startswith('site/guides/') and name.endswith('.md'):
+        if name.startswith('site/assets/'):file='../'+name[5:]
+        elif name.startswith('site/guides/') and name.endswith('.md'):
             file='guide-'+Path(name).stem+'.html'
         else:file=links.get(name,'https://github.com/MaxoPerf/miniperf/blob/'+revision+'/'+name)
         return file+('#'+fragment if fragment else '')
     def convert(source,src):
-        body=markdown.markdown(source,extensions=['tables','fenced_code','toc','sane_lists'])
+        body=markdown.markdown(source,extensions=['tables','fenced_code','toc','sane_lists','attr_list'])
         return re.sub('href="([^"]+)"',lambda m:'href="'+esc(target(html.unescape(m[1]),src))+'"',body)
     def guide_link(key):
         return f'<a href="guide-{key}.html">{esc(short[key])}</a>'
@@ -110,7 +207,7 @@ def render(out,mp,tracked,pages,revision):
             path=Path('guides/'+key+'.md')
             file='guide-'+key+'.html'
             if path.exists():
-                source=path.read_text()
+                source=re.sub(r'<!-- navigation .*? -->\n?','',path.read_text())
                 title,body=source.split('\n',1)
                 title=title.removeprefix('# ')
                 src='site/'+str(path)
@@ -142,8 +239,11 @@ def render(out,mp,tracked,pages,revision):
                 article=re.sub(r'<pre><code class="language-([^"]+)">',lambda m:'\n```'+m[1]+'\n',article)
                 article=article.replace('<h2>','## ').replace('</code></pre>','\n```\n\n')
                 plain='# '+title+'\n\n'+lead+'\n\n'+html.unescape(re.sub('<[^>]+>','',re.sub('</(?:p|h2)>','\n\n',article)))
-            add(src,file,title,group,'Guide',inline(body,key),plain,lead,label=short[key])
-    for name,file in links.items():
+            meta={'id':'guide.'+key,**guide_meta.get(key,{})}
+            meta.pop('group',None)
+            add(src,file,title,group,'Guide',inline(body,key),plain,lead,label=short[key],**meta)
+    for name in sources:
+        file=links[name]
         text=(mp/name).read_text()
         group=group_for(name)
         stem=Path(name).stem
@@ -160,7 +260,10 @@ def render(out,mp,tracked,pages,revision):
             raw=file[:-5]+'.txt'
             (library/raw).write_text(text)
             base='Run from the directory containing the extracted examples folder.'
-            if '/extension/' in name:base='Install the local plugin as described in the guide. Run from examples/extension.'
+            if '/extension/' in name:base=f'Install the local plugin as described in the guide. Run from {Path(name).parent}.'
+            parent=item.get('entrypoint',name)
+            if parent not in links:raise ValueError(f'Stale entrypoint {parent} for {name}')
+            if parent!=name:base+=f' Run the parent [{parent}]({links[parent]}) to use this fragment.'
             md=f"""# {title}
 
 {item['why']}
@@ -186,14 +289,22 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
 ```
 """
             body=markdown.markdown(md[md.index('## Before'):],extensions=['fenced_code'])
-            tour='example-'+re.sub('[^a-z0-9]+','-',name[9:].lower())
+            tour=recording(name)
             caption='Run the local example'
             if item['command'].startswith('miniperf plan'):caption='Inspect the execution plan'
             if 'project pack' in item['command']:caption='Inspect the package contents'
             if 'import-mcp' in item['command']:caption='Preview the MCP import'
             if stem=='run' and 'checkout/' in name:caption='Replay the failed assertion'
-            add(name,file,title,group,'YAML',body+clip(tour,caption),md,item['why'],raw)
+            meta={k:item[k] for k in (*facets,'project','entrypoint') if k in item}
+            old=remap(name,legacy)
+            if old!=name:
+                note=f'The recording uses the original project layout. Open {name} in the current download.'
+                body+='<p>'+esc(note)+'</p>'
+                md+='\n'+note+'\n'
+            add(name,file,title,group,'YAML',body+clip(tour,caption),md,item['why'],raw,**meta)
         elif name.endswith('.md'):
+            meta=article_meta(text) if name.startswith('examples/') else {}
+            if meta:text=re.sub(r'<!-- navigation .*? -->\n?','',text)
             heading=re.search(r'^# (.+)$',text,re.M)
             title=heading[1] if heading else name
             if name=='packages/sdk/README.md':title='MiniPerf extension SDK'
@@ -212,7 +323,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                     body=body.replace(marker,figure+marker)
             body=re.sub('<h1[^>]*>.*?</h1>','',body,count=1)
             plain=re.sub(r'\]\(([^)]+)\)',lambda m:']('+target(m[1],name)+')',text)
-            add(name,file,title,group,'Reference',body,plain)
+            add(name,file,title,group,'Reference',body,plain,**meta)
         else:
             title=name.removeprefix('examples/')
             if stem=='functional-capabilities':title='Functional executor capabilities'
@@ -220,19 +331,53 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             (library/raw).write_text(text)
             lang=LANGUAGES[Path(name).suffix[1:]]
             add(name,file,title,group,'Source',f'<pre><code class="language-{lang}">'+esc(text)+'</code></pre>',f'# {title}\n\n```{lang}\n{text}\n```\n',raw=raw)
-    for key,group,source in references():
+    for key,group,source,*metadata in references():
         heading,rest=source.strip().split('\n',1)
         title=heading.removeprefix('# ')
-        body=markdown.markdown(rest,extensions=['tables','fenced_code','toc','sane_lists'])
-        body=re.sub('href="([^"]+)"',lambda m:'href="'+esc(target(html.unescape(m[1]),'site/ref/'+key+'.md'))+'"',body)
+        body=convert(rest,'site/ref/'+key+'.md')
         kind='CLI' if key.startswith('cli') else 'Lookup'
         if key.startswith('executor-'):kind='Executor'
         body=lookup(body,key)
         keywords=' '.join(dict.fromkeys(re.findall(r'`([a-zA-Z][.a-zA-Z0-9_-]+)`',source)))
         flags=' '.join(sorted(set(re.findall(r'--[a-z][a-z0-9-]*',source))))
-        add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,source)
+        source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if kind=='Executor' else key+'.md')
+        meta={'id':'ref.'+key,'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
+        add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,source,**meta)
         catalog[-1]['terms']=keywords+' '+flags
-    lookups=[row for row in catalog if row['kind'] in ('CLI','Lookup','Reference','Executor')]
+    split_links(navigation['splits'],content)
+    for row in catalog+subentries:
+        for key in row['related']:
+            if key not in ids:raise ValueError(f'Unknown related ID {key} in {row["source"]}')
+    catalog.sort(key=lambda r:-1 if r['id']=='guide.first-api' else r['order'])
+    by_path={r['href']:r for r in catalog}
+    projects=[]
+    for project in sorted({r['project'] for r in catalog if 'project' in r}):
+        members=[r for r in catalog if r.get('project')==project]
+        readme=next((r for r in members if r['source']==project+'/README.md'),None)
+        examples=[r for r in members if r['kind']=='YAML' and r['source']==r.get('entrypoint',r['source'])]
+        landing=readme or (examples or members)[0]
+        card=dict(landing)
+        for field in facets:
+            values=[]
+            for item in ([readme] if readme else [])+examples:
+                value=item.get(field,[])
+                values.extend(value if isinstance(value,list) else [value])
+            card[field]=list(dict.fromkeys(values))
+        projects.append(card)
+        for row in members:
+            row['supporting']=row!=landing
+            row['projectHref']=landing['href']
+        article=content[Path(landing['href']).name]
+        links_md=''.join(f'\n- [{r["source"]}]({Path(r["href"]).name})' for r in members if r!=landing)
+        if links_md:
+            listing='\n\n## Project files\n'+links_md+'\n'
+            article['plain']+=listing
+            article['body']+=markdown.markdown(listing)
+    for article in content.values():
+        (library/article['markdown']).write_text(article['plain'])
+    menus={d['title']:[r for r in catalog if r['destination']==d['title'] and not r.get('supporting') and r['kind']!='Source'] for d in destinations}
+    menus['Examples']=projects
+    lookups=menus['Reference']
     sections={'commands':'Commands and flags','executors':'Executor directory',**groups}
     reference_menu={key:[] for key in sections}
     reference_pages={'library/'+key+'.html':key for key in ('reference','commands','executors')}
@@ -240,10 +385,24 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         key={'CLI':'commands','Executor':'executors'}.get(row['kind'],row['group'])
         reference_menu[key].append(row)
         reference_pages[row['href']]=key
-    def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=()):
-        download=next((Path(row['source']).name for row in catalog if row['href']==path),'')
+    sitemap=[origin]
+    def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
+        row=by_path.get(path,{})
+        download=Path(row.get('source','')).name
+        active=row.get('destination') or next((d['title'] for d in destinations if d['href']==path),'Reference' if path in reference_pages else 'Guides')
+        chain=menus[active]
+        position=next((i for i,r in enumerate(chain) if r['href']==path),-1)
+        previous=chain[position-1] if position>0 else None
+        following=chain[position+1] if position+1<len(chain) and (position>=0 or path==navigation['destinations'][active]) else None
+        body,outline=headings(body)
+        canonical=origin+path.replace('library/index.html','library/')
+        indexable=kind!='Source' and not row.get('supporting')
+        if indexable:sitemap.append(canonical)
+        if row.get('supporting'):title+=' · '+row['source']
         desc=lead or f'{title} in MiniPerf. Browse the related guides, examples and reference files.'
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
+            destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
+            versions=version_targets(version,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
             reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
             title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
             markdown=markdown,raw=raw,entries=entries)
@@ -252,6 +411,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
         return '<div class="tiles">'+''.join(f'<a class="crate" href="{href}"><i>↗</i><b>{esc(title)}</b><small>{esc(text)}</small></a>' for href,title,text in items)+'</div>'
+    for section,description in [('Guides','Learn by doing. Choose a task and follow a worked example.'),('Integrations','Connect an assistant, monitor your test or move a reviewed project to MaxoPerf.')]:
+        publish(navigation['destinations'][section],section,'home',section,lead=description,entries=menus[section])
     publish('library/commands.html','Command line reference','setup','Reference',
         lead='Choose an operation or filter by flag. Each command lists its own options, short forms and value types.',
         entries=[r for r in lookups if r['kind']=='CLI' or r['source'] in ('reference/operator','reference/utilities')])
@@ -274,8 +435,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         lead=' · '.join(r['short'] for r in guides)
         hubs.append(('topic-'+group+'.html',label,lead))
         key=topics[group]
-        recording,_,caption=guide_clips[key]
-        body='<h2>In the terminal</h2><p>Follow along in '+guide_link(key)+'.</p>'+clip(recording,caption)
+        clip_id,_,caption=guide_clips[key]
+        body='<h2>In the terminal</h2><p>Follow along in '+guide_link(key)+'.</p>'+clip(clip_id,caption)
         publish('library/topic-'+group+'.html',label,group,'Topic',body=body,lead=lead,entries=subset)
     featured=tiles([
         ('library/reference.html','Reference library','Look up commands, flags, YAML keys and every executor.'),
@@ -286,19 +447,30 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         ('library/guide-monitoring.html','Investigate a slowdown','Match local counters with measured application latency.'),
         ('library/guide-extension.html','Write an extension','Pass parameters into your own executor, service and hooks.'),
         ('library/guide-cloud-scale.html','Move to MaxoPerf','Check portability and the worker split before launching.')])
-    publish('docs.html','What do you want to test?','home','Documentation',
-        body=hero_clip('')+hero_text()+'<p><a href="library/guide-start.html">Run your first journey →</a> &nbsp; <a href="library/guide-install.html">Install MiniPerf</a></p>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs]),
-        lead='Start with a working project. Follow the steps in your terminal or give the Markdown guide to your agent.')
+    first='library/guide-first-api.html' if 'first-api' in short else 'library/guide-install.html'
+    paths=tiles([
+        (first,'API','Install MiniPerf and check a local response.'),
+        ('library/guide-performance.html','Load','Add virtual users and check thresholds.'),
+        ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
+        ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
+        ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),
+        ('library/guide-agents.html','Agents','Connect a coding assistant over MCP.')])
+    publish('docs.html','Get started','home','Documentation',
+        body=f'<p><a href="{first}">Run your first API test →</a> · <a href="assets/miniperf-examples.zip">Download the examples</a></p>'
+             +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/executors.html">Compare executors</a>.</p>'
+             +'<h2>Explore more tasks</h2>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs])
+             +'<h2>Watch a load test and AI checkout</h2>'+hero_clip('')+hero_text(),
+        lead='MiniPerf runs API, browser and load tests locally. Start with one request and check the verdict. MaxoPerf adds optional managed execution.')
     publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
-    examples=[r for r in catalog if r['kind']=='YAML']
-    publish('library/examples.html','YAML cookbook','home','Examples',
+    publish('library/examples.html','Examples','home','Examples',
         body='<a href="../assets/miniperf-examples.zip">Download all example projects ↓</a>',
-        lead=f'{len(examples)} annotated examples. Keep the scripts, fixtures and data files beside each project. Read the setup instructions before running it.',entries=examples)
+        lead=f'{len(projects)} projects. Keep the scripts, fixtures and data files together. Read the setup instructions before running each project.',entries=projects)
+    (out/'sitemap.xml').write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{esc(url)}</loc></url>\n' for url in sitemap)+'</urlset>\n')
     search=[]
-    for row in catalog:
-        body=content[Path(row['href']).name]['body']
-        headings=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
-        search.append(dict(**row,section=groups[row['group']],headings=html.unescape(re.sub('<[^>]*>','',' '.join(headings)))))
+    for row in catalog+subentries:
+        body=content[Path(row['href'].partition('#')[0]).name]['body']
+        labels=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
+        search.append({**row,'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',
         '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
@@ -308,5 +480,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             if row['group']==group:
                 href=row['href']
                 index.append(f"- [{row['title']}]({href}) · [Markdown]({href[:-5]}.md) · {row['source']}")
+    index+=['','## Direct reference entries','']+[f"- [{r['title']}]({r['href']})" for r in subentries]
     (out/'llms.txt').write_text('\n'.join(index)+'\n')
+    full=[article['plain'] for article in content.values()]
     (out/'llms-full.txt').write_text('# MiniPerf handbook\n\nLinks in each article resolve relative to library/.\n\n'+'\n\n---\n\n'.join(full))

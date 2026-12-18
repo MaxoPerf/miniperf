@@ -1,0 +1,77 @@
+{
+  "destinations": {
+    "Get started": "docs.html",
+    "Guides": "library/guides.html",
+    "Reference": "library/reference.html",
+    "Examples": "library/examples.html",
+    "Integrations": "library/integrations.html"
+  },
+  "versions": [],
+  "moves": {
+    "examples/hero": "examples/starter/hero",
+    "examples/journey": "examples/api/journey",
+    "examples/browser-selection": "examples/browser/browser-selection",
+    "examples/guided": "examples/browser/guided",
+    "examples/page-object": "examples/browser/page-object",
+    "examples/api-load": "examples/performance/api-load",
+    "examples/checkout": "examples/performance/checkout",
+    "examples/functional-replay": "examples/performance/functional-replay",
+    "examples/mixed-load": "examples/performance/mixed-load",
+    "examples/shared-state": "examples/performance/shared-state",
+    "examples/http-runtime": "examples/ai/http-runtime",
+    "examples/inference-provider": "examples/ai/inference-provider",
+    "examples/secret-binding": "examples/ai/secret-binding",
+    "examples/apachebench": "examples/engines/apachebench",
+    "examples/jvm-junit": "examples/engines/jvm-junit",
+    "examples/load-lab": "examples/engines/load-lab",
+    "examples/phantom": "examples/engines/phantom",
+    "examples/python-pytest": "examples/engines/python-pytest",
+    "examples/connect": "examples/integrations/connect",
+    "examples/maxoperf-walkthrough": "examples/integrations/maxoperf-walkthrough",
+    "examples/mcp-result-tools": "examples/integrations/mcp-result-tools",
+    "examples/monitoring": "examples/integrations/monitoring",
+    "examples/browser-provider": "examples/extensions/browser-provider",
+    "examples/deployment": "examples/extensions/deployment",
+    "examples/extension": "examples/extensions/extension",
+    "examples/git-library": "examples/extensions/git-library",
+    "examples/pipeline-plugin": "examples/extensions/pipeline-plugin",
+    "examples/reader-plugin": "examples/extensions/reader-plugin",
+    "examples/reporter-panel-hook": "examples/extensions/reporter-panel-hook",
+    "examples/secret-provider": "examples/extensions/secret-provider",
+    "examples/shared-state-provider": "examples/extensions/shared-state-provider",
+    "examples/read-only-assertion.mjs": "examples/extensions/read-only-assertion/read-only-assertion.mjs",
+    "examples/result-aggregator.mjs": "examples/extensions/result-aggregator/result-aggregator.mjs"
+  },
+  "guides": {
+    "setup": "start install installation",
+    "ai": "checkout compilation ai runtime native-api",
+    "browser": "forest selectors playwright selenium",
+    "agents": "local-agents mcp agents",
+    "data": "api-data correlation flows",
+    "load": "performance resize",
+    "engines": "controls k6 jmeter gatling locust",
+    "monitoring": "monitoring monitor-extension cloud-monitoring",
+    "results": "results import-results",
+    "cloud": "cloud-scale tunnels cloud",
+    "tools": "extension services sdk"
+  },
+  "articles": {
+    "Get started": "guide.first-api guide.install",
+    "Integrations": "guide.local-agents guide.mcp guide.agents guide.cloud-monitoring guide.cloud-scale guide.tunnels guide.cloud docs-assistants docs-connect docs-editor docs-inference-providers docs-local-agents docs-maxoperf docs-maxoperf-walkthrough docs-monitoring-graphite docs-monitoring-server-agent docs-remote",
+    "Guides": "docs-journeys docs-faq docs-distribution docs-journey-benchmark docs-terminal docs-result-diagnosis docs-isolation-and-timing docs-guided-projects docs-live-control docs-replay-jmeter-evidence"
+  },
+  "related": {
+    "guide.selectors": [
+      "ref.browser"
+    ],
+    "guide.performance": [
+      "ref.workload"
+    ],
+    "guide.api-data": [
+      "ref.journey"
+    ]
+  },
+  "splits": {
+    "docs-journeys": {}
+  }
+}
