@@ -28,6 +28,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
+      - name: Check the plugin root when supplied
+        run: |
+          if [[ -e keys/maxoperf-plugin-root.pub.pem || -L keys/maxoperf-plugin-root.pub.pem ]]; then
+            node scripts/ci/check-plugin-root.mjs
+          fi
       - name: Compare bundled plugins with the pinned public source
         run: |
           set -euo pipefail

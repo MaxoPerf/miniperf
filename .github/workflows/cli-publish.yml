@@ -67,10 +67,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: test "$VERSION" = "$(node -p 'require("./package.json").version')"
       - name: Require the built-in plugin root key
-        run: |
-          test -s keys/maxoperf-plugin-root.pub.pem || {
-            echo "keys/maxoperf-plugin-root.pub.pem is missing. Follow keys/README.md to obtain the existing public key from the MaxoPerf plugin signing key custodian and verify its fingerprint with them. Never generate a replacement." >&2; exit 1
-          }
+        run: node scripts/ci/check-plugin-root.mjs
       - run: test "$(npm --version)" = 10.9.4
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli

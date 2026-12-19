@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import {createHash} from 'node:crypto';
+import {createHash,generateKeyPairSync} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -243,10 +243,14 @@ case "$*" in pull*) exit 0;; *--version) echo '${version}';; *run.yml) exit ${co
   assert.throws(()=>run({code:0}),/exited 0 on the checkout example/);
 });
 
-test('staging refuses a release without the built-in plugin root key',t=>{
+test('release requires a single Ed25519 public key and reports its fingerprint',t=>{
   const step=load('cli-publish.yml').jobs.qualify.steps.find(s=>s.name==='Require the built-in plugin root key');
   const dir=mkdtempSync(join(tmpdir(),'root-key-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  const run=()=>execFileSync('bash',['-e','-c',step.run],{cwd:dir,stdio:'pipe'});
+  mkdirSync(join(dir,'scripts','ci'),{recursive:true});
+  const checker='scripts/ci/check-plugin-root.mjs';
+  assert.ok(load('test.yml').jobs.runner.steps.some(s=>s.run?.includes('node '+checker)));
+  writeFileSync(join(dir,checker),readFileSync(checker));
+  const run=()=>execFileSync('bash',['-e','-c',step.run],{cwd:dir,stdio:'pipe',encoding:'utf8'});
   assert.throws(run,error=>{
     const message=error.stderr.toString();
     assert.match(message,/plugin-root\.pub\.pem is missing/);
@@ -256,8 +260,18 @@ test('staging refuses a release without the built-in plugin root key',t=>{
     assert.doesNotMatch(message,/generate-plugin-root-key/);
     return true;
   });
-  mkdirSync(join(dir,'keys'));writeFileSync(join(dir,'keys','maxoperf-plugin-root.pub.pem'),'key');
-  run();
+  mkdirSync(join(dir,'keys'));
+  const root=join(dir,'keys','maxoperf-plugin-root.pub.pem');
+  const {publicKey, privateKey}=generateKeyPairSync('ed25519');
+  const pem=key=>key.export({type:'spki',format:'pem'});
+  const secret=privateKey.export({type:'pkcs8',format:'pem'});
+  for(const invalid of ['key',secret,pem(publicKey)+secret,pem(publicKey).repeat(2),pem(generateKeyPairSync('x25519').publicKey)]) {
+    writeFileSync(root,invalid);
+    assert.throws(run,error=>/Ed25519 public key/.test(error.stderr)&&!error.stderr.includes(secret));
+  }
+  writeFileSync(root,pem(publicKey));
+  const fingerprint=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');
+  assert.ok(run().includes(fingerprint));
   assert.match(readFileSync('Dockerfile','utf8'),/^COPY keys keys$/m);
   assert.match(readFileSync('.dockerignore','utf8'),/^!keys\/$/m);
 });
