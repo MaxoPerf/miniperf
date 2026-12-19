@@ -171,6 +171,8 @@ Place these inside `request`. Put a step’s `id`, `label`, `hooks` and `save` a
 | `cookieTransfer` | `from-browser`, `to-browser` or `both`. Requires a browser and cookies enabled. An explicit Cookie header conflicts with importing browser cookies. |
 | `retry` | Bodyless GET or HEAD only. All three policy keys below are required. |
 
+For a [native API export](../guides/native-api.md), send a single file part with `request.upload`. For example, put `upload: {field: report, filename: report.txt, content: "Demo"}` inside a POST request. Omit `body`, `json` and the Content-Type header. Use public text only. The separate [browser upload action](browser.md#pointer-and-form-actions) takes paths to files in the project.
+
 For built-in HTTP, `query: [[tag, a], ["10", first], ["2", second], [tag, b]]` sends `tag=a&10=first&2=second&tag=b`. Lists preserve order and repeated names. When either field is a list, MiniPerf appends `params` before `query`. Two maps merge first, so integer keys such as `"2"` and `"10"` sort numerically.
 
 For k6, JMeter, Locust and Gatling exports, use one field with public literal pairs, for example `params: [[tag, forest], [page, 2], [tag, travel]]`. MiniPerf compiles these into the URL. Keep spelling consistent and avoid names already in the URL. Requests that extract values require unique names. For a value extracted by an earlier request on the same origin, use a mapping such as `query: {order: "${order}"}`.

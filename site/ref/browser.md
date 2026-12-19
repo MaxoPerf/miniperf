@@ -300,6 +300,8 @@ These keys belong inside the action or selector mapping. Dots show nesting. You 
 | `storeUrl.queryParam` | Name of the query parameter to read. Omit for the full URL. Also accepts `query-param`. |
 | `screenshot.fullPage` | Optional boolean, false by default. Set to true for the entire scrollable page. Also accepts `full-page`. |
 | `upload.chooser` | Optional boolean, false by default. With `true`, click the selected element and supply files to the picker it opens. |
+| `upload.file`, `upload.path` | Project-relative file path for a single upload. `file` takes precedence. |
+| `upload.files` | List of project-relative file paths. Takes precedence over the single-file options. |
 
 ## Limits inside compiled AI steps
 

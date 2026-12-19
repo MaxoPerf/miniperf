@@ -547,6 +547,7 @@ def manual_fields(key,text,items,fmt):
             anchor='key-'+path.replace('.','-')
             lines[pos]=lines[pos].replace('`'+name+'`',marker(anchor)+'`'+name+'`',1)
             aliases=[name] if scope else []
+            if scope=='scenario':aliases.extend(['scenarios.<name>.'+name,'execution.scenario.'+name])
             if key in ('journey','browser') or name in ('assumeSuccess','masterPublishUrl'):
                 aliases.extend(spelling_paths(path)[1:])
                 aliases.extend(spelling_paths(name.split('.')[-1]))

@@ -79,7 +79,6 @@ const extract=['match-no','from-variable'];
 const extractor={values:{keys:extract}};
 const terminal={
   keys:['rte-config'],
-  controls:{'':['protocol']},
   fields:{
     'rte-config':{keys:['terminal-type','connection-timeout'],controls:{rteConfig:['ssl']}},
     requests:{items:{

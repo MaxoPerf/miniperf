@@ -103,7 +103,8 @@ def verify_yaml_reference(search, site):
 
 
 class YamlReference(unittest.TestCase):
-    def test_scoped_spellings_in_both_formats(self):
+    @classmethod
+    def setUpClass(cls):
         rows, pages = [], {}
         with chdir(HERE):
             for key, _, text, meta in references(include_commands=False):
@@ -112,8 +113,27 @@ class YamlReference(unittest.TestCase):
                 pages[key, 'md'] = text
                 pages[key, 'html'] = markdown.markdown(text, extensions=['tables', 'fenced_code', 'attr_list'])
                 rows.extend(dict(item, parent=key, href=key + '#' + item['anchor']) for item in meta['entries'])
-        self.assertEqual(len(rows), len({row['id'] for row in rows}))
-        verify_rows(rows, lambda key, ext: pages[key, ext])
+        cls.rows, cls.pages = rows, pages
+
+    def test_scoped_spellings_in_both_formats(self):
+        self.assertEqual(len(self.rows), len({row['id'] for row in self.rows}))
+        verify_rows(self.rows, lambda key, ext: self.pages[key, ext])
+
+    def test_native_upload_example(self):
+        # A browser chooser slipped into the API description. Compile the
+        # documented part and verify that the browser-only option is rejected.
+        example = self.pages['journey', 'md'].split('For example, put `upload: ')[1].split('`')[0]
+        subprocess.run(['node', '--input-type=module', '-e', """
+            import assert from 'node:assert/strict';
+            import {apiNativePlan} from './dist/journey/api-native-plan.js';
+            import {project} from './test/api-intent-fixture.mjs';
+            const request = extra => '      - id: send\\n        request: {url: "BASE/upload", method: POST, status: 201, upload: ' +
+              process.argv[1].slice(0,-1) + extra + '}}';
+            const compile = extra => apiNativePlan(project(request(extra),'http://127.0.0.1:1'));
+            assert.deepEqual(compile('').steps[0].upload, {field:'report',filename:'report.txt',content:'Demo',
+              contentType:'application/octet-stream'});
+            assert.throws(()=>compile(', chooser: true'), /chooser/);
+        """, example], cwd=HERE.parent, check=True)
 
     def test_terminal_fixture_fields_reach_their_own_scope(self):
         # The spelling snapshot only lists aliases. Check single-word fields
@@ -135,12 +155,12 @@ class YamlReference(unittest.TestCase):
             delete scenario['rte-config'].ssl;
             assert.throws(generate,/ssl/);
         """], cwd=HERE.parent, text=True))
-        inventory = json.loads(subprocess.check_output(['node', 'options.mjs'], cwd=HERE, text=True))['workload']
-        paths = {path for field in inventory.values() for path in field['paths']}
+        paths = {term for row in self.rows if row['format'] == 'Workload YAML'
+                 for term in [row['title'], *row['aliases']]}
         def verify(node, prefix):
             if isinstance(node, dict):
                 for key, value in node.items():
-                    self.assertIn(prefix + key, paths, prefix + key)
+                    self.assertTrue(prefix + key in paths, prefix + key)
                     verify(value, prefix + key + '.')
             elif isinstance(node, list):
                 for value in node:
