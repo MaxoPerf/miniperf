@@ -28,7 +28,7 @@ test('native JMeter adds the ramp to the hold before and after frozen project ex
   - executor: jmeter
     scenario: cart
     concurrency: 4
-    rampUp: 1s
+    rampUp: 5s
     holdFor: 3s
 scenarios:
   cart:
@@ -54,9 +54,9 @@ scenarios:
     assert.equal(native.length, 1);
     const jmx = await readFile(join(dir, native[0], 'generated.jmx'), 'utf8');
     assert.match(jmx, /name="ThreadGroup\.num_threads">4</);
-    assert.match(jmx, /name="ThreadGroup\.ramp_time">1</);
+    assert.match(jmx, /name="ThreadGroup\.ramp_time">5</);
     assert.match(jmx, /name="ThreadGroup\.scheduler">true</);
-    assert.match(jmx, /name="ThreadGroup\.duration">4</);
+    assert.match(jmx, /name="ThreadGroup\.duration">8</);
     assert.match(jmx, /name="LoopController\.loops">-1</);
 
     const { summary } = JSON.parse(await cli('inspect', out));
@@ -73,10 +73,13 @@ scenarios:
       assert.ok(samples.length >= 10, 'expected sustained traffic for ' + user);
       starts.push(Number(samples[0][header.indexOf('timeStamp')]));
     }
-    assert.ok(Math.max(...starts) - Math.min(...starts) >= 500, 'expected staggered starts');
+    // JTL records the first HTTP sample after sampler initialization, not thread creation.
+    // Four users over 5s start 1.25s apart. Require at least two thirds of the nominal 3.75s spread.
+    const spread = Math.max(...starts) - Math.min(...starts);
+    assert.ok(spread >= 2500, out + ': expected staggered first samples, saw ' + spread + 'ms');
     const span = hits.at(-1).at - hits[0].at;
-    assert.ok(span >= 3200 && span < 4600, 'expected four seconds of traffic, saw ' + span + 'ms');
-    t.diagnostic(out + ': ' + hits.length + ' requests in ' + Math.round(span) + ' ms');
+    assert.ok(span >= 7200 && span < 8600, 'expected eight seconds of traffic, saw ' + span + 'ms');
+    t.diagnostic(out + ': ' + hits.length + ' requests, first samples ' + spread + ' ms apart, traffic in ' + Math.round(span) + ' ms');
   }
 
   await measure('load.yaml', 'original');
@@ -87,7 +90,7 @@ scenarios:
   await rm(join(cwd, 'load.yaml'));
   const { plan } = await project('inspect', 'bundle.json', '--frozen', ...pin);
   assert.deepEqual(plan.executions.map(e => [e.executor, e.users, e.iterations, e.rampMs, e.durationMs]),
-    [['jmeter', 4, null, 1000, 4000]]);
+    [['jmeter', 4, null, 5000, 8000]]);
   assert.deepEqual(await project('unpack', 'bundle.json', '--output', 'copy', ...pin), review);
   assert.equal(await readFile(join(cwd, 'copy/load.yaml'), 'utf8'), yaml);
   assert.deepEqual(hits, []);
