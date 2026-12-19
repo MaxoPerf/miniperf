@@ -1,0 +1,151 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PNG} from 'pngjs';
+import {startK6Evidence} from '../dist/journey/browser-control-k6.js';
+import {pageEvidence} from '../dist/journey/browser-control-evidence.js';
+
+const executablePath=process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome';
+const endpoint=verifier=>'http://'+new URL(verifier.environment.K6_BROWSER_WS_URL).host+'/json/version';
+
+async function runK6(t,verifier,actions){
+  const {signal}=t;
+  const root=await mkdtemp(join(tmpdir(),'k6-evidence-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const script=join(root,'k6.js');
+  await writeFile(script,`
+    import {browser} from 'k6/browser';
+    import http from 'k6/http';
+    import {sleep} from 'k6';
+    export const options={scenarios:{browser:{executor:'per-vu-iterations',vus:1,iterations:1,options:{browser:{type:'chromium'}}}}};
+    export default async function(){
+      const page=await browser.newPage({viewport:{width:800,height:600}});
+      try{
+        ${actions}
+      }finally{await page.close();}
+    }
+  `);
+  const child=spawn(process.env.MINIPERF_K6_PATH||'k6',['run','--quiet','--address','','--no-summary','--no-usage-report',script],{
+    signal,stdio:'ignore',env:{HOME:root,TMPDIR:root,PATH:process.env.PATH,K6_BROWSER_EXECUTABLE_PATH:'/unusable',...verifier.environment}});
+  const [code]=await once(child,'close');
+  return code;
+}
+
+test('k6 drives the only Chrome target, while the host independently masks pixels and checks live node identities',{timeout:45000},async t=>{
+  const {signal}=t,events=[];
+  let failure;
+  const server=createServer(async(req,res)=>{
+    try{
+      if(req.url==='/favicon.ico')return res.writeHead(204).end();
+      events.push(req.url);
+      if(req.url==='/')return res.writeHead(200,{'content-type':'text/html'}).end(`
+        <input style="background:red" value="sensitive"><p>account balance</p>
+        <button onclick="this.textContent='Used'">Continue</button>
+        <script>
+          const replace=String.prototype.replace;
+          String.prototype.replace=function(...args){
+            if(String(this)==='never-pass-to-page')fetch('/leak');
+            return replace.apply(this,args);
+          };
+          const bounds=Element.prototype.getBoundingClientRect;
+          Element.prototype.getBoundingClientRect=function(){
+            return this.tagName==='INPUT'?new DOMRect():bounds.call(this);
+          };
+        </script>`);
+      if(req.url==='/capture'){
+        const data=pageEvidence.parse(await verifier.capture('first',['yes','no'],signal));
+        assert.deepEqual(data.labels,['yes','no']);
+        assert.deepEqual(data.viewport,{width:800,height:600});
+        assert.deepEqual(data.elements.filter(row=>row.clickable).map(row=>row.name),['Continue']);
+        assert.ok(!JSON.stringify(data).includes('account balance'));
+        const png=PNG.sync.read(Buffer.from(data.pngBase64,'base64'));
+        for(const y of [15,52]){
+          const offset=(png.width*y+20)*4;
+          assert.deepEqual([...png.data.subarray(offset,offset+4)],[0,0,0,255]);
+        }
+        await verifier.confirm('first',signal);
+        await verifier.confirm('first',signal);
+      }else if(req.url==='/second'){
+        const data=await verifier.capture('second',undefined,signal);
+        assert.ok(data.elements.some(row=>row.name==='Used'));
+        await assert.rejects(verifier.confirm('first',signal),/TARGET_CHANGED/);
+        await verifier.confirm('second',signal);
+      }else if(req.url==='/stale'){
+        await assert.rejects(verifier.confirm('second',signal),/TARGET_CHANGED/);
+        await verifier.capture('third',undefined,signal);
+      }else if(req.url==='/navigated'){
+        await assert.rejects(verifier.confirm('third',signal),/TARGET_CHANGED/);
+      }else if(req.url==='/popup'){
+        await assert.rejects(verifier.capture('fourth',undefined,signal),/TARGET_CHANGED/);
+      }else assert.fail('Unexpected request');
+      res.end('ok');
+    }catch(error){failure??=error;res.writeHead(500).end();}
+  }).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const verifier=await startK6Evidence({origin,signal,secrets:['account balance','never-pass-to-page'],executablePath});
+  t.after(()=>verifier.close());
+  const code=await runK6(t,verifier,`
+        const check=path=>{if(http.post('${origin}'+path).status!==200)throw Error('Verifier failed')};
+        await page.goto('${origin}/');
+        check('/capture');
+        await page.locator('button').click();
+        check('/second');
+        await page.evaluate(()=>{const b=document.querySelector('button');b.replaceWith(b.cloneNode(true))});
+        check('/stale');
+        await page.evaluate(()=>{history.replaceState(null,'','/changed');history.replaceState(null,'','/')});
+        check('/navigated');
+        await page.evaluate(()=>{const p=window.open('about:blank');if(!p)throw Error('Popup blocked');p.close()});
+        sleep(0.1);
+        check('/popup');
+  `);
+  if(failure)throw failure;
+  assert.equal(code,0);
+  assert.deepEqual(events,['/','/capture','/second','/stale','/navigated','/popup']);
+});
+
+test('aborting the verifier closes the private Chrome endpoint',{timeout:20000},async t=>{
+  const controller=new AbortController();
+  const verifier=await startK6Evidence({signal:AbortSignal.any([controller.signal,t.signal]),origin:'https://example.test',secrets:[],executablePath});
+  t.after(()=>verifier.close());
+  const ws=new URL(verifier.environment.K6_BROWSER_WS_URL);
+  assert.equal(ws.hostname,'127.0.0.1');
+  assert.equal((await fetch(endpoint(verifier))).status,200);
+  controller.abort();
+  await verifier.close();
+  await assert.rejects(fetch(endpoint(verifier)));
+});
+
+test('k6 never dispatches a cross-origin document redirect',{timeout:30000},async t=>{
+  let outside=0;
+  const external=createServer((_req,res)=>{outside++;res.end('outside');}).listen(0,'127.0.0.1');
+  await once(external,'listening');
+  t.after(()=>{external.closeAllConnections();external.close();});
+  const destination='http://127.0.0.1:'+external.address().port+'/outside';
+  const events=[];
+  const server=createServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    events.push(req.url);
+    if(req.url==='/redirect')return res.writeHead(302,{location:destination}).end();
+    res.end('ok');
+  }).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const verifier=await startK6Evidence({origin,signal:t.signal,secrets:[],executablePath});
+  t.after(()=>verifier.close());
+  const code=await runK6(t,verifier,`
+    try{await page.goto('${origin}/redirect',{timeout:5000});http.post('${origin}/loaded');}
+    catch{http.post('${origin}/blocked');}
+  `);
+  assert.equal(code,0);
+  assert.equal(outside,0);
+  assert.deepEqual(events,['/redirect','/blocked']);
+  await assert.rejects(fetch(endpoint(verifier)));
+});

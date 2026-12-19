@@ -156,3 +156,58 @@ test('browser host replays a saved false and a deterministic loop using actual i
   assert.equal(calls.length,3);
   assert.deepEqual(bridge.finish().map(row=>row.loop),[[],[1],[2]]);
 });
+
+test('trusted browser capture binds the user and checks the live page on both sides of confirmation',async t=>{
+  const {PNG}=await import('pngjs');
+  const pngBase64=PNG.sync.write(new PNG({width:8,height:8})).toString('base64');
+  for(const fault of ['none','substitution','changed']){
+    const events=[];
+    const verifier={
+      async capture(observationId,labels,signal){
+        signal.throwIfAborted();
+        assert.equal(labels,undefined);
+        events.push('capture');
+        return {schemaVersion:2,observationId,mode:'decide',pngBase64,viewport:{width:8,height:8},elements:[]};
+      },
+      async confirm(id,signal){
+        signal.throwIfAborted();
+        assert.equal(id,'o1');
+        events.push('verify');
+        if(fault==='changed'&&events.includes('ack'))throw Error('changed page');
+      }
+    };
+    const {bridge,send}=await setup(t,[item],{evidence:'page',pageVerifier:({user,iteration})=>{
+      assert.deepEqual([user,iteration],[1,1]);
+      return verifier;
+    },openVisit:async()=>({visitId:'managed',async decideControl(question,evidence){
+      events.push('model');
+      return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:false};
+    },async confirm(){events.push('ack');},async finish(){},close(){}})});
+    await send(start);
+    if(fault==='substitution'){
+      await send({...observation,evidence:await verifier.capture('o1',undefined,t.signal)},409);
+      assert.deepEqual(events,['capture']);
+      continue;
+    }
+    await send({...observation,evidence:{kind:'capture'}});
+    await send(ack,fault==='changed'?409:200);
+    assert.deepEqual(events,['capture','model','verify','ack','verify']);
+    if(fault==='none'){
+      await send(terminal);
+      assert.equal(bridge.finish().length,1);
+    }else assert.throws(()=>bridge.finish(),/incomplete/i);
+  }
+});
+
+test('a browser iteration may skip every decision only when its reviewed predicate selects no visit',async t=>{
+  const predicate={kind:'predicate',expression:'iteration.id == 2',then:[item],else:[]};
+  const {bridge,calls}=await setup(t,[predicate],{evidence:'page',iterations:2});
+  assert.equal(bridge.completed(true),0);
+  bridge.beginBrowserIteration(1,1);
+  assert.equal(bridge.completed(true),1);
+  assert.throws(()=>bridge.completed(false),/incomplete/i);
+  bridge.beginBrowserIteration(1,2);
+  assert.throws(()=>bridge.completed(true),/incomplete/i);
+  assert.throws(()=>bridge.beginBrowserIteration(1,2),/sequence/);
+  assert.equal(calls.length,0);
+});

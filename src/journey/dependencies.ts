@@ -108,7 +108,9 @@ export function compilationInputs(bundle:Project,plan:Journey){
   const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
   const variables=lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined;
   const {global,stepInputs}=authoredInputs(bundle,plan);
-  const base=plan.driver?{
+  const base=plan.browserDriver?{
+    ...variables,browserDriver:plan.browserDriver,browsers:plan.browsers,users:plan.concurrency,iterations:plan.pacing.iterations,
+  }:plan.driver?{
     ...variables,driver:plan.driver,users:plan.concurrency,iterations:plan.pacing.iterations,
     headers:bundle.project.headers,scenarioHeaders:plan.scenario.headers,
   }:variables;

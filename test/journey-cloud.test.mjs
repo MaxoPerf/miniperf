@@ -773,6 +773,20 @@ test('SDK and CLI share review digests and reject changed approvals before dispa
   }
 });
 
+test('cloud help and offline registration require explicit decision and origin approval',async t=>{
+  const {cli,state}=await fixture(t);
+  const {stdout}=await promisify(execFile)(process.execPath,['dist/cli.js','cloud','--help']);
+  assert.match(stdout,/--runtime-mode act\|assert\|decide/);
+  const args=['register','--revision','8'.repeat(64),'--region','us-east-1','--workers','1','--seconds','30',
+    '--output','review.json','--key','control-review','--runtime-mode','decide','--max-decisions','2'];
+  await assert.rejects(cli(...args,'--share-evidence'),/runtime-origin/);
+  args.push('--runtime-origin','https://shop.example');
+  await assert.rejects(cli(...args),/share-evidence/);
+  assert.deepEqual((await cli(...args,'--share-evidence')).runtime,
+    {origins:['https://shop.example'],modes:['decide'],maxDecisions:2,shareEvidence:true});
+  assert.equal(state.calls.length,0);
+});
+
 test('runtime approval is explicit, echoed exactly and bound to the launch digest',async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');

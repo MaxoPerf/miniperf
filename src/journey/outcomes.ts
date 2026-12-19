@@ -54,6 +54,11 @@ export async function skipSteps(steps:unknown[],prefix:string,record:(kind:Journ
     if(kind==='branch'){
       for(const branch of ['then','else'])
         await skipSteps(list(step[branch]??[],'branch'),position+'.'+branch+'.',record);
+    }else if(kind==='choice'){
+      await record('step',position);
+      const cases=fields(step.cases,'cases');
+      for(const [label,body] of Object.entries(cases))
+        await skipSteps(list(body,'case'),position+'.cases.'+label+'.',record);
     }else if(kind==='transaction'||kind==='loop'){
       if(kind==='transaction')await record('transaction',position);
       await skipSteps(list(step.steps??step.do,'steps'),position+'.',record);

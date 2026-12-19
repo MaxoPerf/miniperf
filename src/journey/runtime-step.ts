@@ -17,7 +17,9 @@ export function runtimeNode(scenario:string,path:string,mode:string,executor='jo
 }
 export type RuntimeNode=ReturnType<typeof runtimeNode>;
 export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string};
-export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string};
+export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string;
+  event?:'decision'|'terminal';visitId?:string;runId?:string;attempt?:number;loop?:number[];
+  bodyCount?:number;skippedSlots?:string[];chargeStatus?:'unknown'|'unbilled'};
 
 export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
   if(ai.allow!==undefined)throw Error('allow applies only to HTTP runtime act and type steps');
@@ -117,4 +119,9 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
       options.onReceipt?.({...receipt,aiMs:receipt.aiMs-toolMs,toolMs,appMs:(receipt.appMs??0)+Math.round(settleMs)});
     }
   }
+}
+
+/** Evaluate one read-only control; caller must confirm its receipt before effects. */
+export function runControlStep(instruction:string,labels:string[]|undefined,active:Awaited<ReturnType<typeof launchBrowser>>,provider:{decideControl:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>},signal:AbortSignal,options:RuntimeOptions){
+  return evaluateRuntime({action:'decide',instruction},active.page,provider.decideControl,signal,{...options,labels}) as Promise<boolean|string>;
 }

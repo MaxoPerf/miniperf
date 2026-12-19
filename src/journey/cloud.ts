@@ -34,7 +34,7 @@ miniperf cloud register --revision SHA256 (--region REGION --workers N | --regio
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
   [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels
   [--resource-sha256 HEX]  Pin a resource with --tunnel-refs and --workers 1, without runtime AI or --secret-refs
-  [--runtime-origin ORIGIN ... --runtime-mode act|assert ... --max-decisions N --share-evidence]
+  [--runtime-origin ORIGIN ... --runtime-mode act|assert|decide ... --max-decisions N --share-evidence]
 miniperf cloud review --test ID [--output NEW_REVIEW.json --apply]
   Read the current registered test. Applying saves a new local review file without starting load.
 miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --authorize-load]

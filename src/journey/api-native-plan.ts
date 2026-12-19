@@ -542,13 +542,13 @@ export function decisionCondition(value:unknown,where:string,saved:SavedDecision
       if(typeof equals!=='string')throw Error(where+': expected a declared label');
     }
   }
-  const match=typeof value==='string'?/^\s*\$\{([^{}]+)\}\s*(?:===?\s*(["'])([^"']+)\2\s*)?$/.exec(value):null;
-  if(!match||equals!==undefined&&match[3]!==undefined)throw Error(where+': expected a saved boolean or label comparison');
+  const match=typeof value==='string'?/^\s*\$\{([^{}]+)\}\s*(?:===?\s*(?:(["'])([^"']+)\2|(true|false))\s*)?$/.exec(value):null;
+  if(!match||equals!==undefined&&(match[3]!==undefined||match[4]!==undefined))throw Error(where+': expected a saved boolean or label comparison');
   const variable=match[1],labels=saved.get(variable);
   equals??=match[3];
   if(equals===undefined){
     if(labels!==null)throw Error(where+': if requires an earlier saved boolean decision');
-    return {variable};
+    return {variable,invert:match[4]==='false'};
   }
   if(typeof equals!=='string'||!labels?.includes(equals))throw Error(where+': if requires a declared label from an earlier decision');
   return {variable,equals};
@@ -636,9 +636,13 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
         }
         if(!node){
           only(step,['id','if','then','else'],where);
-          const condition=decisionCondition(step.if,where,saved);
+          const {invert,...condition}=decisionCondition(step.if,where,saved);
           if(!children.then||step.else!==undefined&&!children.else)throw Error(where+': expected then and optional else step lists');
-          items.push({kind:'ifValue',path:where,id,...condition,children:{then:children.then,...(children.else&&{else:children.else})}});
+          // Lower a false comparison only after compiling both original paths.
+          // Native runtimes consume a boolean and need no extra operator.
+          items.push({kind:'ifValue',path:where,id,...condition,children:invert
+            ?{then:children.else??[],else:children.then}
+            :{then:children.then,...(children.else&&{else:children.else})}});
         }else{
           const {controlVersion,evidence,children:slots,refresh,...control}=node;
           validateApiLiteral(control.question,where+'.ai');

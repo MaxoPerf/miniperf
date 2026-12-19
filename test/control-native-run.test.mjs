@@ -43,3 +43,27 @@ for(const engine of ['k6','locust','jmeter','gatling']){
     assert.deepEqual(samples.map(s=>s.label).sort(),['order','pending']);
   });
 }
+
+test('k6 HTTP reuses a saved false in both explicit comparisons with a single observation',
+  {skip:!process.env.MINIPERF_K6_PATH,timeout:30000},async t=>{
+  const paths=[],receipts=[];
+  const shop=createServer((req,res)=>{
+    paths.push(req.url);
+    res.writeHead(200,{'Content-Type':'text/plain'}).end('Awaiting warehouse confirmation');
+  }).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const request=id=>({id,request:{url:'http://127.0.0.1:'+shop.address().port+'/'+id,status:200}});
+  const steps=[request('check'),{decide:{ai:'Has the warehouse confirmed?'},save:'ready'},
+    {if:'${ready} == false',then:[request('hold')],else:[request('ship')]},
+    {if:'${ready} === true',then:[request('buy')],else:[request('notify')]}];
+  const yaml=JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps}}});
+  const result=await runNativeApi(yaml,'k6',{allowGenerated:true,signal:t.signal,onControlReceipt:r=>receipts.push(r),
+    runtime:{allowRuntime:true,maxCalls:1,provider:{async decideControl(_question,evidence){
+      return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:false};
+    }}}});
+  assert.equal(result.ok,true);
+  assert.deepEqual(paths,['/check','/hold','/notify']);
+  assert.deepEqual(receipts.map(r=>r.event),['decision','terminal']);
+  assert.equal(receipts[0].value,false);
+});

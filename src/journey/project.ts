@@ -42,7 +42,12 @@ export type NativeApiEngine=NativeApiExecutor;
 export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
   return nativeApiEngines().some(engine=>engine===value);
 }
+export type NativeBrowserDriver='playwright'|'selenium'|'k6-browser';
+export function isBrowserDriver(value:unknown):value is NativeBrowserDriver{
+  return value==='playwright'||value==='selenium'||value==='k6-browser';
+}
 export interface Journey {
+  browserDriver?:NativeBrowserDriver;
   controls?:PlannedControl[];
   driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
@@ -195,7 +200,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
-    if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
+    if(!driver&&row.driver!==undefined&&!isBrowserDriver(row.driver)&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
     const pacing=parsePacing(row);
     const scenario=fields(scenarios[name],name);
     if(row.browser!==undefined&&!allocated.has(name))allocated.set(name,[]);
@@ -248,7 +253,17 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+    // Playwright was already accepted as the default for legacy journeys.
+    const browserDriver=isBrowserDriver(row.driver)&&(controls.length||row.driver!=='playwright')?row.driver:undefined;
+    if(browserDriver){
+      if(!controls.length||executor!=='browser'||execution.length!==1||Object.keys(scenarios).length!==1||
+         browsers.length!==1||!['chrome','chromium'].includes(String(browsers[0]))||pacing.iterations===null)
+        throw new InvalidJourney('A native browser control driver requires a single Chromium browser scenario with fixed iterations');
+      only(row,['executor','driver','scenario','iterations','concurrency','browser'],'native browser execution');
+      only(scenario,['steps','flowSnapshot'],'native browser scenario');
+      only(project,['version','name','execution','scenarios'],'native browser project');
+    }
+    plans.push({...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
   const estimates=plans.map(estimateRuntime);
@@ -305,7 +320,7 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
     runtimeAI:{...estimates[index],runBudget,...(bundle.plans[index].controls&&{
       capability:'aiControlV1' as const,
       controls:bundle.plans[index].controls.map(({question,refresh,...control})=>({
-        ...control,...(showGuidance&&{question}),...(refresh&&{refresh:{method:refresh.method}})
+        ...control,mode:'decide' as const,...(showGuidance&&{question}),...(refresh&&{refresh:{method:refresh.method}})
       }))
     })},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
@@ -315,9 +330,11 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
 }
 
 export function summarizeProject(bundle:Project) {
-  return bundle.plans.map(({name,driver,browsers,concurrency,pacing,steps})=>{
+  const estimates=bundle.plans.map(estimateRuntime);
+  const runBudget=sharedBudget(estimates);
+  return bundle.plans.map(({name,driver,browserDriver,browsers,concurrency,pacing,steps,controls},index)=>{
     let shared=false;
     const count=countSteps(steps,(_,kind)=>{shared ||= kind==='shared';});
-    return {name,...(driver&&{driver}),browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
+    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:controls.map(({question,refresh,...control})=>({...control,mode:'decide' as const})),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
   });
 }

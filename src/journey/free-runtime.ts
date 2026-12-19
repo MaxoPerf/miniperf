@@ -5,6 +5,7 @@ import {aiJson} from './ai-json.js';
 import {parseStrictJson} from './strict-json.js';
 import {decision} from './runtime.js';
 import {fields,list,type Project} from './project.js';
+import {childSlots,isQuestion} from './control.js';
 
 export interface FreeRuntimeOptions {
   origin?:string;
@@ -41,6 +42,8 @@ function manifest(project:Project){
   function visit(rows:unknown[],api:boolean){
     for(const entry of rows){
       const row=fields(entry,'step');
+      if(row.decide!==undefined||isQuestion(row.if)||row.switch!==undefined||isQuestion(row.waitFor)||row.while!==undefined||row.until!==undefined)
+        throw Error('Free runtime does not authorize AI controls. Select an explicitly authorized runtime provider.');
       if(row.ai!==undefined){
         const ai=fields(row.ai,'runtime action');
         if(ai.tools!==undefined&&list(ai.tools,'tools').length)
@@ -53,9 +56,7 @@ function manifest(project:Project){
           steps.add(apiInstructionHash(instruction));
         }else steps.add(hash([ai.action,instruction]));
       }
-      if(row.if!==undefined){visit(list(row.then,'then'),api);visit(list(row.else??[],'else'),api);}
-      else if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined)
-        visit(list(row.steps??row.do,'steps'),api);
+      for(const slot of childSlots(row))visit(slot.steps,api);
     }
   }
   for(const plan of project.plans) visit(plan.steps,plan.executor==='http');

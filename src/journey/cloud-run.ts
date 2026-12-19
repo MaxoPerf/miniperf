@@ -40,7 +40,7 @@ const runtimePolicy=z.strictObject({
     const url=URL.parse(value);
     return url && ['http:','https:'].includes(url.protocol)&&!url.hostname.includes('*')&&url.origin===value;
   })).min(1).max(32).refine(unique),
-  modes:z.array(z.enum(['act','assert'])).min(1).max(2).refine(unique),
+  modes:z.array(z.enum(['act','assert','decide'])).min(1).max(3).refine(unique),
   maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)
 });
 export type ManagedRuntimePolicy=z.infer<typeof runtimePolicy>;
@@ -53,7 +53,7 @@ function readRuntime(v:Options,workers:number,seconds:number){
   if(!v['runtime-origin']&&!v['runtime-mode']&&v['max-decisions']===undefined&&!v['share-evidence'])return;
   const parsed=runtimePolicy.safeParse({origins:v['runtime-origin'],modes:v['runtime-mode'],
     maxDecisions:number(v['max-decisions'],30,'max-decisions'),shareEvidence:v['share-evidence']});
-  if(!parsed.success)throw Error('Supply exact --runtime-origin values, --runtime-mode act or assert, --max-decisions and --share-evidence.');
+  if(!parsed.success)throw Error('Supply exact --runtime-origin values, --runtime-mode act, assert or decide, --max-decisions and --share-evidence.');
   if(workers>parsed.data.maxDecisions||seconds>86398)throw Error('Runtime AI requires at least one decision per worker and at most 86398 seconds.');
   return parsed.data;
 }
@@ -126,7 +126,7 @@ const test=z.strictObject({
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||r.runtime.modes.every(mode=>mode==='assert'))))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||r.runtime.modes.every(mode=>mode==='assert'||mode==='decide'))))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
   .refine(r=>!r.placement.regions||!r.browsers.length&&noJourneyOptions(r))
   .refine(r=>validResource(r,r.count))

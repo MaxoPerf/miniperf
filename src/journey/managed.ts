@@ -7,7 +7,7 @@ import {fstatSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
-import {isNativeApiEngine,type NativeApiEngine,type Project} from './project.js';
+import {isBrowserDriver,type NativeBrowserDriver,isNativeApiEngine,type NativeApiEngine,type Project} from './project.js';
 
 // Supplied only by the trusted supervisor after project and destination review.
 export interface ResourceGrant {
@@ -42,11 +42,14 @@ export function takeResourceGrant(){
   }catch{throw Error('Invalid managed MCP resource grant');}
 }
 
-export interface Assignment {captureErrorBodies?:boolean;nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {browserDriver?:NativeBrowserDriver;captureErrorBodies?:boolean;nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
   if(assignment.captureErrorBodies!==undefined&&typeof assignment.captureErrorBodies!=='boolean')
     throw Error('Invalid managed capture option');
+  if(assignment.browserDriver!==undefined&&(!isBrowserDriver(assignment.browserDriver)||assignment.nativeApiEngine||
+     assignment.shared||assignment.resourceGrant||assignment.trace||assignment.captureErrorBodies))
+    throw Error('Invalid managed native browser driver');
   if(assignment.nativeApiEngine!==undefined&&(!isNativeApiEngine(assignment.nativeApiEngine)||
      assignment.shared!==undefined||assignment.resourceGrant!==undefined||assignment.trace!==undefined))
     throw Error('Invalid or incompatible managed native API engine');
@@ -132,6 +135,8 @@ export async function readManagedSecrets(signal:AbortSignal):Promise<Record<stri
 
 export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
+  const browserDriver=process.env.MAXOPERF_NATIVE_BROWSER_DRIVER;
+  delete process.env.MAXOPERF_NATIVE_BROWSER_DRIVER;
   const nativeApiEngine=process.env.MAXOPERF_NATIVE_API_ENGINE;
   delete process.env.MAXOPERF_NATIVE_API_ENGINE;
   const path=process.env.MAXOPERF_SHARED_SOCKET,token=process.env.MAXOPERF_SHARED_TOKEN;
@@ -141,11 +146,12 @@ export function assignmentFromEnv():Assignment|undefined {
   delete process.env.MAXOPERF_SHARED_TLS_FILE;
   delete process.env.MAXOPERF_SHARED_SOCKET;
   delete process.env.MAXOPERF_SHARED_TOKEN;
-  if(nativeApiEngine===undefined&&runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
+  if(browserDriver===undefined&&nativeApiEngine===undefined&&runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
   const capture=process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE;
   delete process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE;
   if(capture!==undefined&&capture!=='0'&&capture!=='1')throw Error('Invalid managed capture option');
   const assignment={...(capture==='1'&&{captureErrorBodies:true}),runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  if(browserDriver!==undefined)Object.assign(assignment,{browserDriver});
   if(nativeApiEngine!==undefined)Object.assign(assignment,{nativeApiEngine});
   if(fd!==undefined){
     if(fd!=='4'||path!==undefined||token!==undefined||tlsFile!==undefined)
@@ -176,9 +182,13 @@ export function assignmentFromEnv():Assignment|undefined {
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const {runId,runnerId,manifestPath,releasedAtUnixMs,nativeApiEngine,captureErrorBodies}=input;
   validate(input);
+  if(plans.some(plan=>plan.controls?.length)&&!input.broker)
+    throw Error('Managed AI controls require a negotiated decision broker');
+  if(plans.some(plan=>plan.browserDriver!==input.browserDriver))
+    throw Error('Native browser execution requires a matching driver assignment');
   if(plans.some(plan=>plan.driver!==nativeApiEngine)||
      (nativeApiEngine&&(!input.broker||plans.length!==1||plans[0].executor!=='http'||
-       !plans[0].resolution.some(step=>step.mode==='runtime'))))
+       !(plans[0].controls?.length||plans[0].resolution.some(step=>step.mode==='runtime')))))
     throw Error('Native API execution requires a matching HTTP driver and runtime broker');
   const resourceGrant=input.resourceGrant===undefined?undefined:parseResourceGrant(input.resourceGrant);
   if(resourceGrant&&(resourceGrant.runId!==runId||resourceGrant.runnerId!==runnerId||
@@ -197,7 +207,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       if(plan.concurrency*plan.browsers.length<partition.count)
         throw Error('Worker count exceeds users in '+plan.name);
       const {arrivalRate,rampMs,durationMs}=plan.pacing;
-      if(plan.resolution.some(step=>step.mode==='runtime')&&(!input.broker||releasedAtUnixMs===undefined))
+      if((plan.controls?.length||plan.resolution.some(step=>step.mode==='runtime'))&&(!input.broker||releasedAtUnixMs===undefined))
         throw Error('Partitioned runtime AI requires a managed broker and shared release time');
       if(arrivalRate!==null||rampMs||durationMs!==null){
         if(releasedAtUnixMs===undefined)throw Error('Timed partitions require a shared release time');
@@ -209,7 +219,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
     }
   }
   await bindManifest(plans,manifestPath);
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,captureErrorBodies,broker:input.broker,trace,...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,captureErrorBodies,broker:input.broker,trace,...(input.browserDriver&&{browserDriver:input.browserDriver}),...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
 }
 
 export async function bindManifest(plans:Project['plans'],manifestPath:string){

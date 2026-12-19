@@ -1,4 +1,7 @@
 import {existsSync,readFileSync} from 'node:fs';
+import type {PlannedControl} from './control.js';
+import {checkControlGrant} from './broker.js';
+import {browserControlProgram} from './browser-control-host.js';
 import {nativeProjection} from './native-projection.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
@@ -35,7 +38,8 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
+type RuntimeProvider=NonNullable<Runtime['provider']>;
+type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
@@ -131,6 +135,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   }
   signal.throwIfAborted();
   if(!preview&&nativeProjection(bundle))nativeDemand(bundle.plans[0]);
+  for(const plan of bundle.plans)if(plan.browserDriver)browserControlProgram(plan,options.trustTools);
   batch.commit();
   return generated;
 }
@@ -148,7 +153,7 @@ export async function inspectJourneyCoordinationDigest(file:string,manifestPath:
   return coordinationDigest(bundle);
 }
 
-export type BrokerNode={id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
+export type BrokerNode={control?:PlannedControl;scenario?:string;id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
 export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
   const bundle=readProject(file);
   const {plans,project}=bundle;
@@ -159,7 +164,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   const {total,sharedSteps,permissions,browserUsers,journeyEvidenceEligible}=checkProject(bundle,{
     workers:1,trustTools:true,evaluator:true,inspectToolStep:review.visit
   });
-  if(plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size&&browserUsers.has(plan)))
+  if(plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.runtimeNodes?.size)&&browserUsers.has(plan)))
     throw Error('Managed HTTP assertions require a scenario without browser actions or cookie transfer.');
   const mcpResources=review.inspect(project,permissions);
   prepareDatasets(project,bundle.root,plans);
@@ -177,11 +182,15 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     brokerNodes.push({id,mode,refs:[],instruction,
       ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
   }
+  if(brokerNodes) for(const plan of plans) for(const control of plan.controls??[]){
+    brokerNodes.push({id:control.id,mode:'decide',instruction:control.question,refs:[],scenario:plan.name,control});
+  }
   const executions=plans.map((plan,index)=>({
-    name:plan.name,executor:plan.executor,...(plan.driver&&{driver:plan.driver}),browsers:plan.browsers,concurrency:plan.concurrency,
+    name:plan.name,executor:plan.executor,...(plan.browserDriver&&{browserDriver:plan.browserDriver}),...(plan.driver&&{driver:plan.driver}),browsers:plan.browsers,concurrency:plan.concurrency,
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
-    runtime:!!plan.runtimeNodes?.size,decisions:estimates[index],
+    runtime:!!(plan.controls?.length||plan.runtimeNodes?.size),decisions:estimates[index],
+    ...(plan.controls?.length?{controls:plan.controls.map(({question,refresh,...node})=>node)}:{}),
     ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));
@@ -224,7 +233,8 @@ export async function compileJourney(path:string,options:CompileSettings) {
     if(options.provider||options.runtimeProvider)throw Error('Free runtime requires a separate compiler and no other evaluator');
     freeOrigin(options.freeRuntime.origin);
   }
-  if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function')throw Error('Evaluator must implement decide');
+  if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function'&&typeof options.runtimeProvider.decideControl!=='function')
+    throw Error('Evaluator must implement decide or decideControl');
   if(options.plugins?.length) options={...options,pluginHooks:await pluginRunner(options)};
   const {pluginHooks,onQuestion}=options;
   if(pluginHooks&&onQuestion) options={...options,onQuestion:(question,signal)=>
@@ -233,7 +243,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
   if(options.live&&!options.evaluateRuntime&&bundle.plans.some(plan=>plan.controls?.length))
     throw Error('Live compilation of AI controls requires --evaluate-runtime.');
-  if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.resolution.some(row=>row.mode==='runtime'))))
+  if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&plan.resolution.some(row=>row.mode==='runtime')))
     throw Error('Use miniperf run for HTTP response assertions. Live compilation evaluates browser steps.');
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
@@ -297,11 +307,26 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
   const hasControls=bundle.plans.some(plan=>plan.controls?.length);
   const runtime=hasControls||bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
-  if(options.strictReplay&&runtime)throw Error('Strict replay cannot evaluate runtime AI. Remove live controls and assertions before replay.');
+  if(options.strictReplay)for(const plan of bundle.plans){
+    const path=plan.controls?.[0]?.path??plan.resolution.find(step=>step.mode==='runtime')?.path;
+    if(path){
+      const source=plan.sources?.[path];
+      const where=plan.name+'.'+path+(source?.file?' ('+source.file+':'+source.path+')':'');
+      throw Error('Strict replay cannot evaluate runtime AI at '+where+'. Remove live controls and assertions before replay.');
+    }
+  }
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
+  const controlRevision=options.assignment&&hasControls?previewJourneyBundle(path).revision:undefined;
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
+  if(bundle.plans.some(plan=>plan.browserDriver)){
+    if(!assignment&&!options.allowGenerated)
+      throw Error('Review the native browser plan and use --allow-generated to launch the selected driver');
+    if(options.debug||options.profile||options.tunnels||options.browserEndpoint||options.freeRuntime||
+       Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length)
+      throw Error('Native browser controls require literal steps without external bindings or debug');
+  }
   if(bundle.plans.some(plan=>plan.driver)){
     if(!assignment&&!options.allowGenerated)
       throw Error('Review the native HTTP plan and use --allow-generated to launch the selected driver');
@@ -359,11 +384,15 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     freeOrigin(options.freeRuntime.origin);
   }
   const evaluator=runtimeProvider??provider;
-  if(runtimeProvider&&typeof runtimeProvider.decide!=='function'&&typeof runtimeProvider.decideApi!=='function')
-    throw Error('Evaluator must implement decide or decideApi');
+  if(runtimeProvider&&typeof runtimeProvider.decide!=='function'&&typeof runtimeProvider.decideApi!=='function'&&typeof runtimeProvider.decideControl!=='function')
+    throw Error('Evaluator must implement decide or decideApi, or decideControl for AI controls');
   function checkEvaluator(prepared=false){
     if(assignment?.broker||options.freeRuntime)return;
     for(const plan of bundle.plans){
+      if(plan.controls?.length){
+        if(typeof evaluator?.decideControl!=='function')throw Error('AI controls require an explicit runtime provider with decideControl.');
+        if(plan.executor!=='http'&&evaluator.supportsVision===false)throw Error('AI controls require a visual provider');
+      }
       if(prepared?!plan.runtimeNodes?.size:!plan.resolution.some(step=>step.mode==='runtime'))continue;
       if(plan.executor==='http'){
         if(typeof evaluator?.decideApi!=='function')
@@ -376,7 +405,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   await hooked('Validate',()=>{
     if(!options.frozen||!sourceTools.size)validateTunnels(bundle,tunnels,options.profile,!!assignment);
-    if(runtime)checkEvaluator();
+    if(runtime&&(!options.frozen||!hasControls))checkEvaluator();
   });
   const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks}));
   if(generated.length&&!frozen&&!options.allowGenerated) {
@@ -387,11 +416,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   // The compiler can defer an auto assertion. Recheck the resolved permissions
   // before creating any browser, tunnel or evaluator session.
-  if(bundle.plans.some(plan=>plan.runtimeNodes?.size)){
+  if(hasControls||bundle.plans.some(plan=>plan.runtimeNodes?.size)){
     if(options.strictReplay)throw Error('Strict replay cannot evaluate runtime AI deferred by the compilation lock.');
     checkRuntimeAccess(true);
     checkEvaluator(true);
-    if(bundle.plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size))
+    if(bundle.plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.runtimeNodes?.size)))
       checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
   }
   const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition));
@@ -408,6 +437,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   if(grant&&previewJourneyBundle(path).revision!==grant.revision)
     throw Error('Project changed after managed MCP resource grant');
+  if(controlRevision&&assignment){
+    if(!assignment.broker||previewJourneyBundle(path).revision!==controlRevision)
+      throw Error('Managed AI control revision changed during preparation');
+    const broker={...assignment.broker,revision:controlRevision};
+    const demand=sharedBudget(bundle.plans.map(estimateRuntime)).maxDecisions;
+    for(const plan of bundle.plans){
+      const origin=plan.browserDriver?browserControlProgram(plan).origin:undefined;
+      for(const node of plan.controls??[])
+        await checkControlGrant(broker,assignment.runId,assignment.runnerId,plan.name,node,demand,signal,origin);
+    }
+    assignment.broker=broker;
+  }
   let replayBindings=tunnels;
   if(sourceTools.size&&tunnels){
     const used=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)));

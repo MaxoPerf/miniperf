@@ -287,3 +287,21 @@ test('mixed decision plans allow assertions and reject unsupported runtime effec
     assert.throws(()=>apiNativePlan(yaml(steps(step))),/assertions without tools/);
   }
 });
+
+test('explicit saved boolean comparisons preserve authored source paths in either native arm',()=>{
+  for(const operator of ['==','==='])for(const expected of [true,false]){
+    const expression='${ready} '+operator+' '+expected;
+    const plan=apiNativePlan(project([request('order'),decide,{...branch,if:expression}]));
+    const predicate=plan.control[2];
+    assert.equal(predicate.variable,'ready');
+    assert.equal(predicate.equals,undefined);
+    assert.deepEqual(predicate.children[expected?'then':'else'],[{kind:'request',stepId:plan.steps[1].id}]);
+    assert.equal(predicate.children[expected?'else':'then'][0].path,'steps[2].else[0]');
+    const labels={decide:{ai:'Status?',choices:['true','false']},save:'ready'};
+    assert.throws(()=>apiNativePlan(project([request('order'),labels,{...branch,if:expression}])),/boolean/);
+  }
+  assert.throws(()=>apiNativePlan(project([request('order'),decide,{...branch,if:'${ready} == "false"'}])),/label/);
+  const optional=apiNativePlan(project([request('order'),decide,{if:'${ready} == false',then:[request('hold')]}]));
+  assert.deepEqual(optional.control[2].children.then,[]);
+  assert.equal(optional.control[2].children.else[0].stepId,optional.steps[1].id);
+});

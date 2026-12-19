@@ -1,0 +1,216 @@
+import {spawn} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {mkdtemp,open,rm,unlink,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
+import {playwrightControlExport} from '../executors/functional/playwright-control-export.js';
+import {seleniumControlExport} from '../executors/functional/selenium-control-export.js';
+import {k6BrowserControlExport} from '../executors/load/k6-browser-control-export.js';
+import {k6BrowserRequest} from '../executors/load/k6-results.js';
+import {stopChild} from '../stop-child.js';
+import {startNativeControlBridge,type HostControlItem} from './api-native-control.js';
+import {startK6Evidence} from './browser-control-k6.js';
+import {openControlVisit} from './broker.js';
+import {childSlots,controlTree} from './control.js';
+import {estimateRuntime} from './decision-budget.js';
+import {fields,type Journey} from './project.js';
+import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
+import type {executeProject} from './engine.js';
+import type {LdjsonWriter} from '../ldjson.js';
+import type {SampleObservation} from '../results.js';
+
+type Options=Parameters<typeof executeProject>[1];
+type Assignment=Parameters<typeof executeProject>[2];
+const require=createRequire(import.meta.url);
+
+// Compile before starting the host. The separately generated adapter never
+// receives instructions, model credentials or permission to choose other nodes.
+export function browserControlProgram(plan:Journey,trustTools=false){
+  const driver=plan.browserDriver;
+  const reviewed=controlTree(plan.steps,'browser',plan.sources);
+  if(!driver||!reviewed.length||!isDeepStrictEqual(plan.controls,reviewed))throw Error('Missing reviewed browser controls');
+  const first=fields(plan.steps[0],'first browser step');
+  if(typeof first.go!=='string')throw Error('Native browser controls need an initial navigation');
+  const origin=new URL(first.go).origin;
+  const nodes=new Map(reviewed.map(node=>[node.path,node]));
+  function walk(steps:unknown[],base:string):HostControlItem[]{
+    const trace:HostControlItem[]=[];
+    for(const [index,value] of steps.entries()){
+      const path=base+'['+index+']',row=fields(value,path);
+      const node=nodes.get(path);
+      const children=Object.fromEntries(childSlots(row).map(slot=>[slot.key,walk(slot.steps,path+'.'+slot.key)]));
+      if(node){
+        const {controlVersion,evidence,refresh,...control}=node;
+        trace.push({...control,children});
+      }else if(row.if!==undefined){
+        trace.push({kind:'predicate',expression:row.if,then:children.then,else:children.else??[]});
+      }else if(row.transaction!==undefined)trace.push(...children.steps);
+      else if(row.repeat!==undefined){
+        const body=children.steps??children.do;
+        if(body.length)trace.push({kind:'repeat',count:Number(row.repeat),steps:body});
+      }
+    }
+    return trace;
+  }
+  function generate(user:number,iteration:number){
+    const settings={origin,trustTools,user,iteration};
+    if(driver==='k6-browser')return k6BrowserControlExport(plan.steps,{...settings,captureMode:'host'});
+    if(driver==='selenium')return seleniumControlExport(plan.steps,{...settings,
+      runtimeModule:new URL('./browser-control-selenium.js',import.meta.url).href});
+    return playwrightControlExport(plan.steps,{...settings,runtimeModule:new URL('./runtime.js',import.meta.url).href,
+      playwrightModule:pathToFileURL(require.resolve('playwright-core')).href});
+  }
+  generate(1,1);
+  return {origin,driver,generate,nodes,control:walk(plan.steps,'steps')};
+}
+
+type Timing={label:string;timestampMs:number;elapsedMs:number;passed:boolean};
+async function launch(program:ReturnType<typeof browserControlProgram>,user:number,iteration:number,
+    environment:Record<string,string>,signal:AbortSignal,sample:(data:Timing)=>void){
+  const k6=program.driver==='k6-browser';
+  const cwd=await mkdtemp(join(tmpdir(),'miniperf-browser-'));
+  try{
+    const script=join(cwd,k6?'main.js':'main.mjs');
+    await writeFile(script,program.generate(user,iteration),{flag:'wx',mode:0o600,signal});
+    const masks=join(cwd,'masks');
+    await writeFile(masks,'[]',{flag:'wx',mode:0o600,signal});
+    const fd=await open(masks,'r');
+    try{
+      if(process.platform!=='win32')await unlink(masks);
+      signal.throwIfAborted();
+      const chrome=process.env.MINIPERF_TEST_CHROME;
+      const child=spawn(k6?process.env.MINIPERF_K6_PATH??'k6':process.execPath,k6?
+        ['run','--quiet','--no-summary','--address','','--no-usage-report','--out','json','--system-tags','method,status,scenario',script]:[script],{
+        cwd,detached:process.platform!=='win32',windowsHide:true,stdio:['ignore',k6?'pipe':'ignore','ignore',fd.fd,k6?'ignore':'pipe'],
+        env:{PATH:process.env.PATH,HOME:cwd,TMPDIR:tmpdir(),MINIPERF_TEST_CHROME:chrome,
+          PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH,
+          MINIPERF_RUNTIME_SAMPLES:'1',...environment}});
+      const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
+      let error=false,stopping:Promise<void>|undefined;
+      const stop=()=>{stopping??=stopChild(child,closed,2000).catch(()=>{error=true;});};
+      child.once('error',()=>{error=true;});
+      // k6 writes NDJSON to stdout. Only browser request points count.
+      // Node adapters write one timing per application action on fd 4.
+      const stream=k6?child.stdout!:child.stdio[4]!;
+      let pending='',samples=0;
+      stream.on('data',chunk=>{
+        try{
+          pending+=chunk.toString();
+          let end;
+          while((end=pending.indexOf('\n'))!==-1){
+            const point=JSON.parse(pending.slice(0,end));
+            pending=pending.slice(end+1);
+            if(k6&&(point.type!=='Point'||point.metric!=='browser_http_req_duration'))continue;
+            const timing=k6?k6BrowserRequest(point):point;
+            if(!timing)throw Error('Missing native browser request measurement');
+            sample(timing);
+            samples++;
+          }
+          if(pending.length>65536)throw Error();
+        }catch{error=true;stop();}
+      });
+      stream.on('error',()=>{error=true;stop();});
+      signal.addEventListener('abort',stop,{once:true});
+      if(signal.aborted)stop();
+      const code=await closed;
+      signal.removeEventListener('abort',stop);
+      await stopping;
+      signal.throwIfAborted();
+      if(error||code!==0||pending||!samples)throw Error(program.driver+' native browser failed. Check driver availability and control receipts.');
+    }finally{await fd.close();}
+  }finally{await rm(cwd,{recursive:true,force:true});}
+}
+
+export async function executeBrowserControls(plan:Journey,options:Options,assignment:Assignment,
+    runId:string,writer:LdjsonWriter,receipts:string[]){
+  const program=browserControlProgram(plan,options.trustTools);
+  const {driver,origin,nodes,control}=program;
+  const shard=assignment?.partition??{index:0,count:1};
+  const users=Math.ceil((plan.concurrency-shard.index)/shard.count),iterations=plan.pacing.iterations!;
+  const broker=assignment?.broker;
+  if(assignment&&(!broker?.revision||assignment.browserDriver!==driver))throw Error('Missing managed browser grant');
+  const stop=new AbortController();
+  const signal=AbortSignal.any([options.signal,stop.signal]);
+  const scenario=plan.name,browser=plan.browsers[0];
+  const publish=(row:ReplayReceipt)=>{
+    receipts.push(JSON.stringify({...row,step:row.path}));
+    options.onRuntimeReceipt?.(row);
+  };
+  const observers=new Map<string,Awaited<ReturnType<typeof startK6Evidence>>>();
+  const host=await startNativeControlBridge({control,users,iterations,shard,signal,evidence:'page',
+    pageVerifier:driver==='k6-browser'?({user,iteration})=>{
+      const observer=observers.get(user+':'+iteration);
+      if(!observer)throw Error('Missing browser evidence observer');
+      return observer;
+    }:undefined,
+    scenario,allowRuntime:true,maxCalls:estimateRuntime(plan).peakDemand!,provider:options.provider??{},
+    openVisit:broker&&assignment?(start,_node,active)=>openControlVisit(broker,runId,assignment.runnerId,broker.revision!,
+      nodes.get(start.path)!,{nodeId:start.nodeId,path:start.path,user:start.user,iteration:start.iteration,
+        loop:start.loop,attempt:1},origin,active,scenario):undefined,
+    onReceipt({path,user,iteration,visitId,loop},attempt,receipt){
+      publish({...runtimeNode(scenario,path,'decide'),...receipt,scenario,browser,userId:user,iteration,runId,visitId,
+        loop,attempt,invocationId:receipt.observationId,event:'decision',chargeStatus:'unknown',actionMs:0});
+    },
+    onTerminal({path,user,iteration,visitId,loop,outcome,bodyCount,skippedSlots},attempt,receipt,unconfirmed){
+      const ok=outcome==='passed';
+      publish({...runtimeNode(scenario,path,'decide'),scenario,browser,userId:user,iteration,runId,visitId,
+        loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:attempt?'unknown':'unbilled',
+        outcome:ok?'passed':'operational_failure',decisions:0,aiMs:0,actionMs:0,observationId:receipt?.observationId,
+        reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':outcome==='cancelled'&&options.signal.aborted?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_CONTROL_FAILED'});
+    }});
+  let written=Promise.resolve(),failure:unknown;
+  function sample({label,timestampMs,elapsedMs,passed}:Timing){
+    if(typeof label!=='string'||!/^[a-zA-Z]{1,32}$/.test(label)||!Number.isSafeInteger(timestampMs)||timestampMs<1||
+      !Number.isFinite(elapsedMs)||elapsedMs<0||typeof passed!=='boolean')throw Error('Invalid browser timing');
+    const data:SampleObservation={scenarioId:plan.scenarioId??scenario,scenarioRef:scenario,label:scenario,
+      stepLabel:label,executor:assignment?'browser':driver,sampleKind:driver==='k6-browser'?'request':'step',timestampMs,elapsedMs,
+      outcome:passed?'passed':'failed_error_code'};
+    written=written.then(async()=>{await writer.add(data);}).catch(e=>{failure??=e;stop.abort();});
+    options.sample?.(data);
+  }
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const drain=()=>{timer=setTimeout(()=>stop.abort(),options.drainGraceMs??30000);};
+  options.drainSignal?.addEventListener('abort',drain,{once:true});
+  try{
+    const release=assignment?.releasedAtUnixMs;
+    if(release&&release>Date.now())await delay(release-Date.now(),undefined,{signal});
+    let started=false;
+    const runs=Array.from({length:users},async(_,index)=>{
+      const user=1+shard.index+index*shard.count;
+      for(let iteration=1;iteration<=iterations&&!options.drainSignal?.aborted;iteration++){
+        started=true;
+        try{
+          host.beginBrowserIteration(user,iteration);
+          if(driver!=='k6-browser'){
+            await launch(program,user,iteration,host.environment,signal,sample);
+            continue;
+          }
+          const observer=await startK6Evidence({origin,signal,secrets:[],executablePath:process.env.MINIPERF_TEST_CHROME});
+          const identity=user+':'+iteration;
+          observers.set(identity,observer);
+          try{
+            await launch(program,user,iteration,{...host.environment,...observer.environment},
+              AbortSignal.any([signal,observer.denied]),sample);
+          }finally{
+            observers.delete(identity);
+            await observer.close();
+          }
+        }catch(error){failure??=error;stop.abort();throw error;}
+      }
+    });
+    await Promise.allSettled(runs);
+    await written;
+    if(failure)throw failure;
+    signal.throwIfAborted();
+    const drained=options.drainSignal?.aborted;
+    const completed=started?host.completed(!!drained):0;
+    return {users,completed,failed:0,directory:options.directory,...(drained&&{drained:true})};
+  }finally{
+    clearTimeout(timer);
+    options.drainSignal?.removeEventListener('abort',drain);
+    await host.close();
+  }
+}

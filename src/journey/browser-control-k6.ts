@@ -1,0 +1,145 @@
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {chromium,type Browser} from 'playwright-core';
+import type {BrowserVerifier} from './api-native-control.js';
+import {isolatedControlPage} from './browser-control-playwright.js';
+import {capture,RuntimeFailure,sameTargets} from './runtime.js';
+
+type Options={origin:string;signal:AbortSignal;secrets:readonly string[];executablePath?:string};
+type Observation={id:string;url:string;navigation:number;world:Awaited<ReturnType<typeof isolatedControlPage>>;
+  before:Awaited<ReturnType<typeof capture>>};
+const changed=()=>new RuntimeFailure('TARGET_CHANGED');
+const timeoutMs=18000;
+
+// One private Chrome per k6 iteration. k6 owns the page and all application
+// actions. The host observes that target through a separate CDP connection.
+export async function startK6Evidence({origin,signal,secrets,executablePath}:Options){
+  signal.throwIfAborted();
+  const chrome=await chromium.launch({executablePath,channel:executablePath?undefined:'chrome',
+    chromiumSandbox:true,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR},
+    args:['--remote-debugging-address=127.0.0.1','--remote-debugging-port=0']});
+  let observer:Browser|undefined,closing:Promise<void>|undefined;
+  const close=()=>closing??=(async()=>{
+    signal.removeEventListener('abort',cancel);
+    await Promise.all([chrome.close(),observer?.close()]);
+  })();
+  const cancel=()=>{close().catch(()=>{});};
+  signal.addEventListener('abort',cancel,{once:true});
+  try{
+    signal.throwIfAborted();
+    const denied=new AbortController();
+    const cdp=await chrome.newBrowserCDPSession();
+    const command=await cdp.send('Browser.getBrowserCommandLine');
+    const prefix='--user-data-dir=';
+    const profile=command.arguments.find(arg=>arg.startsWith(prefix))?.slice(prefix.length);
+    if(!profile)throw changed();
+    const [port,path]=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/);
+    if(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535||!/^\/devtools\/browser\/[a-f0-9-]+$/.test(path))throw changed();
+    const ws='ws://127.0.0.1:'+port+path;
+    observer=await chromium.connectOverCDP(ws,{timeout:5000});
+    const [context]=observer.contexts();
+    let unexpected=false,targetId:string|undefined,navigation=0;
+    function reviewed(value:string){
+      const url=URL.parse(value);
+      return url&&['https:','http:'].includes(url.protocol)&&url.origin===origin&&!url.username&&!url.password;
+    }
+    // A popup can close between two samples. Keep the first page identity
+    // and invalidate the iteration even if the extra target no longer exists.
+    cdp.on('Target.targetCreated',({targetInfo})=>{
+      if(targetInfo.type!=='page')return;
+      if(targetId||targetInfo.openerId)unexpected=true;
+      targetId??=targetInfo.targetId;
+    });
+    cdp.on('Target.targetDestroyed',({targetId:id})=>{if(id===targetId)unexpected=true;});
+    await cdp.send('Target.setDiscoverTargets',{discover:true});
+    // Install on the browser before k6 connects. A page listener can miss
+    // the initial navigation, and Playwright routes skip redirected requests.
+    cdp.on('Fetch.requestPaused',({requestId,request,redirectedRequestId})=>{
+      if(redirectedRequestId||!reviewed(request.url))unexpected=true;
+      if(unexpected){
+        // Chrome may otherwise leave k6 waiting for the navigation timeout.
+        denied.abort(changed());
+        cdp.send('Fetch.failRequest',{requestId,errorReason:'Aborted'}).then(cancel,cancel);
+      }else cdp.send('Fetch.continueRequest',{requestId}).catch(()=>{unexpected=true;cancel();});
+    });
+    await cdp.send('Fetch.enable',{patterns:[{resourceType:'Document',requestStage:'Request'}]});
+    context.on('request',request=>{
+      if(request.isNavigationRequest()&&(request.redirectedFrom()||!reviewed(request.url())))unexpected=true;
+    });
+    context.on('page',page=>page.on('framenavigated',frame=>{
+      if(frame===page.mainFrame())navigation++;
+    }));
+    async function target(){
+      const {targetInfos}=await cdp.send('Target.getTargets');
+      const pages=targetInfos.filter(t=>t.type==='page');
+      const [page,extra]=context.pages();
+      if(unexpected||!targetId||pages.length!==1||pages[0].targetId!==targetId||!page||extra||
+        page.isClosed()||!reviewed(page.url())||pages[0].url!==page.url())throw changed();
+      return page;
+    }
+    let previous:Observation|undefined;
+    async function bounded<T>(active:AbortSignal,run:(stop:AbortSignal)=>Promise<T>){
+      const stop=AbortSignal.any([signal,active,AbortSignal.timeout(timeoutMs)]);
+      stop.throwIfAborted();
+      stop.addEventListener('abort',cancel,{once:true});
+      try{
+        const result=await run(stop);
+        stop.throwIfAborted();
+        return result;
+      }finally{stop.removeEventListener('abort',cancel);}
+    }
+    async function read(world:Observation['world'],url:string,stop:AbortSignal){
+      const data=await capture(world.page,url,Date.now()+timeoutMs,stop,secrets);
+      try{
+        if(!await data.handle.evaluate(()=>document.visibilityState==='visible'&&window.top===window&&
+          !document.querySelector(':modal,:popover-open')&&
+          !Array.from(document.querySelectorAll('*')).some(el=>el.shadowRoot||el.localName.includes('-'))))throw changed();
+        return data;
+      }catch(error){await data.handle.dispose().catch(()=>{});throw error;}
+    }
+    signal.throwIfAborted();
+    return {
+      environment:{K6_BROWSER_WS_URL:ws},close,denied:denied.signal,
+      capture:(id,labels,active)=>bounded(active,async stop=>{
+        const prior=previous;
+        previous=undefined;
+        await prior?.world.dispose();
+        const page=await target(),url=page.url(),epoch=navigation;
+        const world=await isolatedControlPage(page);
+        try{
+          // Chrome otherwise drops k6's viewport emulation when the observer
+          // takes a screenshot. Register the same size on this session once.
+          if(!page.viewportSize()){
+            const size=await world.page.evaluateHandle(()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio}));
+            try{
+              const {width,height,scale}=await size.evaluate(value=>value);
+              if(width!==800||height!==600||scale!==1)throw changed();
+              await page.setViewportSize({width,height});
+            }finally{await size.dispose();}
+          }
+          const before=await read(world,url,stop);
+          if((await target()).url()!==url||epoch!==navigation)throw changed();
+          previous={id,url,world,before,navigation:epoch};
+          const {viewport,elements}=before.metadata;
+          return {schemaVersion:2,observationId:id,mode:'decide',viewport,elements,
+            pngBase64:before.png.toString('base64'),...(labels&&{labels})};
+        }catch(error){await world.dispose().catch(()=>{});throw error;}
+      }),
+      confirm:(id,active)=>bounded(active,async stop=>{
+        if(!previous||previous.id!==id||(await target()).url()!==previous.url||navigation!==previous.navigation)throw changed();
+        const {before,world,url}=previous;
+        const fresh=await read(world,url,stop);
+        try{
+          if(!isDeepStrictEqual(before.metadata,fresh.metadata)||!before.png.equals(fresh.png)||
+            !await before.handle.evaluate(sameTargets,fresh.handle)||(await target()).url()!==url||
+            navigation!==previous.navigation)throw changed();
+        }finally{await fresh.handle.dispose();}
+      })
+    } satisfies BrowserVerifier & {denied:AbortSignal;environment:Record<string,string>;close:()=>Promise<void>};
+  }catch{
+    await close();
+    signal.throwIfAborted();
+    throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+  }
+}

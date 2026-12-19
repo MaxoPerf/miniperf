@@ -16,7 +16,8 @@ function multiply(value:Count,n:Count):Count {
 }
 
 /** Work from expanded flow steps, so every call has its own effective mode. */
-export function estimateRuntime(plan:Project['plans'][number]){
+export function estimateRuntime(plan:Pick<Project['plans'][number],'steps'|'controls'|'loopFiles'|'concurrency'|'executor'> &
+    {browsers:readonly string[];pacing:{iterations:number|null}}){
   const hasControls=Boolean(plan.controls?.length);
   function count(steps:unknown[],peak=false):Count {
     let total=0;

@@ -19,7 +19,7 @@ const frame=z.discriminatedUnion('kind',[
   z.strictObject({schemaVersion:version,kind:z.literal('handshake'),capability:z.literal('aiControlV1')}),
   z.strictObject({schemaVersion:version,kind:z.literal('visit-start'),visitId:id,nodeId:id,path:id,user:positive,iteration:positive,loop:z.array(positive).max(32)}),
   z.strictObject({schemaVersion:version,kind:z.literal('observation'),visitId:id,observationId:id,attempt:positive,
-    evidence:z.union([pageEvidence,z.strictObject({status:z.int().min(100).max(599),body:z.string().refine(s=>Buffer.byteLength(s)<=32768)})])}),
+    evidence:z.union([pageEvidence,z.strictObject({kind:z.literal('capture')}),z.strictObject({status:z.int().min(100).max(599),body:z.string().refine(s=>Buffer.byteLength(s)<=32768)})])}),
   z.strictObject({schemaVersion:version,kind:z.literal('acknowledgement'),visitId:id,observationId:id}),
   z.strictObject({schemaVersion:version,kind:z.literal('terminal'),visitId:id,observationId:id.nullable(),outcome:z.enum(['passed','operational_failure','cancelled']),
     skippedSlots:z.array(id),bodyCount:z.int().nonnegative()})
@@ -37,7 +37,12 @@ type Expected={kind:'visit-start'|'observation'|'acknowledgement'|'terminal';nod
   | {kind:'assert';check:ApiNativeCheck;deadline:number};
 type Trace=Generator<Expected,void,DecisionValue|undefined>;
 type ManagedVisit=Awaited<ReturnType<typeof openControlVisit>>;
+export interface BrowserVerifier {
+  capture:(id:string,labels:string[]|undefined,signal:AbortSignal)=>Promise<unknown>;
+  confirm:(id:string,signal:AbortSignal)=>Promise<void>;
+}
 interface Options {
+  pageVerifier?:(identity:Pick<Start,'user'|'iteration'>)=>BrowserVerifier;
   evidence?:'http'|'page';
   openVisit?:(start:Start,node:Node,signal:AbortSignal)=>Promise<ManagedVisit>;
   scope?:Parameters<typeof scopedDecision>[0];
@@ -152,7 +157,7 @@ export async function startNativeControlBridge(options:Options){
   type Session={iteration:number;trace:Trace;next:IteratorResult<Expected,void>;stack:Start[];
     busy:boolean;requests:Map<string,number>};
   const sessions=new Map<number,Session>();
-  type Visit={start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean};
+  type Visit={start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;verifier?:BrowserVerifier};
   const visits=new Map<string,Visit>();
   function unconfirmedDecision(visit:Visit){
     if(!visit.pendingAck||!visit.receipt)return;
@@ -254,11 +259,22 @@ export async function startNativeControlBridge(options:Options){
       session.busy=true;
       try{
         const decideControl=visit.managed?.decideControl??provider.decideControl;
-        if(!decideControl||(options.evidence==='page')!==('pngBase64' in f.evidence))throw conflict();
-        const policy={budget,secrets,signal:active,timeoutMs:Math.min(options.timeoutMs??18000,Math.ceil(next.deadline-performance.now()))};
-        const receipt='pngBase64' in f.evidence
-          ?await evaluatePageControl(next.node,f.evidence,f.observationId,decideControl,policy)
-          :await evaluateApiControl(next.node.question,f.evidence,{
+        if(!decideControl||!!options.pageVerifier!==('kind' in f.evidence))throw conflict();
+        const remaining=()=>Math.min(options.timeoutMs??18000,Math.ceil(next.deadline-performance.now()));
+        const observationSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,remaining()))]);
+        let evidence;
+        if('kind' in f.evidence){
+          if(options.evidence!=='page')throw conflict();
+          // Only the trusted host may supply page pixels when using an external browser.
+          visit.verifier=options.pageVerifier!(start);
+          evidence=pageEvidence.parse(await visit.verifier.capture(f.observationId,next.node.labels,observationSignal));
+        }else evidence=f.evidence;
+        if((options.evidence==='page')!==('pngBase64' in evidence))throw conflict();
+        observationSignal.throwIfAborted();
+        const policy={budget,secrets,signal:active,timeoutMs:remaining()};
+        const receipt='pngBase64' in evidence
+          ?await evaluatePageControl(next.node,evidence,f.observationId,decideControl,policy)
+          :await evaluateApiControl(next.node.question,evidence,{
             ...policy,provider:{decideControl,async decideApi(){throw conflict();}},
             allowRuntime:true,labels:next.node.labels
           });
@@ -278,7 +294,12 @@ export async function startNativeControlBridge(options:Options){
       if(!receipt||receipt.value===undefined)throw conflict();
       session.busy=true;
       try{
-        await visit.managed?.confirm(receipt.observationId,receipt.value,active);
+        const confirmSignal=AbortSignal.any([active,AbortSignal.timeout(Math.min(options.timeoutMs??18000,
+          Math.max(0,Math.ceil(next.deadline-performance.now()))))]);
+        await visit.verifier?.confirm(f.observationId,confirmSignal);
+        await visit.managed?.confirm(receipt.observationId,receipt.value,confirmSignal);
+        await visit.verifier?.confirm(f.observationId,confirmSignal);
+        confirmSignal.throwIfAborted();
         active.throwIfAborted();
         if(performance.now()>=next.deadline||failed)throw conflict();
       }catch(error){
@@ -356,6 +377,12 @@ export async function startNativeControlBridge(options:Options){
   signal.addEventListener('abort',abort,{once:true});
   return {environment:{MINIPERF_RUNTIME_PORT:String(port),MINIPERF_RUNTIME_TOKEN:token,MINIPERF_RUNTIME_PROTOCOL:'3'},
     close,release:()=>stop.abort(),
+    // A deterministic browser predicate can skip every model call. Register
+    // the iteration locally so the trace still has to prove there was no visit.
+    beginBrowserIteration(user:number,iteration:number){
+      if(options.evidence!=='page'||failed||lifetime.aborted)throw conflict();
+      begin({user,iteration});
+    },
     requests(){
       const counts=new Map<string,number>();
       for(const row of sessions.values())for(const [id,n] of row.requests)counts.set(id,(counts.get(id)??0)+n);

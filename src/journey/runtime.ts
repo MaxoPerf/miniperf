@@ -1,3 +1,4 @@
+import {isolatedControlPage} from './browser-control-playwright.js';
 import {PNG} from 'pngjs';
 import {decisionClock,decisionsPerStep,type DecisionClock} from './decision-budget.js';
 import {AssertionError} from 'node:assert';
@@ -19,8 +20,12 @@ export const decision = z.union([
   z.strictObject({...envelope,kind:z.literal('wait'),ms:z.number().int().min(1).max(3000)}),
 ]);
 
+export const controlDecision=z.strictObject({schemaVersion:z.literal(3),kind:z.literal('decision'),observationId:z.string().min(1).max(64),value:z.union([z.boolean(),z.string()])});
+
 type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
 export interface RuntimeOptions {
+  confirmControl?:(observationId:string,value:boolean|string,signal:AbortSignal)=>Promise<void>;
+  labels?:string[];
   acquire?:()=>()=>void;
   requiredOrigin?:string;
   checkSource?:()=>void;
@@ -30,7 +35,7 @@ export interface RuntimeOptions {
   // Values to black out of the screenshot and element names, beyond the form fields.
   secrets?:readonly string[];
   onReceipt?:(receipt:{invocationId:string; outcome:'passed'|'assertion_failed'|'operational_failure';
-    reasonCode:string; decisions:number; aiMs:number; actionMs:number;
+    reasonCode:string; decisions:number; aiMs:number; actionMs:number; observationId?:string; value?:boolean|string;
     // Browser steps only. The parts do not overlap: inference, tool calls, browser driver
     // work, action dispatch and waiting for the application.
     toolMs?:number; driverMs?:number; appMs?:number})=>void;
@@ -42,7 +47,7 @@ export class RuntimeFailure extends Error {
 
 // Node identities stay in the page handle. Never send element HTML, URLs, form
 // values, browser handles or page code to the provider.
-function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;maxBytes?:number;secrets:readonly string[]}) {
+export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;maxBytes?:number;secrets:readonly string[]}) {
   const width=innerWidth, height=innerHeight;
   const view=visualViewport;
   if (!view || view.scale!==1 || view.offsetLeft || view.offsetTop || width>2048 || height>2048)
@@ -143,7 +148,7 @@ function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;maxBytes?
     masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
 }
 
-function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
+export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
   return a.targets.length===b.targets.length &&
     a.targets.every((el,i)=>el===b.targets[i] && a.destinations[i]===b.destinations[i]);
 }
@@ -167,7 +172,7 @@ export async function visibleClickTargets(page:Page){
   } finally {await handle.dispose();}
 }
 
-async function capture(page:Page,url:string,deadline:number,signal:AbortSignal,secrets:readonly string[]) {
+export async function capture(page:Page,url:string,deadline:number,signal:AbortSignal,secrets:readonly string[]) {
   if(page.url()!==url) throw new RuntimeFailure('TARGET_CHANGED');
   const evidence={maskSelector:mask,maxBytes:elementBytes,secrets};
   const handle=await page.evaluateHandle(snapshot,evidence);
@@ -243,7 +248,7 @@ export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide
   const {instruction,input}=ai;
   const mode=ai.action;
   if(typeof instruction!=='string'|| !instruction.trim() || instruction.length>2000 ||
-      (mode!=='act'&&mode!=='assert'&&mode!=='type'&&mode!=='read') || (mode==='type'&&typeof input!=='string'))
+      (mode!=='act'&&mode!=='assert'&&mode!=='type'&&mode!=='read'&&mode!=='decide') || (mode==='type'&&typeof input!=='string'))
     throw new RuntimeFailure('INVALID_STEP');
   const id=options.invocationId;
   if(id===undefined) return execute(randomUUID(),mode,instruction,input,page,decide,signal,options);
@@ -273,6 +278,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
   const offBefore=clock.offMs;
   const began=performance.now();
   let aiMs=0,actionMs=0,appMs=0,decisions=0,dispatched=false;
+  let controlObservationId:string|undefined,controlValue:boolean|string|undefined;
+  let isolated:Awaited<ReturnType<typeof isolatedControlPage>>|undefined;
   let outcome:'passed'|'assertion_failed'|'operational_failure'='operational_failure';
   let reasonCode='RUNTIME_AI_EVIDENCE_UNAVAILABLE';
   try {
@@ -280,14 +287,20 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
     const url=page.url(),parsed=URL.parse(url);
     if(!parsed || (options.requiredOrigin&&parsed.origin!==options.requiredOrigin) || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
       throw new RuntimeFailure('NOT_AUTHORIZED');
+    if(mode==='decide'){
+      try {isolated=await isolatedControlPage(page);page=isolated.page;}
+      catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
+      signal.throwIfAborted();
+    }
     while(decisions<decisionsPerStep) {
       signal.throwIfAborted();
       const before=await capture(page,url,deadline(),signal,options.secrets??[]);
       try {
         signal.throwIfAborted();
         const observationId=randomUUID();
+        if(mode==='decide')controlObservationId=observationId;
         const {viewport,elements}=before.metadata;
-        const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64')};
+        const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64'),...(mode==='decide'&&options.labels?{labels:options.labels}:{})};
         checkSource();
         if(options.budget){
           if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
@@ -300,6 +313,29 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
         signal.throwIfAborted();
         checkSource();
+        if(mode==='decide'){
+          const parsed=controlDecision.safeParse(response);
+          if(!parsed.success)throw new RuntimeFailure('DECISION_INVALID');
+          if(parsed.data.observationId!==observationId)throw new RuntimeFailure('TARGET_CHANGED');
+          const value=parsed.data.value;
+          if(options.labels ? typeof value!=='string'||!options.labels.includes(value) : typeof value!=='boolean')throw new RuntimeFailure('DECISION_INVALID');
+          const fresh=await capture(page,url,deadline(),signal,options.secrets??[]);
+          try {
+            if(!isDeepStrictEqual(fresh.metadata,before.metadata)||!fresh.png.equals(before.png)||!await before.handle.evaluate(sameTargets,fresh.handle))throw new RuntimeFailure('TARGET_CHANGED');
+            signal.throwIfAborted(); checkSource();
+            if(options.confirmControl){
+              await options.confirmControl(observationId,value,signal);
+              signal.throwIfAborted();checkSource();
+              const confirmed=await capture(page,url,deadline(),signal,options.secrets??[]);
+              try {
+                if(!isDeepStrictEqual(confirmed.metadata,before.metadata)||!confirmed.png.equals(before.png)||!await before.handle.evaluate(sameTargets,confirmed.handle))
+                  throw new RuntimeFailure('TARGET_CHANGED');
+              } finally {await confirmed.handle.dispose().catch(()=>{});}
+            }
+            signal.throwIfAborted();checkSource();
+            outcome='passed'; reasonCode='decided'; controlValue=value; return value;
+          } finally {await fresh.handle.dispose().catch(()=>{});}
+        }
         const decoded=decision.safeParse(response);
         if(!decoded.success)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
         const result=decoded.data;
@@ -382,9 +418,10 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
     reasonCode=failure.message;
     throw failure;
   }finally{
+    await isolated?.dispose().catch(()=>{});
     clock.stop();
     const driverMs=Math.max(0,performance.now()-began-aiMs-actionMs-appMs-(clock.offMs-offBefore));
-    options.onReceipt?.({invocationId,outcome,reasonCode,decisions,aiMs:Math.round(aiMs),actionMs:Math.round(actionMs),
+    options.onReceipt?.({invocationId,outcome,reasonCode,decisions,...(controlObservationId?{observationId:controlObservationId}:{}),...(controlValue!==undefined?{value:controlValue}:{}),aiMs:Math.round(aiMs),actionMs:Math.round(actionMs),
       driverMs:Math.round(driverMs),appMs:Math.round(appMs)});
   }
 }
