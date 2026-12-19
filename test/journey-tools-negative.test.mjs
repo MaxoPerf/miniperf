@@ -117,3 +117,24 @@ def reserve():
     }
   }
 });
+
+// Bug: the caller's cancellation reason could carry a code reserved for a peer refusal.
+// Fix: only the adapter receiving a refusal can classify it, never a caller's exception.
+test('a caller-supplied abort code cannot resolve a dispatched tool',async t=>{
+  const root=await workspace(t);
+  await writeFile(join(root,'shop.mjs'),`
+    export async function reserve(_,ctx){ctx.started();await new Promise(()=>{});}
+  `);
+  for(const code of ['tool_error','protocol_error']){
+    const stop=new AbortController();
+    const registry=createTools({tools:{shop:{module:'shop.mjs',functions:{reserve:{ai:true}}}}},root,stop.signal);
+    try {
+      const {promise,resolve}=Promise.withResolvers();
+      const access=registry.aiAccess(['shop.reserve'],{started:resolve});
+      const result=access.call('shop.reserve',{});
+      await promise;
+      stop.abort(Object.assign(Error('synthetic-value'),{code}));
+      await assert.rejects(result,error=>error.name==='UncertainError'&&!error.message.includes('synthetic-value'));
+    } finally {await registry.close();}
+  }
+});

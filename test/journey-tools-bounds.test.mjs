@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
@@ -156,25 +156,49 @@ const replies=[
   {kind:'HTTP missing body',http:res=>res.writeHead(204).end()},
   {kind:'HTTP lost reply',http:res=>res.destroy()},
   {kind:'HTTP refusal',http:res=>res.writeHead(403).end('synthetic-value'),refused:true},
+  ...[303,408,500,502,504].flatMap(status=>[
+    {kind:'HTTP '+status,http:res=>res.writeHead(status,{location:'/other'}).end('synthetic-value')},
+    {kind:'MCP HTTP '+status,mcpStatus:status},
+  ]),
+  {kind:'MCP HTTP refusal',mcpStatus:403,refused:true},
+  {kind:'MCP missing method',rpc:-32601,refused:true},
+  ...[-32603,-32001,-32090].map(rpc=>({kind:'MCP JSON-RPC '+rpc,rpc})),
   {kind:'MCP non-text',mcp:{content:[{type:'image',data:'U0VDUkVU',mimeType:'image/png'}]}},
   {kind:'MCP refusal',mcp:{isError:true,content:[{type:'text',text:'synthetic-value'}]},refused:true},
 ];
 
-async function lookupFixture(t,{http,mcp}){
+async function lookupFixture(t,{http,mcp,mcpStatus,rpc}){
   let calls=0;
-  const server=createServer((req,res)=>{
+  const server=createServer(async(req,res)=>{
     res.setHeader('content-type','application/json');
     if(req.url==='/stock')return res.end('{"stock":3}');
+    if(req.url==='/mcp'){
+      // Complete the real handshake. Only a tools/call request can trigger the tested reply.
+      if(req.method!=='POST')return res.writeHead(405).end();
+      let body='';
+      for await(const part of req)body+=part;
+      const {id,method,params}=JSON.parse(body);
+      if(method==='initialize')return res.end(JSON.stringify({jsonrpc:'2.0',id,result:{
+        protocolVersion:params.protocolVersion,serverInfo:{name:'stock',version:'1'},capabilities:{tools:{}}
+      }}));
+      if(id===undefined)return res.writeHead(202).end();
+      if(method!=='tools/call'||params.name!=='echo')return res.writeHead(400).end();
+      calls++;
+      if(mcpStatus)return res.writeHead(mcpStatus,{location:'/other'}).end('synthetic-value');
+      return res.end(JSON.stringify({jsonrpc:'2.0',id,error:{code:rpc,message:'synthetic-value'}}));
+    }
     calls++;
+    if(req.url!=='/reserve')return res.writeHead(404).end();
     http(res);
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections();});
   const base='http://127.0.0.1:'+server.address().port;
-  const tool=mcp?remote(await mcpServer(t,'synthetic-value',()=>{calls++;return mcp;}),'Bearer synthetic-value')
-    :{tools:{shop:{http:base+'/reserve',headers:{'X-Api-Key':'synthetic-value'},functions:{reserve:{ai:true}}}}};
-  return {tool,base,name:mcp?'remote.echo':'shop.reserve',calls:()=>calls};
+  const peer=mcp?await mcpServer(t,'synthetic-value',()=>{calls++;return mcp;}):server;
+  const tool=http?{tools:{shop:{http:base+'/reserve',headers:{'X-Api-Key':'synthetic-value'},functions:{reserve:{ai:true}}}}}
+    :remote(peer,'Bearer synthetic-value');
+  return {tool,base,name:http?'shop.reserve':'remote.echo',calls:()=>calls};
 }
 
 for(const reply of replies){
@@ -212,6 +236,42 @@ for(const reply of replies){
     } finally {await registry.close();}
   });
 }
+
+// Bug: signal termination after an effect could be confused with a deliberate tool exit.
+// Fix: retain uncertainty in the receipt and cache even if no result bytes arrive.
+test('a command that terminates itself after dispatch leaves one effect per step',async t=>{
+  const {runJourney}=await import('../dist/index.js');
+  const root=await workspace(t),file=join(root,'shop.yaml'),mark=join(root,'calls');
+  await writeFile(join(root,'reserve.cjs'),`
+    const fs=require('node:fs');
+    fs.readFileSync(0);
+    fs.appendFileSync('calls','x');
+    process.kill(process.pid,'SIGTERM');
+  `);
+  const server=createServer((req,res)=>res.writeHead(200,{'content-type':'application/json'}).end('{"stock":3}'));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const project={version:1,execution:[{executor:'http',scenario:'shop',iterations:1}],
+    tools:{shop:{command:process.execPath,args:['reserve.cjs'],functions:{reserve:{ai:true}}}},
+    scenarios:{shop:{steps:[{request:{url:'http://127.0.0.1:'+server.address().port+'/stock'}},
+      {ai:{mode:'runtime',action:'assert',instruction:'Check stock',tools:[{call:'shop.reserve'}]}}]}}};
+  await writeFile(file,JSON.stringify(project));
+  const receipts=[];
+  let inferences=0;
+  await assert.rejects(runJourney(file,{directory:join(root,'out'),trustTools:true,signal:t.signal,
+    runtimeProvider:{async decideApi(){inferences++;}},onRuntimeReceipt:r=>receipts.push(r)}),
+    {message:'RUNTIME_AI_ACTION_UNCERTAIN'});
+  assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure','RUNTIME_AI_ACTION_UNCERTAIN']]);
+  assert.equal(inferences,0);
+  assert.equal(await readFile(mark,'utf8'),'x');
+  const registry=createTools(project,root,t.signal);
+  try {
+    const access=registry.aiAccess(['shop.reserve'],{});
+    for(let repeat=0;repeat<2;repeat++)await assert.rejects(access.call('shop.reserve',{}),{name:'UncertainError'});
+    assert.equal(await readFile(mark,'utf8'),'xx');
+  } finally {await registry.close();}
+});
 
 // Bug: a session token with trailing whitespace could change value on the HTTP wire.
 // Fix: both SDK entry points check the original token before a client can send it.
