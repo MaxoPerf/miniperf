@@ -8,6 +8,12 @@ These examples assume an installed `miniperf` command. Install it with `npm inst
 
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
+## Review AI flow control locally
+
+In a development build with [AI flow control](../site/ref/journey.md#ai-flow-control), ask for `flow_resolve` with the workspace-relative `path` to [branch.yaml](../examples/ai/flow-control/branch.yaml). Inspect `scenarios[].controls` and `runtimeAI.peakDemand`. One decision needs read-only `decide` access to masked HTTP evidence. Use `journey_compile` with `frozen: true` to check an existing lock. Review is offline and grants no provider access. In the editor, hover over a condition to check its path, evidence kind and limit.
+
+After an explicitly authorized local run, use MCP `results_explain` with the relative `path` to its `.ai.ldjson` file, or `miniperf assistant explain --results FILE.ai.ldjson`. Compare the [decision and terminal receipts](../site/ref/results.md#inspect-ai-decisions) before considering any retry. Neither command needs the response body or screenshots.
+
 ## Check a regional load before launch
 
 Start the local MCP server with cloud reads enabled for the intended account, project and saved name. Ask your agent to call `cloud_review` with the test ID returned by registration.

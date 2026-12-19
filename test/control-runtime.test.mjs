@@ -152,6 +152,7 @@ test('nested HTTP wait inherits the reviewed origin but not its parent response'
 });
 
 
+// feature: stepActions/decide
 test('a false decision survives a nested flow return and repeated reads',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-flow-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -206,6 +207,7 @@ test('live compilation respects bounded browser control visits',async t=>{
   assert.deepEqual(values,[]);
 });
 
+// feature: stepActions/while errorCodes/RUNTIME_AI_ATTEMPTS_EXHAUSTED
 test('a true final while observation admits its last body then exhausts',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-while-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -289,6 +291,7 @@ test('provider refusal and failure never enter an HTTP branch',async t=>{
   assert.deepEqual(paths,['/source','/source']);
 });
 
+// feature: stepActions/switch
 test('HTTP switch chooses exactly each named case',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-cases-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -339,6 +342,7 @@ test('persistent users cannot read an earlier iteration decision before a new vi
   assert.equal(calls,1);
 });
 
+// feature: errorCodes/RUNTIME_AI_UNISOLATED_EVIDENCE
 test('mixed control project refuses unsafe legacy evidence before disclosing secrets',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-mixed-secret-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

@@ -150,7 +150,10 @@ async function discovery(page,visit){
   assert.equal(await results.count(),0);
   await find.press('Escape');
   await page.waitForSelector('.searchOpen:focus');
-  for(const [key,term,fragment] of [['/','assertText','assertText'],['/','assert-text','assertText'],['Meta+k','--frozen','frozen']]){
+  for(const [key,term,fragment] of [
+    ['/','assertText','assertText'],['/','assert-text','assertText'],['Meta+k','--frozen','frozen'],
+    ['/','--strict-replay','strict-replay'],['/','--export','cmd-runtime-serve-export']
+  ]){
     await page.keyboard.press(key);
     await find.fill(term);
     await results.first().waitFor();

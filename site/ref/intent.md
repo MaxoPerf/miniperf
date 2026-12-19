@@ -322,7 +322,7 @@ To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the exp
 
 ## HTTP journey assertions
 
-With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. Only assertions are supported. The SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
+With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. For [AI flow control](journey.md#ai-flow-control), ask with `if.ai`, `switch.ai` or `decide.ai`. These use a [version 3 decision](../../docs/api-runtime.md#return-a-typed-decision). For a runtime assertion the SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
 
 ## Freeze the HTTP driver for local and managed runs
 

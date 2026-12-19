@@ -143,6 +143,8 @@ def inline(body,key):
     if key=='import-results':
         body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
         body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
+    if key=='http-decisions':
+        body=insert(body,'example-ai-flow-control-branch-yaml','miniperf run branch.yaml',captures['example-ai-flow-control-branch-yaml']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
     if key=='mcp':

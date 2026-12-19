@@ -1,7 +1,39 @@
 # Turn an API response into a decision
 <!-- navigation {"short":"Turn an API response into a decision","group":"ai"} -->
 
-Constrain which request a model may send. Compare live decisions with a fixed set of compiled requests.
+To choose between two requests at run time, put a question in `if.ai` and write both paths yourself. Only the matching path runs. Use an ordinary comparison if a field already gives you an exact answer.
+
+## Choose a branch with AI
+
+This example requires a development build with AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
+
+```yaml
+# The evaluator answers one question. Only one POST runs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: {ai: 'Is the order confirmed?'}
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
+
+Start the shop with `node examples/ai/flow-control/shop.mjs` from the directory containing `examples`. Leave it running. In another terminal, review the one-decision plan and both POSTs before writing the lock and sending the response to the loopback evaluator.
+
+```sh
+cd examples/ai/flow-control
+miniperf plan branch.yaml --explain
+miniperf compile branch.yaml
+miniperf run branch.yaml --frozen --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 --plain
+```
+
+On a fresh shop, `false` skips `then`. Look for only `POST /orders/17/notify` in the shop terminal. Run the last command twice more. The third response says confirmed, so only `POST /orders/17/receipt` runs. Stop the shop with Ctrl+C.
+
+To use a real model, review the responses, destination and possible cost first. Replace the three runtime provider options with `--runtime-provider codex` for an installed, signed-in Codex CLI. A frozen lock preserves the question. Each visit still requests a fresh answer. `miniperf run branch.yaml --frozen --strict-replay` rejects the question before contacting either service. A refusal, invalid reply or stale observation stops the path. If the evaluator reports insufficient evidence, neither POST runs. Only a successful false answer runs `else`.
+
+See [AI flow control](../ref/journey.md#ai-flow-control) for named cases, saving an answer, polling, loops and cost limits.
 
 ## Let runtime AI follow an API response
 

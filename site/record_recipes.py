@@ -20,6 +20,9 @@ def recipe(key, row):
         import record_tools
         if key in (tool := record_tools.recipes()):
             return tool[key]
+    if key == 'example-ai-flow-control-branch-yaml':
+        return dict(lab=dict(servers=[['node', 'examples/ai/flow-control/shop.mjs']],
+                             setup=['miniperf compile examples/ai/flow-control/branch.yaml']))
     if key.startswith('example-load-lab-'):
         return dict(lab=dict(cwd='examples/engines/load-lab', servers=[LOAD_LAB]))
     if key.startswith('example-monitoring-'):

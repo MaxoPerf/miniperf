@@ -117,6 +117,10 @@
     "swagger2yaml": {
      "doc": "docs/converters.md",
      "test": "test/converters.test.mjs"
+    },
+    "runtime": {
+     "doc": "site/ref/cli.md",
+     "test": "test/control-runtime-serve.test.mjs"
     }
    },
    "expected": "`miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory."
@@ -981,6 +985,18 @@
     "hover": {
      "doc": "site/ref/browser.md",
      "test": "test/journey-browser.test.mjs"
+    },
+    "decide": {
+     "doc": "site/ref/journey.md",
+     "test": "test/control-runtime.test.mjs"
+    },
+    "while": {
+     "doc": "site/ref/journey.md",
+     "test": "test/control-runtime.test.mjs"
+    },
+    "switch": {
+     "doc": "site/ref/journey.md",
+     "test": "test/control-runtime.test.mjs"
     }
    },
    "expected": "Each action runs in the fixture journey and records one sample; a failed action records its verdict and stops the user."
@@ -3048,6 +3064,14 @@
     "write": {
      "doc": "docs/editor.md",
      "test": "test/tool-workbench.test.mjs"
+    },
+    "export": {
+     "doc": "site/ref/cli.md",
+     "test": "test/control-runtime-serve.test.mjs"
+    },
+    "strict-replay": {
+     "doc": "site/ref/cli.md",
+     "test": "test/control-clients.test.mjs"
     }
    },
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
@@ -3190,6 +3214,50 @@
     "invalid_step_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
+    },
+    "RUNTIME_AI_ATTEMPTS_EXHAUSTED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-runtime.test.mjs"
+    },
+    "RUNTIME_AI_UNISOLATED_EVIDENCE": {
+     "doc": "docs/errors.md",
+     "test": "test/control-runtime.test.mjs"
+    },
+    "RUNTIME_AI_DECISION_INVALID": {
+     "doc": "docs/errors.md",
+     "test": "test/control-clients.test.mjs"
+    },
+    "RUNTIME_AI_DECISION_UNCERTAIN": {
+     "doc": "docs/errors.md",
+     "test": "test/control-uncertainty.test.mjs"
+    },
+    "RUNTIME_AI_CONTROL_PASSED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_BROWSER_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_CONTROL_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_INVALID_RESPONSE": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_PAGE_SNAPSHOT_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_SCREENSHOT_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
+    },
+    "RUNTIME_AI_MASK_OVERLAY_FAILED": {
+     "doc": "docs/errors.md",
+     "test": "test/control-docs.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."

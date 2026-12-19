@@ -44,6 +44,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf plan` | Show what a project would do without sending requests. |
 | `miniperf compile` | Write the reviewed lock for AI steps. |
 | `miniperf run` | Run a journey or a workload. |
+| `miniperf runtime` | [Run a reviewed native export](#native-ai-control-exports) with a scoped loopback host. |
 | `miniperf jmx2yaml` | Convert a JMeter plan to YAML. |
 | `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |
 | `miniperf swagger2yaml` | Convert a Swagger description to YAML. |
@@ -57,6 +58,41 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf secret` | `set`, `list` or `rm` locally stored secrets. |
 | `miniperf browser` | Manage local browsers and [existing remote sessions](../guides/browser-sessions.md#control-an-existing-remote-session). |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
+
+## Native AI control exports
+
+This workflow requires a development build with `miniperf runtime serve` and a matching native plugin. It does not establish a released version or managed availability. Review the [seven engine prerequisites](../../examples/engines/load-lab/README.md#compare-the-seven-targets) first. Use a single scenario and execution, fixed users and iterations and an explicit `driver` matching `--executor`. Keep tools, hooks, monitors, external bindings and credentials out of the exported journey. Native HTTP controls require explicit expected status codes on all requests. Request retry and cleanup options are unavailable in these plans.
+
+| Target | Journey selection | Limits for AI controls |
+| --- | --- | --- |
+| JMeter | `executor: http`, `driver: jmeter` | Install Java and JMeter. Use literal requests. |
+| k6 HTTP | `executor: http`, `driver: k6` | Use the HTTP binary and response evidence. |
+| Gatling | `executor: http`, `driver: gatling` | Prepare the Java project and dependencies before launch. |
+| Locust | `executor: http`, `driver: locust` | Use a Python environment with Locust installed. |
+| Playwright | `executor: browser`, `driver: playwright` | Start with `go` on a reviewed origin. Observe a top-level Chromium page. |
+| Selenium | `executor: browser`, `driver: selenium` | Match Chrome and ChromeDriver. Return to the top-level page before asking a question. |
+| k6 browser | `executor: browser`, `driver: k6-browser` | Requires Chromium and the browser module. Use a single page with literal navigation and clicks. Tab or frame switches and nonempty sensitive bindings are rejected. |
+
+For a local k6 HTTP example, copy [branch.yaml](../../examples/ai/flow-control/branch.yaml) to `journey.yaml` in a fresh directory. Add `driver: k6` beside `executor: http`. Start the [loopback shop](../../examples/ai/flow-control/README.md) in another terminal. Plan the journey and write its lock, then export into a new directory.
+
+```sh
+miniperf plan journey.yaml --explain
+miniperf compile journey.yaml
+miniperf compile --frozen journey.yaml --executor k6 --output scripts
+```
+
+For browser exports, keep the same MiniPerf installation and driver modules. The script refers to their installed paths. With `--json`, the browser compiler reports `requests: null` because the page determines which requests run. The source map pins the bundle and plugin revisions and the `aiControlV1` capability.
+
+Review both branches, their target and the generated files before consenting. The following command **runs the export once** and sends response evidence to the deterministic fixture. The local host checks the frozen project, plugin revision, source map and executable files before starting. Edited or extra files require a new export. The host supplies temporary credentials outside the script and closes on exit or cancellation. The run has a ten-minute deadline.
+
+```sh
+miniperf runtime serve --frozen journey.yaml --export scripts --allow-generated \
+  --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1
+```
+
+Expect one completed iteration and a single notification on a fresh shop. Check the [receipts](results.md#inspect-ai-decisions) and effects before retrying any interrupted launch. Stop the shop with Ctrl+C. To launch the reviewed journey directly, use `miniperf run journey.yaml --executor k6 --frozen --allow-generated` with the same explicit provider options. This starts another test.
+
+For any [AI flow control](journey.md#ai-flow-control) journey, `miniperf run journey.yaml --frozen --strict-replay` refuses live questions before traffic. Use `--strict-replay` or `-strict-replay` with a frozen journey when inference is forbidden.
 
 ## Choose a YAML format
 

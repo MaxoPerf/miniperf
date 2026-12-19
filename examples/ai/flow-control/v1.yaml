@@ -1,37 +1,37 @@
-# Replace ${SHOP_ORIGIN} with the origin of the loopback synthetic shop.
+# Review saved decisions, polling and a nested HTTP flow against shop.mjs.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:
     steps:
-      - request: {url: '${SHOP_ORIGIN}/orders/17/status'}
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
       - decide: {ai: 'Is the order confirmed?'}
         save: confirmed
       - if: '${confirmed}'
-        then: [{request: {url: '${SHOP_ORIGIN}/orders/17/status'}}]
+        then: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]
         else:
           - waitFor:
               ai: 'Is the order confirmed?'
-              refresh: {url: '${SHOP_ORIGIN}/orders/17/status', method: GET}
+              refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
               maxAttempts: 4
               timeout: 12s
-      - request: {url: '${SHOP_ORIGIN}/orders/17/status'}
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
       - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
         save: status
-      - request: {url: '${SHOP_ORIGIN}/orders/17/status'}
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
       - switch: {ai: 'What is the order status?'}
         cases:
-          confirmed: [{request: {url: '${SHOP_ORIGIN}/orders/17/receipt', method: POST}}]
-          pending: [{request: {url: '${SHOP_ORIGIN}/orders/17/notify', method: POST}}]
-          cancelled: [{request: {url: '${SHOP_ORIGIN}/orders/17/return', method: POST}}]
+          confirmed: [{request: {url: 'http://127.0.0.1:41421/orders/17/receipt', method: POST}}]
+          pending: [{request: {url: 'http://127.0.0.1:41421/orders/17/notify', method: POST}}]
+          cancelled: [{request: {url: 'http://127.0.0.1:41421/orders/17/return', method: POST}}]
       - while: {ai: 'Is there another page?'}
-        refresh: {url: '${SHOP_ORIGIN}/orders/17/status', method: GET}
+        refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
         maxAttempts: 2
         timeout: 10s
-        steps: [{request: {url: '${SHOP_ORIGIN}/orders/17/status'}}]
+        steps: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]
       - use: ./nested-v1.yaml
       - repeat: 2
         until: {ai: 'Is the order confirmed?'}
-        refresh: {url: '${SHOP_ORIGIN}/orders/17/status', method: GET}
+        refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
         timeout: 10s
-        steps: [{request: {url: '${SHOP_ORIGIN}/orders/17/status'}}]
+        steps: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]

@@ -7,6 +7,7 @@ import {workloadGrammar} from '../dist/workload-keys.js';
 import {pluginHookEvents} from '../dist/plugin-hooks.js';
 const registry={};
 for(const [file,commands] of Object.entries({
+  'runtime-serve':['runtime serve'],
   'provider-defaults':['ai use'],'session-cli':['browser serve'],
   'tool-workbench':['project tools try','project tools add'],
   '../connect':['connect'],'../editor/cli':['check','watch plan','flow extract'],

@@ -152,6 +152,7 @@ test('same edit and live requirement survive SDK, CLI, local MCP review and froz
   assert.deepEqual(hits,[]);
 });
 
+// feature: cliFlags/strict-replay
 test('strict replay identifies a nested flow without starting the target, driver or provider', {timeout:60000},async t=>{
   const {root,file,text,hits,options}=await shop(t);
   const flow=join(root,'lookup.yaml');
@@ -241,6 +242,7 @@ test('authorized frozen HTTP run reports false, skipped arm and unknown charge t
   assert.equal(calls,2);
 });
 
+// feature: errorCodes/RUNTIME_AI_DECISION_INVALID
 test('failed decision keeps a distinct terminal without inventing a value', {timeout:30000},async t=>{
   const {file,hits,options}=await shop(t);
   await compileJourney(file,{signal:t.signal});

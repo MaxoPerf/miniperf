@@ -135,8 +135,10 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-plan | 1.0.0 | miniperf | `sha256:348bc282dac093a1c94748799d3102da3099f0b6f0a760ab76229e0a82da9fe8` | Initial plan JSON output. |
 | journey-compile | 1.0.0 | miniperf | `sha256:60390e5ec1a8ae6b59c39dfafe3608cadd23e307555d95be55c1fb067d617b60` | Initial compile JSON output. |
 | journey-native-summary | 1.0.0 | miniperf | `sha256:ba79417d1f56cf33a3882a385ca60a3211c824e6eea4b8a176d87e69254cb9e4` | Initial plan and compile --executor JSON output. |
+| journey-native-control-map | 1.0.0 | miniperf | `sha256:ec4c74d72e591e8b3ddeb80fe8c22e851dd66a3a272489a9f627eca1b38551fa` | Initial compile --frozen --executor source map JSON output. |
 | journey-correlation-plan | 1.0.0 | miniperf | `sha256:bb0bf1fb18b10383f6e7ec504e414a518784d4e622f3264232fb03e941ad0367` | Initial plan --correlate JSON output. |
 | journey-correlation-compile | 1.0.0 | miniperf | `sha256:5297518f4f43d84e0e2177e2bc1a131176420c647a12865abf58e1e3a9c05ae6` | Initial compile --correlate JSON output. |
+| journey-native-summary | 1.1.0 | miniperf | `sha256:6b02241b6f5e7030c7381f09518ea2334eb4d5270ca8cacd0f024716bef3601a` | Support reviewed browser exports with dynamic request counts. |
 | journey-plan | 1.1.0 | miniperf | `sha256:438eb9b84b6a93f786930ba83a64b33ff2381e316a90aa9bc4251356243f4ae6` | Identify plans containing bounded AI controls. |
 | journey-outcome | 1.1.0 | miniperf | `sha256:a3560909b247659ac358cad44552ad6381bb3a62622fe9e4186c28706e5baf28` | Represent case descendants in outcome positions. |
 | result-manifest | 1.0.0 | miniperf | `sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56` | Initial version 1 manifest of worker reports. |

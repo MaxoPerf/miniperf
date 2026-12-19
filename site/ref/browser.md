@@ -205,7 +205,9 @@ For a fill with a `by` selector, write `type: {target: {by: name, value: email},
 
 ## Waits and assertions
 
-`wait` and `waitFor` accept the same target, optional `condition` and optional `timeout`. Use `pauseFor: 250ms` for a fixed delay. Prefer a positive wait for an application state over a fixed delay or a disappearance check that could pass before the indicator appears.
+For an [AI condition](journey.md#poll-or-repeat-with-a-limit), use `waitFor: {ai: "Is the summary visible?", maxAttempts: 3, timeout: 12s}` with an explicitly approved vision provider. This form takes a fresh observation on each check. It requires a development build with AI controls.
+
+For selector waits, `wait` and `waitFor` accept the same target, optional `condition` and optional `timeout`. Use `pauseFor: 250ms` for a fixed delay. Prefer a positive wait for an application state over a fixed delay or a disappearance check that could pass before the indicator appears.
 
 ```yaml
 # A readiness probe never submits the form.

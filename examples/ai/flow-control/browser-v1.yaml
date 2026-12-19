@@ -1,10 +1,10 @@
-# Replace ${SHOP_ORIGIN} with the loopback synthetic shop origin.
+# Review the same controls on a changing order page. Use a vision provider for a live run.
 version: 1
 execution: [{executor: browser, scenario: shop}]
 scenarios:
   shop:
     steps:
-      - go: '${SHOP_ORIGIN}/orders/17'
+      - go: 'http://127.0.0.1:41421/orders/17'
       - decide: {ai: 'Is the order confirmed?'}
         save: confirmed
       - if: '${confirmed}'

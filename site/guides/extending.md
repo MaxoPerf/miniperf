@@ -291,6 +291,8 @@ For [Journey compilation and runtime evaluation](../../docs/inference-providers.
 
 If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../../examples/api/journey/providers.mjs) or [a host for native API decisions](native-api.md#build-a-custom-host-or-test-offline).
 
+For [AI flow control](../ref/journey.md#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](../../docs/api-runtime.md#return-a-typed-decision). Run the [local order example](../../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.
+
 ## Supply a browser session
 
 The [browser probe](../../examples/extensions/browser-provider/index.mjs) is a Workload executor. Load `local-browser-provider` in `settings.plugins` and set `executor: example-browser:probe` with a reviewed `url` on the execution. It emits a raw `page` event. A live probe requires `playwright-core` and its Chromium build. Its [launcher tests](../../examples/extensions/browser-provider/README.md) use a fake browser and check cleanup even when navigation fails.

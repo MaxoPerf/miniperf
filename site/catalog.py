@@ -321,6 +321,7 @@ def render(out,mp,tracked,pages,revision):
             if stem in ['checkout','forest','resize','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
                 guide={'tunnel':'tunnels','guidance':'flows','outputs':'flows','providers':'local-agents','compile-on-run':'compilation','debug':'mcp','live':'compilation'}.get(stem,stem)
             if '/mixed-load/' in name:guide='cloud-scale'
+            if '/ai/flow-control/' in name:guide='http-decisions'
             title=item['title']
             raw=file[:-5]+'.txt'
             (library/raw).write_text(text)
@@ -355,7 +356,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
 """
             body=markdown.markdown(md[md.index('## Before'):],extensions=['fenced_code'])
             tour=recording(name)
-            caption='Run the local example'
+            caption=captures[tour]['caption'] if '/ai/flow-control/' in name else 'Run the local example'
             if item['command'].startswith('miniperf plan'):caption='Inspect the execution plan'
             if 'project pack' in item['command']:caption='Inspect the package contents'
             if 'import-mcp' in item['command']:caption='Preview the MCP import'
@@ -529,7 +530,10 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
     (out/'sitemap.xml').write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{esc(url)}</loc></url>\n' for url in sitemap)+'</urlset>\n')
     search=[]
     project_search={card['href']:dict(aliases=card['aliases'],projectFormats=card['format']) for card in projects}
-    for row in catalog+subentries:
+    # Exact search ties use index order. Keep the general option (e.g. --frozen)
+    # ahead of its command-specific variants on the CLI overview.
+    scoped=lambda row:row['kind']=='CLI' and row['title'].startswith('--') and row['anchor'].startswith('cmd-')
+    for row in catalog+sorted(subentries,key=scoped):
         body=content[Path(row['href'].partition('#')[0]).name]['body']
         labels=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
         search.append({**row,**project_search.get(row['href'],{}),

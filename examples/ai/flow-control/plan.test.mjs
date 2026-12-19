@@ -13,7 +13,7 @@ for (const name of ['v1.yaml', 'browser-v1.yaml']) {
     t.after(shop.close);
     for (const file of ['v1.yaml','nested-v1.yaml','status-v1.yaml','browser-v1.yaml','browser-nested-v1.yaml']) {
       const source = await readFile(new URL(file,import.meta.url),'utf8');
-      await writeFile(join(root,file),source.replaceAll('${SHOP_ORIGIN}',shop.origin));
+      await writeFile(join(root,file),source.replaceAll('http://127.0.0.1:41421',shop.origin));
     }
     const plan = planJourney(join(root,name),{explain:true});
     assert.equal(plan.length,1);

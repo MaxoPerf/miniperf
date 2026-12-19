@@ -409,6 +409,25 @@ Changes:
 - 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator. Migrating from 1.1.0: check the value of `#__schema1.actions`.
 - 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
 
+## `journey-native-control-map`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `version` | `1` | yes | none |  |
+| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` or `"playwright"` or `"selenium"` or `"k6-browser"` | yes | none |  |
+| `scenario` | string | yes | none |  |
+| `capability` | `"aiControlV1"` | yes | none |  |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `pluginRevision` | string | yes | none | pattern `^[a-f0-9]{40}$` |
+| `requests` | array of object | yes | none |  |
+| `controls` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial compile --frozen --executor source map JSON output.
+
 ## `journey-native-groups`
 
 Version 1.0.0, owner miniperf. Extra fields are allowed.
@@ -427,16 +446,16 @@ Changes:
 
 ## `journey-native-summary`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `schemaVersion` | `"1.0.0"` | yes | none |  |
-| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` | yes | none |  |
+| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` or `"playwright"` or `"selenium"` or `"k6-browser"` | yes | none |  |
 | `scenario` | string | yes | none |  |
 | `users` | integer | yes | none | maximum 9007199254740991 |
 | `iterations` | integer | yes | none | maximum 9007199254740991 |
-| `requests` | integer | yes | none | minimum 0; maximum 9007199254740991 |
+| `requests` | integer or null | yes | none | Maximum HTTP requests or null when browser traffic is measured during execution. |
 | `runtimeCalls` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `files` | array of string | yes | none |  |
 | `compileCalls` | integer | no | none | minimum 0; maximum 9007199254740991 |
@@ -445,6 +464,7 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial plan and compile --executor JSON output.
+- 1.1.0: Support reviewed browser exports with dynamic request counts. Migrating from 1.0.0: check the value of `requests`.
 
 ## `journey-outcome`
 

@@ -1,5 +1,33 @@
-# Synthetic flow-control fixtures
+# Choose a branch from an order response
 
-`shop.mjs` starts an isolated loopback shop. Its status is pending twice, then confirmed; POSTs to receipt, notify and return are recorded in `effects`. `v1.yaml` and `browser-v1.yaml` are versioned HTTP and browser grammar fixtures for the proposed controls, including nested file flows; substitute the instance origin before using it. It is not evidence that native or managed execution supports these controls.
+Use [branch.yaml](branch.yaml) for one read-only question and two possible actions. A MiniPerf development build with AI flow control is required. Check for `--strict-replay` in `miniperf run --help`. These examples describe local execution. No public release or managed availability is implied.
 
-`test/fixtures/control-host.mjs` is a test-only loopback v3 adapter double. It records accepted frames in `requests`, uses a fixed queue of boolean or label replies and requires a handshake, a visit and an acknowledgement before terminal completion. It does not evaluate evidence or implement production authorization. Run the independent host and shop checks with `node --test examples/ai/flow-control/{host,shop}.test.mjs`. After building the new grammar, run `node --test examples/ai/flow-control/plan.test.mjs` to plan both examples without effects. Runtime and native-engine behavior require separate execution evidence.
+From the directory containing `examples`, start the synthetic shop in one terminal. It also serves a deterministic evaluator for the exact question in `branch.yaml`. Everything stays on loopback. Use only these synthetic inputs with this fixture.
+
+```sh
+node examples/ai/flow-control/shop.mjs
+```
+
+In another terminal, review the addresses, both POSTs and the one-decision bound. Compilation writes the lock. Running writes results and sends the masked response to the fixture. The shop records the chosen POST in memory.
+
+```sh
+cd examples/ai/flow-control
+miniperf plan branch.yaml --explain
+miniperf compile branch.yaml
+miniperf run branch.yaml --frozen --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 --plain
+```
+
+Expect `false`, a skipped `then` and only `POST /orders/17/notify`. Repeat the run twice. The second check still sees pending. The third sees confirmed and sends only `POST /orders/17/receipt`. Run `miniperf run branch.yaml --frozen --strict-replay` to see the refusal before any traffic. Stop the shop with Ctrl+C. Restart it for a fresh order.
+
+## Review a larger project
+
+Inspect [the HTTP journey](v1.yaml) and [the browser journey](browser-v1.yaml) offline in the same directory.
+
+```sh
+miniperf plan v1.yaml --explain
+miniperf plan browser-v1.yaml --explain
+```
+
+Both use `decide`, `switch`, `waitFor`, `while`, `repeat` with `until` and nested file flows. Keep the fragments beside their parent. Live runs need a provider capable of answering the other questions and a vision model for browser evidence. The page changes as the order progresses, which can invalidate a pending decision. Check the observed effects before retrying.
+
+[AI flow control and limits](../../../site/ref/journey.md#ai-flow-control) · [Compare the seven execution targets](../../engines/load-lab/README.md#compare-the-seven-targets)
