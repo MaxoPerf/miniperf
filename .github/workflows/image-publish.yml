@@ -14,7 +14,35 @@ permissions:
   contents: read
 concurrency: publish-miniperf-image
 jobs:
+  prerequisite:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      repository: ${{ steps.checks.outputs.repository }}
+      sha: ${{ steps.checks.outputs.sha }}
+      run_id: ${{ steps.checks.outputs.run_id }}
+      run_attempt: ${{ steps.checks.outputs.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/qualification-gates.mjs release
   qualify:
+    needs: prerequisite
+    outputs:
+      repository: ${{ needs.prerequisite.outputs.repository }}
+      sha: ${{ needs.prerequisite.outputs.sha }}
+      run_id: ${{ needs.prerequisite.outputs.run_id }}
+      run_attempt: ${{ needs.prerequisite.outputs.run_attempt }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
@@ -61,6 +89,11 @@ jobs:
       id-token: write
       attestations: write
     env:
+      APPROVED_REPOSITORY: ${{ needs.qualify.outputs.repository }}
+      APPROVED_SHA: ${{ needs.qualify.outputs.sha }}
+      APPROVED_RUN_ID: ${{ needs.qualify.outputs.run_id }}
+      APPROVED_RUN_ATTEMPT: ${{ needs.qualify.outputs.run_attempt }}
+      EXPECTED_SHA256: ${{ inputs.sha256 }}
       IMAGE: ghcr.io/maxoperf/miniperf
       VERSION: ${{ inputs.version }}
     steps:
@@ -77,25 +110,46 @@ jobs:
         run: |
           set -euo pipefail
           docker load --input image.tar
-          if [ "$(docker image inspect --format '{{.Id}}' miniperf-release)" != "$(jq -r .identity.imageId standalone.json)" ]; then
+          qualified=$(jq -er .identity.imageId standalone.json)
+          if [[ "$(docker image inspect --format '{{.Id}}' miniperf-release)" != "$qualified" ||
+                "$(jq -er .identity.archiveSha256 standalone.json)" != "$EXPECTED_SHA256" ]]; then
             echo "Loaded image differs from the qualified image" >&2; exit 1
           fi
+          authorized=false
+          if [[ -n "$APPROVED_REPOSITORY" && "$APPROVED_REPOSITORY" == "$GITHUB_REPOSITORY" &&
+                -n "$APPROVED_SHA" && "$APPROVED_SHA" == "$GITHUB_SHA" &&
+                -n "$APPROVED_RUN_ID" && "$APPROVED_RUN_ID" == "$GITHUB_RUN_ID" &&
+                -n "$APPROVED_RUN_ATTEMPT" && "$APPROVED_RUN_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]; then
+            authorized=true
+          fi
           tag="$IMAGE:candidate-$VERSION"
-          if state=$(docker manifest inspect "$tag" 2>&1); then
-            # A re-run after a failed signature or receipt step finds its own push. Sign that one.
-            docker pull "$tag"
-            if [ "$(docker image inspect --format '{{.Id}}' "$tag")" != "$(jq -r .identity.imageId standalone.json)" ]; then
-              echo "$tag already exists with a different image. Published tags are never replaced." >&2; exit 1
+          if ! state=$(docker manifest inspect "$tag" 2>&1); then
+            if ! grep -qiE 'manifest unknown|no such manifest|name unknown' <<<"$state"; then
+              echo "Cannot check candidate tag. Verify registry access and retry." >&2; exit 1
             fi
-          elif grep -qiE 'manifest unknown|no such manifest|name unknown' <<<"$state"; then
+            if [[ "$authorized" != true ]]; then
+              echo "Missing or stale authorization. Re-run all jobs before pushing." >&2; exit 1
+            fi
             docker tag miniperf-release "$tag"
             docker push "$tag"
-          else
-            echo "Cannot check $tag: $state" >&2; exit 1
           fi
-          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
-          digest=${digest##*@}
+          # Resolve the registry descriptor, then verify the exact digest we will sign, including on recovery.
+          docker buildx imagetools inspect --raw "$tag" > manifest.json
+          digest="sha256:$(sha256sum manifest.json | cut -d' ' -f1)"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # Containerd can identify the whole descriptor. Classic Docker identifies a single image by config.
+          if [[ "$digest" != "$qualified" ]] && ! jq -e --arg id "$qualified" '
+            .schemaVersion == 2 and (has("manifests") | not) and .config.digest == $id and
+            (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
+             .mediaType == "application/vnd.docker.distribution.manifest.v2+json")
+          ' manifest.json >/dev/null; then
+            echo "Candidate points at a different image or an unqualified index." >&2; exit 1
+          fi
+          docker pull "$IMAGE@$digest"
+          if [[ "$(docker image inspect --format '{{.Id}}' "$IMAGE@$digest")" != "$qualified" ]]; then
+            echo "$tag already exists with a different image. Published tags are never replaced." >&2; exit 1
+          fi
+          echo "authorized=$authorized" >> "$GITHUB_OUTPUT"
           jq --arg image "$IMAGE" --arg digest "$digest" --arg version "$VERSION" \
             '{image: $image, digest: $digest, version: $version, identity: .identity}' standalone.json > image-receipt.json
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -104,7 +158,7 @@ jobs:
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
+          push-to-registry: ${{ steps.push.outputs.authorized == 'true' }}
       - name: Sign the receipt that binds the digest to the packages
         uses: actions/attest-build-provenance@v2
         with:
@@ -136,7 +190,7 @@ jobs:
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull "$IMAGE@$DIGEST"
-          options=(run --rm --network none --cap-drop ALL --tmpfs /tmp:rw,nosuid,nodev)
+          options=(run --rm --network none --cap-drop ALL --tmpfs "/tmp:rw,nosuid,nodev")
           test "$(docker "${options[@]}" "$IMAGE@$DIGEST" --version)" = "miniperf $VERSION"
           # The shipped checkout recording breaches its failure criterion on purpose, which is exit code 3.
           code=0

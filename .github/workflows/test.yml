@@ -39,6 +39,27 @@ jobs:
           git -C "$dir" checkout --detach FETCH_HEAD
           node scripts/runtime-plugins.mjs "$dir"
       - run: npm ci
+      - run: npm run build
+      - name: Verify the test inventory against the event base
+        id: ownership
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=$(node scripts/ci/qualification-gates.mjs base)
+          args=()
+          if [[ -n "$base" ]]; then args=(--base "$base"); fi
+          node scripts/ci/test-ownership.mjs "${args[@]}"
+      - name: Enforce feature coverage and release controls on every change
+        id: coverage
+        run: node --test test/qualification-gates.test.mjs test/agent-parity.test.mjs test/feature-matrix.test.mjs
+      - name: Report local executor qualification
+        if: always()
+        run: |
+          echo "Test ownership · ${{ steps.ownership.outcome }}. Feature and gate controls · ${{ steps.coverage.outcome }}." >> "$GITHUB_STEP_SUMMARY"
+          node scripts/ci/executor-matrix.mjs >> "$GITHUB_STEP_SUMMARY"
       - name: Install the video encoder and Firefox that the tests need
         run: node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
       - name: Point the dialog journey tests at the runner's Chrome

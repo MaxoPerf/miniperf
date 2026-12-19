@@ -1,6 +1,7 @@
 import {test} from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -31,52 +32,132 @@ test('the standalone image is qualified without write access and pushed, bound a
   assert.equal(publish.needs,'qualify');
   const scripts=job=>job.steps.map(s=>s.run??'').join('\n');
   assert.match(scripts(qualify),/qualify-standalone\.py/);
-  assert.doesNotMatch(scripts(publish),/npm |docker build|:latest/);
+  assert.doesNotMatch(scripts(publish).replace('docker buildx imagetools inspect --raw ',''),/npm |docker build|:latest/);
   assert.ok(!publish.steps.some(s=>s.uses?.startsWith('actions/checkout')));
   const [image,receipt]=attests(publish);
   assert.equal(image.with['subject-digest'],'${{ steps.push.outputs.digest }}');
-  assert.equal(image.with['push-to-registry'],true);
+  assert.equal(image.with['push-to-registry'],"${{ steps.push.outputs.authorized == 'true' }}");
+  assert.equal(image.if,undefined);
+  assert.equal(receipt.if,undefined);
+  assert.ok(publish.steps.some(step=>step.with?.path==='image-receipt.json'&&!step.if));
   assert.equal(receipt.with['subject-path'],'image-receipt.json');
 });
 
+const active={GITHUB_REPOSITORY:'MaxoPerf/miniperf',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'51',GITHUB_RUN_ATTEMPT:'2'};
+const approved=Object.fromEntries(Object.entries(active).map(([field,value])=>[field.replace('GITHUB','APPROVED'),value]));
+const stale={APPROVED_RUN_ATTEMPT:'1'};
+
+// Run both workflow shell steps, including their failure behavior, against an inert npm.
+function stage(t,authorization={},fail=false) {
+  const {steps}=load('cli-publish.yml').jobs.stage;
+  const index=steps.findIndex(s=>s.run?.includes('npm stage publish'));
+  const check=steps[index-1];
+  assert.ok(check.run&&!check.if&&!check['continue-on-error']);
+  const cwd=mkdtempSync(join(tmpdir(),'npm-stage-'));t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const archive='maxoperf-miniperf-1.2.3.tgz';
+  writeFileSync(join(cwd,archive),'reviewed');
+  const sums=execFileSync('sha256sum',[archive],{cwd,encoding:'utf8'});
+  writeFileSync(join(cwd,'SHA256SUMS'),sums);
+  writeFileSync(join(cwd,'npm'),'#!/bin/sh\necho "$*" >> writes\nexit '+(fail?1:0)+'\n',{mode:0o755});
+  const env={PATH:cwd+':'+process.env.PATH,...active,...approved,...authorization,VERSION:'1.2.3',EXPECTED_SHA256:sums.split(' ')[0]};
+  let result;
+  for(const step of [check,steps[index]]){
+    result=spawnSync('bash',['-e','-c',step.run],{cwd,env,timeout:10000,encoding:'utf8'});
+    assert.ifError(result.error);
+    if(result.status!==0)break;
+  }
+  const writes=join(cwd,'writes');
+  return {code:result.status,writes:existsSync(writes)?readFileSync(writes,'utf8'):''};
+}
+
+const imageId='sha256:'+'1'.repeat(64);
+const single={schemaVersion:2,mediaType:'application/vnd.oci.image.manifest.v1+json',config:{digest:imageId}};
+const digestOf=manifest=>'sha256:'+createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+
 // A stand-in docker keeps this offline. It records every push.
-function push(t,{existing='',registryError='',loaded='sha256:image'}={}) {
+function push(t,{existing='',registryError='',qualified=imageId,loaded=qualified,authorization={},manifest=single}={}) {
   const step=load('image-publish.yml').jobs.publish.steps.find(s=>s.id==='push');
   const dir=mkdtempSync(join(tmpdir(),'image-push-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  writeFileSync(join(dir,'standalone.json'),JSON.stringify({identity:{imageId:'sha256:image',archiveSha256:'a'.repeat(64),firstPartySha256:{}}}));
+  writeFileSync(join(dir,'standalone.json'),JSON.stringify({identity:{imageId:qualified,archiveSha256:'a'.repeat(64),firstPartySha256:{}}}));
   writeFileSync(join(dir,'docker'),`#!/bin/sh
 case "$1 $2" in
   "load --input"|"tag miniperf-release") exit 0;;
   "pull "*) echo "$2" >> pulled;;
+  "buildx imagetools") test "$3 $4 $5" = "inspect --raw $IMAGE:candidate-$VERSION" || exit 7; printf '%s' '${JSON.stringify(manifest)}';;
   "manifest inspect") ${existing?'exit 0':`echo '${registryError||'manifest unknown'}' >&2; exit 1`};;
-  "image inspect") case "$4" in *RepoDigests*) echo ghcr.io/maxoperf/miniperf@sha256:${'b'.repeat(64)};; *) case "$5" in ghcr.io/*) echo ${existing};; *) echo ${loaded};; esac;; esac;;
+  "image inspect") case "$4" in *RepoDigests*) echo ghcr.io/maxoperf/miniperf@sha256:${'c'.repeat(64)};; *) case "$5" in ghcr.io/*) echo ${existing||loaded};; *) echo ${loaded};; esac;; esac;;
   "push "*) echo "$2" >> pushed;;
   *) exit 9;;
 esac
 `);chmodSync(join(dir,'docker'),0o755);
-  const env={...process.env,PATH:dir+':'+process.env.PATH,IMAGE:'ghcr.io/maxoperf/miniperf',VERSION:'1.2.3',GITHUB_OUTPUT:join(dir,'out')};
-  execFileSync('bash',['-c',step.run],{cwd:dir,env,stdio:'pipe'});
+  const env={...active,...approved,...authorization,PATH:dir+':'+process.env.PATH,IMAGE:'ghcr.io/maxoperf/miniperf',
+    VERSION:'1.2.3',EXPECTED_SHA256:'a'.repeat(64),GITHUB_OUTPUT:join(dir,'out')};
+  try {
+    execFileSync('bash',['-c',step.run],{cwd:dir,env,stdio:'pipe',timeout:10000});
+  } catch(error) {
+    assert.equal(existsSync(join(dir,'pushed')),false,'unexpected registry write');
+    throw error;
+  }
   const read=name=>readFileSync(join(dir,name),'utf8');
+  assert.equal(read('pulled').trim(),'ghcr.io/maxoperf/miniperf@'+digestOf(manifest));
   return {pushed:existsSync(join(dir,'pushed'))?read('pushed').trim():'',output:read('out'),receipt:JSON.parse(read('image-receipt.json'))};
 }
 
 test('the image push binds the registry digest to the package identity and never replaces a tag',t=>{
   const result=push(t);
   assert.equal(result.pushed,'ghcr.io/maxoperf/miniperf:candidate-1.2.3');
-  assert.match(result.output,/^digest=sha256:b{64}$/m);
-  assert.equal(result.receipt.digest,'sha256:'+'b'.repeat(64));
+  assert.match(result.output,/^authorized=true$/m);
+  assert.ok(result.output.split('\n').includes('digest='+digestOf(single)));
+  assert.equal(result.receipt.digest,digestOf(single));
   assert.equal(result.receipt.identity.archiveSha256,'a'.repeat(64));
   assert.throws(()=>push(t,{existing:'sha256:other'}),/already exists with a different image/);
-  assert.throws(()=>push(t,{registryError:'connection refused'}),/connection refused/);
+  assert.throws(()=>push(t,{registryError:'connection refused'}),/Cannot check/);
+  assert.throws(()=>push(t,{existing:imageId,manifest:{}}));
   assert.throws(()=>push(t,{loaded:'sha256:other'}),/differs from the qualified image/);
 });
 
 test('a failed signing run resumes on the tag that holds the same image, without pushing it again',t=>{
-  const result=push(t,{existing:'sha256:image'});
+  const result=push(t,{existing:imageId,authorization:stale});
+  assert.match(result.output,/^authorized=false$/m);
   assert.equal(result.pushed,'');
-  assert.match(result.output,/^digest=sha256:b{64}$/m);
-  assert.equal(result.receipt.digest,'sha256:'+'b'.repeat(64));
-  assert.throws(()=>push(t,{existing:'sha256:image',loaded:'sha256:other'}),/differs from the qualified image/);
+  assert.ok(result.output.split('\n').includes('digest='+digestOf(single)));
+  assert.equal(result.receipt.digest,digestOf(single));
+  assert.throws(()=>push(t,{existing:imageId,loaded:'sha256:other'}),/differs from the qualified image/);
+});
+
+test('a matching child cannot authorize a different multi-platform index, an exact top-level ID can recover',t=>{
+  const manifest={schemaVersion:2,mediaType:'application/vnd.oci.image.index.v1+json',
+    manifests:[{digest:digestOf(single)},{digest:'sha256:'+'9'.repeat(64)}]};
+  assert.throws(()=>push(t,{manifest,existing:imageId,authorization:stale}),/different image/);
+  const qualified=digestOf(manifest);
+  const result=push(t,{manifest,existing:qualified,qualified,authorization:stale});
+  assert.equal(result.pushed,'');
+  assert.match(result.output,/^authorized=false$/m);
+  assert.equal(result.receipt.digest,qualified);
+});
+
+test('failed staging cannot reuse approval after a failed-job retry, fresh authorization permits a new write',t=>{
+  for(const [fail,code] of [[true,1],[false,0]]){
+    const result=stage(t,{},fail);
+    assert.equal(result.code,code);
+    assert.match(result.writes,/^stage publish .* --tag candidate .*\n$/);
+    assert.deepEqual(stage(t,stale),{code:1,writes:''});
+  }
+});
+
+test('missing or stale approval for any field denies new npm, image and registry attestation writes',t=>{
+  for(const field of Object.keys(approved)){
+    for(const value of ['',field==='APPROVED_RUN_ATTEMPT'?'1':'other']){
+      const authorization={[field]:value};
+      assert.deepEqual(stage(t,authorization),{code:1,writes:''});
+      assert.throws(()=>push(t,{authorization}),/Re-run all jobs/);
+      const recovery=push(t,{existing:imageId,authorization});
+      assert.equal(recovery.pushed,'');
+      assert.match(recovery.output,/^authorized=false$/m);
+    }
+  }
+  assert.throws(()=>push(t,{existing:'sha256:other',authorization:stale}),/different image/);
+  assert.throws(()=>push(t,{registryError:'connection refused',authorization:stale}),/Cannot check/);
 });
 
 test('the pushed digest is pulled and launched on a fresh runner',t=>{
