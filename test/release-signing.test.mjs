@@ -247,7 +247,15 @@ test('staging refuses a release without the built-in plugin root key',t=>{
   const step=load('cli-publish.yml').jobs.qualify.steps.find(s=>s.name==='Require the built-in plugin root key');
   const dir=mkdtempSync(join(tmpdir(),'root-key-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const run=()=>execFileSync('bash',['-e','-c',step.run],{cwd:dir,stdio:'pipe'});
-  assert.throws(run,/plugin-root\.pub\.pem is missing/);
+  assert.throws(run,error=>{
+    const message=error.stderr.toString();
+    assert.match(message,/plugin-root\.pub\.pem is missing/);
+    assert.match(message,/keys\/README\.md/);
+    assert.match(message,/existing public key from .*custodian.*verify its fingerprint/i);
+    assert.match(message,/never generate a replacement/i);
+    assert.doesNotMatch(message,/generate-plugin-root-key/);
+    return true;
+  });
   mkdirSync(join(dir,'keys'));writeFileSync(join(dir,'keys','maxoperf-plugin-root.pub.pem'),'key');
   run();
   assert.match(readFileSync('Dockerfile','utf8'),/^COPY keys keys$/m);
