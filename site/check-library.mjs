@@ -530,17 +530,26 @@ async function tagManager(browser){
   const page=await browser.newPage({reducedMotion:'reduce'});
   const src='https://www.googletagmanager.com/gtm.js?id=GTM-WLGCCJ62';
   const tags=[];
-  await page.route('**/*',async route=>{
+  const paths=['/','/docs.html','/library/guide-extending.html','/signal/','/signal/playground.html'];
+  // Read only the documents and the real loader before navigating. Routing
+  // unrelated images or video via page.request races page teardown.
+  const fixtures=new Map();
+  for(const path of [...paths,'/assets/tag-manager.js']){
+    const response=await fetch(new URL(path,base));
+    assert.equal(response.status,200,path);
+    fixtures.set(path,{contentType:response.headers.get('content-type'),body:await response.text()});
+  }
+  await page.route('**/*',route=>{
     const url=new URL(route.request().url());
     if(url.hostname==='www.googletagmanager.com'){
       tags.push(url.href);
       return route.fulfill({contentType:'text/javascript',body:'window.tagTest = true;'});
     }
-    if(!['miniperf.io','www.miniperf.io','review.invalid'].includes(url.hostname))return route.abort();
-    const response=await page.request.get(new URL(url.pathname,base).href);
-    return route.fulfill({response});
+    const fixture=fixtures.get(url.pathname);
+    if(!fixture||!['miniperf.io','www.miniperf.io','review.invalid'].includes(url.hostname))return route.abort();
+    return route.fulfill(fixture);
   });
-  for(const path of ['/','/docs.html','/library/guide-extending.html','/signal/','/signal/playground.html']){
+  for(const path of paths){
     tags.length=0;
     await page.goto('https://miniperf.io'+path);
     await page.waitForFunction(()=>window.tagTest,null,{timeout:5000});
@@ -554,6 +563,7 @@ async function tagManager(browser){
   await page.goto('https://review.invalid/docs.html');
   assert.deepEqual(tags,[]);
   assert.equal(await page.evaluate(()=>window.dataLayer),undefined);
+  await page.unrouteAll({behavior:'wait'});
   await page.close();
 }
 
