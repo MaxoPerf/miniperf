@@ -1,6 +1,6 @@
 import {constants, existsSync} from 'node:fs';
 import {access, stat} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {isAbsolute,join,resolve} from 'node:path';
 import {parseArgs} from '../cli-options.js';
 import {cliLauncher} from '../native-tools.js';
 import {BrowserSelectionError,playwrightExecutable,playwrightInstallCommand} from './browser.js';
@@ -165,8 +165,37 @@ export async function doctorCommand(args:string[]):Promise<number> {
     }
     for (const plan of plans) {
       const needs=requirements(plan.steps,plan.executor==='http');
-      needsRuntime ||= needs.runtime;
-      needsVisual ||= needs.runtime&&plan.executor!=='http';
+      const controls=!!plan.controls?.length;
+      needsRuntime ||= needs.runtime||controls;
+      needsVisual ||= (needs.runtime||controls)&&plan.executor!=='http';
+      if(controls){
+        const driver=plan.browserDriver??plan.driver;
+        check('provider','warning','AI controls need explicit decide access. Review the evidence and pass --runtime-provider when running.');
+        if(driver){
+          check('driver','warning','Review the '+driver+' program and target before using --allow-generated. Versions are not verified offline.');
+          const tool=driver==='k6-browser'?'k6':driver==='selenium'?'chromedriver':driver;
+          if(tool==='gatling'){
+            const project=process.env.MINIPERF_GATLING_PROJECT;
+            const maven=process.env.MINIPERF_GATLING_PATH??(project&&join(project,'mvnw'));
+            const repo=process.env.MINIPERF_GATLING_MAVEN_REPOSITORY??(project&&join(project,'.m2','repository'));
+            if(!maven||!repo||!isAbsolute(maven)||!isAbsolute(repo)||!await installed(maven)||
+               !await stat(repo).then(info=>info.isDirectory(),()=>false))
+              check('driver','error','Set MINIPERF_GATLING_PROJECT or specify the offline Maven executable and repository.');
+          }else if(tool!=='playwright'){
+            const key=tool==='chromedriver'?undefined:'MINIPERF_'+tool.toUpperCase()+'_PATH';
+            const path=key&&process.env[key];
+            if(!(path?isAbsolute(path)&&await installed(path):await cliLauncher(tool,process.env.PATH??'')))
+              check('driver','error','Install '+tool+' on PATH'+(key?' or set '+key+' to its absolute path.':'.'));
+          }
+          if(plan.browserDriver){
+            const name=driver==='playwright'?'chromium':'chrome';
+            const custom=process.env.MINIPERF_TEST_CHROME;
+            if(!(custom?await installed(custom):await browserInstalled(name)))
+              check('browser','error','Install '+name+' for '+driver+' or set MINIPERF_TEST_CHROME to its executable.');
+            continue;
+          }
+        }
+      }
       const config=browserConfiguration(project,plan.scenario).options;
       if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har','recording'].some(k=>k in config)) {
         check('trust','warning','Review project tools and browser settings before running with --trust-tools.');

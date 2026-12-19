@@ -406,7 +406,21 @@ each control's path, masked evidence type and peak demand. Review the target ori
 the shared 30-decision limit and the provider before granting read-only `decide` access.
 An action or assertion grant does not authorize a decision. For local controls, pass
 `--runtime-provider NAME` or `--provider NAME` explicitly. Saved settings, automatic
-detection and free evaluation do not grant decision access.
+detection and free evaluation do not grant decision access. A provider plugin must declare
+`runtime` for HTTP and browser decisions, plus `vision` for a page. Insufficient
+evidence stops the visit. Never substitute a negative answer or retry automatically.
+
+For a [native control export](../site/ref/cli.md#native-ai-control-exports),
+check for `miniperf runtime serve --help` and the matching local driver. Review one
+fixed scenario with an explicit `driver` and no external bindings. For example, with
+`driver: k6` and a reviewed lock, use
+`miniperf compile journey.yaml --frozen --executor k6 --output scripts`.
+Inspect the generated program and `source-map.json`. This is a local export.
+Only after separate approval of the provider, evidence, traffic and charges, run
+`miniperf runtime serve --frozen journey.yaml --export scripts --runtime-provider NAME --allow-generated`
+with the approved provider settings. This command immediately runs the verified files.
+A direct `miniperf run` would send a second workload. If verification fails, review the
+source and regenerate into an empty directory.
 
 Frozen replay still evaluates runtime AI steps. To reject live AI before traffic, use
 `miniperf run miniperf.yaml --frozen --strict-replay` or set both `frozen` and
