@@ -13,3 +13,13 @@ test('the engine outcome matrix and the pytest cohort run in no-skip CI lanes',a
   assert.match(await read('scripts/qualify-native.mjs'),/file:'test\/functional-cohort\.test\.mjs',min:4/);
   assert.match(await read('scripts/qualify-native.mjs'),/file:'test\/jmeter-markup-extractors\.test\.mjs',min:2/);
 });
+
+test('native qualification reports actual passes and allowed skips',async()=>{
+  // Bug: the success summary claimed zero skips even when arm64 skipped browser tests.
+  // Fix: report the counts from validated lanes, including expected skips.
+  const script=await read('scripts/qualify-native.mjs');
+  assert.doesNotMatch(script,/passed without skips/);
+  assert.match(script,/totalPassed\s*\+=\s*passed;/);
+  assert.match(script,/totalSkipped\s*\+=\s*skipped;/);
+  assert.ok(script.includes('${totalPassed} passed, ${totalSkipped} allowed skips'));
+});

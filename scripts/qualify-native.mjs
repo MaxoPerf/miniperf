@@ -181,6 +181,7 @@ try {
   const jdk = process.env.MINIPERF_JAVA_GOOD_HOME;
   const jdkEnv = {...process.env, JAVA_HOME:jdk, PATH:jdk+'/bin:'+process.env.PATH};
   const isAffected = affected();
+  let totalPassed=0, totalSkipped=0;
   for(const lane of lanes) {
     if(!isAffected(lane.file)) { console.log(`Not affected, not run: ${lane.file}`); continue; }
     const args=['--test','--test-concurrency=1',...(lane.pattern?['--test-name-pattern',lane.pattern]:[]),lane.file];
@@ -189,6 +190,8 @@ try {
     const passed=Number(/^# pass (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
     const skipped=Number(/^# skipped (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
     if(result.error || result.status!==0 || skipped!==(lane.skips ?? 0) || passed<lane.min) throw new Error(`Native lane ${lane.file} failed, skipped required tests, or ran fewer than ${lane.min} cases`);
+    totalPassed += passed;
+    totalSkipped += skipped;
   }
-  console.log('Affected native qualification lanes passed without skips');
+  console.log(`Affected native qualification lanes — ${totalPassed} passed, ${totalSkipped} allowed skips`);
 } catch(error) {console.error(error instanceof Error?error.message:String(error)); process.exitCode=1;}
