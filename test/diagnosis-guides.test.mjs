@@ -24,7 +24,7 @@ test('guide links and referenced examples exist',()=>{
 test('the LDJSON replay in the diagnosis guide yields a skipped, failed and broken case',()=>{
   const work=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ldjson-'));
   try{
-    cpSync(join(root,'examples/functional-replay'),work,{recursive:true});
+    cpSync(join(root,'examples/performance/functional-replay'),work,{recursive:true});
     const run=spawnSync(process.execPath,[join(root,'dist/cli.js'),'-n','replay.yml'],{cwd:work,encoding:'utf8',timeout:100000});
     assert.equal(run.status,0,run.stderr);
     const xml=readFileSync(join(work,'checkout.xml'),'utf8');

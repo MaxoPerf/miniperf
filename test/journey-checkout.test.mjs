@@ -14,10 +14,10 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   const asset=name=>readFile(new URL('../site/assets/'+name,import.meta.url),'utf8');
   const lab=JSON.parse(await asset('checkout.json'));
   const actions=JSON.parse(await asset('shop/actions.json'));
-  assert.equal(lab.source,await readFile(new URL('../examples/journey/checkout.yaml',import.meta.url),'utf8'));
+  assert.equal(lab.source,await readFile(new URL('../examples/api/journey/checkout.yaml',import.meta.url),'utf8'));
   const source=join(dir,'checkout.yaml'),expanded=join(dir,'compiled.yaml');
   await writeFile(source,lab.source);
-  await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/journey/maxomart.md',import.meta.url)));
+  await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/api/journey/maxomart.md',import.meta.url)));
   const intent=parse(lab.source).scenarios.guest.steps;
   assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
   assert.doesNotMatch(lab.source,/\bid:|instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
@@ -78,9 +78,9 @@ test('store journeys use plain sentences, replay from their locks and match the 
   const dir=await mkdtemp(join(tmpdir(),'journeys-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const read=name=>readFile(new URL(name,new URL('../',import.meta.url)),'utf8');
-  await writeFile(join(dir,'maxomart-shop.md'),await read('examples/journey/maxomart-shop.md'));
+  await writeFile(join(dir,'maxomart-shop.md'),await read('examples/api/journey/maxomart-shop.md'));
   for(const name of ['browse','sign-in']){
-    const source=await read(`examples/journey/${name}.yaml`),lab=JSON.parse(await read(`site/assets/flows/${name}.json`));
+    const source=await read(`examples/api/journey/${name}.yaml`),lab=JSON.parse(await read(`site/assets/flows/${name}.json`));
     assert.equal(lab.source,source);
     assert.doesNotMatch(source,/\bid:|css|click:|type:|selector/);
     assert.match(Object.keys(parse(source)).join(),/^version,(?:browser,)?scenarios$/);
@@ -106,7 +106,7 @@ test('store journeys use plain sentences, replay from their locks and match the 
 
 test('example directives stay short and leave reusable context in directive files',async()=>{
   const {readdir}=await import('node:fs/promises');
-  const root=new URL('../examples/journey/',import.meta.url);
+  const root=new URL('../examples/api/journey/',import.meta.url);
   for(const name of await readdir(root)){
     if(!name.endsWith('.yaml'))continue;
     const project=parse(await readFile(new URL(name,root),'utf8'));

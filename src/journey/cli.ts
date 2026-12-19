@@ -96,7 +96,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --json                Write machine-readable output (versioned for plan and compile)
 
 HTTP reads run once by default. For bodyless GET or HEAD requests only,
-request.retry can set attempts, delayMs and statuses. See examples/journey/retry.yaml.
+request.retry can set attempts, delayMs and statuses. See examples/api/journey/retry.yaml.
 For built-in HTTP steps, saved request KPIs show mean time to headers (Latency in ms)
 across all hops. Elapsed time also includes retry delays and response body reads.`;
 

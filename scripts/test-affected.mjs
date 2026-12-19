@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 export const FULL_MARKER = '[ci full-tests]';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/[^/]+\/verify\.test\.mjs)$/.test(file);
+export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/[^/]+\/[^/]+\/verify\.test\.mjs)$/.test(file);
 // Inputs every suite depends on, and test helpers.
 const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-affected\.mjs|scripts\/ci\/require-all-tests\.mjs|\.github\/(?:workflows|actions)\/.*)$/.test(file)
   || (/^test\/[^/]+\.[cm]?js$/.test(file) && !isTest(file));
@@ -45,6 +45,9 @@ export function graph(root) {
     const found = new Set();
     cache.set(file, found);
     if (!CODE.test(file) && !DATA.test(file)) return found;
+    // Verifiers also load project fixtures by computed name or copy entire subdirectories.
+    if (file.startsWith('examples/') && isTest(file))
+      for (const input of dirs.get(posix.dirname(file))) found.add(input);
     const text = readFileSync(join(root, file), 'utf8');
     const script = !file.startsWith('src/') && !file.startsWith('packages/sdk/src/');
     const add = (token, joined) => {

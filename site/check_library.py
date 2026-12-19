@@ -1,6 +1,6 @@
 """Verify the reference advertised to readers and agents after a site build."""
 from pathlib import Path
-import json,subprocess,sys,zipfile
+import json,re,subprocess,sys,zipfile
 from urllib.parse import unquote,urlsplit
 from html.parser import HTMLParser
 
@@ -13,35 +13,142 @@ class Page(HTMLParser):
         self.entries=[]
         self.ids=set()
         self.links=[]
+        self.headings=set()
+        self.canonicals=[]
         self.feed(path.read_text())
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         if tag=='pre':self.languages.append(attrs.get('data-language'))
         if tag=='span' and attrs.get('class','').startswith('syn-'):self.tokens+=1
-        if 'data-motion' in attrs:self.motion.append(attrs['data-motion'])
+        if 'data-motion' in attrs:
+            assert attrs.get('alt','').strip(),attrs
+            self.motion.append(attrs['data-motion'])
+        if tag in ('h2','h3','h4') and 'id' in attrs:self.headings.add(attrs['id'])
+        if attrs.get('rel')=='canonical':self.canonicals.append(attrs['href'])
         if 'id' in attrs:self.ids.add(attrs['id'])
         if tag=='a' and 'data-source' in attrs:self.entries.append((attrs['data-source'],attrs['href']))
         for key in ('href','src'):
             if key in attrs:self.links.append(attrs[key])
 
 site=Path(sys.argv[1]).resolve()
-expected={f for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/')}
+navigation=json.loads(Path('site/navigation.json').read_text())
+moves=navigation['moves']
+def moved(path):
+    for old,new in moves.items():
+        if path==old or path.startswith(old+'/'):return new+path[len(old):]
+    return path
+
+# Compare with a separately built previous release when supplied. Only public
+# fragments are stable, DOM IDs of controls may change.
 pages={f:Page(f) for f in site.rglob('*.html')}
+if len(sys.argv)>2:
+    baseline=Path(sys.argv[2]).resolve()
+    assert baseline!=site and (baseline/'library/index.html').is_file(),baseline
+    for before in baseline.rglob('*'):
+        if not before.is_file():continue
+        after=site/before.relative_to(baseline)
+        assert after.is_file(),f'Missing previous file {after}'
+        if before.suffix=='.html':
+            old,new=Page(before),pages[after]
+            assert old.headings<=new.ids,(after,old.headings-new.ids)
+            assert set(old.motion)<=set(new.motion),(after,set(old.motion)-set(new.motion))
+        if before.suffix in ('.gif','.png','.webm','.mp4') and before.read_bytes()!=after.read_bytes():
+            print('Inspect re-recorded media:',after)
+
+expected={moved(f) for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/')}
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
 assert len(set(path for _,path in catalog))==len(catalog)
 agents=(site/'llms.txt').read_text()
 search=json.loads((site/'assets/search.json').read_text())
-assert {entry['href'] for entry in search}=={str((site/'library'/file).resolve().relative_to(site)) for _,file in catalog}
+primary={row['href']:row for row in search if 'parent' not in row}
+assert len(primary)==len(catalog)
+assert set(primary)=={str((site/'library'/file).resolve().relative_to(site)) for _,file in catalog}
+ids={row['id'] for row in search}
+assert len(ids)==len(search),'Duplicate public ID'
+version=json.loads(Path('package.json').read_text())['version']
+handbook=(site/'llms-full.txt').read_text()
+for row in search:
+    href=row['href']
+    assert row['destination'] in navigation['destinations'] and row['version']==version,href
+    assert row['owner'] and row['format'] and row['id'] and set(row['related'])<=ids,href
+    assert ']('+href+')' in agents,href
+    if 'parent' in row:
+        path,anchor=href.split('#')
+        assert primary[path]['id']==row['parent'] and anchor in pages[site/path].ids,href
+for path in navigation['destinations'].values():
+    assert site/path in pages,path
+for name,links in navigation['splits'].items():
+    path=site/'library'/name
+    for anchor,target in links.items():
+        assert anchor in pages[path.with_suffix('.html')].ids,(name,anchor)
+        assert ']('+target+')' in path.with_suffix('.md').read_text(),(name,target)
+
+# Read the engine inventory separately from the rendered catalog.
+api=json.loads(subprocess.check_output(['node','options.mjs'],cwd='site',text=True))
+engines={name for group in api['executors'].values() for name in group}
+assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines}
+entries={(r['source'],r['title']):r for r in search if 'parent' in r}
+schema=json.loads(Path('schemas/journey-v1.schema.json').read_text())
+from check_reference import verify_reference
+from test_yaml_reference import verify_yaml_reference
+verify_reference(site,search,api,schema)
+verify_yaml_reference(search,site)
+
+def action_keys(node):
+    if isinstance(node,dict):
+        yield from node.get('required',[])
+        for choice in ('anyOf','oneOf','allOf'):
+            for child in node.get(choice,[]):yield from action_keys(child)
+
+actions=set(action_keys(schema['$defs']['step']))
+assert 'assertText' in actions and 'assert-text' in actions
+def labels(fmt):
+    return {term for row in search if 'parent' in row and row['format']==fmt for term in [row['title'],*row['aliases']]}
+
+journey=labels('Journey YAML')
+for scope in ('','scenario','execution','tool','browser','ai','hook','projectHooks','localHooks','loopHooks'):
+    node=schema['$defs'][scope] if scope else schema
+    if scope=='browser':node=next(item for item in node['anyOf'] if 'properties' in item)
+    fields={(scope+'.' if scope else '')+key for key in node['properties']}
+    assert fields<=journey,fields-journey
+workload=labels('Workload YAML')
+assert set(api['workload'])<=workload|engines,set(api['workload'])-workload-engines
+assert set(api['pluginHookEvents'])<=labels('SDK')
+tools=set(re.findall(r'^### `(\w+)`$',Path('agent-skill/references/tools.md').read_text(),re.M))
+assert tools and tools<=labels('MCP'),tools-labels('MCP')
+assert 'STEP_FAILED' in labels('Error')
+assert 'assertText' not in workload and 'assert-text' not in workload
+assert actions<=journey,actions-journey
+assert 'assert-text' in entries['reference/browser','assertText']['aliases']
+assert entries['reference/workload','execution']['format']=='Workload YAML'
+
 with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
+    files=set(subprocess.check_output(['git','ls-files','examples'],text=True).splitlines())
+    assert files==set(archive.namelist()),files.symmetric_difference(archive.namelist())
+    for name in files:
+        assert archive.read(name)==Path(name).read_bytes(),name
+        canonical=moved(name)
+        if canonical!=name:
+            content=archive.read(canonical)
+            if name.endswith('/verify.test.mjs') and name!='examples/extension/verify.test.mjs':
+                content=f"import '../{canonical.removeprefix('examples/')}';\n".encode()
+            assert archive.read(name)==content,(name,canonical)
     for name,file in catalog:
         path=(site/'library'/file).resolve()
         assert path in pages,name
-        assert 'library/'+path.name in agents,name
-        assert path.with_suffix('.md').is_file(),name
+        href=path.relative_to(site).as_posix()
+        assert primary[href]['source']==name,(name,href)
+        assert pages[path].canonicals==['https://miniperf.io/'+href],href
+        assert path.with_suffix('.md').read_text() in handbook,href
+        if primary[href]['kind'] in ('Source','YAML'):
+            assert path.with_suffix('.txt').read_bytes()==Path(name).read_bytes(),name
+        assert ']('+href[:-5]+'.md)' in agents,name
         if name.endswith(('.yaml','.yml')):
-            assert archive.read(name)==Path(name).read_bytes()==path.with_suffix('.txt').read_bytes(),name
-            assert 'data-motion=' in path.read_text(),name
+            old=next((x for x in primary[href]['aliases'] if x.startswith('examples/')),name)
+            recording='example-'+re.sub('[^a-z0-9]+','-',old[9:].lower())
+            if old=='examples/journey/stock.yaml':recording='cmd-project-import-mcp'
+            assert '../assets/tours/'+recording in pages[path].motion,name
 for page in site.glob('library/guide-*.md'):
     text=page.read_text().lower()
     for stale in ('preview cli','preview archive','miniperf preview','install the preview','maxoperf-miniperf-0.1.1.tgz'):

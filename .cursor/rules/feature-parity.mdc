@@ -3,6 +3,10 @@ description: MiniPerf feature parity, documentation and tests
 alwaysApply: true
 ---
 
+For every change, load the [MiniPerf docs maintainer skill](../skills/miniperf-docs/SKILL.md) and [documentation placement checklist](../../CONTRIBUTING.md#documentation-placement) at design, implementation and review. Reviewers must request corrections for missing updates or unsupported exceptions.
+
+Every MiniPerf.io change requires [SEO and Google Search review](../skills/miniperf-docs/SKILL.md#seo-and-google-search), including additions, edits, moves and removals. Check the rendered build and record the live follow-up after publication.
+
 Apply [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) to every change. Check each interface in the [delivery checklist](../../.github/pull_request_template.md), including the local MCP server, assistant and agent skill. Verify docs, examples and behavior before completion.
 
 Follow [THE BIG 6](../../CONTRIBUTING.md#the-big-6) for development and every documentation change. Check JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright independently in the pull request, including examples and local and managed behavior.

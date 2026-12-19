@@ -6,13 +6,13 @@ See the [terminal recordings and screenshots](../../docs/terminal.md) for a comp
 
 ## Start the lab once
 
-Unpack the [projects](assets/miniperf-examples.zip). Install the [MiniPerf CLI](#install). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
+Unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip). Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
 
 ```sh
-node examples/load-lab/server.mjs
+node examples/engines/load-lab/server.mjs
 ```
 
-The [CSV file](../../examples/load-lab/items.csv) has an item column with atlas and novel. The target echoes the selected item. Check for both IDs in its log after a finite run. A 200 response alone could hide a script that always requests the first row.
+The [CSV file](../../examples/engines/load-lab/items.csv) has an item column with atlas and novel. The target echoes the selected item. Check for both IDs in its log after a finite run. A 200 response alone could hide a script that always requests the first row.
 
 ## Match the control to the workload
 

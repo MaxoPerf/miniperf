@@ -1,4 +1,4 @@
-import {libraryRequest} from '../examples/journey/server.mjs';
+import {libraryRequest} from '../examples/api/journey/server.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:net';
@@ -140,7 +140,7 @@ test('broker checks the resolved origin of a managed public URL before receiving
   }]}));
   // Keep the managed default browser and budget for cold startup
   // before checking both denied and approved evidence delivery.
-  const source=await readFile('examples/journey/managed-reservation.yaml','utf8');
+  const source=await readFile('examples/api/journey/managed-reservation.yaml','utf8');
   const browser={timeout:'30s'};
   await writeFile(join(root,'shop.yaml'),source+'\nbrowser: '+JSON.stringify(browser)+'\n');
   await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','shop.yaml'],{cwd:root});

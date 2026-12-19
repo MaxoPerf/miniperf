@@ -297,7 +297,8 @@ BAD = r'known failures [1-9]|\b[1-9][0-9]* failed, |Done performing with code: [
 
 
 # Lines a clip must show: an exit code alone cannot tell a verdict from a broken setup.
-EXPECT = {'native-verdict': ('6 passed out of 6 decisions', '0 passed out of 6 decisions')}
+EXPECT = {'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
+          'native-verdict': ('6 passed out of 6 decisions', '0 passed out of 6 decisions')}
 
 
 def check_expected(key, out):
@@ -348,6 +349,12 @@ def record_text(key, row, rcp, fixed_rows=None):
             raise RuntimeError(f'{key}: the command reported an error even though it exited 0:\n{out}')
         rows = fixed_rows or max(22, len(p) + 1)
         sty = STYLE_TEXT
+        if key == 'example-api-first-run-books-yaml':
+            # Fit the short local summary to a phone without changing terminal output.
+            screens = [typed_plain, p, *(screen for _, screen in mids)]
+            rows = max(map(len, screens))
+            columns = max(len(line) for screen in screens for line in screen)
+            sty = Style(9, 18, 15, 18, 18, columns * 9 + 36, rows * 18 + 36)
         frames = [(render(typed_ansi, sty, rows), 1.8)]
         keep = [m for m in mids if m[1] != p]
         step = max(1, len(keep) // 3)

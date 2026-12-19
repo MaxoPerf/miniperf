@@ -4,29 +4,29 @@ Check two books in headless Chrome. Each pytest case opens the local Books page,
 
 ## Prepare Chrome and pytest
 
-Install the [MiniPerf CLI](#install), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/load-lab/`.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/engines/load-lab/`.
 
-- [selenium.yaml](../../examples/load-lab/selenium.yaml) selects the pytest executable and enables case isolation.
-- [test_books.py](../../examples/load-lab/test_books.py) reads [items.csv](../../examples/load-lab/items.csv) and gives each row its own test ID.
-- [server.mjs](../../examples/load-lab/server.mjs) serves the page on port 8787.
+- [selenium.yaml](../../examples/engines/load-lab/selenium.yaml) selects the pytest executable and enables case isolation.
+- [test_books.py](../../examples/engines/load-lab/test_books.py) reads [items.csv](../../examples/engines/load-lab/items.csv) and gives each row its own test ID.
+- [server.mjs](../../examples/engines/load-lab/server.mjs) serves the page on port 8787.
 
 In the first terminal, start the server and leave it running. Reuse it if you already started it for another guide.
 
 ```sh
-node examples/load-lab/server.mjs
+node examples/engines/load-lab/server.mjs
 ```
 
 In the second terminal, install the test dependencies. The YAML resolves `./.venv/bin/pytest` relative to its own directory, so you can skip shell activation.
 
 ```sh
-python3 -m venv examples/load-lab/.venv
-examples/load-lab/.venv/bin/python -m pip install pytest==9.2.0 selenium==4.37.0
+python3 -m venv examples/engines/load-lab/.venv
+examples/engines/load-lab/.venv/bin/python -m pip install pytest==9.2.0 selenium==4.37.0
 ```
 
 ## Run and verify
 
 ```sh
-miniperf -o settings.artifacts-dir=./artifacts/selenium examples/load-lab/selenium.yaml
+miniperf -o settings.artifacts-dir=./artifacts/selenium examples/engines/load-lab/selenium.yaml
 ```
 
 Let the run finish. The server should log `GET /?item=atlas` and `GET /?item=novel`. Each case checks that the heading says `Books` and that `#item` displays the corresponding value. The test closes Chrome even if an assertion fails.

@@ -204,6 +204,19 @@
       438
     ]
   },
+  "example-api-first-run-books-yaml": {
+    "build": "cad2d0ed3fa836dd9f9c218599ecee96b26f5c45",
+    "caption": "Run one local Books request and see one completed iteration with zero failures",
+    "command": "miniperf run examples/api/first-run/books.yaml --json |\n  jq 'del(.directory)'",
+    "exit": 0,
+    "gif": "b68cb4616c053e7730a756eee842494ee7022bcb118ca11381378dccc27251db",
+    "output": "{\n  \"users\": 1,\n  \"completed\": 1,\n  \"failed\": 0\n}",
+    "png": "6a5544c364d36122ad43d958d112b579c69e66b13b0939fda5fe41c4ae886ff2",
+    "size": [
+      549,
+      180
+    ]
+  },
   "example-api-load-shop-yaml": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Find the order ID link",

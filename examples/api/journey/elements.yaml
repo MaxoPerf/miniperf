@@ -1,0 +1,21 @@
+# Visit both Reserve buttons in page order
+# The element list tries the Reserve button role and a CSS fallback. Each pass
+# binds one button to edition. Clicking that element changes the output.
+version: 1
+scenarios:
+  editions:
+    steps:
+      - go: http://127.0.0.1:41417/choose
+      - forEach:
+          elements:
+            - {role: button, name: Reserve}
+            - {by: css, value: 'button'}
+        as: edition
+        steps:
+          - click: {element: edition}
+          - if: 'loop.first'
+            then:
+              - assertText: {locators: [{by: css, value: output}, {by: css, value: "body output"}], expected: Paperback}
+            else:
+              - assertText: {locators: [{by: css, value: output}, {by: css, value: "body output"}], expected: Hardcover}
+      - assertText: {locators: [{by: css, value: output}, {by: css, value: "body output"}], expected: Hardcover}

@@ -1,5 +1,5 @@
 # Guide a visible Chrome through the MaxoMart guest checkout
-# Same journey as examples/journey/checkout.yaml, with the recorded lock beside it, so each
+# Same journey as examples/api/journey/checkout.yaml, with the recorded lock beside it, so each
 # plain-language ai line replays as reviewed actions. The photo line (runtime) asks a model to
 # look at the screenshot, so pass --runtime-provider, --runtime-model, --runtime-endpoint and
 # --runtime-api-key-env, with --frozen to replay the reviewed lock.

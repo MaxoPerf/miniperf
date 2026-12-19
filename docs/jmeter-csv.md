@@ -46,7 +46,7 @@ A path containing a JMeter variable or function is passed to the native engine f
 
 ## Package a CSV for managed workers
 
-The [Books example](../examples/load-lab/jmeter.yaml) uses generated JMeter requests with a finite CSV. From the directory containing `examples`, run `miniperf project pack examples/load-lab/jmeter.yaml --json`. Expect exactly two files, the YAML and [items.csv](../examples/load-lab/items.csv). Inspect the file contents before upload.
+The [Books example](../examples/engines/load-lab/jmeter.yaml) uses generated JMeter requests with a finite CSV. From the directory containing `examples`, run `miniperf project pack examples/engines/load-lab/jmeter.yaml --json`. Expect exactly two files, the YAML and [items.csv](../examples/engines/load-lab/items.csv). Inspect the file contents before upload.
 
 Use `dataSources: [items.csv]` for default behavior. To change the defaults, use a mapping per file. This example assumes a headerless two-column file.
 
@@ -63,7 +63,7 @@ dataSources:
 
 All six options in the table above have camelCase and kebab-case support where applicable. For portable plans, use only adjacent UTF-8 files with explicit `.csv` filenames. Keep the options literal. Local CSV downloads, dynamic file paths and UTF-16 conversion are outside this portable format. Use absolute request URLs without `defaultAddress` for column substitution, such as `http://127.0.0.1:8787/?item=${item}`. The example at the top of this page uses relative URLs with substitutions for local execution.
 
-Each managed worker gets the full input file. Its sequential CSV cursor is local to that JMeter process. Two workers can each consume the first record even with `loop: false`. Use a reachable, approved target in place of the lab's loopback address before running remotely. Follow the [pack and inspect workflow](journeys.md#package-csv-inputs-for-k6-and-jmeter) to verify the changed revision.
+Each managed worker gets the full input file. Its sequential CSV cursor is local to that JMeter process. Two workers can each consume the first record even with `loop: false`. Use a reachable, approved target in place of the lab's loopback address before running remotely. Follow the [pack and inspect workflow](../site/guides/pack-requests.md#package-csv-inputs-for-k6-and-jmeter) to verify the changed revision.
 
 ## Use a UTF-16 spreadsheet export
 

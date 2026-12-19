@@ -1,0 +1,21 @@
+# Check inventory from a journey hook
+# The catalog namespace exposes quantity from local-stock-probe. The loop binds atlas
+# and primer to sku. Its beforeEach hook saves units and the body checks for a
+# positive value.
+version: 1
+tools:
+  catalog:
+    package: local-stock-probe
+    functions: {quantity: {}}
+scenarios:
+  books:
+    steps:
+      - forEach: [atlas, primer]
+        as: sku
+        hooks:
+          beforeEach:
+            - call: catalog.quantity
+              with: {sku: "${sku}"}
+              save: units
+        steps:
+          - assert: "units > 0"

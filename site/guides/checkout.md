@@ -4,7 +4,7 @@ A book can have the right title and the wrong photo. This journey opens Eco Hand
 
 ## Read the six steps
 
-Use the MiniPerf CLI with Node.js 22.12 or later and Chrome. Unpack the examples and work from the directory containing `examples`. Keep [checkout.yaml](../../examples/journey/checkout.yaml) beside the [MaxoMart store guide](../../examples/journey/maxomart.md).
+Use the MiniPerf CLI with Node.js 22.12 or later and Chrome. Unpack the examples and work from the directory containing `examples`. Keep [checkout.yaml](../../examples/api/journey/checkout.yaml) beside the [MaxoMart store guide](../../examples/api/journey/maxomart.md).
 
 ```yaml
 # Let the agent choose checkout inputs. Save the confirmation after the visual check.
@@ -41,12 +41,12 @@ miniperf ai probe --provider codex --check vision --json
 Read the store guide before sending it to the compiler. To generate a fresh plan, start with the source and store guide in a directory without a matching lock. If you already have the recorded lock, skip the first command.
 
 ```sh
-miniperf compile examples/journey/checkout.yaml --progress
-miniperf plan examples/journey/checkout.yaml --explain
-miniperf compile examples/journey/checkout.yaml --frozen
+miniperf compile examples/api/journey/checkout.yaml --progress
+miniperf plan examples/api/journey/checkout.yaml --explain
+miniperf compile examples/api/journey/checkout.yaml --frozen
 ```
 
-Open `examples/journey/checkout.lock.yaml`. The recorded version expands to 27 steps. A new compilation can differ. Check these three points before running.
+Open `examples/api/journey/checkout.lock.yaml`. The recorded version expands to 27 steps. A new compilation can differ. Check these three points before running.
 
 1. The title must match **Eco Handbook** and the photo must become visible. An image with the right alt text can still show the wrong scene.
 2. The recorded photo step has `runtime: assert` in the lock and `steps[3] · runtime (lock)` in the plan. This schedules a fresh visual decision on each replay.
@@ -67,7 +67,7 @@ If the compiler chose a text check for the photo, replace that one AI step with 
 **This command can place a demo order.** Use a fresh results directory. The evaluator receives a masked screenshot and page metadata. Check your agent’s permissions and data handling before running. Frozen replay reuses the reviewed actions and field values while the photo verdict comes from the current page.
 
 ```sh
-miniperf run examples/journey/checkout.yaml --frozen --progress --output checkout-results
+miniperf run examples/api/journey/checkout.yaml --frozen --progress --output checkout-results
 ```
 
 Look for the runtime receipt with its outcome, decision count and reason code. A visual failure calls for checking what loaded before the evaluator ran. A failure after submission calls for checking the order first. Repeating the run can place another order.
@@ -93,7 +93,15 @@ A zero count under the assertion filter can still hide an operational error. Che
 
 ## Try other MaxoMart journeys
 
-These examples use plain sentences and the [store pages guide](../../examples/journey/maxomart-shop.md). Compile and replay them the same way.
+These examples use plain sentences and the [store pages guide](../../examples/api/journey/maxomart-shop.md). Compile and replay them the same way.
 
-- [Browse a category](../../examples/journey/browse.yaml)
-- [Sign in and out](../../examples/journey/sign-in.yaml). Store `SHOPPER_EMAIL` and `SHOPPER_PASSWORD` once with `miniperf secret set`.
+- [Browse a category](../../examples/api/journey/browse.yaml)
+- [Sign in and out](../../examples/api/journey/sign-in.yaml). Use MiniPerf 0.1.1 or later and a dedicated demo account. From the directory containing `examples/`, check `miniperf secret list` first. Setting an existing name replaces its value and project permissions.
+
+Run these commands one at a time. Enter the demo credentials at the hidden prompts. Check that the list shows only the sign-in file beside both names.
+
+```sh
+miniperf secret set SHOPPER_EMAIL --for examples/api/journey/sign-in.yaml
+miniperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml
+miniperf secret list
+```

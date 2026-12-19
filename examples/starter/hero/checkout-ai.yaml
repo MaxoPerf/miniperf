@@ -1,0 +1,24 @@
+# Guide a visible Chrome through the MaxoMart guest checkout
+# Same journey as examples/api/journey/checkout.yaml, with the recorded lock beside it, so each
+# plain-language ai line replays as reviewed actions. The photo line (runtime) asks a model to
+# look at the screenshot, so pass --runtime-provider, --runtime-model, --runtime-endpoint and
+# --runtime-api-key-env, with --frozen to replay the reviewed lock.
+# headless: false opens a real Chrome window. Add --break 1 --break 2 --break 4 --break 6 to pause
+# before those steps (3 and 5 hold several actions) and press c to continue.
+version: 1
+name: MaxoMart guest checkout
+browser: {name: chrome, headless: false, timeout: 15s, viewport: {width: 1280, height: 800}}
+scenarios:
+  guest:
+    directives: [{file: maxomart.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
+          instruction: Perform checkout
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+      - storeText: {css: '[data-testid="order-id"]'}
+        save: orderId

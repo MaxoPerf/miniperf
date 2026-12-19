@@ -1,0 +1,25 @@
+# Share selectors across reviewed actions
+# The pages block loads pages/library.yaml. The scenario sets compiled mode. Both
+# the click and the label check reference library.reserve-book. The status check
+# uses library.status.
+version: 1
+pages:
+  library: ./pages/library.yaml
+scenarios:
+  reserve:
+    ai: {mode: compiled}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve-book
+        ai:
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            - click: library.reserve-book
+      - id: check-reservation
+        ai:
+          action: assert
+          instruction: Verify the status and the Reserve book button label
+          compiled:
+            - assertText: {target: library.status, expected: Reserved}
+            - assertText: {target: library.reserve-book, expected: Reserve book}

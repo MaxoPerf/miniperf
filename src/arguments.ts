@@ -67,7 +67,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf tool          Run a command from an installed plugin (see tool --help)
   miniperf mcp           Serve MCP tools over stdio (see mcp --help for workspace and plugin options)
 
-Long options and built-in aliases accept one or two dashes.
+Long options and built-in aliases accept one or two dashes unless noted.
   -install-tools, --install-tools  Check and install configured tools
 
 Options:
@@ -75,6 +75,7 @@ Options:
       --version            Show version and exit
       --exclude-failed-transactions  Show percentiles for passing transactions
       --allow-monitor NAME     Authorize a trusted monitor kind (repeatable)
+      --allow-unsigned-plugin  Trust reviewed unsigned plugins for this invocation (two dashes only)
   -l, --log PATH           Log file location
   -o, --option PATH=VALUE  Override a configuration value (repeatable)
   -locations               List eligible cloud locations and exit

@@ -50,7 +50,7 @@ A failed tool call names one of these codes and never includes text from the pee
 
 | Code | Meaning |
 | --- | --- |
-| `tool_error` | The tool reported failure. |
+| <a id="tool_error"></a>`tool_error` | The tool reported failure. |
 | `protocol_error` | The server answered with an MCP protocol error. |
 | `disconnected` | The connection closed during the call. |
 | `timeout` | The call passed its deadline. |

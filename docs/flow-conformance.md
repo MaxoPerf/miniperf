@@ -19,7 +19,7 @@ Each requirement for shared flows, page maps and directives maps to the tests th
 
 ## Public surface and diagnostics
 
-The SDK exports `previewFlowSnapshot`, `pinJourneyFlows`, `previewPageElement` and `pinPageElement`. Preview returns a revision. Applying requires that revision, so a project or flow that changed after review fails with "Project or flow revision changed". The [SDK example](../examples/journey/edit-flow.mjs) shows an in-place edit.
+The SDK exports `previewFlowSnapshot`, `pinJourneyFlows`, `previewPageElement` and `pinPageElement`. Preview returns a revision. Applying requires that revision, so a project or flow that changed after review fails with "Project or flow revision changed". The [SDK example](../examples/api/journey/edit-flow.mjs) shows an in-place edit.
 
 Diagnostics name the call path and never include a rejected value. Common messages:
 
@@ -50,7 +50,7 @@ Acquisition errors say what to change and never echo a rejected value:
 
 ## Older snapshots
 
-A project pinned by an older build with local keys is migrated read-only with the [review example](../examples/journey/review-flow-migration.mjs), then applied to a fresh copy with `pin-flows --restore SNAPSHOT --apply --revision REVISION`. The original YAML stays byte-identical. Three older builds (fd8b871, 998626a, 6360110) were run through real `project pack` and `project unpack` and then reviewed and applied by the current build.
+A project pinned by an older build with local keys is migrated read-only with the [review example](../examples/api/journey/review-flow-migration.mjs), then applied to a fresh copy with `pin-flows --restore SNAPSHOT --apply --revision REVISION`. The original YAML stays byte-identical. Three older builds (fd8b871, 998626a, 6360110) were run through real `project pack` and `project unpack` and then reviewed and applied by the current build.
 
 ## Live remote qualification
 

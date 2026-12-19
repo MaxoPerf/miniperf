@@ -26,9 +26,9 @@ After reviewing the actions in a full compilation lock, use `project_freeze_prev
 `path`. Compare the input `revision`, instruction count, action count and proposed
 `frozenRevision`. To save the copy, enable `--allow-writes` and call `project_freeze`
 with the same path, input revision and a new directory name under the workspace root.
-A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. For mixed projects, `compilerNamespacesOmitted` counts removed namespaces and `scheduledCalls` counts calls that will execute later. When `resourceReview` is present, compare its digest with the [frozen inspection](journeys.md#review-a-scheduled-mcp-call). Check `worker` and `evidence` separately before agreeing to any data sharing. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
+A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. For mixed projects, `compilerNamespacesOmitted` counts removed namespaces and `scheduledCalls` counts calls that will execute later. When `resourceReview` is present, compare its digest with the [frozen inspection](../site/guides/frozen-replay.md#review-a-scheduled-mcp-call). Check `worker` and `evidence` separately before agreeing to any data sharing. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
 
-A fixed resource summary supports [worker verification](journey-internals.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Matching development releases allow [separately approved fixed resource reads](journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. To inspect the digest and static call sites together, use local MCP `cloud_review` with `schemaVersion: "1.2.0"`.
+A fixed resource summary supports [worker verification](journey-internals.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Matching development releases allow [separately approved fixed resource reads](../site/guides/bind-project.md#approve-fixed-mcp-resource-reads) on one deterministic worker. To inspect the digest and static call sites together, use local MCP `cloud_review` with `schemaVersion: "1.2.0"`.
 
 The local assistant accepts the same operation. Use the first command's
 `preview.revision` for `REVISION` after inspecting the project and lock.
@@ -38,7 +38,7 @@ miniperf assistant freeze --file miniperf.yaml
 miniperf assistant freeze --file miniperf.yaml --output reviewed --revision "$REVISION" --apply --confirm
 ```
 
-[Check the resulting copy](journeys.md#save-a-frozen-copy). Runtime AI steps still
+[Check the resulting copy](../site/guides/frozen-replay.md#save-a-frozen-copy). Runtime AI steps still
 need their evaluator. Neither interface runs the test, contacts a model or uploads the copy.
 
 ## Use the operator skill
@@ -47,7 +47,7 @@ The [MiniPerf skill](../agent-skill/SKILL.md) and its [tool reference](../agent-
 
 An MCP client can also read `miniperf://skill`, `miniperf://tools` and `miniperf://errors` (error codes and safe retries) with `resources/read`. These resources come from the installed package. The reference describes optional tools too. Inspect `miniperf://capabilities` and `tools/list` for current permissions. Reading a guide grants no additional access. `miniperf://schema/project`, `miniperf://schema/lock` and `miniperf://schema/bundle` hold the offline JSON Schemas that `miniperf project schema` prints.
 
-For a first check, start in the package root and ask the agent to validate `examples/journey/miniperf.yaml` without executing it. Expect a validation result and no traffic. Ask it to validate a missing file next. It should report the error and leave the workspace unchanged.
+For a first check, start in the package root and ask the agent to validate `examples/api/journey/miniperf.yaml` without executing it. Expect a validation result and no traffic. Ask it to validate a missing file next. It should report the error and leave the workspace unchanged.
 
 ## Connect a client
 
@@ -111,19 +111,19 @@ Protocol output uses stdout; diagnostics use stderr. The server exposes project 
 
 ### Inspect a project before editing
 
-With the checkout as your workspace, ask your agent to list the tool grants for the [inventory project](../examples/journey/inventory.yaml). The MCP request for `tools/call` takes these parameters.
+With the checkout as your workspace, ask your agent to list the tool grants for the [inventory project](../examples/api/journey/inventory.yaml). The MCP request for `tools/call` takes these parameters.
 
 ```json
-{"name":"project_tools","arguments":{"path":"examples/journey/inventory.yaml"}}
+{"name":"project_tools","arguments":{"path":"examples/api/journey/inventory.yaml"}}
 ```
 
 Review the namespace’s `effects` and `permissions`. The inventory server uses `start-process`. Local execution and connected discovery both require explicit trust. This stdio server reports `managedExecution: "unsupported"`.
 
 Check that `inventory.lookup` lists both `compile` and `runtime` under `aiPhases`. The catalog reports eligibility. The step must also request the exact method, and execution requires tool trust.
 
-For the [tunnel example](journeys.md#bind-an-mcp-server-through-a-tunnel), call `project_tools` with `examples/journey/mcp-tunnel.yaml`. The result identifies `mcp-tunnel` without resolving the endpoint. A `managedExecution` value of `resource-review-required` leaves [frozen project review and approval](journeys.md#approve-fixed-mcp-resource-reads) pending. Use the local CLI for an approved connection. Keep the origin in an environment variable and review the permissions before sending lookup results to a model.
+For the [tunnel example](../site/guides/project-tools.md#bind-an-mcp-server-through-a-tunnel), call `project_tools` with `examples/api/journey/mcp-tunnel.yaml`. The result identifies `mcp-tunnel` without resolving the endpoint. A `managedExecution` value of `resource-review-required` leaves [frozen project review and approval](../site/guides/bind-project.md#approve-fixed-mcp-resource-reads) pending. Use the local CLI for an approved connection. Keep the origin in an environment variable and review the permissions before sending lookup results to a model.
 
-A method marked `resource: true` reads a fixed MCP text resource and takes no arguments. The offline catalog omits its URI and content. See [the resource example](journeys.md#read-an-mcp-resource).
+A method marked `resource: true` reads a fixed MCP text resource and takes no arguments. The offline catalog omits its URI and content. See [the resource example](../site/guides/project-tools.md#read-an-mcp-resource).
 
 Expect `connected: false`. Inside `tools[0].methods` look for this declaration.
 
@@ -131,7 +131,7 @@ Expect `connected: false`. Inside `tools[0].methods` look for this declaration.
 {"name":"inventory.lookup","parameters":["sku"],"ai":true}
 ```
 
-Use the declaration to draft a `call` with a `sku` argument. Check the revised file with `project_validate` and inspect the expanded steps with `flow_resolve`. A dynamic namespace has no declared signatures. Ask for the service contract before choosing arguments. AI eligibility alone grants no permission to invoke a method. The MCP catalog has no connection option. Use the [CLI discovery procedure](journeys.md#inspect-project-tools) separately after reviewing the server.
+Use the declaration to draft a `call` with a `sku` argument. Check the revised file with `project_validate` and inspect the expanded steps with `flow_resolve`. A dynamic namespace has no declared signatures. Ask for the service contract before choosing arguments. AI eligibility alone grants no permission to invoke a method. The MCP catalog has no connection option. Use the [CLI discovery procedure](../site/guides/project-tools.md#inspect-project-tools) separately after reviewing the server.
 
 If `project_validate` or `project_preview` returns `valid: false`, check `diagnostics` before proposing edits. For `conflicting_actions`, `source` tells you whether to inspect the project or a referenced flow. The one-based `line` and `column` point to the second key. `first.line` and `first.column` locate the earlier key. The server omits file paths and action values. Run `miniperf plan project.yaml` locally to identify the file when several flows are involved. Split actions into separate steps in the intended order, then preview again. A failed preview grants no approval to write.
 
@@ -143,7 +143,7 @@ For `invalid_runtime_action`, check the effective mode on the step and its paren
 
 ### Review a frozen load without starting it
 
-Use `project_inspect` on a [packed load project](journeys.md#preview-weighted-worker-groups) in the MCP workspace. For example, to check how 11 virtual users split across two groups, send this tool call.
+Use `project_inspect` on a [packed load project](../site/guides/plan-workers.md#preview-weighted-worker-groups) in the MCP workspace. For example, to check how 11 virtual users split across two groups, send this tool call.
 
 ```json
 {
@@ -167,25 +167,25 @@ Give the agent permission to read an allowance at one trusted API origin. The pe
 miniperf mcp --allow-free-check https://app.maxoperf.com
 ```
 
-Call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Discovery is offline. Each call sends a GET to the configured host, which sees your network address. The tool takes no path, credential or URL. It returns `startsTest: false`, the status, decision limits and UTC reset. Use [the plan comparison](journeys.md#use-maxoperf-runtime-ai-without-an-account) for the demand side. If the status is `exhausted`, show the reset time even if decisions remain. Never start a run based on an allowance check alone.
+Call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Discovery is offline. Each call sends a GET to the configured host, which sees your network address. The tool takes no path, credential or URL. It returns `startsTest: false`, the status, decision limits and UTC reset. Use [the plan comparison](../site/guides/choose-provider.md#use-maxoperf-runtime-ai-without-an-account) for the demand side. If the status is `exhausted`, show the reset time even if decisions remain. Never start a run based on an allowance check alone.
 
 ### Exchange projects with MaxoPerf
 
-A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).
+A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](../site/guides/launch.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/api/journey/cloud-agent.mjs).
 
-To request **one billable run**, have the operator follow [Launch a reviewed test from MCP](journeys.md#launch-a-reviewed-test-from-mcp). A cloud connection alone does not permit a launch. The operator sets a review digest at startup and confirms the load in the client. Never submit again after a lost response. Use `cloud_status` with the original review and key.
+To request **one billable run**, have the operator follow [Launch a reviewed test from MCP](../site/guides/launch.md#launch-a-reviewed-test-from-mcp). A cloud connection alone does not permit a launch. The operator sets a review digest at startup and confirms the load in the client. Never submit again after a lost response. Use `cloud_status` with the original review and key.
 
-Discover `cloud_sources`, `cloud_compile_status`, `cloud_preview`, `cloud_status` and, when writes are enabled, `cloud_compile` and `cloud_apply` with `tools/list`. Use [the generation workflow](journeys.md#share-projects-from-an-editor-agent) to review a specific revision and recover its compilation receipt. Use [cloud_status](journeys.md#share-projects-from-an-editor-agent) to recover a receipt without approving a launch. A server started with `--allow-cloud --allow-cloud-cancel` also offers `cloud_cancel` for [human-approved cancellation](journeys.md#cancel-a-managed-run). Check the exact run and mode with the operator. These tools accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. For `cloud_status`, request `schemaVersion` `1.1.0` to read the optional [capture decision at launch](journeys.md#check-a-launch-without-starting-work) in `miniPerfCaptureStatus` alongside `receipt`. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
+Discover `cloud_sources`, `cloud_compile_status`, `cloud_preview`, `cloud_status` and, when writes are enabled, `cloud_compile` and `cloud_apply` with `tools/list`. Use [the generation workflow](../site/guides/launch.md#share-projects-from-an-editor-agent) to review a specific revision and recover its compilation receipt. Use [cloud_status](../site/guides/launch.md#share-projects-from-an-editor-agent) to recover a receipt without approving a launch. A server started with `--allow-cloud --allow-cloud-cancel` also offers `cloud_cancel` for [human-approved cancellation](../site/guides/launch.md#cancel-a-managed-run). Check the exact run and mode with the operator. These tools accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. For `cloud_status`, request `schemaVersion` `1.1.0` to read the optional [capture decision at launch](../site/guides/launch.md#check-a-launch-without-starting-work) in `miniPerfCaptureStatus` alongside `receipt`. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
 
-When preparing a frozen journey for [managed registration](journeys.md#register-public-environment-values), compare the inspected environment names with the explicit `--public-env` file or SDK `publicEnv` map. Never copy the process environment into the map. Show the reviewer every value and the resulting destination. Saved test metadata and reviews contain the values in plaintext. Keep credentials out of both.
+When preparing a frozen journey for [managed registration](../site/guides/bind-project.md#register-public-environment-values), compare the inspected environment names with the explicit `--public-env` file or SDK `publicEnv` map. Never copy the process environment into the map. Show the reviewer every value and the resulting destination. Saved test metadata and reviews contain the values in plaintext. Keep credentials out of both.
 
-For a [deterministic journey with workspace secrets](journeys.md#register-workspace-secrets), compare the inspected secret names with the IDs in `--secret-refs` or SDK `secretRefs`. Ask the operator to review the mapping and every destination that receives a credential. Never request, retrieve or print the secret values. Approval pins IDs and the worker uses the latest authorized values at launch. If the test needs runtime AI, stop before registering with secrets. Moving credentials into `publicEnv` would expose them in plaintext.
+For a [deterministic journey with workspace secrets](../site/guides/bind-project.md#register-workspace-secrets), compare the inspected secret names with the IDs in `--secret-refs` or SDK `secretRefs`. Ask the operator to review the mapping and every destination that receives a credential. Never request, retrieve or print the secret values. Approval pins IDs and the worker uses the latest authorized values at launch. If the test needs runtime AI, stop before registering with secrets. Moving credentials into `publicEnv` would expose them in plaintext.
 
-For [managed workspace tunnels](journeys.md#register-workspace-tunnels), compare the union of `plan.executions[].tunnels` with `--tunnel-refs` or SDK `tunnelRefs`. Present each alias, workspace tunnel ID, HTTPS origin and request path. Check which credentials the destination receives. Use an existing active tunnel in the project's workspace. Never request a tunnel token, start `--expose` or silently substitute another origin. If an ID or origin changes, register again and obtain a new review. Managed load plans cannot use tunnel references, public values or workspace secret references.
+For [managed workspace tunnels](../site/guides/bind-project.md#register-workspace-tunnels), compare the union of `plan.executions[].tunnels` with `--tunnel-refs` or SDK `tunnelRefs`. Present each alias, workspace tunnel ID, HTTPS origin and request path. Check which credentials the destination receives. Use an existing active tunnel in the project's workspace. Never request a tunnel token, start `--expose` or silently substitute another origin. If an ID or origin changes, register again and obtain a new review. Managed load plans cannot use tunnel references, public values or workspace secret references.
 
-For [runtime AI through a tunnel](journeys.md#review-a-tunnel-and-runtime-ai-together), present `tunnelRefs`, `publicEnv` and `runtime` together. A tunnel maps an alias to a destination. Never infer AI permission from that mapping or copy tunnel origins into the policy automatically. Confirm the final browser origin independently. Omit `secretRefs` whenever runtime AI is enabled.
+For [runtime AI through a tunnel](../site/guides/approve-runtime.md#review-a-tunnel-and-runtime-ai-together), present `tunnelRefs`, `publicEnv` and `runtime` together. A tunnel maps an alias to a destination. Never infer AI permission from that mapping or copy tunnel origins into the policy automatically. Confirm the final browser origin independently. Omit `secretRefs` whenever runtime AI is enabled.
 
-For [runtime AI with public values](journeys.md#combine-a-public-site-with-an-ai-assertion), present the approved AI origins, allowed actions, decision limit and evidence sharing alongside the map. Keep managed AI instructions and directives static. Use public inputs in ordinary HTTP and browser steps. A URL in the map grants no AI permission. Check redirects separately. Never add an origin automatically to make a failed assertion run. A change to either the policy or the map needs a new registration and review.
+For [runtime AI with public values](../site/guides/approve-runtime.md#combine-a-public-site-with-an-ai-assertion), present the approved AI origins, allowed actions, decision limit and evidence sharing alongside the map. Keep managed AI instructions and directives static. Use public inputs in ordinary HTTP and browser steps. A URL in the map grants no AI permission. Check redirects separately. Never add an origin automatically to make a failed assertion run. A change to either the policy or the map needs a new registration and review.
 
 ### Installed extension tools
 
@@ -441,11 +441,11 @@ The tool sequence and approval decisions are scripted. This verifies the actual 
 
 ## Review HTTP retries
 
-With `--allow-local-run http://127.0.0.1:41417` and the local library server, call `journey_debug` on [retry.yaml](../examples/journey/retry.yaml). The approval should show `maxRequests` of 3, a delay of 200 ms and the four allowed response codes. Declining sends no traffic. The debug limit is ten GET attempts across all steps. An extra retry can exceed the limit even when the file has fewer than ten steps. The [HTTP guide](journeys.md#retry-a-busy-http-endpoint) explains the final verdict.
+With `--allow-local-run http://127.0.0.1:41417` and the local library server, call `journey_debug` on [retry.yaml](../examples/api/journey/retry.yaml). The approval should show `maxRequests` of 3, a delay of 200 ms and the four allowed response codes. Declining sends no traffic. The debug limit is ten GET attempts across all steps. An extra retry can exceed the limit even when the file has fewer than ten steps. The [HTTP guide](../site/guides/protocols.md#retry-a-busy-http-endpoint) explains the final verdict.
 
 ## Check a local API response with a model
 
-Run `node examples/journey/debug-fixture.mjs` from the package root. Save `reader.yaml` in `examples/journey`. The fixture returns `{"name":"Sam"}` at `/user.json`.
+Run `node examples/api/journey/debug-fixture.mjs` from the package root. Save `reader.yaml` in `examples/api/journey`. The fixture returns `{"name":"Sam"}` at `/user.json`.
 
 ```yaml
 execution:
@@ -462,7 +462,7 @@ scenarios:
 Use a client with interactive form approval. Configure it to launch this command with the actual workspace path, evaluator port and model name. The evaluator must support structured decisions at `/v1/chat/completions`. Pass its origin without the path. Use different ports on `127.0.0.1` for the HTTP fixture and evaluator.
 
 ```sh
-miniperf mcp --workspace /absolute/path/to/examples/journey \
+miniperf mcp --workspace /absolute/path/to/examples/api/journey \
   --allow-local-run http://127.0.0.1:8080 \
   --allow-http-ai http://127.0.0.1:1234 local-model
 ```
@@ -485,15 +485,15 @@ Read `passed`, `requests`, `decisions` and `failedAssertions` from the result. A
 
 The local debugger allows 15 seconds for Chrome startup and five seconds for each browser action. A session expires after two minutes.
 
-Start a fixture from the package root with `node examples/journey/debug-fixture.mjs`. Install Google Chrome and launch a fresh stdio server from your MCP client. Set the workspace to the absolute path of the directory containing the [fixture server](../examples/journey/debug-fixture.mjs).
+Start a fixture from the package root with `node examples/api/journey/debug-fixture.mjs`. Install Google Chrome and launch a fresh stdio server from your MCP client. Set the workspace to the absolute path of the directory containing the [fixture server](../examples/api/journey/debug-fixture.mjs).
 
 ```toml
 [mcp_servers.miniperf]
 command = "miniperf"
-args = ["mcp", "--workspace", "/absolute/path/to/examples/journey", "--allow-browser-debug", "http://127.0.0.1:8080"]
+args = ["mcp", "--workspace", "/absolute/path/to/examples/api/journey", "--allow-browser-debug", "http://127.0.0.1:8080"]
 ```
 
-Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name. A click reveals the profile, then the test stores the displayed name and compares it with the API result. The browser stays open between steps.
+Open [debug.yaml](../examples/api/journey/debug.yaml). The API returns a reader name. A click reveals the profile, then the test stores the displayed name and compares it with the API result. The browser stays open between steps.
 
 The final AI step contains two ordered `assertText` actions. The approval lists each action and maps its step number to the parent and child IDs under `pins`. Step 5 checks the heading. Step 6 checks the reader name. In each list the first matching locator wins. If that element contains the wrong text, the assertion fails without trying another locator.
 
@@ -520,7 +520,7 @@ Snapshots list up to 128 body descendants in document order. Depth starts at zer
 
 Use `pause` during continuous execution to stop before the next action. An in-flight action can finish. Use `cancel` to interrupt the run. Refresh status after any stale revision response. Each connection owns one session at a time. Closing the connection or reaching the two-minute deadline releases the browser and temporary results. A new approved run replaces the previous terminal status.
 
-This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 step attempts. Each [HTTP retry](journeys.md#retry-a-busy-http-endpoint) counts toward that limit. Check `maxStepAttempts` before approval. Stepping through a request executes its entire retry policy and pauses before the next step. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. For `click`, `storeText` and `assertText`, use a single tag, class or ID, or list those simple selectors in order under `locators` with `by: css`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for authenticated sites and project tools. For local vision decisions, see [Debug a runtime AI step](#debug-a-runtime-ai-step).
+This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 step attempts. Each [HTTP retry](../site/guides/protocols.md#retry-a-busy-http-endpoint) counts toward that limit. Check `maxStepAttempts` before approval. Stepping through a request executes its entire retry policy and pauses before the next step. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. For `click`, `storeText` and `assertText`, use a single tag, class or ID, or list those simple selectors in order under `locators` with `by: css`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for authenticated sites and project tools. For local vision decisions, see [Debug a runtime AI step](#debug-a-runtime-ai-step).
 
 To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It compares snapshots before and after the click, resumes through the assertion and verifies all four samples.
 
@@ -528,12 +528,12 @@ To repeat the installed Codex walkthrough above with browser stepping enabled, a
 
 Use this opt-in mode with a disposable local app you trust. It runs page JavaScript. Keep the default static mode for untrusted fixtures. A pause stops the journey before the next step. Timers and page code can still run. A snapshot records the page at the pause and stays fixed until you advance.
 
-Start `node examples/journey/debug-fixture.mjs` from the checkout root. Give your MCP client the following server arguments, replacing the workspace path with your checkout's example directory.
+Start `node examples/api/journey/debug-fixture.mjs` from the checkout root. Give your MCP client the following server arguments, replacing the workspace path with your checkout's example directory.
 
 ```toml
 [mcp_servers.miniperf]
 command = "miniperf"
-args = ["mcp", "--workspace", "/absolute/path/to/examples/journey",
+args = ["mcp", "--workspace", "/absolute/path/to/examples/api/journey",
   "--allow-browser-debug", "http://127.0.0.1:8080", "--allow-browser-scripts",
   "--debug-asset", "/profile.js", "--debug-asset", "/user.json"]
 ```
@@ -549,17 +549,17 @@ Chrome stays offline with an isolated page origin. Page GETs can read the cached
 
 ### Debug a runtime AI step
 
-Start `node examples/journey/debug-fixture.mjs` and a separate local vision model that accepts OpenAI-compatible structured decisions and PNG images at `/v1/chat/completions`. Substitute your model name and port below. Both origins must use HTTP on `127.0.0.1` with distinct explicit ports.
+Start `node examples/api/journey/debug-fixture.mjs` and a separate local vision model that accepts OpenAI-compatible structured decisions and PNG images at `/v1/chat/completions`. Substitute your model name and port below. Both origins must use HTTP on `127.0.0.1` with distinct explicit ports.
 
 ```toml
 [mcp_servers.miniperf]
 command = "miniperf"
-args = ["mcp", "--workspace", "/absolute/path/to/examples/journey",
+args = ["mcp", "--workspace", "/absolute/path/to/examples/api/journey",
   "--allow-browser-debug", "http://127.0.0.1:8080", "--allow-browser-scripts",
   "--allow-browser-ai", "http://127.0.0.1:1234", "vision"]
 ```
 
-1. Call `journey_ai_debug_start` with `{"schemaVersion":"1.0.0","path":"debug-ai.yaml"}`. Review the [steps](../examples/journey/debug-ai.yaml), model and endpoint. The approval includes literal input. Use public fixture data only. The model receives instructions, visible element metadata and screenshots with form fields masked. Other visible content may be sensitive. Check whether your local server forwards data.
+1. Call `journey_ai_debug_start` with `{"schemaVersion":"1.0.0","path":"debug-ai.yaml"}`. Review the [steps](../examples/api/journey/debug-ai.yaml), model and endpoint. The approval includes literal input. Use public fixture data only. The model receives instructions, visible element metadata and screenshots with form fields masked. Other visible content may be sensitive. Check whether your local server forwards data.
 2. Send `step` to `journey_ai_debug_control` with the schema version, session ID and current revision. Poll `journey_ai_debug_status` until paused at step 2. Use `journey_debug_snapshot` to inspect the field and button. No inference has run yet.
 3. Step again to type the fixture value. Check the first receipt for `typed`. Resume with the latest revision. Expect `clicked`, `read` and `assertion_passed` in the next receipts. The last native assertion compares the paragraph against the saved value. Status shows variable types, decision counts and timings. It omits the screenshots and saved values.
 4. Use `cancel` to stop a pending decision. A step can use up to three decisions including waits and scrolls. A session can use up to 30 in two minutes. If you see `RUNTIME_AI_DECISION_LIMIT`, inspect page readiness and the instruction before retrying. Each new run needs approval.
@@ -574,10 +574,10 @@ Use the local MCP server with a workspace containing the project and the saved b
 {"path":"miniperf.yaml","bundle":"known-good.json","scenario":"browse"}
 ```
 
-It returns the comparison revision, project hashes and counts of scenarios and changed steps. Review the [detailed comparison locally](journeys.md#compare-and-restore-compiled-actions) before granting approval. The agent receives no source or generated action values from this tool.
+It returns the comparison revision, project hashes and counts of scenarios and changed steps. Review the [detailed comparison locally](../site/guides/frozen-replay.md#compare-and-restore-compiled-actions) before granting approval. The agent receives no source or generated action values from this tool.
 
 With `--allow-writes`, pass the same arguments to `compilation_activate` and add `revision` from the comparison and `backup` such as `before-switch.json`. Use a new filename in the workspace root with letters, digits, hyphens or underscores before the extension. The MCP client must confirm the operation. A changed project, stale revision, declined prompt or existing backup prevents replacement. To undo, compare the backup and repeat with a fresh revision and another backup name.
 
 ## Check generated YAML offline
 
-Read the JSON from `miniperf project schema` before writing a native project. Use the [offline validator](journeys.md#configure-an-offline-yaml-editor) on the parsed document, then run `miniperf plan project.yaml --explain --json` in the workspace. Check the resolved scenario and tool names against the user's request before asking for permission to execute. The schema grants no permission to connect to MCP servers or run project code.
+Read the JSON from `miniperf project schema` before writing a native project. Use the [offline validator](../site/guides/agent-edits.md#configure-an-offline-yaml-editor) on the parsed document, then run `miniperf plan project.yaml --explain --json` in the workspace. Check the resolved scenario and tool names against the user's request before asking for permission to execute. The schema grants no permission to connect to MCP servers or run project code.

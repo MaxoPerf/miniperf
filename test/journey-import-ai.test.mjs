@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { importAIInstructions, importAIEditorLines } from '../dist/index.js';
 
-const example = readFileSync('examples/journey/reserve.txt', 'utf8');
+const example = readFileSync('examples/api/journey/reserve.txt', 'utf8');
 // feature: projectKeys/ai scenarioKeys/ai
 test('numbered instructions keep grouping, source positions and distinct stable identities', () => {
   const text = example + '# Review\r\n@runtime Assert the book is reserved\r\nUse Checkout\r\n';

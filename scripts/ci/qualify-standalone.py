@@ -95,7 +95,7 @@ def qualify(image):
             } finally { await client.close(); }
         """)
         docker(*options, image, "-n", "-o", "settings.artifacts-dir=/work/results",
-               "/opt/miniperf/examples/checkout/run.yml", expected=3)
+               "/opt/miniperf/examples/performance/checkout/run.yml", expected=3)
         views = {}
         for outcome, count, p95 in [("all", 20, 44), ("passed", 19, 44), ("failed_assertion", 1, 186)]:
             observed = json.loads(docker(*options, image, "inspect", "/work/results", f"--filter={outcome}"))

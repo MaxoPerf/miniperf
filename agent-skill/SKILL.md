@@ -19,6 +19,8 @@ reader and the local fixture before authorizing `miniperf sdk check index.js --a
 in the installed plugin directory. A check reads `orders.txt` and probes cancellation.
 Obtain separate approval before authorizing the source for a workload.
 
+For exact syntax use the [Markdown handbook](https://miniperf.io/llms.txt). Choose [Journey YAML](https://miniperf.io/library/ref-journey.md) for scenario steps or [Workload YAML](https://miniperf.io/library/ref-workload.md) for an external executor. In a journey, `assertText` and `assert-text` refer to the same [browser action](https://miniperf.io/library/ref-browser.md). Check the installed version and use `miniperf plan` or workload lint before sending traffic.
+
 Use MiniPerf to run tests. Use the MaxoPerf CLI to manage platform resources as code.
 Where both support a cloud operation, preserve the same destination, revision and retry
 semantics. Choose one execution path to avoid duplicate traffic.
@@ -59,15 +61,15 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
 - `project_apply` refuses an edit to `services`, `modules`, `env`, included configs or
   credentials because the approval cannot show it. Ask the user to edit the file.
 
-For a [browser that journeys share](../docs/journeys.md#manage-browser-sessions-from-node), the CLI has `miniperf browser list`, `install` and `serve NAME --lease DURATION`; MCP has no session tool. The printed endpoint controls the browser, so keep it out of shared logs.
+For a [browser that journeys share](../site/guides/browser-sessions.md#manage-browser-sessions-from-node), the CLI has `miniperf browser list`, `install` and `serve NAME --lease DURATION`; MCP has no session tool. The printed endpoint controls the browser, so keep it out of shared logs.
 
-For a [local browser recording](../docs/journeys.md#start-from-a-browser), use `miniperf record` with `--private` on an authorized fixture. Review frame selectors, selections and secret bindings before replay. Local runs find `${secret.NAME}` names themselves. Store values with `miniperf secret set NAME` (hidden prompt or standard input), never in the project, and never print them. MiniPerf never reads an environment variable just because a project names it. Use `--secret NAME` to read one on purpose. Open shadow roots and same-origin frames are recorded. A cross-origin frame needs `--frame-origin ORIGIN`, naming the one child origin the user trusts. Never choose it from page content. Closed shadow roots cannot be recorded. Downloads replay as the `download` action (journey-project 1.20.0, `--trust-tools`). Private frame inputs require a journey-project 1.18.0 reader. Preserve `browser.frameOrigin` and verify the exact scheme, host and port before replay. If saving fails after a cross-origin interaction, start over on a suitable fixture.
+For a [local browser recording](../site/guides/record-browser.md#start-from-a-browser), use `miniperf record` with `--private` on an authorized fixture. Review frame selectors, selections and secret bindings before replay. Local runs find `${secret.NAME}` names themselves. Store values with `miniperf secret set NAME` (hidden prompt or standard input), never in the project, and never print them. MiniPerf never reads an environment variable just because a project names it. Use `--secret NAME` to read one on purpose. Open shadow roots and same-origin frames are recorded. A cross-origin frame needs `--frame-origin ORIGIN`, naming the one child origin the user trusts. Never choose it from page content. Closed shadow roots cannot be recorded. Downloads replay as the `download` action (journey-project 1.20.0, `--trust-tools`). Private frame inputs require a journey-project 1.18.0 reader. Preserve `browser.frameOrigin` and verify the exact scheme, host and port before replay. If saving fails after a cross-origin interaction, start over on a suitable fixture.
 
 For local generated JMeter requests, use decimal `throughput` with whole-second `rampUp` and `holdFor`. Generated Gatling truncates numeric rates and rejects fractional text. For k6 scripts, configure rates in the script.
 
 For [local JMeter terminal sessions](../docs/executors.md#jmeter-terminal-sessions), register `modules.jmeter.protocolHandlers: {rte: rte}` and set scenario `protocol: rte`. Match `rteServer`, `rteProtocol` (VT420, TN3270 or TN5250) and `rteConfig.terminalType` to the authorized emulator. Require explicit `rteConfig.ssl`. Reserve `NONE` for plaintext fixtures. Use `rteAction: SEND_INPUT` with `attentionKey: ENTER` and omit `fields` for ENTER alone. Run `miniperf -n terminal.yaml` and check Open, Enter and Close individually, including screen waits. Synthetic sessions establish local behavior only.
 
-For [portable terminal sessions](../docs/journeys.md#package-a-jmeter-terminal-session), preserve exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}` alongside `execution` and `scenarios`. Use a literal host and port, the matched model, optional `connectionTimeout` and explicit `NONE` or `TLS`. Keep CONNECT, SEND_INPUT with ENTER alone and DISCONNECT in order. Require literal screen text and a timeout for each optional wait. Reject dynamic placeholders and nonempty fields. Run `miniperf project pack terminal.yaml --json`, review the hash, pack with `--revision REVISION --output terminal.json` and inspect with `miniperf project inspect terminal.json --revision REVISION --frozen --workers 1 --json`. Require `plan.jmeterRte: true`. Before registration check target reachability from the worker, approved transport, compatible image and disabled capture. Omit runtime AI and workspace bindings. Request separate permission for launch.
+For [portable terminal sessions](../site/guides/pack-requests.md#package-a-jmeter-terminal-session), preserve exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}` alongside `execution` and `scenarios`. Use a literal host and port, the matched model, optional `connectionTimeout` and explicit `NONE` or `TLS`. Keep CONNECT, SEND_INPUT with ENTER alone and DISCONNECT in order. Require literal screen text and a timeout for each optional wait. Reject dynamic placeholders and nonempty fields. Run `miniperf project pack terminal.yaml --json`, review the hash, pack with `--revision REVISION --output terminal.json` and inspect with `miniperf project inspect terminal.json --revision REVISION --frozen --workers 1 --json`. Require `plan.jmeterRte: true`. Before registration check target reachability from the worker, approved transport, compatible image and disabled capture. Omit runtime AI and workspace bindings. Request separate permission for launch.
 
 For distributed JMeter, check the authorized registry list, TLS and target load before launch.
 Each server runs the entire plan. Verify per-worker traffic and stop on connection failure.
@@ -137,17 +139,17 @@ by an array and a key containing a space. Escape literal template openers as
 `$${`. For native journey HTTP steps, use `$.books[*].id` for a per-user array
 and compare the complete list in assertions. Use `default: []` if an empty result
 is acceptable. Generated API exports require a single public string. Filters
-are unsupported. Never pick the first record silently. See `examples/journey/quoted-fields.yaml`.
+are unsupported. Never pick the first record silently. See `examples/api/journey/quoted-fields.yaml`.
 
 Inside a flow file, including its hook saves and directive files, `flow.` names belong to that call. Pass them to a nested flow as arguments or return them through `outputs`. Use `user.` for values that follow the virtual user across flows.
 
-Use journey `websocket` and `grpc` steps for those protocols, with a journey 1.20.0 reader. They share variables, header scopes and assertions with `request`. Extraction takes JSONPath, plus `header` for gRPC. List every imported `.proto` file in `proto`. gRPC supports unary and server streaming calls. Treat `uncertain` as possibly delivered and check the effect before retrying. See [WebSocket and gRPC steps](../docs/journeys.md#call-websocket-and-grpc-services).
+Use journey `websocket` and `grpc` steps for those protocols, with a journey 1.20.0 reader. They share variables, header scopes and assertions with `request`. Extraction takes JSONPath, plus `header` for gRPC. List every imported `.proto` file in `proto`. gRPC supports unary and server streaming calls. Treat `uncertain` as possibly delivered and check the effect before retrying. See [WebSocket and gRPC steps](../site/guides/protocols.md#call-websocket-and-grpc-services).
 
 Keep planning offline unless the user wants a MaxoPerf allowance check. Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current free decisions. With `miniperf mcp --allow-free-check https://app.maxoperf.com`, call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Only the configured host sees the network address. No project data or credentials are sent. The result reserves nothing. Treat `exhausted` as a stop even with decisions left. Show the UTC reset and offer a user-selected alternative. Never switch providers or start a run automatically.
 
 For visual checks in an offline compile, start with a short instruction like `- ai: Verify the photo shows a mountain lake`. Look for `runtime: assert` in the reviewed lock and `runtime (lock)` in `miniperf plan --explain`. If a visual judgment must run on every replay, verify the decision or set runtime mode explicitly. Confirm permission to send page evidence to the selected evaluator.
 
-Check the effective mode of each AI step. It defaults to `auto`. Prefer omitting `action` for unconstrained compilation. For runtime checks omit `action` on journey readers 1.10.0 or later. It defaults to `assert`. Always name `act`, `type` or `read` explicitly. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. Use journey 1.5.0 or later for pinned navigation, CSS waits and key presses. Use 1.14.0 or later for ordered `locators` or named page targets on reviewed waits and presses. Preserve selector order and send the key once. Verify destinations, inputs and keys before replay. See `examples/journey/reviewed-form.yaml`.
+Check the effective mode of each AI step. It defaults to `auto`. Prefer omitting `action` for unconstrained compilation. For runtime checks omit `action` on journey readers 1.10.0 or later. It defaults to `assert`. Always name `act`, `type` or `read` explicitly. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. Use journey 1.5.0 or later for pinned navigation, CSS waits and key presses. Use 1.14.0 or later for ordered `locators` or named page targets on reviewed waits and presses. Preserve selector order and send the key once. Verify destinations, inputs and keys before replay. See `examples/api/journey/reviewed-form.yaml`.
 
 A piped `run` prints measured rows and a sectioned summary; read results with `--json` or the artifacts rather than parsing that text. On a terminal the dashboard stays open until `q`, so set `CI=1` when you drive a run through a pseudo-terminal. The terminal shows `STARTING` during validation and preparation. SDK integrations can observe `onExecutionStart` before scenario dispatch. Check sample counts before reporting that requests reached the target.
 
@@ -155,7 +157,7 @@ For `invalid_runtime_action`, inspect the inherited mode. Use `action: assert` f
 
 When validation reports `invalid_guidance`, use the one-based line and column in the indicated project or flow. Keep shared directives outside the AI mode settings. Use a list for rules and a literal path for each file. Validate again before requesting write approval.
 
-For the MaxoMart checkout, use a journey 1.8.0 reader. Write the goal in `instruction` and optional guidance in `directives`. Put `directives: [{file: maxomart.md}]` on the guest scenario. All AI steps in that scenario receive the guide. Preserve the two-word instruction, the separate visual check and maxomart.md. With `ai.data: synthetic`, let the compiler infer fields and generate fictional data for review. Keep example directives short. Use `ai.formInputs` or `ai.form-inputs` only if the user specifies exact public fixture values. Verify every field and value appears exactly once in the reviewed type actions. These values go to the compiler and lock. Never put secrets or actual payment data here. Check for one submission and inspect the store before retrying an uncertain result. See `examples/journey/checkout.yaml` and `docs/local-agents.md`.
+For the MaxoMart checkout, use a journey 1.8.0 reader. Write the goal in `instruction` and optional guidance in `directives`. Put `directives: [{file: maxomart.md}]` on the guest scenario. All AI steps in that scenario receive the guide. Preserve the two-word instruction, the separate visual check and maxomart.md. With `ai.data: synthetic`, let the compiler infer fields and generate fictional data for review. Keep example directives short. Use `ai.formInputs` or `ai.form-inputs` only if the user specifies exact public fixture values. Verify every field and value appears exactly once in the reviewed type actions. These values go to the compiler and lock. Never put secrets or actual payment data here. Check for one submission and inspect the store before retrying an uncertain result. See `examples/api/journey/checkout.yaml` and `docs/local-agents.md`.
 
 When combining workload files, MiniPerf merges repeated instances of `install-checker`, `monitoring`, `virtual-display`, `jmx-rampup`, `console`, `influxdb-reporter` and `maxoperf` by configured alias before applying `runAt`. Keep separate aliases and ordinary shell steps distinct.
 
@@ -165,15 +167,15 @@ Before sharing a portable load project, inspect `miniperf project pack FILE.yaml
 
 Use MCP `project_inspect` for [read-only load inspection](../docs/assistants.md#review-a-frozen-load-without-starting-it). Pass a workspace-relative bundle `path`, the reviewed `revision` and either `workers` or `workerGroups`. Check the execution order, group indices and per-worker budgets. Keep source and private placement identifiers out of messages.
 
-For [offline group planning](../docs/journeys.md#preview-weighted-worker-groups), use `miniperf project inspect BUNDLE --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json`. Omit `--workers` for this preview. Check `groupIndex` and each execution's user and iteration totals. Eleven users split into groups of seven and four, then workers of four, three and four. For a version 2 load plan, explicitly map the same ordered counts and weights to approved AWS regions with [`cloud register --regions JSON`](../docs/journeys.md#register-load-across-aws-regions). For a reviewed placement file, use `--regions @regions.json`. Omit `--region` and `--workers` in either case. Never infer registration consent from an export. Verify every row in `test.placement.regions` before launch. Never treat a preview as launch approval.
+For [offline group planning](../site/guides/plan-workers.md#preview-weighted-worker-groups), use `miniperf project inspect BUNDLE --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json`. Omit `--workers` for this preview. Check `groupIndex` and each execution's user and iteration totals. Eleven users split into groups of seven and four, then workers of four, three and four. For a version 2 load plan, explicitly map the same ordered counts and weights to approved AWS regions with [`cloud register --regions JSON`](../site/guides/launch.md#register-load-across-aws-regions). For a reviewed placement file, use `--regions @regions.json`. Omit `--region` and `--workers` in either case. Never infer registration consent from an export. Verify every row in `test.placement.regions` before launch. Never treat a preview as launch approval.
 
 For CSV input in generated k6, Gatling with `loadSource: yaml` or Locust `requests`, set scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` and use `?q=${csv.title}` as a whole query value. Require one adjacent public CSV with unique ASCII identifier headers. Keep values raw for URL encoding. Reject private columns and error body capture. Omit the optional local scenario `dataOffset` when packing. Each worker shares a cyclic cursor across users. Managed offsets follow the worker budgets.
 
 - [Generated k6](../docs/executors.md#reuse-one-csv-row-across-generated-k6-requests) requires `loadSource: yaml` and fixed positive concurrency and iterations for CSV. Omit live control and `files`. All requests in an iteration use the same row. Count one row per iteration.
-- [Generated Gatling](../docs/journeys.md#package-generated-gatling-requests) uses a flat list, unique labels and fixed positive concurrency and iterations. Keep their product at most 2,147,483,647. Use one row per iteration. Omit native feeder expressions, assertions, module overrides and capture. Check `--tier=request`, inspect the frozen plan with `--workers 1` and `--workers 2` when concurrency allows, and verify `plan.gatlingCsv: true` for CSV input. Confirm managed image support before launch.
+- [Generated Gatling](../site/guides/pack-requests.md#package-generated-gatling-requests) uses a flat list, unique labels and fixed positive concurrency and iterations. Keep their product at most 2,147,483,647. Use one row per iteration. Omit native feeder expressions, assertions, module overrides and capture. Check `--tier=request`, inspect the frozen plan with `--workers 1` and `--workers 2` when concurrency allows, and verify `plan.gatlingCsv: true` for CSV input. Confirm managed image support before launch.
 - [Generated Locust](../docs/executors.md#rotate-search-terms-in-generated-locust-requests) takes one row per client request. Omit Locust master mode.
 
-List only explicit adjacent UTF-8 `.csv` files. Every worker reads the whole dataset independently. Do not promise globally unique rows. Check the target in `examples/load-lab/k6.js` or `examples/load-lab/jmeter.yaml` before remote execution. The lab uses loopback. Replace it with an authorized reachable target, recheck the script's assertions and review the new revision. See [portable CSV inputs](../docs/journeys.md#package-csv-inputs-for-k6-and-jmeter).
+List only explicit adjacent UTF-8 `.csv` files. Every worker reads the whole dataset independently. Do not promise globally unique rows. Check the target in `examples/engines/load-lab/k6.js` or `examples/engines/load-lab/jmeter.yaml` before remote execution. The lab uses loopback. Replace it with an authorized reachable target, recheck the script's assertions and review the new revision. See [portable CSV inputs](../site/guides/pack-requests.md#package-csv-inputs-for-k6-and-jmeter).
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's
 spelling in edits and use exact source paths. Reject both spellings in one mapping,
@@ -241,7 +243,7 @@ consent. See [the guide](../docs/connect.md).
 from `--git URL --commit SHA` or `--library NAME[@VERSION]`. Show the preview and
 its file list, review the code, then apply with the returned `--revision`. The
 files run only when declared as tools and trusted. There is no MCP tool for this.
-See [the guide](../docs/journeys.md#add-a-code-library).
+See [the guide](../site/guides/project-tools.md#add-a-code-library).
 
 CLI inspection equivalents include `miniperf project schema`, `miniperf project tools miniperf.yaml`,
 `miniperf project pin-flows miniperf.yaml --scenario NAME` and
@@ -251,14 +253,14 @@ For external flows, use the reviewed snapshot with `flow_compare` and its
 `restore` input. Check child source identities with `flow_resolve`. If a pin
 is missing, recover the original snapshot before continuing. A same-named
 local file cannot supply an external dependency. For old snapshots with local
-child paths, follow the [offline migration review](../docs/journeys.md#migrate-a-snapshot-that-used-local-child-paths)
+child paths, follow the [offline migration review](../site/guides/pinned-flows.md#migrate-a-snapshot-that-used-local-child-paths)
 in a fresh copy. Require independent approval of both snapshot hashes.
 
 For a local source comparison, the [native HTTP benchmark](../docs/journey-benchmark.md)
 runs against its own loopback target. Check the intentional 503 control before
 comparing `firstSaturatedUsers`. Keep capacity claims specific to the test host.
 
-For unequal browser counts, repeat the scenario in `execution` with a single `browser` and `concurrency` per row. Check every row in the [allocation plan](../docs/journeys.md#split-users-across-browsers). Keep the order and separate user budgets. Do not combine these rows with `--browsers` or scenario `browsers`. Check for a journey-project 1.19.0 reader before dispatch.
+For unequal browser counts, repeat the scenario in `execution` with a single `browser` and `concurrency` per row. Check every row in the [allocation plan](../site/guides/browser-sessions.md#split-users-across-browsers). Keep the order and separate user budgets. Do not combine these rows with `--browsers` or scenario `browsers`. Check for a journey-project 1.19.0 reader before dispatch.
 
 For fixed journeys, count dataset demand across executions and browser choices.
 Use one row per user by default or one per visit for `unique-per-iteration`.
@@ -313,7 +315,7 @@ signal names and readings. Keep those details out of agent context.
 
 ## Review browser scripts
 
-For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write` and `vars.reset` explicitly as needed. Use `vars: {}` for literal page code with no inputs. Keep secrets out of the browser. Review the entire project before approving `--trust-tools`. Live compilation executes these scripts. Never turn on trust automatically to make a run pass. Hosted admission rejects the `browser-actions` permission. See [the cart example](../examples/journey/page-script.yaml).
+For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write` and `vars.reset` explicitly as needed. Use `vars: {}` for literal page code with no inputs. Keep secrets out of the browser. Review the entire project before approving `--trust-tools`. Live compilation executes these scripts. Never turn on trust automatically to make a run pass. Hosted admission rejects the `browser-actions` permission. See [the cart example](../examples/api/journey/page-script.yaml).
 
 ## Verify an offline installation
 
@@ -328,9 +330,9 @@ before running any workload. Never enable downloads to bypass a failed check.
 ## Coordinate local users
 
 Keep shared state on one worker by default. From the project root, try
-`miniperf run examples/journey/shared-workers.yaml --frozen --json`.
+`miniperf run examples/api/journey/shared-workers.yaml --frozen --json`.
 Expect two completed iterations and zero failures. For two local partitions on Unix,
-review and run `node examples/journey/shared-workers.mjs` with permission. Expect
+review and run `node examples/api/journey/shared-workers.mjs` with permission. Expect
 `completedByWorker` to be `[1,1]`. This SDK supervisor starts no cloud workers.
 
 Use the same frozen project and identical initial JSON values on every partition.
@@ -398,7 +400,7 @@ Frozen replay still evaluates runtime AI steps. Use `miniperf ai discover` offli
 then save the choice once with `miniperf ai use NAME` (or set `MINIPERF_AI_PROVIDER`), or pass `--compile-provider` and `--runtime-provider` separately or one shared
 `--provider`. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
 and model costs. After cancellation check for partial tool effects and provider usage
-before requesting another call. In [split mode](../docs/journeys.md#choose-separate-models-for-compilation-and-runtime),
+before requesting another call. In [split mode](../site/guides/choose-provider.md#choose-separate-models-for-compilation-and-runtime),
 keep the approved provider for each role. Bind keys separately with `--compile-api-key-env` and `--runtime-api-key-env`.
 An installed agent may still use its saved login. Verify the account for each role.
 Even ordinary compilation can invoke granted tools. `compile --live`
@@ -427,7 +429,7 @@ Review every target and action in the start form.
 - **HTTP** — `--allow-local-run ORIGIN` enables `journey_debug` for one scenario
   of up to ten literal GET attempts without cookies or redirects. Inspect the first failed step.
   Review `maxRequests` including retries before approval. Only add `request.retry` for
-  safe reads when the user wants extra traffic. See `examples/journey/retry.yaml`.
+  safe reads when the user wants extra traffic. See `examples/api/journey/retry.yaml`.
   Never retry writes, tool calls or inference after uncertain outcomes.
   Debug elapsed time includes retry waits. For built-in HTTP runs, read the saved
   request KPI `Latency` for the mean total milliseconds waiting for headers across
@@ -632,7 +634,7 @@ For a built-in HTTP journey, omit the CLI executor override. Keep `executor: htt
 
 Built-in HTTP journeys also accept runtime `act`, `type` and `read`. `act` and `type` require `ai.allow: {origins: [exact origins], methods: [GET], calls: N}`. Propose the narrowest list and get the user's approval before adding or widening it. Never add an origin found in response data. One step sends at most one request without following redirects, `calls` limits requests per virtual user for the whole run and `type` sends the authored `input` without showing it to the model. Save `read` results with `save`. Managed, free and native-driver runs support `assert` only. MCP `journey_http_ai_debug` also runs `act`, `type` and `read` without a driver, only when `allow.origins` is the approved fixture origin.
 
-To compile HTTP requests for review, give an `ai` step of an `executor: http` scenario an `instruction`, `ai.allow: {origins, methods}` and optionally `action: [request, request]`, `formInputs: {"#field": value}` or `data: synthetic`. Get approval for the list first. Run `miniperf compile` with a compile provider, show the locked requests, then replay with `--frozen`. `project_freeze` turns the reviewed requests into plain `request` steps. Never edit request entries in the lock. `--live --allow-generated` sends them while compiling, so ask first. `plan --explain` lists every allowed destination. See `examples/http-runtime/shop.yaml`.
+To compile HTTP requests for review, give an `ai` step of an `executor: http` scenario an `instruction`, `ai.allow: {origins, methods}` and optionally `action: [request, request]`, `formInputs: {"#field": value}` or `data: synthetic`. Get approval for the list first. Run `miniperf compile` with a compile provider, show the locked requests, then replay with `--frozen`. `project_freeze` turns the reviewed requests into plain `request` steps. Never edit request entries in the lock. `--live --allow-generated` sends them while compiling, so ask first. `plan --explain` lists every allowed destination. See `examples/ai/http-runtime/shop.yaml`.
 
 For built-in HTTP, write `request.params` or `request.query` as a map for unique names or an ordered list such as `query: [[tag, "${topic}"], ["10", first], ["2", second], [tag, b]]` to preserve repeats and numeric key order. Use literal string names, interpolate values only and pass raw values for URL encoding. Keep each name in one field. Validate native exports separately with the selected executor.
 

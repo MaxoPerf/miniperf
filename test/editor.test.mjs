@@ -41,9 +41,9 @@ async function workspace(t,text=project){
 }
 
 test('packaged examples have no diagnostics and mistakes point at their line',async()=>{
-  for(const name of await readdir(join(root,'examples/journey'))){
+  for(const name of await readdir(join(root,'examples/api/journey'))){
     if(!name.endsWith('.yaml'))continue;
-    const file=join(root,'examples/journey',name),text=await readFile(file,'utf8');
+    const file=join(root,'examples/api/journey',name),text=await readFile(file,'utf8');
     if(!/^scenarios:/m.test(text))continue;
     assert.deepEqual(diagnoseProject(text,file),[],name);
   }

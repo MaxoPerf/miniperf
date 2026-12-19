@@ -2,7 +2,7 @@
 
 The artifact directory contains line-delimited JSON files for metrics and errors and a separate JSON file for captured exchanges. A completed line is one record. A metric line describes an observed population for one second, scenario, executor, label, sample kind and outcome. The scenario ID identifies the execution. The scenario reference links it to the project. Two executors can use the same request label.
 
-For managed load runs, [check the capture decision at launch](journeys.md#check-a-launch-without-starting-work) before investigating a missing sample.
+For managed load runs, [check the capture decision at launch](../site/guides/launch.md#check-a-launch-without-starting-work) before investigating a missing sample.
 
 ## From native records to the wire
 
@@ -57,10 +57,10 @@ Use either `gatlingGroups` or `gatling-groups`. For an authored Gatling simulati
 
 ## Replay functional LDJSON
 
-Use the [checkout replay example](../examples/functional-replay/replay.yml) with its [saved cases](../examples/functional-replay/cases.ldjson). From the repository root, run the following after building MiniPerf.
+Use the [checkout replay example](../examples/performance/functional-replay/replay.yml) with its [saved cases](../examples/performance/functional-replay/cases.ldjson). From the repository root, run the following after building MiniPerf.
 
 ```sh
-cd examples/functional-replay
+cd examples/performance/functional-replay
 miniperf -n replay.yml
 ```
 
@@ -157,7 +157,7 @@ Both Python hooks mark new failed exchanges with `sample_kind: request`. Keep th
 
 ## Run the aggregation example
 
-From a built checkout, run `node examples/result-aggregator.mjs`. The example creates two independent workers' observations, merges their distributions with `ResultAggregator.merge`, requests four views with `snapshot`, and evaluates a failure criterion against the complete run. Its 19 fast passes and one slow 503 yield a 10 ms p95 and 1000 ms p99. The assertion-only selection is empty and its two percentiles are null. [Runnable example](../examples/result-aggregator.mjs)
+From a built checkout, run `node examples/extensions/result-aggregator/result-aggregator.mjs`. The example creates two independent workers' observations, merges their distributions with `ResultAggregator.merge`, requests four views with `snapshot`, and evaluates a failure criterion against the complete run. Its 19 fast passes and one slow 503 yield a 10 ms p95 and 1000 ms p99. The assertion-only selection is empty and its two percentiles are null. [Runnable example](../examples/extensions/result-aggregator/result-aggregator.mjs)
 
 ## Failure criteria by sample tier
 

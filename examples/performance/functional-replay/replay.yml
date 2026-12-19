@@ -1,0 +1,17 @@
+# Turn saved functional cases into a JUnit report
+# The functional consolidator reads cases.ldjson using the functional-ldjson
+# format. Error body capture is off. The JUnit reporter writes checkout.xml.
+settings:
+  aggregator: functional-consolidator
+  artifactsDir: replay-output
+  captureErrorBodies: false
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    dataFile: cases.ldjson
+    dataFormat: functional-ldjson
+scenarios:
+  checkout: {}
+reporting:
+  - module: junit-xml
+    filename: checkout.xml

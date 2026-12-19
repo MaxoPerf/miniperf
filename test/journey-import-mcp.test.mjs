@@ -14,7 +14,7 @@ async function fixture(t) {
   const project =
     '# Keep this note\nscenarios:\n  stock:\n    steps:\n      - call: inventory.lookup\n        with: {sku: book}\n        save: result\n      - assert: {expression: "result.quantity > 0"}\n';
   await writeFile(file, project);
-  await writeFile(join(cwd, 'warehouse.mjs'), await readFile('examples/journey/warehouse.mjs'));
+  await writeFile(join(cwd, 'warehouse.mjs'), await readFile('examples/api/journey/warehouse.mjs'));
   const settings = {
     mcpServers: {
       warehouse: { type: 'stdio', command: 'node', args: ['warehouse.mjs'] },

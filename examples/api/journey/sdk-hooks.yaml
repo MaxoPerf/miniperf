@@ -1,0 +1,24 @@
+# Call an SDK extension from a loop hook
+# The measured namespace exposes bookKey and checkBook from measured-plugin. The
+# beforeEach hook saves key for the current book. The body passes the same book ID
+# and key to checkBook.
+version: 1
+tools:
+  measured:
+    package: measured-plugin
+    functions: {bookKey: {}, checkBook: {}}
+scenarios:
+  stock:
+    steps:
+      - forEach: [17, 23]
+        as: book
+        hooks:
+          beforeEach:
+            - call: measured.bookKey
+              with: {id: "${book}"}
+              save: key
+        steps:
+          - call: measured.checkBook
+            with: {id: "${book}", key: "${key}"}
+            save: matched
+          - assert: "matched === true"

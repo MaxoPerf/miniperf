@@ -60,7 +60,7 @@ From a source checkout, build the local image and replay its bundled native reco
 
 ```sh
 docker build -t miniperf-local .
-docker run --rm --network none -v miniperf-checkout:/work miniperf-local -n -o settings.artifacts-dir=/work/results /opt/miniperf/examples/checkout/run.yml
+docker run --rm --network none -v miniperf-checkout:/work miniperf-local -n -o settings.artifacts-dir=/work/results /opt/miniperf/examples/performance/checkout/run.yml
 docker run --rm --network none -v miniperf-checkout:/work miniperf-local inspect /work/results --plain --filter=failed_assertion
 ```
 

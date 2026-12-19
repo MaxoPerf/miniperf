@@ -35,7 +35,7 @@ assert.equal(manifest.version,version);
 const integrity='sha512-'+createHash('sha512').update(tarball).digest('base64');
 const spec=tag==='latest'?name:name+'@candidate';
 const archivePath='/'+name+'/-/'+name.split('/').at(-1)+'-'+version+'.tgz';
-const example=resolve('examples/journey/miniperf.yaml');
+const example=resolve('examples/api/journey/miniperf.yaml');
 const cwd=mkdtempSync(join(tmpdir(),'mini-npm-'));
 let registry;
 const hits=[];
@@ -139,7 +139,7 @@ scenarios:
         const archive=await inPlugin('npm','pack','--silent','--ignore-scripts');
         await run('npm','install','--prefix',cwd,'--ignore-scripts',join(dir,archive.trim()));
         assert.match(await run('miniperf','sdk','check','node_modules/measured-plugin/dist/index.js'),/Conformance passed/);
-        writeFileSync(join(cwd,'hooks.yaml'),readFileSync(resolve('examples/journey/sdk-hooks.yaml')));
+        writeFileSync(join(cwd,'hooks.yaml'),readFileSync(resolve('examples/api/journey/sdk-hooks.yaml')));
         await run('miniperf','compile','hooks.yaml');
         const result=await run('miniperf','run','hooks.yaml','--trust-tools','--frozen','--output','plugin-results','--json');
         assert.equal(JSON.parse(result).completed,1);

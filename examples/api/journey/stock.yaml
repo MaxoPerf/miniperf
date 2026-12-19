@@ -1,0 +1,12 @@
+# Preview importing one MCP method
+# The stock scenario calls inventory.lookup with the book SKU and saves result. The
+# preview selects lookup from the warehouse server in warehouse.config.json and
+# assigns the inventory namespace.
+version: 1
+scenarios:
+  stock:
+    steps:
+      - call: inventory.lookup
+        with: {sku: book}
+        save: result
+      - assert: {expression: "result.quantity > 0"}

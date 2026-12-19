@@ -58,7 +58,7 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   const cliBin = join(project, 'node_modules', cliName, 'dist/cli.js');
   assert.deepEqual(JSON.parse(run(project, cliBin, 'project', 'schema')),
     json(join(project, 'node_modules', cliName, 'schemas/journey-v1.schema.json')));
-  const examples = join(project, 'node_modules', cliName, 'examples/journey');
+  const examples = join(project, 'node_modules', cliName, 'examples/api/journey');
   assert.match(run(project, join(examples, 'snapshot.mjs')), /Restored [a-f0-9]{64} first\.submit/);
   assert.match(run(project, join(examples, 'edit-flow.mjs')), /demo\.yaml:5:9 now resolves to 2 AI steps/);
   assert.match(run(project, join(examples, 'repair.mjs')), /Updated cart\.buy and preserved cart\.cancel/);

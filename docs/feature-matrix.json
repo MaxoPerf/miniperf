@@ -10,7 +10,7 @@
    ],
    "owner": "CLI maintainers",
    "audience": "every user",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -39,11 +39,11 @@
      "test": "test/journey-freeze-cli.test.mjs"
     },
     "secret": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-secret-defaults.test.mjs"
     },
     "browser": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-cli.test.mjs"
     },
     "init": {
@@ -83,7 +83,7 @@
      "test": "test/plugin-tools.test.mjs"
     },
     "inspect": {
-     "doc": "README.md",
+     "doc": "site/ref/results.md",
      "test": "test/inspect-tier.test.mjs"
     },
     "assistant": {
@@ -128,7 +128,7 @@
    ],
    "owner": "Assistant and MCP maintainers",
    "audience": "agent authors",
-   "fixture": "examples/mcp-result-tools",
+   "fixture": "examples/integrations/mcp-result-tools",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -277,7 +277,7 @@
      "test": "test/mcp-local-operator.test.mjs"
     },
     "browser_session": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-mcp.test.mjs"
     },
     "journey_ai_debug_start": {
@@ -340,16 +340,16 @@
    ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
     "driverVersion": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/http-decisions.md",
      "test": "test/api-driver-pin.test.mjs"
     },
     "instructions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -361,7 +361,7 @@
      "test": "test/journey-import-ai.test.mjs"
     },
     "variablesLifetime": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/user-data.md",
      "test": "test/assistant-mcp.test.mjs"
     },
     "variables": {
@@ -369,7 +369,7 @@
      "test": "test/journey-variables.test.mjs"
     },
     "headers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/login-session.md",
      "test": "test/journey-http-trace.test.mjs"
     },
     "browser": {
@@ -381,11 +381,11 @@
      "test": "test/journey-mcp-version.test.mjs"
     },
     "name": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/correlation.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "workspace": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "config": {
@@ -401,7 +401,7 @@
      "test": "test/api-native-datasets.test.mjs"
     },
     "pages": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/page-map.md",
      "test": "test/assistant-mcp.test.mjs"
     },
     "tools": {
@@ -425,7 +425,7 @@
      "test": "test/http-journey-compile.test.mjs"
     },
     "headerRules": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/login-session.md",
      "test": "test/journey-header-rules.test.mjs"
     },
     "monitors": {
@@ -444,12 +444,12 @@
    ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
     "scenario": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/locust-data-config.test.mjs"
     },
     "executor": {
@@ -477,11 +477,11 @@
      "test": "test/agent-parity.test.mjs"
     },
     "duration": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pace-users.md",
      "test": "test/journey-pacing.test.mjs"
     },
     "arrivalRate": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pace-users.md",
      "test": "test/agent-parity.test.mjs"
     },
     "initialConcurrency": {
@@ -489,7 +489,7 @@
      "test": "test/agent-parity.test.mjs"
     },
     "rampWorkers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pace-users.md",
      "test": "test/api-native-ramp.test.mjs"
     },
     "browser": {
@@ -508,12 +508,12 @@
    ],
    "owner": "Journey schema maintainers",
    "audience": "test authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
     "instructions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -525,7 +525,7 @@
      "test": "test/journey-import-ai.test.mjs"
     },
     "variablesLifetime": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/user-data.md",
      "test": "test/assistant-mcp.test.mjs"
     },
     "variables": {
@@ -533,7 +533,7 @@
      "test": "test/journey-variables.test.mjs"
     },
     "headers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/login-session.md",
      "test": "test/journey-http-trace.test.mjs"
     },
     "browser": {
@@ -545,7 +545,7 @@
      "test": "test/jmeter-steps-exchange.test.mjs"
     },
     "flowSnapshot": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/api-native-plan.test.mjs"
     },
     "browsers": {
@@ -557,7 +557,7 @@
      "test": "test/journey-hooks.test.mjs"
     },
     "headerRules": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/login-session.md",
      "test": "test/journey-header-rules.test.mjs"
     },
     "thinkTime": {
@@ -576,12 +576,12 @@
    ],
    "owner": "Journey schema maintainers",
    "audience": "test authors and agent authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
     "instructions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -589,7 +589,7 @@
      "test": "test/http-runtime-actions.test.mjs"
     },
     "mode": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/assistant-local-model.test.mjs"
     },
     "instruction": {
@@ -605,7 +605,7 @@
      "test": "test/journey-schema.test.mjs"
     },
     "input": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-form-inputs.test.mjs"
     },
     "tools": {
@@ -617,7 +617,7 @@
      "test": "test/http-journey-compile.test.mjs"
     },
     "data": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/user-data.md",
      "test": "test/api-native-datasets.test.mjs"
     },
     "allow": {
@@ -637,7 +637,7 @@
    ],
    "owner": "Journey schema maintainers",
    "audience": "test authors and extension authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -670,11 +670,11 @@
      "test": "test/functional-prewarm.test.mjs"
     },
     "http": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/native-api.md",
      "test": "test/classic-http-options.test.mjs"
     },
     "headers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/login-session.md",
      "test": "test/journey-http-trace.test.mjs"
     },
     "class": {
@@ -694,7 +694,7 @@
      "test": "test/api-native-datasets.test.mjs"
     },
     "functions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/api-native-actions.test.mjs"
     }
    },
@@ -710,7 +710,7 @@
    ],
    "owner": "Journey engine maintainers",
    "audience": "test authors",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -719,23 +719,23 @@
      "test": "test/final-stats-tiers.test.mjs"
     },
     "if": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/loop-items.md",
      "test": "test/apiritif-assertions.test.mjs"
     },
     "repeat": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/extract-values.md",
      "test": "test/journey-managed.test.mjs"
     },
     "for-each": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/request-hooks.md",
      "test": "test/journey-actions.test.mjs"
     },
     "use": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/journey-flows.test.mjs"
     },
     "call": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-flows.test.mjs"
     },
     "ai": {
@@ -759,11 +759,11 @@
      "test": "test/runtime-assertion.test.mjs"
     },
     "resetVariables": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/user-data.md",
      "test": "test/http-journey-runtime.test.mjs"
     },
     "go": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/api-native-actions.test.mjs"
     },
     "openWindow": {
@@ -819,11 +819,11 @@
      "test": "test/selenium-local-journey.test.mjs"
     },
     "submit": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/api-portable-gatling.test.mjs"
     },
     "type": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-provider.test.mjs"
     },
     "typeSecret": {
@@ -835,7 +835,7 @@
      "test": "test/selenium-local-journey.test.mjs"
     },
     "press": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-schema.test.mjs"
     },
     "select": {
@@ -851,11 +851,11 @@
      "test": "test/journey-nested-map.test.mjs"
     },
     "wait": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-schema.test.mjs"
     },
     "waitFor": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pack-requests.md",
      "test": "test/journey-browser.test.mjs"
     },
     "pauseFor": {
@@ -867,7 +867,7 @@
      "test": "test/agent-parity.test.mjs"
     },
     "assertValue": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-browser.test.mjs"
     },
     "assertTitle": {
@@ -875,7 +875,7 @@
      "test": "test/functional-native.test.mjs"
     },
     "assertPageContains": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/connect.test.mjs"
     },
     "assertEval": {
@@ -891,7 +891,7 @@
      "test": "test/journey-browser.test.mjs"
     },
     "storeValue": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-browser.test.mjs"
     },
     "storeCookie": {
@@ -947,11 +947,11 @@
      "test": "test/journey-cli.test.mjs"
     },
     "download": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-record-boundaries.test.mjs"
     },
     "check": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/native-api.md",
      "test": "test/journey-check-title-actions.test.mjs"
     },
     "uncheck": {
@@ -967,15 +967,15 @@
      "test": "test/journey-check-title-actions.test.mjs"
     },
     "back": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/request-hooks.md",
      "test": "test/journey-check-title-actions.test.mjs"
     },
     "forward": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/request-hooks.md",
      "test": "test/journey-check-title-actions.test.mjs"
     },
     "reload": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/request-hooks.md",
      "test": "test/journey-hooks.test.mjs"
     },
     "hover": {
@@ -992,7 +992,7 @@
    ],
    "owner": "SDK maintainers",
    "audience": "extension authors",
-   "fixture": "examples/extension",
+   "fixture": "examples/extensions/extension",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -1062,7 +1062,7 @@
    ],
    "owner": "Executor maintainers",
    "audience": "test authors",
-   "fixture": "examples/api-load",
+   "fixture": "examples/performance/api-load",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -1192,7 +1192,7 @@
    ],
    "owner": "SDK maintainers",
    "audience": "extension authors",
-   "fixture": "examples/reporter-panel-hook",
+   "fixture": "examples/extensions/reporter-panel-hook",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "expected": "A subscribed plugin hook runs at the named event, and each before event is closed by its after event.",
@@ -2287,7 +2287,7 @@
    ],
    "owner": "Executor and service maintainers",
    "audience": "operators",
-   "fixture": "examples/monitoring",
+   "fixture": "examples/integrations/monitoring",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -2348,7 +2348,7 @@
      "test": "test/service-virtual-display.test.mjs"
     },
     "console": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/module-instances.test.mjs"
     },
     "final-stats": {
@@ -2376,7 +2376,7 @@
      "test": "test/final-stats-functional-cloud.test.mjs"
     },
     "maxoperf": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/native-api.md",
      "test": "test/maxoperf-provider.test.mjs"
     }
    },
@@ -2389,7 +2389,7 @@
    ],
    "owner": "CLI maintainers",
    "audience": "every user",
-   "fixture": "examples/checkout",
+   "fixture": "examples/performance/checkout",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
@@ -2402,11 +2402,11 @@
      "test": "test/mcp-http.test.mjs"
     },
     "headed": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-cli.test.mjs"
     },
     "lease": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-cli.test.mjs"
     },
     "version": {
@@ -2414,7 +2414,7 @@
      "test": "test/journey-session-cli.test.mjs"
     },
     "accept-ambiguous": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/correlation.md",
      "test": "test/api-correlation-cli.test.mjs"
     },
     "accept-correlation": {
@@ -2422,7 +2422,7 @@
      "test": "test/assistant-mcp.test.mjs"
     },
     "account": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "allow": {
@@ -2442,7 +2442,7 @@
      "test": "test/mcp-local-operator.test.mjs"
     },
     "allow-cloud": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-cloud-cancel": {
@@ -2450,7 +2450,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-cloud-run": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-evidence-details": {
@@ -2462,7 +2462,7 @@
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "allow-generated": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/correlation.md",
      "test": "test/journey-twins.test.mjs"
     },
     "allow-http-ai": {
@@ -2478,7 +2478,7 @@
      "test": "test/journey-monitors.test.mjs"
     },
     "allow-token": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-sources.test.mjs"
     },
     "allow-writes": {
@@ -2486,15 +2486,15 @@
      "test": "test/assistant-includes.test.mjs"
     },
     "api-key-env": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-probe.test.mjs"
     },
     "api-key-header": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-provider-plugin.test.mjs"
     },
     "apply": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-cloud-compile.test.mjs"
     },
     "approve-correlation": {
@@ -2502,27 +2502,27 @@
      "test": "test/assistant-mcp.test.mjs"
     },
     "arg": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-tool-add.test.mjs"
     },
     "args": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/tool-workbench.test.mjs"
     },
     "as": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-import-mcp.test.mjs"
     },
     "ask": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "at": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud-review.test.mjs"
     },
     "authorize-generation": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud-compile.test.mjs"
     },
     "authorize-load": {
@@ -2530,15 +2530,15 @@
      "test": "test/journey-cloud-review.test.mjs"
     },
     "backup": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/frozen-replay.md",
      "test": "test/journey-activation.test.mjs"
     },
     "base": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "base-sequence": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "break": {
@@ -2562,19 +2562,19 @@
      "test": "test/journey-free-plan.test.mjs"
     },
     "cdp": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-local.test.mjs"
     },
     "webdriver": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-session-local.test.mjs"
     },
     "changed": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-input-drift.test.mjs"
     },
     "check": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-streaming.test.mjs"
     },
     "check-free": {
@@ -2582,15 +2582,15 @@
      "test": "test/editor.test.mjs"
     },
     "check-updates": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-sources.test.mjs"
     },
     "command": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-tool-add.test.mjs"
     },
     "commit": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-libraries.test.mjs"
     },
     "compile-api-key-env": {
@@ -2598,11 +2598,11 @@
      "test": "test/journey-cli.test.mjs"
     },
     "compile-api-key-header": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "compile-endpoint": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/http-decisions.md",
      "test": "test/journey-cli.test.mjs"
     },
     "compile-model": {
@@ -2610,15 +2610,15 @@
      "test": "test/journey-cli.test.mjs"
     },
     "compile-only": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "compile-provider": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/editor.test.mjs"
     },
     "compile-stream": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "confirm": {
@@ -2626,7 +2626,7 @@
      "test": "test/journey-freeze-mcp.test.mjs"
     },
     "connect": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-import-editor-mcp.test.mjs"
     },
     "correlate": {
@@ -2642,7 +2642,7 @@
      "test": "test/api-autolink.test.mjs"
     },
     "cost-per-request": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-doctor.test.mjs"
     },
     "debug-asset": {
@@ -2650,39 +2650,39 @@
      "test": "test/mcp-local-operator.test.mjs"
     },
     "descriptions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-tool-lifecycle.test.mjs"
     },
     "digest": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "direction": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "directive": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "element": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/page-map.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "endpoint": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/assistant-hosted-cli.test.mjs"
     },
     "env": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-public-env.test.mjs"
     },
     "evaluate-runtime": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/loop-items.md",
      "test": "test/journey-live-runtime.test.mjs"
     },
     "executable": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/record-browser.md",
      "test": "test/journey-record.test.mjs"
     },
     "executor": {
@@ -2694,7 +2694,7 @@
      "test": "test/journey-cloud-review.test.mjs"
     },
     "explain": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/http-journey-compile.test.mjs"
     },
     "expose": {
@@ -2702,11 +2702,11 @@
      "test": "test/journey-tunnels.test.mjs"
     },
     "frame-origin": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/record-browser.md",
      "test": "test/journey-record-boundaries.test.mjs"
     },
     "from": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-import-mcp.test.mjs"
     },
     "frozen": {
@@ -2714,11 +2714,11 @@
      "test": "test/journey-cli.test.mjs"
     },
     "function": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/tool-workbench.test.mjs"
     },
     "git": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-libraries.test.mjs"
     },
     "help": {
@@ -2730,31 +2730,31 @@
      "test": "test/tool-workbench.test.mjs"
     },
     "json": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "key": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "library": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-libraries.test.mjs"
     },
     "live": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "max-calls": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud-compile.test.mjs"
     },
     "max-decisions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/approve-runtime.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "method": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-import-mcp.test.mjs"
     },
     "mode": {
@@ -2762,15 +2762,15 @@
      "test": "test/assistant-local-model.test.mjs"
     },
     "model": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-doctor.test.mjs"
     },
     "module": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/tool-workbench.test.mjs"
     },
     "name": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud-sources.test.mjs"
     },
     "offline": {
@@ -2778,23 +2778,23 @@
      "test": "test/journey-installed-replay.test.mjs"
     },
     "only": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-freeze-cli.test.mjs"
     },
     "origin": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "output": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/native-api.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "package": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/tool-workbench.test.mjs"
     },
     "path": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-libraries.test.mjs"
     },
     "plain": {
@@ -2810,11 +2810,11 @@
      "test": "test/api-intent-cli.test.mjs"
     },
     "preview": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "private": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/record-browser.md",
      "test": "test/journey-record.test.mjs"
     },
     "profile": {
@@ -2822,23 +2822,23 @@
      "test": "test/journey-secret-pipe.test.mjs"
     },
     "progress": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/loop-items.md",
      "test": "test/journey-progress.test.mjs"
     },
     "project": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/remote.test.mjs"
     },
     "project-revision": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "provider": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-doctor.test.mjs"
     },
     "public-env": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "publish": {
@@ -2850,15 +2850,15 @@
      "test": "test/connect.test.mjs"
     },
     "python": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-tool-add.test.mjs"
     },
     "region": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "regions": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/launch.md",
      "test": "test/journey-worker-groups-cli.test.mjs"
     },
     "register": {
@@ -2866,19 +2866,19 @@
      "test": "test/connect.test.mjs"
     },
     "reset": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "resource-sha256": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-resource-cloud.test.mjs"
     },
     "restore": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "revision": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "run": {
@@ -2890,7 +2890,7 @@
      "test": "test/api-free-native.test.mjs"
     },
     "runtime-api-key-header": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "runtime-budget": {
@@ -2898,79 +2898,79 @@
      "test": "test/api-correlation-provider.test.mjs"
     },
     "runtime-endpoint": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/editor.test.mjs"
     },
     "runtime-mode": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/approve-runtime.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "runtime-model": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/api-free-native.test.mjs"
     },
     "runtime-only": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "runtime-origin": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/approve-runtime.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "runtime-provider": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/journey-free-plan.test.mjs"
     },
     "runtime-stream": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/api-free-native.test.mjs"
     },
     "scenario": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-activation.test.mjs"
     },
     "seconds": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "secret": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-secret-pipe.test.mjs"
     },
     "secret-refs": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "send": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-probe.test.mjs"
     },
     "server": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-import-codex-mcp.test.mjs"
     },
     "share-evidence": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/approve-runtime.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "share-page": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "show": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/choose-provider.md",
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "show-guidance": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "show-source": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pinned-flows.md",
      "test": "test/journey-freeze-cli.test.mjs"
     },
     "step": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-flow-rewrite.test.mjs"
     },
     "steps": {
@@ -2978,11 +2978,11 @@
      "test": "test/editor.test.mjs"
     },
     "stream": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "suggest-pages": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/page-map.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "test": {
@@ -2994,7 +2994,7 @@
      "test": "test/connect.test.mjs"
     },
     "token-env": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/exchange.md",
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "trust-tools": {
@@ -3006,11 +3006,11 @@
      "test": "test/connect.test.mjs"
     },
     "tunnel": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-tunnel-origins.test.mjs"
     },
     "tunnel-refs": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/bind-project.md",
      "test": "test/journey-resource-cloud.test.mjs"
     },
     "tunnel-token": {
@@ -3022,7 +3022,7 @@
      "test": "test/journey-cli.test.mjs"
     },
     "until": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
     "url": {
@@ -3038,7 +3038,7 @@
      "test": "test/journey-managed.test.mjs"
     },
     "workers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/pack-requests.md",
      "test": "test/journey-locust-csv.test.mjs"
     },
     "workspace": {
@@ -3059,12 +3059,12 @@
    ],
    "owner": "Journey engine maintainers",
    "audience": "every user",
-   "fixture": "examples/journey",
+   "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
     "tool_error": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/project-tools.md",
      "test": "test/journey-tool-lifecycle.test.mjs"
     },
     "RUNTIME_AI_ACTION_UNCERTAIN": {

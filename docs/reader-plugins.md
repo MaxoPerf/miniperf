@@ -15,7 +15,7 @@ Contribute `readers.<reader id>` from a plugin whose manifest `id` is the plugin
 
 ## Example
 
-`examples/reader-plugin` in the source repository imports a three-column CSV. Its `index.js` is the complete plugin; `fixtures/` holds a good, malformed and empty input.
+`examples/extensions/reader-plugin` in the source repository imports a three-column CSV. Its `index.js` is the complete plugin; `fixtures/` holds a good, malformed and empty input.
 
 ## Conformance suite
 
@@ -30,6 +30,6 @@ The published package exports the suite: `import {conformReader} from '@maxoperf
 
 Imports in cases 1 to 5 run with TCP, pipe and UDP connections denied, so a reader that opens one fails the suite.
 
-Run the example's suite with `node --test examples/reader-plugin/verify.test.mjs` after `npm run build`. Plugins require a signature unless `MINIPERF_ALLOW_UNSIGNED_PLUGINS=1` is set, which the suite sets for its child processes only.
+Run the example's suite with `node --test examples/extensions/reader-plugin/verify.test.mjs` after `npm run build`. Plugins require a signature unless `MINIPERF_ALLOW_UNSIGNED_PLUGINS=1` is set, which the suite sets for its child processes only.
 
 Every new executor or output change must register its reader, a captured fixture and its supported versions. `test/report-inventory.test.mjs` fails when a producer has no named reader test.

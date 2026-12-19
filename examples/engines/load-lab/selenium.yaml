@@ -1,0 +1,15 @@
+# Turn CSV rows into isolated Selenium cases
+# The YAML selects test_books.py and the pytest command in the local virtual
+# environment. The script reads items.csv, starts headless Chrome for each item and
+# checks the heading and item ID.
+execution:
+  - executor: selenium
+    scenario: books
+    concurrency: 1  # Start one pytest case at a time.
+scenarios:
+  books:
+    script: test_books.py  # Each CSV row becomes one independent Chrome session.
+modules:
+  selenium:
+    command: ./.venv/bin/pytest  # Resolve from the directory containing this YAML.
+    caseIsolation: true  # Allow live changes while cases are still queued.

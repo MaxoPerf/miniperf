@@ -17,7 +17,7 @@ async function fixture(t) {
     '# My project\nscenarios:\n  stock:\n    steps:\n      - call: inventory.lookup\n        with: {sku: book}\n';
   await writeFile(file, initial);
   const marker = join(cwd, 'started');
-  const code = await readFile('examples/journey/warehouse.mjs', 'utf8');
+  const code = await readFile('examples/api/journey/warehouse.mjs', 'utf8');
   await writeFile(script, "import { writeFileSync } from 'node:fs'; writeFileSync('started', 'yes');\n" + code);
   const save = (data) => writeFile(join(cwd, config), JSON.stringify(data));
   async function cli(...args) {

@@ -423,7 +423,7 @@ test('project_tools exposes offline signatures without importing code or forward
   assert.match((await cli()).stdout,/widget.count.*AI eligible \(runtime\)/);
   await assert.rejects(readFile(join(dir,'called')),{code:'ENOENT'});
   assert.equal((await call('escape/secret.yml')).isError,true);
-  await writeFile(join(dir,'tunnel.yaml'),await readFile('examples/journey/mcp-tunnel.yaml'));
+  await writeFile(join(dir,'tunnel.yaml'),await readFile('examples/api/journey/mcp-tunnel.yaml'));
   const bound=body(await call('tunnel.yaml'));
   assert.equal(bound.connected,false);
   assert.equal(bound.tools[0].source,'mcp-tunnel');
@@ -438,7 +438,7 @@ test('project_tools exposes offline signatures without importing code or forward
 test('agent previews future calls without starting the server or publishing a lock',async t=>{
   const {client,dir}=await setup(t);
   const path='inventory.yaml';
-  const example=join(process.cwd(),'examples','journey');
+  const example=join(process.cwd(),'examples','api','journey');
   await writeFile(join(dir,path),await readFile(join(example,path)));
   await writeFile(join(dir,'warehouse.mjs'),"import fs from 'node:fs'; fs.writeFileSync(new URL('started',import.meta.url),'yes');");
   const reply=await client.callTool({name:'journey_compile',arguments:{path}});

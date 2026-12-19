@@ -1,0 +1,18 @@
+# Start small and change concurrency during a timed test
+# The catalog execution reserves four users, starts two and shares eight iteration
+# starts per second across the execution. The hold lasts one minute. X-Reader
+# identifies the user.
+version: 1
+headers:
+  X-Reader: "reader-${user.id}"
+execution:
+  - scenario: catalog
+    concurrency: 4
+    initialConcurrency: 2
+    holdFor: 1m
+    arrivalRate: 8
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books

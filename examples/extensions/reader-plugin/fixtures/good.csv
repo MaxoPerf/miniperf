@@ -1,0 +1,4 @@
+label,elapsedMs,outcome
+Browse,5,passed
+Confirm,7,passed
+Pay,40,failed_assertion

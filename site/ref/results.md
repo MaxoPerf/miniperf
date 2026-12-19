@@ -20,6 +20,18 @@ miniperf inspect journey-results --tier=step --filter=failed_assertion > asserti
 | Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
 | Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
 
+## Replay a recorded run offline
+
+The bundled checkout example contains 20 real JMeter samples from a loopback service. Every response was HTTP 200. The last response said `pending`, so its content assertion failed after 186 ms. From the repository root, replay the file into a fresh output directory and inspect the same run twice.
+
+```sh
+miniperf -n -o settings.artifacts-dir=./checkout-results examples/performance/checkout/run.yml
+miniperf inspect ./checkout-results --plain --filter=passed
+miniperf inspect ./checkout-results --plain --filter=failed_assertion
+```
+
+The first command returns exit code 3 because the YAML requires zero failures. The two inspections show 19 passed transactions with p95 of 44 ms and one failed assertion with p95 of 186 ms. Open `miniperf inspect ./checkout-results` in a terminal to compare the same populations interactively. [Source JTL](../../examples/performance/checkout/checkout.jtl) · [Failure criterion](../../examples/performance/checkout/run.yml)
+
 ## Artifact lookup
 
 LDJSON contains one UTF-8 JSON object per line. Keep each run together, including companion files. Some writers allocate numbered names such as `maxoperf-kpis.1.ldjson` when a file exists. Inspection rejects multiple local KPI streams in one directory.
@@ -48,7 +60,9 @@ Inspection allows 64 MiB each across KPI, error and untimed files, 1 MiB for the
 
 ## Native journey outcomes
 
-Use [the counter example](docs-journeys.html#keep-a-counter-after-a-loop) to compare saved events with the `journeyOutcome` messages on stderr from `--progress --json`. A skipped branch adds no measured work. A timeout or uncertain action still contributes to `failed_error_code`. Check the error file for `TIMED_OUT` or `UNCERTAIN`. Confirm any possible side effect with the target owner before retrying. [Event positions and tiers](docs-journey-internals.html#journey-outcomes) help distinguish nested events for the same action.
+Compare the [plan JSON](docs-schema-fields.html#journey-plan) with the [run JSON](docs-schema-fields.html#journey-run-result) for `--json` output. Check [error codes](docs-errors.html) before repeating an interrupted action.
+
+Use [the counter example](../../site/guides/loop-items.md#keep-a-counter-after-a-loop) to compare saved events with the `journeyOutcome` messages on stderr from `--progress --json`. A skipped branch adds no measured work. A timeout or uncertain action still contributes to `failed_error_code`. Check the error file for `TIMED_OUT` or `UNCERTAIN`. Confirm any possible side effect with the target owner before retrying. [Event positions and tiers](docs-journey-internals.html#journey-outcomes) help distinguish nested events for the same action.
 
 ## Filters and output formats
 
@@ -74,7 +88,7 @@ In the terminal use `t` for tier, `f` for outcome, `w` for whole run, latest sec
 | --- | --- |
 | `timestamp`, `count`, `succ`, `fail` | Epoch second and population counts. Group by event time because parallel writers can append out of order. |
 | `sum_rt_ms`, `sumsq_rt_ms`, `min_rt_ms`, `max_rt_ms`, `rt_hist` | Millisecond moments, bounds and frequency bins. The squared sum uses ms². `avg_rt` and `stdev_rt` use seconds. |
-| `Latency`, `avg_lt` | For [built-in HTTP requests](docs-journeys.html#retry-a-busy-http-endpoint), mean time waiting for headers in milliseconds and seconds respectively. Each request sums all hops and attempts, excluding retry delays and body reads. A row with any missing measurement omits the mean. |
+| `Latency`, `avg_lt` | For [built-in HTTP requests](../../site/guides/protocols.md#retry-a-busy-http-endpoint), mean time waiting for headers in milliseconds and seconds respectively. Each request sums all hops and attempts, excluding retry delays and body reads. A row with any missing measurement omits the mean. |
 | `response_code_counts` | Optional complete distribution of native code strings. An absent code in a complete map has count zero. A missing map leaves code criteria unavailable. |
 | `summary.count`, `knownFailures`, `unknownVerdicts`, `unclassified` | Inspect the total, established failures, unknown verdicts and incomplete outcome classification separately. |
 | `selectionUnavailable`, `timingAvailable` | Distinguish an unavailable subset from a measured empty subset. A count can survive without a usable distribution. Missing percentiles are null. |

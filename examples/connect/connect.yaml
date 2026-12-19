@@ -1,10 +1,10 @@
 # Expose a local app and one MCP resource to a journey.
 # Start both fixtures first:
-#   node examples/journey/server.mjs
-#   node examples/journey/warehouse-http.mjs
+#   node examples/api/journey/server.mjs
+#   node examples/api/journey/warehouse-http.mjs
 # Preview, then consent to each capability by name:
-#   miniperf connect examples/connect/connect.yaml
-#   miniperf connect examples/connect/connect.yaml --allow library --allow stock
+#   miniperf connect examples/integrations/connect/connect.yaml
+#   miniperf connect examples/integrations/connect/connect.yaml --allow library --allow stock
 version: 1
 capabilities:
   library:

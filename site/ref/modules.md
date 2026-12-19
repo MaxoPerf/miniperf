@@ -224,6 +224,8 @@ Configure these keys under `modules.maxoperf`. They use the workload provider's 
 
 ## Placement, aliases and extensions
 
+See [Extending MiniPerf](../guides/extending.md) to choose between a project tool, a lifecycle hook and an SDK plugin.
+
 Use `runAt` on a service or reporter entry to select the authored provisioning name. A mismatch skips the entry. This filters modules on the client and does not install a service on remote workers. For `appium` and `virtual-display`, omit `runAt` on active entries because their strict option checks reject it. Use a separate local configuration layer for those services.
 
 Repeated entries merge once per configured alias for services `install-checker`, `monitoring`, `virtual-display`, `jmx-rampup` and `proxy2jmx`, and reporters `console`, `influxdb-reporter` and `maxoperf`. The first position is retained. Lists append, mappings merge and later scalar values win before placement filtering. Other entries keep independent instances.

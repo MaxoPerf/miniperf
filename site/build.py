@@ -17,12 +17,16 @@ lab=out/'signal/playground.html'
 revision=hashlib.sha256(lab.read_bytes()+b''.join(f.read_bytes() for f in [Path('assets/checkout.json'),*sorted(Path('assets/flows').glob('*.json'))])).hexdigest()[:12]
 lab.write_text(lab.read_text().replace("'../assets/'+sample.file",f"'../assets/'+sample.file+'?v={revision}'"))
 home=Path('index.html').read_text()
+version=json.loads((mp/'package.json').read_text())['version']
+home=home.replace('<span data-build></span>',f'<span data-build>Docs build {html.escape(version)}</span>')
 home=re.sub(r'docs.html\?theme=signal#([a-z-]+)',lambda m:'library/examples.html' if m[1]=='examples' else 'library/guide-'+{'local-agent':'local-agents','agents':'mcp','start':'start'}.get(m[1],m[1])+'.html',home)
-home=home.replace('href="library/guide-start.html">Docs','href="docs.html">Docs')
+home=home.replace('href="library/guide-start.html">Docs','href="docs.html">Docs').replace('href="library/guide-start.html">Get started','href="docs.html">Get started')
 home=home.replace('signal/playground.html',f'signal/playground.html?v={revision}')
 (out/'index.html').write_text(home)
-signal=home.replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
+signal=home.replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('="assets/','="../assets/')
+# The Signal prototype is a second view of / and keeps its canonical.
 (out/'signal/index.html').write_text(signal)
+(out/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: https://miniperf.io/sitemap.xml\n')
 def tracked(folder):
     names=subprocess.check_output(['git','ls-files','-z','--',folder],cwd=mp,text=True)
     return [name for name in names.split('\0') if name]
@@ -31,7 +35,8 @@ for prefix,name in [('examples','miniperf-examples'),('agent-skill','miniperf-sk
         for f in tracked(prefix):
             if (mp/f).is_symlink(): raise ValueError(f)
             z.write(mp/f,f)
-files=mp/'examples/journey'
+files=mp/'examples/api/journey'
+if not files.is_dir():files=mp/'examples/journey'
 esc=html.escape
 def code(text,lang='bash'):
     text=text.strip()
@@ -41,6 +46,8 @@ def example(file):
     return code((files/file).read_text(),'yaml')
 pages={}
 def add(id,section,title,desc,body):
+    if files.parent.name=='api':
+        body=body.replace('examples/journey/',files.relative_to(mp).as_posix()+'/')
     pages[id]=dict(section=section,title=title,desc=desc,body=body)
 add('start','Getting started','Run your first journey','Combine an API lookup, a reusable flow and a browser assertion in a local test. The journey in steps 1 to 3 needs no model key.','''<!--hero-->
 <h2>1. Install MiniPerf</h2><p>Use Node.js 22.12 or later and Google Chrome. Run <code>npx @maxoperf/miniperf --help</code> for a one-off command or install the CLI globally.</p>'''+code('npm install -g @maxoperf/miniperf\nminiperf --version')+'''
@@ -86,8 +93,13 @@ add('sdk','Build and extend','Write a TypeScript extension','Use the bundled SDK
 <h2>Scaffold and check</h2><p>Install <a href="#install">MiniPerf</a> version 0.1.1 or later first. The local dependency supplies the import <code>@maxoperf/miniperf/sdk</code>.</p>'''+code('miniperf sdk scaffold measured-plugin --typescript\ncd measured-plugin\nnpm install --save-dev @maxoperf/miniperf\nnpm run build\nminiperf sdk check dist/index.js')+'''
 <p>The checker loads plugin code. Run it only on trusted projects. Look for a successful conformance result before wiring a plugin into a test.</p><h2>Call a plugin from YAML</h2>'''+example('sdk-hooks.yaml')+'''
 <p><a href="library/packages-sdk-README.html">SDK contract, hooks and MCP examples →</a></p>''')
+def cloud_preview():
+    for path in [mp/'docs/journeys.md',*sorted(Path('guides').glob('*.md'))]:
+        for block in re.findall(r'^```bash\n(.*?)^```',path.read_text(),re.M|re.S):
+            if 'target=(--origin ' in block and 'miniperf cloud diff ' in block:return block
+    raise ValueError('Missing cloud preview block defining target=(--origin ...)')
 add('cloud','Build and extend','Move a project to MaxoPerf','Use MiniPerf for local execution and project exchange. Use the MaxoPerf CLI to manage platform resources as code.','''
-<h2>Review an upload</h2><p>These commands require a matching MaxoPerf API and project editor access. Set the HTTPS origin, account, project and token in your shell. Keep credentials out of YAML. Check the destination and file list before uploading.</p>'''+code((mp/'docs/journeys.md').read_text().split('Preview the transfer in Bash.')[1].split('```bash\n')[1].split('```')[0])+'''
+<h2>Review an upload</h2><p>These commands require a matching MaxoPerf API and project editor access. Set the HTTPS origin, account, project and token in your shell. Keep credentials out of YAML. Check the destination and file list before uploading.</p>'''+code(cloud_preview())+'''
 <h2>Approve a new remote copy</h2><p>Replace REVISION with the exact local hash you reviewed. This stores a source copy. Launching managed workers is a separate operation with its own review. A cloud runner needs a reachable target or a configured tunnel to access a private site.</p>'''+code('miniperf cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new')+'''
 <p><a href="library/docs-journeys.html#exchange-projects-with-maxoperf">Register, launch and inspect results →</a></p><p><a href="library/docs-journeys.html#exchange-projects-with-maxoperf">MaxoPerf CLI and migration guide →</a></p>''')
 add('performance','Intent and execution','Run an API load test','Try a minute of traffic against the local library. Give each virtual reader a distinct request header.', '<p>Start the <a href="#start">example server</a> first. Set the initial concurrency to two, the concurrency limit to four and the target arrival rate to eight per second.</p>'+example('resize.yaml')+code('miniperf plan examples/journey/resize.yaml\nminiperf run examples/journey/resize.yaml --json')+'<p>Compare the completed iterations with the target. Look for errors and latency changes before increasing concurrency. Only run load against systems you own or have permission to test.</p>')

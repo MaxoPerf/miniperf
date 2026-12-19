@@ -1,6 +1,6 @@
 # From a local project to a MaxoPerf run
 
-This guide takes one sample, [`examples/maxoperf-walkthrough/miniperf.yaml`](../examples/maxoperf-walkthrough/miniperf.yaml), through the whole path: write and check it locally, push it to a MaxoPerf project, bind a secret, launch it, steer and edit it in the console, pull a teammate's change, resolve a conflict and rerun. Steps marked **offline** run without a network and are verified by `examples/maxoperf-walkthrough/verify.test.mjs`. Steps marked **hosted** need your MaxoPerf project and are checked there on a PR preview; their command lines are checked against `miniperf cloud --help`.
+This guide takes one sample, [`examples/integrations/maxoperf-walkthrough/miniperf.yaml`](../examples/integrations/maxoperf-walkthrough/miniperf.yaml), through the whole path: write and check it locally, push it to a MaxoPerf project, bind a secret, launch it, steer and edit it in the console, pull a teammate's change, resolve a conflict and rerun. Steps marked **offline** run without a network and are verified by `examples/integrations/maxoperf-walkthrough/verify.test.mjs`. Steps marked **hosted** need your MaxoPerf project and are checked there on a PR preview; their command lines are checked against `miniperf cloud --help`.
 
 Set these once. Keep the token out of YAML and shell history.
 
@@ -11,9 +11,9 @@ target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_
 ## 1. Check and review it locally (offline)
 
 ```bash
-miniperf check examples/maxoperf-walkthrough/miniperf.yaml
-miniperf plan examples/maxoperf-walkthrough/miniperf.yaml
-miniperf project pack examples/maxoperf-walkthrough/miniperf.yaml
+miniperf check examples/integrations/maxoperf-walkthrough/miniperf.yaml
+miniperf plan examples/integrations/maxoperf-walkthrough/miniperf.yaml
+miniperf project pack examples/integrations/maxoperf-walkthrough/miniperf.yaml
 ```
 
 `check` reports problems with line and column. `plan` lists the steps without sending traffic. `project pack` previews the files and the revision hash that a push would send. The sample names one secret, `SHOP_API_KEY`. Its value never appears in the project.
@@ -21,9 +21,9 @@ miniperf project pack examples/maxoperf-walkthrough/miniperf.yaml
 ## 2. Push the project (hosted)
 
 ```bash
-miniperf cloud diff examples/maxoperf-walkthrough/miniperf.yaml "${target[@]}"
-miniperf cloud push examples/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --json
-miniperf cloud push examples/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
+miniperf cloud diff examples/integrations/maxoperf-walkthrough/miniperf.yaml "${target[@]}"
+miniperf cloud push examples/integrations/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --json
+miniperf cloud push examples/integrations/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
 ```
 
 Copy `REVISION` from the preview. Applying sends the files you reviewed and nothing else. Save the revision from the receipt; later steps refer to it.
@@ -66,7 +66,7 @@ miniperf cloud pull "${target[@]}" --apply --revision REVISION --output shop-fro
 Meanwhile you changed the local file too. Pushing from your old base stops, because the project head moved:
 
 ```bash
-miniperf cloud push examples/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --apply --revision LOCAL_REVISION --base OLD_BASE
+miniperf cloud push examples/integrations/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --apply --revision LOCAL_REVISION --base OLD_BASE
 ```
 
 The refusal is the conflict. Compare the two copies, merge by hand into your working file, preview again with the new head as `--base`, then apply. `miniperf cloud sync ... --direction pull` previews the same comparison. Repeating an unchanged push leaves the head alone.
@@ -76,8 +76,8 @@ The refusal is the conflict. Compare the two copies, merge by hand into your wor
 Launch the merged revision with a fresh key, exactly as in step 3. To reproduce the earlier run, use `--at` with the saved revision:
 
 ```bash
-miniperf cloud diff examples/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --at REVISION
+miniperf cloud diff examples/integrations/maxoperf-walkthrough/miniperf.yaml "${target[@]}" --at REVISION
 miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION
 ```
 
-See [Exchange projects with MaxoPerf](journeys.md#exchange-projects-with-maxoperf) for every option and failure case.
+See [Exchange projects with MaxoPerf](../site/guides/exchange.md#exchange-projects-with-maxoperf) for every option and failure case.

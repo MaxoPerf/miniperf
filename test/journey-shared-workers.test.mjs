@@ -167,9 +167,9 @@ test('canceling a reader interrupts the shared run and a fresh run starts empty'
 
 test('shared plans keep a single-worker fleet ceiling without a managed coordinator',async t=>{
   const {inspectFrozenPlan}=await import('../dist/journey/api.js');
-  const plan=await inspectFrozenPlan(resolve('examples/journey/shared-workers.yaml'),t.signal);
+  const plan=await inspectFrozenPlan(resolve('examples/api/journey/shared-workers.yaml'),t.signal);
   assert.equal(plan.coordination,'shared-v1');
-  const args=[cli,'plan',resolve('examples/journey/shared-workers.yaml')];
+  const args=[cli,'plan',resolve('examples/api/journey/shared-workers.yaml')];
   const options={signal:t.signal,timeout:30000};
   const {stdout}=await exec(process.execPath,args,options);
   assert.match(stdout,/Shared state .*one managed worker/);
