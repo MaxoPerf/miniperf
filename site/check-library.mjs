@@ -106,6 +106,13 @@ async function discovery(page,visit){
     assert.equal(await page.locator('h1').textContent(),'Extending MiniPerf');
     assert.ok(await page.locator('article a[href*="packages-sdk-README"]').first().isVisible());
   }
+  // A 70ch article cap used to squeeze tables, code and recordings even on large displays.
+  const main=await page.locator('main').boundingBox();
+  const article=await page.locator('article').boundingBox();
+  assert.equal(article.width,main.width);
+  if(page.viewportSize().width===1440)assert.ok(article.width>=825);
+  assert.ok(await page.locator('article pre, article figure, article .table-wrap').evaluateAll(nodes=>
+    nodes.every(el=>el.offsetWidth<=el.closest('article').clientWidth)));
   await visit('/docs.html');
   const dialog=page.locator('dialog'),find=page.locator('#find'),status=dialog.locator('[role=status]');
   const opener=page.locator('.searchOpen'),results=page.locator('#matches a');
@@ -716,7 +723,16 @@ async function verify(browser,reduced){
     await visit('/library/executors.html');
     assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),rows.filter(r=>!r.parent&&r.kind==='Executor').length);
     await visit('/library/ref-cli-ai-discover.html');
-    await page.locator('.transcript summary').click();
+    const transcript=page.locator('.transcript');
+    const flush=()=>transcript.evaluate(el=>{
+      const end=el.open?[...el.querySelectorAll('pre')].at(-1):el.querySelector('summary');
+      const box=el.closest('figure');
+      return Math.abs(box.getBoundingClientRect().bottom-end.getBoundingClientRect().bottom
+        -parseFloat(getComputedStyle(box).borderBottomWidth))<1;
+    });
+    assert.ok(await flush());
+    await transcript.locator('summary').click();
+    assert.ok(await flush());
     assert.match(await page.locator('.transcript pre').first().textContent(),/miniperf ai discover --json/);
     const agents=await page.locator('.transcript pre').last().textContent();
     assert.ok(agents.trim()&&!/usage:|--help/i.test(agents));

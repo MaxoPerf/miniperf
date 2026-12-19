@@ -20,9 +20,9 @@ input::placeholder{color:var(--ctp-overlay1)}
 input:focus-visible{outline-offset:1px;border-color:var(--lime)}
 .skip{position:absolute;top:-150px;background:var(--panel);padding:10px;z-index:5}
 .skip:focus{top:0;left:0}
-/* Header: the same bar as the home page. */
+/* Align navigation with the content and its two sidebars. */
 header{background:var(--bg);position:sticky;top:0;z-index:3;border-bottom:1px solid var(--line)}
-.top,.layout{width:min(1200px,90%);margin:auto}
+.top,.layout{width:min(1440px,94%);margin:auto}
 .top,.sites,.top nav,.searchOpen,.actions,.crumb,.item,footer,figcaption,.filter,dialog form{display:flex;align-items:center;gap:14px}
 .top{min-height:var(--head);gap:clamp(12px,1.8vw,22px);font-size:14px;white-space:nowrap}
 .top nav{margin-inline:auto;gap:clamp(12px,2vw,24px);color:var(--ctp-subtext1)}
@@ -37,8 +37,8 @@ header{background:var(--bg);position:sticky;top:0;z-index:3;border-bottom:1px so
 .searchOpen:hover{color:var(--ctp-text)}
 kbd{margin-left:auto;border:1px solid var(--ctp-surface1);border-radius:4px;padding:0 6px;font:12px/1.6 var(--mono);color:var(--muted)}
 .mobile-menu,.mobile-outline{display:none}
-/* Three columns with 40px gaps, like the home container. */
-.layout{display:grid;grid-template-columns:240px minmax(0,1fr) 200px;gap:40px}
+/* Leave room for code and tables. Keep prose readable on wider displays. */
+.layout{display:grid;grid-template-columns:min(18%,240px) minmax(0,1fr) min(15%,200px);gap:clamp(24px,2.2vw,32px)}
 aside{position:sticky;top:var(--head);height:calc(100vh - var(--head));overflow:auto;font-size:14px;color:var(--ctp-subtext1);scrollbar-width:thin;scrollbar-color:var(--ctp-surface1) transparent}
 aside::-webkit-scrollbar{width:6px}aside::-webkit-scrollbar-thumb{background:var(--ctp-surface1);border-radius:3px}
 #rail{padding:32px 16px 40px 0;border-right:1px solid var(--line)}
@@ -76,7 +76,7 @@ aside :focus-visible{outline-offset:-2px}
 .outline nav a.on{color:var(--lime);border-left-color:var(--lime)}
 .outline>a{display:block;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
 main{min-width:0;padding:44px 0 90px;overflow-wrap:anywhere;position:relative;isolation:isolate}
-article,.lead{max-width:70ch}
+article>p,.lead{max-width:86ch}
 article{font-size:16.5px;line-height:1.7;color:var(--ctp-subtext1)}
 article strong,article b{color:var(--ctp-text);font-weight:600}
 article a{color:var(--link);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--ctp-blue) 45%,transparent);text-decoration-thickness:1px;text-underline-offset:3px}
@@ -115,7 +115,8 @@ code,pre{font:13.5px/1.65 var(--mono)}
 .code>button{position:absolute;right:10px;top:9px;font-size:12px;padding:3px 10px;background:var(--ctp-surface0);border-color:var(--ctp-surface1);z-index:1}
 pre{overflow:auto;padding:42px 18px 16px;max-height:600px;border-radius:var(--r);border:1px solid var(--ctp-surface0);background:var(--code);color:var(--ctp-text);tab-size:2;scrollbar-width:thin;scrollbar-color:var(--ctp-surface1) transparent;margin:0}
 .code>pre[data-language]::before{content:attr(data-language);position:absolute;top:11px;left:14px;text-transform:uppercase;letter-spacing:.08em;font:600 10.5px/1 var(--mono);color:var(--ctp-subtext0);background:var(--ctp-surface0);border-radius:5px;padding:4px 7px}
-table{display:block;overflow:auto;border-collapse:separate;border-spacing:0;font-size:14px;border:1px solid var(--ctp-surface0);border-radius:10px;scrollbar-width:thin;max-width:100%;margin:18px 0}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;scrollbar-width:thin;margin:18px 0}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
 td,th{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);min-width:110px;vertical-align:top;line-height:1.5}
 tr:last-child td{border-bottom:0}
 th{background:var(--panel);color:var(--ctp-text);font-weight:600;white-space:nowrap;position:sticky;top:0}
@@ -123,7 +124,7 @@ tbody tr:hover td{background:color-mix(in srgb,var(--ctp-surface0) 30%,transpare
 blockquote{border:1px solid var(--ctp-surface0);border-left:3px solid var(--lime);margin:18px 0;padding:10px 18px;background:var(--panel);border-radius:10px;color:var(--ctp-subtext1)}
 blockquote>:first-child{margin-top:0}blockquote>:last-child{margin-bottom:0}
 hr{border:0;border-top:1px solid var(--line);margin:32px 0}
-main details:not(.facets details){border:1px solid var(--ctp-surface0);border-radius:10px;padding:0 14px;margin:14px 0;background:var(--panel)}
+main details:not(.facets details,.transcript){border:1px solid var(--ctp-surface0);border-radius:10px;padding:0 14px;margin:14px 0;background:var(--panel)}
 main summary{padding:10px 24px 10px 0;color:var(--ctp-text)}
 main summary:hover{background:none}
 main summary:after{right:2px}
@@ -172,18 +173,17 @@ dialog form button:before{content:"×" / "";font-size:20px;line-height:1}
 .crate small{display:block;color:var(--ctp-subtext0);font-size:14px;margin-top:6px;line-height:1.5}
 .crate i{position:absolute;right:18px;top:18px;font:600 18px/1 var(--mono);color:var(--lime);font-style:normal}
 @media(prefers-reduced-motion:reduce){.crate:hover{transform:none}*,*:after{transition:none!important}}
-@media(max-width:1120px){
-.layout{grid-template-columns:230px minmax(0,1fr);gap:36px}
+@media(max-width:1200px){
+.layout{grid-template-columns:min(26%,230px) minmax(0,1fr)}
 .outline{display:none}
 .mobile-outline{display:block}
 .mobile-outline nav{padding-bottom:10px}
 .mobile-outline a{padding:6px 0;text-decoration:none}
-.top{width:94%;gap:12px}
+.top{gap:12px}
 .top nav{gap:14px}
 .searchOpen{flex:none}
 }
 @media(max-width:980px){
-.layout{width:94%}
 .top nav,.sites{gap:10px}
 .top .brand{font-size:18px;--mark:32px}
 .top{gap:10px;font-size:13px}
@@ -234,12 +234,16 @@ article figure figcaption a{white-space:nowrap}
 .syn-variable{color:var(--ctp-flamingo)}
 .syn-symbol{color:var(--ctp-sky)}
 .syn-plain{color:var(--ctp-text)}
-figure .transcript{padding:0 15px 6px;font-size:14px}
 .hero-clip figcaption{display:block;font:400 13px/1.55 var(--sans);letter-spacing:0;text-transform:none}
 .hero-clip figcaption code{white-space:nowrap}
-figure .transcript summary{color:var(--lime)}
-figure .transcript pre{white-space:pre-wrap;overflow-wrap:anywhere}
+/* The transcript is the last row of the recording, including when expanded. */
+figure .transcript{border-top:1px solid var(--line);background:var(--panel)}
+figure .transcript summary{margin:0;padding:11px 40px 11px 15px;border-radius:0;color:var(--lime)}
+figure .transcript summary:after{right:20px}
+figure .transcript summary:focus-visible{outline-offset:-3px}
+figure .transcript .code{margin:0}
+figure .transcript pre{border:0;border-top:1px solid var(--line);border-radius:0;white-space:pre-wrap;overflow-wrap:anywhere}
 /* Hero clip: article-width card, command block attached 12px below. */
-.hero-clip{margin:0 0 12px;border:0;background:none;max-width:70ch}
+.hero-clip{margin:0 0 12px;border:0;background:none;max-width:100%}
 .hero-clip video{display:block;width:100%;height:auto;aspect-ratio:16/9;border:1px solid var(--ctp-surface0);border-radius:var(--r);background:var(--ctp-crust);box-shadow:0 18px 40px #0009}
 .hero-clip+.code{margin-top:12px}
