@@ -76,6 +76,7 @@ const lanes = [
   {file:'test/k6-results.test.mjs',min:3},
   // arm64 has no pinned Chrome.
   // The one browser case reports itself skipped without Chrome; the lane must see exactly that skip.
+  {file:'test/k6-native-executors.test.mjs',min:process.arch === 'x64' ? 14 : 12,skips:process.arch === 'x64' ? 0 : 2},
   {file:'test/k6-gaps.test.mjs',min:process.arch === 'x64' ? 28 : 27,skips:process.arch === 'x64' ? 0 : 1},
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/jmeter-vegeta-tiers.test.mjs',min:1},

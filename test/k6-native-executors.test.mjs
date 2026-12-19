@@ -55,7 +55,22 @@ async function run(t, script, execution = {}, env = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'k6-executors-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   let requests = 0;
-  const server = createServer((_req, res) => { requests++; res.end('<h1>ok</h1>'); });
+  const submissions = [];
+  const server = createServer((req, res) => {
+    requests++;
+    res.setHeader('content-type', 'text/html');
+    if (req.method === 'POST' && req.url === '/submit') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        submissions.push(body);
+        res.end('<h1>submitted</h1>');
+      });
+      return;
+    }
+    res.end('<form method="post" action="/submit"><input id="value" name="iteration"><button id="submit">Submit</button></form>');
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
@@ -71,7 +86,7 @@ async function run(t, script, execution = {}, env = {}) {
   for (const file of await readdir(join(cwd, 'artifacts'), { recursive: true }))
     if (file.endsWith('.ldjson') || file.endsWith('.jsonl'))
       for (const line of (await readFile(join(cwd, 'artifacts', file), 'utf8')).split('\n')) if (line) rows.push(JSON.parse(line));
-  return { ...result, requests, rows, cwd };
+  return { ...result, requests, submissions, rows, cwd };
 }
 const managedEnv = { MAXOPERF_RUN_ID: '00000000-0000-4000-8000-000000000001' };
 
@@ -116,10 +131,14 @@ test('native: a standalone k6 browser script runs and reports its iterations', {
     export const options={scenarios:{ui:{executor:'shared-iterations',vus:1,iterations:2,options:{browser:{type:'chromium'}}}}};
     export default async function(){
       const page=await browser.newPage();
-      try { await page.goto('TARGET'); } finally { await page.close(); }
+      try {
+        await page.goto('TARGET');
+        await page.locator('#value').fill(String(__ITER));
+        await Promise.all([page.waitForNavigation(), page.locator('#submit').click()]);
+      } finally { await page.close(); }
     }`, {}, { K6_BROWSER_EXECUTABLE_PATH: chrome });
   assert.equal(got.code, 0, got.output);
-  assert.equal(got.requests >= 2, true);
+  assert.deepEqual(got.submissions, ['iteration=0', 'iteration=1']);
   assert.match(got.output + JSON.stringify(got.rows), /ui/);
 });
 
