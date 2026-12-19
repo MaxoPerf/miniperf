@@ -1,4 +1,4 @@
-# MiniPerf
+# <img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/miniperf.svg" width="40" height="40" align="center" alt=""> MiniPerf
 
 Run API, browser and load tests from YAML on your machine. Check each response, watch timings in the terminal and inspect the evidence when a request fails.
 
