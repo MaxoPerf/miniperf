@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Generates the MaxoPerf plugin root Ed25519 key pair at release time.
+// Creates an Ed25519 key pair with an unencrypted private key. See keys/README.md
+// for offline custody and first-time setup. Never run this as a release step.
 // Writes the PUBLIC key to keys/maxoperf-plugin-root.pub.pem (committed/shipped) and the PRIVATE key
 // to the path you give, which must be outside this repository. Never commit the private key.
 import {generateKeyPairSync} from 'node:crypto';

@@ -169,7 +169,9 @@ To run an external executor, install its npm package in the project containing y
 
 Plugins must be signed. MiniPerf refuses, before running any plugin code, a plugin package without a `miniperf-plugin.sig` file, with a signature no trusted key verifies, or whose files changed after signing. The signature is the base64 Ed25519 signature, in a JSON `signature` field, over the SHA-256 digest of every package file path and content (excluding `node_modules` and the signature file).
 
-Trusted keys are the built-in MaxoPerf plugin root public key (`keys/maxoperf-plugin-root.pub.pem`, generated once by `node scripts/generate-plugin-root-key.mjs <private-key-path-outside-the-repo>` and committed before a release, which the staging workflow requires; the private key is never committed), the keys listed in `settings.pluginTrust.keys` (inline PEM text or file paths) and the Ed25519 public-key PEM files named by `MINIPERF_PLUGIN_TRUSTED_KEYS` (separated by `:` on Linux and macOS, `;` on Windows).
+MiniPerf trusts the MaxoPerf plugin signing public key when the installation includes `keys/maxoperf-plugin-root.pub.pem`. To trust another publisher, obtain their Ed25519 public key and confirm its fingerprint with them over a separate trusted channel. You only need the public key to verify plugins.
+
+Add the public key to `settings.pluginTrust.keys` as inline PEM text or a file path. You can also set `MINIPERF_PLUGIN_TRUSTED_KEYS` to a list of public key PEM file paths. Separate paths with `:` on Linux and macOS or `;` on Windows.
 
 ```yaml
 settings:

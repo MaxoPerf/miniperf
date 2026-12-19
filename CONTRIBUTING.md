@@ -28,7 +28,7 @@ After editing an input with an existing compatibility copy, run `node scripts/ci
 
 Use a public branch of [MiniPerf](https://github.com/MaxoPerf/miniperf) for the engine, local clients, docs, examples and site. Keep managed integration in the private MaxoPerf repository. Develop shared runtime plugins in the [public plugin repository first](#share-native-assertion-plugins). Keep secrets and internal evidence off all public branches and out of PRs.
 
-A push updates source. Publishing the website requires a separate manual [Site workflow](.github/workflows/site.yml) dispatch with `deploy=true`. For npm, [stage the reviewed archive](#release-the-cli), obtain approval, [verify the public candidate](#verify-each-public-installation) and complete the release checks before [separate manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` again. Check each channel independently before recommending a new command or download.
+Publishing the website requires a manual [Site workflow](.github/workflows/site.yml) dispatch with `deploy=true`. A qualifying push to `main` [publishes the CLI](#release-the-cli) to npm automatically. For a manually staged release, obtain approval and [verify the public candidate](#verify-each-public-installation) before [manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` after either release path. Check each channel independently before recommending a new command or download.
 
 ## THE BIG 6
 

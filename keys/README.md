@@ -1,30 +1,57 @@
-# Plugin root key
+# MiniPerf plugin signing public key
 
-Both automatic npm publication and manual candidate staging require the existing
-`keys/maxoperf-plugin-root.pub.pem`. Obtain the public half from the MaxoPerf
-plugin signing key custodian and verify its fingerprint with the custodian before
-committing it. Never commit the private key or generate a replacement to pass CI.
+MiniPerf uses `keys/maxoperf-plugin-root.pub.pem` to verify plugins signed by
+MaxoPerf. This README explains how to add that separate file. Both automatic
+npm publication and manual candidate staging require it. npm trusted publishing
+authenticates the release workflow and cannot supply this key.
 
-## First-time setup
+To trust another plugin publisher, follow the [operator guide](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/operator.md#plugin-trust).
 
-The plugin signing key is separate from the npm trusted publisher. Only the key
-custodian can establish the first root. First check the signing records and
-backups. If a root already exists, use its public half. An empty checkout alone
-does not establish that no key exists.
+## Add the existing public key
 
-If the custodian confirms this is the first root, run the following from a
-clean MiniPerf checkout on the custodian's offline signing machine. Set
-`PRIVATE_KEY_PATH` to an unused path on protected storage outside the checkout.
+1. Ask the MaxoPerf signing key custodian for the Ed25519 public key in SPKI
+   PEM format. Transfer only `maxoperf-plugin-root.pub.pem` to the release
+   checkout under `keys/`. Keep the private key on the offline signing machine.
+2. From the MiniPerf repository root, run the following check.
+
+   ```sh
+   node scripts/ci/check-plugin-root.mjs
+   ```
+
+3. Compare the printed SHA-256 fingerprint with the custodian over a separate
+   trusted channel. CI checks the format. Only the custodian can confirm the
+   key's identity. If the fingerprints differ, stop and resolve the mismatch.
+4. Include only the verified public key in the key installation pull request.
+   Never commit a private key or generate a replacement to pass CI.
+
+The custodian can calculate the same fingerprint on the offline machine from
+the public file using OpenSSL.
 
 ```sh
-umask 077
-node scripts/generate-plugin-root-key.mjs "${PRIVATE_KEY_PATH:?Set the offline private key path}"
-node scripts/ci/check-plugin-root.mjs
+openssl pkey -pubin -in maxoperf-plugin-root.pub.pem -outform DER | openssl dgst -sha256
 ```
 
-Keep the private key offline. Transfer only `keys/maxoperf-plugin-root.pub.pem`
-to the release checkout. Run `node scripts/ci/check-plugin-root.mjs` there and
-compare the printed SHA-256 fingerprint of the DER-encoded SubjectPublicKeyInfo
-with the custodian over a separate trusted channel. Include only the verified
-public key in the pull request. CI checks the format and displays the fingerprint.
-The release workflow also requires the file to be present.
+## First-time setup for the key custodian
+
+Check the signing records and backups first. A missing file in Git alone
+does not establish that the key is new. If a signing key already exists,
+export its public half and follow the steps above.
+
+Only if MaxoPerf has never established a root, run this once on the offline
+signing machine. Choose a strong passphrase when prompted. The commands stop
+if the directory already exists.
+
+```sh
+(
+  set -e
+  umask 077
+  mkdir "$HOME/.miniperf-signing"
+  cd "$HOME/.miniperf-signing"
+  openssl genpkey -algorithm ED25519 -aes-256-cbc -out maxoperf-plugin-root.private.pem
+  openssl pkey -in maxoperf-plugin-root.private.pem -pubout -out maxoperf-plugin-root.pub.pem
+)
+```
+
+Securely back up the encrypted private key and protect the passphrase separately.
+Transfer only `$HOME/.miniperf-signing/maxoperf-plugin-root.pub.pem` and follow
+[the verification steps](#add-the-existing-public-key).
