@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="{{ root }}assets/miniperf.svg">
+<script defer src="{{ root }}assets/tag-manager.js"></script>
 <meta name="theme-color" content="#09090e">
 {% set page_title = title if 'miniperf' in title|lower else title ~ ' · MiniPerf' %}
 <title>{{ page_title }}</title>
@@ -26,7 +28,7 @@
 <script defer src="{{ root }}assets/common.js"></script>
 </head>
 {% macro brand() -%}
-<a class="brand" translate="no" href="{{ root or './' }}" aria-label="MiniPerf.io home"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a>
+<div class="brand" translate="no"><a href="{{ root or './' }}" aria-label="MiniPerf.io home"><img src="{{ root }}assets/miniperf.svg" width="44" height="44" alt=""><b>MiniPerf<small>.io</small></b></a><a class="byline" href="https://maxoperf.com/">by MaxoPerf</a></div>
 {%- endmacro %}
 {% macro sections_nav() %}
 <nav class="destinations" aria-label="Documentation">
@@ -53,8 +55,8 @@
 {{ brand() }}
 {{ sections_nav() }}
 <button class="searchOpen" aria-haspopup="dialog" aria-keyshortcuts="/ Control+k Meta+k" hidden><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg> Search <kbd>/</kbd></button>
-<a href="{{ root or './' }}#lab">Lab</a>
-<a href="https://github.com/MaxoPerf/miniperf">GitHub</a>
+<div class="sites"><a href="{{ root or './' }}">Home</a><a href="https://maxoperf.com/">MaxoPerf<span aria-hidden="true"> ↗</span></a>
+<a href="https://github.com/MaxoPerf/miniperf">GitHub</a></div>
 </div></header>
 <div class="layout">
 <aside id="rail">
@@ -149,7 +151,7 @@
 {% if previous %}<a rel="prev" href="{{ root }}{{ previous.href }}"><small>← Previous</small>{{ previous.short }}</a>{% endif %}
 {% if next %}<a rel="next" href="{{ root }}{{ next.href }}"><small>Next →</small>{{ next.short }}</a>{% endif %}
 </nav>{% endif %}
-<footer>{{ brand() }}<a href="{{ root }}library/docs-internals.html">Internals</a><a href="https://github.com/MaxoPerf/miniperf/blob/main/CONTRIBUTING.md">Contributing</a></footer>
+<footer>{{ brand() }}<a href="https://maxoperf.com/">MaxoPerf<span aria-hidden="true"> ↗</span></a><a href="{{ root }}library/docs-internals.html">Internals</a><a href="https://github.com/MaxoPerf/miniperf/blob/main/CONTRIBUTING.md">Contributing</a></footer>
 </main>
 {% if outline or listings %}<aside class="outline"><strong>On this page</strong>{{ contents() }}<a href="{{ root }}library/guide-install.html">Install MiniPerf ↗</a></aside>{% endif %}
 </div>

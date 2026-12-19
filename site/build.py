@@ -23,7 +23,7 @@ home=re.sub(r'docs.html\?theme=signal#([a-z-]+)',lambda m:'library/examples.html
 home=home.replace('href="library/guide-start.html">Docs','href="docs.html">Docs').replace('href="library/guide-start.html">Get started','href="docs.html">Get started')
 home=home.replace('signal/playground.html',f'signal/playground.html?v={revision}')
 (out/'index.html').write_text(home)
-signal=home.replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('="assets/','="../assets/')
+signal=home.replace('href="./"','href="../"').replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('="assets/','="../assets/')
 # The Signal prototype is a second view of / and keeps its canonical.
 (out/'signal/index.html').write_text(signal)
 (out/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: https://miniperf.io/sitemap.xml\n')

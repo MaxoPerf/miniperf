@@ -2,6 +2,12 @@
 
 The static site builds from the checked-out docs, agent skill and tracked examples. The Lab is a browser simulation. The downloadable library runs on localhost and the visual assertion requires an image-capable agent.
 
+## Shared navigation and tracking
+
+Use [the MiniPerf wave](assets/miniperf.svg) for the header, footer, favicon and GitHub README. Keep Home linked to the root, Try the Lab linked to `#lab` and both the byline and MaxoPerf links pointed at `https://maxoperf.com/`. The homepage keeps the recording. The instructions for replaying it live in Get started.
+
+Include [the tag loader](assets/tag-manager.js) once in every MiniPerf page template, including the standalone playground and generated docs. It loads `GTM-WLGCCJ62` on `miniperf.io` and `www.miniperf.io`. Local builds and review copies stay off. The embedded playground shares the homepage visit. The browser check intercepts the container request and verifies initialization without sending analytics. After publication, check the container in Tag Assistant on the homepage and a library page.
+
 ## Build and serve locally
 
 From the repository root with Node 22 and Python 3.11 or later, use a fresh output directory outside this checkout.

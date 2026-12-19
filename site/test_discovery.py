@@ -135,11 +135,37 @@ class Discovery(unittest.TestCase):
                 for part in ('header','footer'):
                     region = page.split('<'+part+'>')[1].split('</'+part+'>')[0]
                     self.assertIn('href="docs.html">Get started',region)
-                self.assertIn('href="#lab">Lab',page)
+                self.assertIn('href="#lab">Try the Lab',page)
+                self.assertNotIn('Recording: 25 users',page)
+                self.assertNotIn('Run these tests from your terminal',page)
+                self.assertNotIn('checkout-server.mjs',page)
+                self.assertNotIn('AI_API_KEY',page)
                 data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',page)[1])
                 self.assertEqual((data['@type'],data['name'],data['url']),('WebSite','MiniPerf','https://miniperf.io/'))
                 self.assertIn('href="library/guide-extending.html"',page)
                 self.assertIn('src="assets/tours/hero.gif"',page)
+
+    def test_tag_manager_in_all_miniperf_templates(self):
+        for page, root in [((site/'index.html').read_text(), ''), (self.page(), ''),
+                           ((site/'signal/playground.html').read_text(), '../'),
+                           (self.page('library/index.html'), '../')]:
+            self.assertEqual(page.split('</head>')[0].count(f'src="{root}assets/tag-manager.js"'),1)
+
+    def test_one_mark_and_independent_home_and_maxoperf_links(self):
+        logo = 'assets/miniperf.svg'
+        self.assertIn('site/'+logo, (site.parent/'README.md').read_text())
+        self.assertTrue((site/logo).is_file())
+        for page, root in [((site/'index.html').read_text(), ''), (self.page(), ''),
+                           (self.page('library/index.html'), '../')]:
+            self.assertIn(f'rel="icon" type="image/svg+xml" href="{root}{logo}"',page)
+            for tag in ('header','footer'):
+                region = page.split('<'+tag+'>')[1].split('</'+tag+'>')[0]
+                self.assertIn(f'src="{root}{logo}"',region)
+                self.assertIn('href="https://maxoperf.com/">by MaxoPerf</a>',region)
+                self.assertIn('href="https://maxoperf.com/">MaxoPerf',region)
+                if tag == 'header':
+                    self.assertIn('>Home</a>',region)
+                    self.assertNotIn('>Lab</a>',region)
 
     def test_published_versions_and_markdown_fallback(self):
         path = 'library/guide-start.html'

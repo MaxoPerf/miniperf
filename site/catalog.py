@@ -458,6 +458,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         desc=search_description(title,kind,lead,body,outline)
         for image,size in [('monitoring.svg',(760,358)),('tours/terminal-explain.png',(1010,468)),('tours/terminal-applied.png',(1010,468))]:
             body=body.replace(f'src="../assets/{image}" />',f'src="../assets/{image}" width="{size[0]}" height="{size[1]}" />')
+        # Scroll wide tables independently while preserving native column sizing.
+        body=body.replace('<table>', '<div class="table-wrap"><table>').replace('</table>', '</table></div>')
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
             versions=version_targets(version,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,

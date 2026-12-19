@@ -62,6 +62,8 @@ async function inspect(path){
   }else if(!path.endsWith('.txt')){
     assert.match(text,/<html\b/i,path);
     pages.set(path,text);
+    assert.equal((text.match(/<script defer src="(?:\.\.\/)?assets\/tag-manager\.js">/g)||[]).length,1,path);
+    assert.match(text,/<link rel="icon" type="image\/svg\+xml" href="(?:\.\.\/)?assets\/miniperf\.svg">/,path);
     for(const [,link] of text.matchAll(/<(?:a|img|script|source|link|video)\b[^>]*?\s(?:href|src)="([^"]+)"/g)){
       enqueue(link,path);
     }
@@ -85,7 +87,9 @@ for(const path of ['/','/signal/']){
   for(const tag of ['header','footer']){
     const part=pages.get(path).split('<'+tag)[1]?.split('</'+tag+'>')[0];
     assert.match(part,/href="(?:\.\.\/)?(?:docs|library\/guide-first-api)\.html"[^>]*>Get started/i);
-    if(tag==='header')assert.match(part,/href="[^"]*#lab"[^>]*>Lab/i);
+    if(tag==='header')assert.match(part,/href="(?:\.\.?)\/"[^>]*>Home/i);
+    assert.match(part,/href="https:\/\/maxoperf\.com\/">by MaxoPerf/);
+    assert.match(part,/href="https:\/\/maxoperf\.com\/">MaxoPerf/);
   }
 }
 const start=pages.get('/docs.html');

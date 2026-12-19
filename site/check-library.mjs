@@ -106,6 +106,13 @@ async function discovery(page,visit){
     assert.equal(await page.locator('h1').textContent(),'Extending MiniPerf');
     assert.ok(await page.locator('article a[href*="packages-sdk-README"]').first().isVisible());
   }
+  // A 70ch article cap used to squeeze tables, code and recordings even on large displays.
+  const main=await page.locator('main').boundingBox();
+  const article=await page.locator('article').boundingBox();
+  assert.equal(article.width,main.width);
+  if(page.viewportSize().width===1440)assert.ok(article.width>=825);
+  assert.ok(await page.locator('article pre, article figure, article .table-wrap').evaluateAll(nodes=>
+    nodes.every(el=>el.offsetWidth<=el.closest('article').clientWidth)));
   await visit('/docs.html');
   const dialog=page.locator('dialog'),find=page.locator('#find'),status=dialog.locator('[role=status]');
   const opener=page.locator('.searchOpen'),results=page.locator('#matches a');
@@ -255,7 +262,7 @@ async function unavailableVideo(page,visit){
     for(const extension of ['gif','png'])assert.ok(await caption.locator('a[href$="hero.'+extension+'"]').isVisible());
     // Bare caption and header links used to have line-height-sized hit areas.
     if(path==='/docs.html'){
-      const small=await page.locator('.top>a,article figure figcaption a').evaluateAll(nodes=>nodes.filter(a=>{
+      const small=await page.locator('.top a:visible,article figure figcaption a').evaluateAll(nodes=>nodes.filter(a=>{
         const {width,height}=a.getBoundingClientRect();
         return width<24||height<24;
       }).map(a=>a.textContent));
@@ -525,6 +532,48 @@ async function filters(page,visit){
   assert.equal(new URL(page.url()).search,'');
 }
 
+// Exercise production URLs with the local build and a stub container. No real analytics traffic.
+async function tagManager(browser){
+  const page=await browser.newPage({reducedMotion:'reduce'});
+  const src='https://www.googletagmanager.com/gtm.js?id=GTM-WLGCCJ62';
+  const tags=[];
+  const paths=['/','/docs.html','/library/guide-extending.html','/signal/','/signal/playground.html'];
+  // Read only the documents and the real loader before navigating. Routing
+  // unrelated images or video via page.request races page teardown.
+  const fixtures=new Map();
+  for(const path of [...paths,'/assets/tag-manager.js']){
+    const response=await fetch(new URL(path,base));
+    assert.equal(response.status,200,path);
+    fixtures.set(path,{contentType:response.headers.get('content-type'),body:await response.text()});
+  }
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.hostname==='www.googletagmanager.com'){
+      tags.push(url.href);
+      return route.fulfill({contentType:'text/javascript',body:'window.tagTest = true;'});
+    }
+    const fixture=fixtures.get(url.pathname);
+    if(!fixture||!['miniperf.io','www.miniperf.io','review.invalid'].includes(url.hostname))return route.abort();
+    return route.fulfill(fixture);
+  });
+  for(const path of paths){
+    tags.length=0;
+    await page.goto('https://miniperf.io'+path);
+    await page.waitForFunction(()=>window.tagTest,null,{timeout:5000});
+    assert.deepEqual(tags,[src],path);
+    assert.ok(await page.evaluate(()=>window.dataLayer.length===1 && window.dataLayer[0][0]==='js'
+      && window.dataLayer[0][1] instanceof Date && typeof window.gtag==='function'));
+    assert.equal(await page.locator('script[src="'+src+'"]').count(),1);
+    if(path==='/')assert.equal(await page.frameLocator('#playground').locator('html').evaluate(()=>window.dataLayer),undefined);
+  }
+  tags.length=0;
+  await page.goto('https://review.invalid/docs.html');
+  assert.deepEqual(tags,[]);
+  assert.equal(await page.evaluate(()=>window.dataLayer),undefined);
+  await page.unrouteAll({behavior:'wait'});
+  await page.close();
+}
+
 async function verify(browser,reduced){
   for(const width of [1440,390,320,360,400]){
     const page=await browser.newPage({viewport:{width,height:930},reducedMotion:reduced?'reduce':'no-preference'});
@@ -548,7 +597,21 @@ async function verify(browser,reduced){
         assert.ok(await start.isVisible(),home+' '+tag);
         assert.equal(await start.evaluate(a=>new URL(a.href).pathname),'/docs.html');
       }
-      const lab=page.locator('header').getByRole('link',{name:'Lab',exact:true});
+      assert.equal(await page.getByRole('link',{name:'Home',exact:true}).evaluate(a=>a.pathname),'/');
+      assert.ok(await page.locator('.demo figcaption').isHidden());
+      assert.equal(await page.locator('.demo [data-copy]').count(),0);
+      const playground=await page.locator('#playground').boundingBox();
+      const demo=await page.locator('.demo figure').boundingBox();
+      assert.equal(demo.x,playground.x);
+      assert.equal(demo.width,playground.width);
+      const frame=page.frameLocator('#playground');
+      await frame.locator('html.embedded').waitFor();
+      assert.equal(await frame.locator('#code').evaluate(el=>getComputedStyle(el).scrollbarWidth),'none');
+      await page.waitForFunction(()=>{
+        const doc=document.querySelector('#playground').contentDocument.documentElement;
+        return doc.scrollHeight<=doc.clientHeight && doc.scrollWidth<=doc.clientWidth;
+      });
+      const lab=page.getByRole('link',{name:'Try the Lab'});
       assert.ok(await lab.isVisible());
       await lab.click();
       assert.equal(new URL(page.url()).hash,'#lab');
@@ -621,7 +684,15 @@ async function verify(browser,reduced){
     }
     await visit('/library/reference.html');
     const openReference=async()=>{
-      if(width<=850)await page.locator('.navToggle').click();
+      if(width<=850){
+        // The native details element queues toggle after the click. Wait for
+        // the menu's revealCurrent handler before measuring the selected row.
+        await page.locator('.mobile-menu').evaluate(el=>{
+          el.addEventListener('toggle',()=>el.dataset.opened='true',{once:true});
+        });
+        await page.locator('.navToggle').click();
+        await page.locator('.mobile-menu[open][data-opened]').waitFor();
+      }
       assert.ok(await menu.isVisible());
     };
     const menu=page.locator('#rail nav[aria-label="Reference"]');
@@ -636,10 +707,12 @@ async function verify(browser,reduced){
     await openReference();
     const current=menu.locator('details[open] [aria-current="page"]');
     assert.equal(await current.count(),1);
-    assert.ok(await current.evaluate(link=>{
+    const bounds=await current.evaluate(link=>{
       const rect=link.getBoundingClientRect(),rail=document.querySelector('#rail');
-      return rect.top>=rail.getBoundingClientRect().top&&rect.bottom<=innerHeight&&rail.scrollWidth<=rail.clientWidth;
-    }));
+      const area=(document.querySelector('.mobile-menu').offsetHeight?document.querySelector('#topics'):rail).getBoundingClientRect();
+      return {top:rect.top,bottom:rect.bottom,min:Math.max(0,area.top),max:Math.min(innerHeight,area.bottom),overflow:rail.scrollWidth-rail.clientWidth};
+    });
+    assert.ok(bounds.top>=bounds.min && bounds.bottom<=bounds.max && bounds.overflow<=0,JSON.stringify({width,bounds}));
     await visit('/library/reference.html');
     for(const term of ['assert-jsonpath','assertJsonpath']){
       await search.fill(term);
@@ -650,7 +723,16 @@ async function verify(browser,reduced){
     await visit('/library/executors.html');
     assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),rows.filter(r=>!r.parent&&r.kind==='Executor').length);
     await visit('/library/ref-cli-ai-discover.html');
-    await page.locator('.transcript summary').click();
+    const transcript=page.locator('.transcript');
+    const flush=()=>transcript.evaluate(el=>{
+      const end=el.open?[...el.querySelectorAll('pre')].at(-1):el.querySelector('summary');
+      const box=el.closest('figure');
+      return Math.abs(box.getBoundingClientRect().bottom-end.getBoundingClientRect().bottom
+        -parseFloat(getComputedStyle(box).borderBottomWidth))<1;
+    });
+    assert.ok(await flush());
+    await transcript.locator('summary').click();
+    assert.ok(await flush());
     assert.match(await page.locator('.transcript pre').first().textContent(),/miniperf ai discover --json/);
     const agents=await page.locator('.transcript pre').last().textContent();
     assert.ok(agents.trim()&&!/usage:|--help/i.test(agents));
@@ -703,6 +785,7 @@ const runs=await Promise.allSettled([false,true].map(async reduced=>{
   try{
     // Split the delayed-script and script-free cases between the two browsers.
     for(const width of [390,850,900])await staticNavigation(browser,width,reduced);
+    if(reduced)await tagManager(browser);
     await verify(browser,reduced);
   }finally{await browser.close()}
 }));
