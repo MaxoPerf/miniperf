@@ -1,5 +1,5 @@
 import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
-import {nativePayload,privateField,validateApiLiteral} from './api-native-payload.js';
+import {nativePayload,privateField,validateApiLiteral,validateNativePayload} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -13,6 +13,8 @@ import {apiAllow} from './api-destinations.js';
 import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
+import {childSlots,controlTree,type ControlNode} from './control.js';
+import {decisionsPerRun} from './decision-budget.js';
 
 export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string};
 
@@ -32,7 +34,14 @@ export interface ApiNativeCheck {
   tools?:unknown[];
 }
 
+export type NativeControlItem=
+  | {kind:'request';stepId:string}
+  | {kind:'ifValue';path:string;id:string;variable:string;equals?:string;children:{then:NativeControlItem[];else?:NativeControlItem[]}}
+  | (ControlNode & {refresh?:{url:string;method:'GET'|'HEAD';headers?:Record<string,string>};children:Record<string,NativeControlItem[]>});
+
 export interface ApiNativePlan {
+  /** Present only for live controls. Steps are then a request table, never an execution order. */
+  control?:NativeControlItem[];
   scenario:string;
   isolateCookies?:boolean;
   /** Exact engine version the run requires. */
@@ -75,6 +84,68 @@ export interface ApiNativePlan {
 }
 
 export {apiCorrelationKey} from './api-location.js';
+
+export function* apiNativeControls(items:NativeControlItem[]=[]):Generator<Exclude<NativeControlItem,{kind:'request'|'ifValue'}>>{
+  for(const node of items)if(node.kind!=='request'){
+    if(node.kind!=='ifValue')yield node;
+    for(const child of Object.values(node.children))yield* apiNativeControls(child);
+  }
+}
+
+/** Keep provider instructions on the host. Literal keys in headers or other user data remain untouched. */
+export function publicNativeControl(items:NativeControlItem[]){
+  for(const {refresh} of apiNativeControls(items))if(refresh){
+    if(refresh.method!=='GET'&&refresh.method!=='HEAD')throw Error('Native HTTP refresh requires GET or HEAD');
+    only(refresh,['method','url','headers'],'native HTTP refresh');
+    checkRequestURL(refresh.url,'native HTTP refresh');
+    checkOrigin(refresh.url);
+    validateNativePayload(refresh);
+  }
+  const copy=structuredClone(items);
+  for(const node of apiNativeControls(copy))Reflect.deleteProperty(node,'question');
+  return copy;
+}
+
+export function apiNativeLabels(plan:ApiNativePlan):string[] {
+  const labels=plan.steps.flatMap(step=>[step.id,...step.assertions.filter(check=>check.allow).map(check=>check.id)]);
+  for(const node of apiNativeControls(plan.control))if(node.refresh)labels.push(node.id);
+  return labels;
+}
+
+const requestId=/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+/** An unnamed flow can prefix an explicit control ID with its structural call path. */
+export function validNativeLabel(value:unknown):value is string {
+  return typeof value==='string'&&value.length<=512&&(requestId.test(value)||
+    /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\.)?steps\[\d{1,4}\](?:\.(?:[A-Za-z0-9_.-]|\[\d{1,4}\])+)?$/.test(value));
+}
+
+/** Independent per-user, per-iteration maxima. Skipped arms reserve no extra work. */
+export function apiNativeBounds(plan:ApiNativePlan){
+  const requestsById=new Map(plan.steps.map(step=>[step.id,step]));
+  function count(items:NativeControlItem[]){
+    let requests=0,runtimeCalls=0;
+    for(const node of items){
+      if(node.kind==='request'){
+        const {assertions}=requestsById.get(node.stepId)!;
+        requests+=1+assertions.filter(check=>check.allow).length;
+        runtimeCalls+=assertions.length;
+        continue;
+      }
+      let childRequests=0,childCalls=0;
+      for(const slot of Object.values(node.children)){
+        const bounds=count(slot);
+        childRequests=Math.max(childRequests,bounds.requests);
+        childCalls=Math.max(childCalls,bounds.runtimeCalls);
+      }
+      // A bounded node has one body. All other slots are mutually exclusive.
+      const checks=node.kind==='ifValue'?0:node.maxAttempts??1;
+      requests+=Math.max(1,checks)*childRequests+(node.kind!=='ifValue'&&node.refresh?checks:0);
+      runtimeCalls+=Math.max(1,checks)*childCalls+checks;
+    }
+    return {requests,runtimeCalls};
+  }
+  return count(plan.control??plan.steps.map(step=>({kind:'request',stepId:step.id})));
+}
 
 type Datasets=NonNullable<ApiNativePlan['datasets']>;
 
@@ -275,6 +346,23 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
   return result;
 }
 
+// Keep the managed broker origin identical to the authority used by every
+// native HTTP client. In particular, reject alternate spellings of IPv4.
+export function checkOrigin(value:unknown){
+  const url=typeof value==='string'?value:'';
+  const origin=URL.parse(url)?.origin;
+  if(!origin||origin.length>2048||origin.includes('*')||url.match(/^https?:\/\/[^/?#]+/)?.[0]!==origin)
+    throw Error('Native HTTP requests require a literal canonical HTTP(S) origin');
+}
+
+function checkRequestURL(url:unknown,where:string):asserts url is string {
+  if(typeof url!=='string'||!/^https?:\/\/[^/]/i.test(url)||/[\s\\#\x00-\x1f\x7f]/.test(url)||
+      url.includes('${')||/^https?:\/\/[^/?]*@/i.test(url))
+    throw Error(where+'.url must be a literal HTTP(S) URL without credentials or fragments');
+  try {startURL(url);}
+  catch {throw Error(where+'.url must be a public HTTP(S) URL without sensitive parameters');}
+}
+
 function request(value:unknown,where:string,origins:Map<string,string>,datasets:Datasets,pause:number|undefined,...defaults:unknown[]) {
   const spec=fields(value,where);
   only(spec,['method','url','status','cookies','followRedirects','extract-jsonpath','extract','params','query','headers','body','json','thinkTime','think-time','retry','upload','cleanup'],where);
@@ -283,11 +371,7 @@ function request(value:unknown,where:string,origins:Map<string,string>,datasets:
   const {method='GET',url,status}=spec;
   if(typeof method!=='string'||!/^(GET|HEAD|POST|PUT|PATCH|DELETE)$/i.test(method))
     throw Error(where+'.method must be GET, HEAD, POST, PUT, PATCH or DELETE');
-  if(typeof url!=='string'||!/^https?:\/\/[^/]/i.test(url)||/[\s\\#\x00-\x1f\x7f]/.test(url)||
-      url.includes('${')||/^https?:\/\/[^/?]*@/i.test(url))
-    throw Error(where+'.url must be a literal HTTP(S) URL without credentials or fragments');
-  try {startURL(url);}
-  catch {throw Error(where+'.url must be a public HTTP(S) URL without sensitive parameters');}
+  checkRequestURL(url,where);
   // Omitting status in the journey engine accepts a range of responses. An
   // emitter enforcing a single code must never silently narrow that to 200.
   if(typeof status!=='number'||!Number.isInteger(status)||status<100||status>599)
@@ -442,6 +526,34 @@ function flatten(actions:unknown[],scenario:string):Flat[] {
   return result;
 }
 
+// null denotes a boolean. Labels stay typed and must be declared on every reachable arm.
+type SavedDecisions=Map<string,string[]|null>;
+export function decisionCondition(value:unknown,where:string,saved:SavedDecisions){
+  let equals:unknown;
+  if(typeof value!=='string'){
+    const spec=fields(value,where+'.if');
+    if(spec.expression!==undefined){
+      only(spec,['expression'],where+'.if');
+      value=spec.expression;
+    }else{
+      only(spec,['actual','equals'],where+'.if');
+      value=spec.actual;
+      equals=spec.equals;
+      if(typeof equals!=='string')throw Error(where+': expected a declared label');
+    }
+  }
+  const match=typeof value==='string'?/^\s*\$\{([^{}]+)\}\s*(?:===?\s*(["'])([^"']+)\2\s*)?$/.exec(value):null;
+  if(!match||equals!==undefined&&match[3]!==undefined)throw Error(where+': expected a saved boolean or label comparison');
+  const variable=match[1],labels=saved.get(variable);
+  equals??=match[3];
+  if(equals===undefined){
+    if(labels!==null)throw Error(where+': if requires an earlier saved boolean decision');
+    return {variable};
+  }
+  if(typeof equals!=='string'||!labels?.includes(equals))throw Error(where+': if requires a declared label from an earlier decision');
+  return {variable,equals};
+}
+
 /** Validate the complete source before any native emitter runs. Do not expand
  * flows or load referenced files while parsing untrusted project text. */
 export function apiNativePlan(yaml:string):ApiNativePlan {
@@ -491,50 +603,115 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   let isolated=0;
   const steps:ApiNativePlan['steps']=[];
   const ids=new Set<string>();
-  const origins=new Map<string,string>();
-  // Origins the latest response can come from. A follow-up widens them to its allow list.
-  let current:string[]=[];
-  const flat=flatten(actions,scenario);
-  if(flat.length>10000)throw Error('API plan requires 1–10000 steps');
-  let cleaning=false;
-  for(const {item,where,when,path,block,id:fallback} of flat){
-    const step=fields(item,where);
-    const {id=fallback}=step;
-    if(typeof id!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id)||ids.has(id))
-      throw Error(where+': invalid or duplicate step id');
-    ids.add(id);
-    if(step.ai!==undefined){
-      const latest=steps.at(-1);
-      if(!latest)throw Error(where+': API runtime steps require a preceding request');
-      if(latest.when||latest.retry||latest.cleanup||latest.upload)
-        throw Error(where+': runtime steps cannot follow a conditional, retried, cleanup or upload request');
-      const check=runtimeCheck(step,where,project.headers,source.headers);
-      if(check.allow)current=check.allow.origins;
-      if(check.save!==undefined){
-        if(origins.has(check.save))throw Error(where+'.save has a duplicate variable definition');
-        // A value from one of several origins can never be sent back to any.
-        origins.set(check.save,current.length===1?current[0]:'');
+  const controls=new Map(controlTree(actions,'http').map(node=>[node.path,node]));
+  function compileRows(rows:Flat[],origins:Map<string,string>,saved:SavedDecisions,current:string[]=[]):NativeControlItem[]{
+    const items:NativeControlItem[]=[];
+    // Evidence belongs only to the current step list. Child bindings must not escape to a sibling.
+    let latest:ApiNativePlan['steps'][number]|undefined,cleaning=false;
+    for(const {item,where,when,path,block,id:fallback} of rows){
+      const step=fields(item,where);
+      const node=controls.get(where);
+      const savedCondition=controls.size>0&&!node&&step.if!==undefined;
+      const {id=node||savedCondition?where:fallback}=step;
+      if(typeof id!=='string'||ids.has(id)||!(node||savedCondition?validNativeLabel(id):requestId.test(id)))
+        throw Error(where+': invalid or duplicate step id');
+      ids.add(id);
+      if(ids.size>10000)throw Error('API plan requires 1–10000 steps');
+      if(node||savedCondition){
+        if(step.hooks!==undefined)throw Error(where+': native HTTP controls cannot run journey hooks');
+        if(where.length>512)throw Error(where+': control path exceeds native wire limit');
+        if(node?.refresh){
+          checkRequestURL(node.refresh.url,where+'.refresh');
+          checkOrigin(node.refresh.url);
+          const origin=new URL(node.refresh.url).origin;
+          if(current.some(value=>value!==origin))throw Error(where+': HTTP refresh must use the same origin as its source');
+          current=[origin];
+        }
+        const children:Record<string,NativeControlItem[]>={};
+        const arms:SavedDecisions[]=[];
+        for(const slot of childSlots(step)){
+          const names=new Map(saved);
+          arms.push(names);
+          children[slot.key]=compileRows(rowsFor(slot.steps,where+'.'+slot.key,[...path!,...slot.key.split('.')]),new Map(origins),names,current);
+        }
+        if(!node){
+          only(step,['id','if','then','else'],where);
+          const condition=decisionCondition(step.if,where,saved);
+          if(!children.then||step.else!==undefined&&!children.else)throw Error(where+': expected then and optional else step lists');
+          items.push({kind:'ifValue',path:where,id,...condition,children:{then:children.then,...(children.else&&{else:children.else})}});
+        }else{
+          const {controlVersion,evidence,children:slots,refresh,...control}=node;
+          validateApiLiteral(control.question,where+'.ai');
+          for(const label of control.labels??[])validateApiLiteral(label,where+'.labels');
+          if(control.destination)saved.set(control.destination,control.labels??null);
+          try {aiJson({instruction:control.question,labels:control.labels??[]},new Set(),65536);}
+          catch {throw Error(where+': expected public control text and choices within the native wire limit');}
+          items.push({...control,children,...(refresh&&{refresh:{...refresh,
+            ...nativePayload(refresh.method,{},where+'.refresh',project.headers,source.headers)}})});
+        }
+        if(arms.length){
+          // A missing Else and a while with zero bodies leave the incoming values untouched.
+          if((step.if!==undefined&&!children.else)||node?.kind==='while')arms.push(new Map(saved));
+          saved.clear();
+          for(const [name,labels] of arms[0]){
+            if(labels===null){
+              if(arms.every(arm=>arm.get(name)===null))saved.set(name,null);
+            }else{
+              const common=labels.filter(label=>arms.every(arm=>arm.get(name)?.includes(label)));
+              if(common.length)saved.set(name,common);
+            }
+          }
+        }
+        latest=undefined;
+        continue;
       }
-      latest.assertions.push({id,...check});
-    }else{
-      only(step,['id','request'],where);
-      const cookies=fields(step.request,where+'.request').cookies;
-      if(cookies!==undefined){
-        if(cookies!==false)throw Error(where+'.request.cookies must be false when specified');
-        isolated++;
+      if(step.ai!==undefined){
+        if(!latest)throw Error(where+': API runtime steps require a preceding request');
+        if(latest.when||latest.retry||latest.cleanup||latest.upload)
+          throw Error(where+': runtime steps cannot follow a conditional, retried, cleanup or upload request');
+        const check=runtimeCheck(step,where,project.headers,source.headers);
+        if(controls.size&&(check.action||check.tools))
+          throw Error(where+': native decision plans require read-only assertions without tools');
+        if(check.allow)current=check.allow.origins;
+        if(check.save!==undefined){
+          if(origins.has(check.save))throw Error(where+'.save has a duplicate variable definition');
+          // A value from one of several origins can never be sent back to any.
+          origins.set(check.save,current.length===1?current[0]:'');
+        }
+        latest.assertions.push({id,...check});
+      }else{
+        only(step,['id','request'],where);
+        const cookies=fields(step.request,where+'.request').cookies;
+        if(cookies!==undefined){
+          if(cookies!==false)throw Error(where+'.request.cookies must be false when specified');
+          isolated++;
+        }
+        const next=request(step.request,where+'.request',origins,datasets,pause,project.headers,source.headers);
+        if(controls.size){
+          checkOrigin(next.url);
+          if(next.cleanup||next.retry)throw Error(where+': '+(next.cleanup?'cleanup':'retry')+' cannot run inside a live control plan');
+        }
+        if(next.cleanup)cleaning=true;
+        else if(cleaning)throw Error(where+': steps after a cleanup step must be cleanup steps');
+        if(when){
+          if(!origins.has(when.var))throw Error(where+': if requires an earlier extracted variable: '+when.var);
+          if(next.extract)throw Error(where+': a conditional step cannot extract');
+        }
+        current=[new URL(next.url).origin];
+        latest={id,...next,...(when&&{when}),...(block&&{path}),assertions:[]};
+        steps.push(latest);
+        if(controls.size)items.push({kind:'request',stepId:id});
       }
-      const next=request(step.request,where+'.request',origins,datasets,pause,project.headers,source.headers);
-      if(next.cleanup)cleaning=true;
-      else if(cleaning)throw Error(where+': steps after a cleanup step must be cleanup steps');
-      if(when){
-        if(!origins.has(when.var))throw Error(where+': if requires an earlier extracted variable: '+when.var);
-        if(next.extract)throw Error(where+': a conditional step cannot extract');
-      }
-      current=[new URL(next.url).origin];
-      steps.push({id,...next,...(when&&{when}),...(block&&{path}),assertions:[]});
     }
+    return items;
   }
-  if(isolated&&(isolated!==steps.length||!steps.some(s=>s.assertions.length)))
+  function rowsFor(list:unknown[],base:string,path:(string|number)[]):Flat[]{
+    return list.map((item,i)=>({item,where:base+'['+i+']',path:[...path,i],block:true,
+      id:base==='steps'?'step-'+(i+1):base.replace(/\[(\d+)\]/g,'.$1')+'.'+i}));
+  }
+  const rows=controls.size?rowsFor(actions,'steps',['scenarios',scenario,'steps']):flatten(actions,scenario);
+  const items=compileRows(rows,new Map(),new Map());
+  if(isolated&&(isolated!==steps.length||!controls.size&&!steps.some(s=>s.assertions.length)))
     throw Error('Native cookie isolation requires cookies: false on every request and a runtime assertion');
   const bound=new Set(steps.flatMap(step=>Object.values(step.data??{}).map(ref=>ref.split('.')[0])));
   const unused=Object.keys(datasets).find(name=>!bound.has(name));
@@ -543,5 +720,11 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   const toolConfig={...(project.tools!==undefined&&{tools:project.tools}),...(project.mcp!==undefined&&{mcp:project.mcp})};
   if(!granted&&Object.keys(toolConfig).length)throw Error('Unused tools: no runtime step lists ai.tools');
   if(granted&&project.tools===undefined)throw Error('ai.tools requires a project tools section');
-  return {scenario,users,iterations,steps,...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
+  const plan:ApiNativePlan={scenario,users,iterations,steps,...(controls.size&&{control:items}),...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
+  if(controls.size){
+    const bounds=apiNativeBounds(plan);
+    if(!Number.isSafeInteger(bounds.requests*users*iterations)||bounds.runtimeCalls*users*iterations>decisionsPerRun)
+      throw Error('Native HTTP journey exceeds the '+decisionsPerRun+' decision budget');
+  }
+  return plan;
 }

@@ -19,6 +19,7 @@ const engines = {
 type Executor = keyof typeof engines;
 
 function resolvedScenario(plan: ApiNativePlan, executor: Executor) {
+  if (plan.control) throw Error('Portable load projects cannot run live AI controls');
   const {scenario, steps} = plan;
   if (plan.rampUpMs) throw Error(`Portable ${engines[executor].label} load projects do not support rampUp yet`);
   if (plan.datasets) throw Error(`Portable ${engines[executor].label} load projects do not support datasets yet`);

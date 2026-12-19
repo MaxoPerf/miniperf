@@ -1,0 +1,158 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {startNativeControlBridge} from '../dist/journey/api-native-control.js';
+
+const item={kind:'if',id:'ready',path:'steps[1]',question:'Is it ready?',children:{
+  then:[{kind:'request',stepId:'buy'}],else:[{kind:'request',stepId:'later'}]}};
+const start={kind:'visit-start',visitId:'a',nodeId:'ready',path:'steps[1]',user:1,iteration:1,loop:[]};
+const observation={kind:'observation',visitId:'a',attempt:1,observationId:'o1',evidence:{status:202,body:'pending'}};
+const ack={kind:'acknowledgement',visitId:'a',observationId:'o1'};
+const terminal={...ack,kind:'terminal',outcome:'passed',skippedSlots:['then'],bodyCount:0};
+async function setup(t,control=[{kind:'request',stepId:'shop'},item],options={}){
+  const calls=[];
+  const bridge=await startNativeControlBridge({control,users:1,iterations:1,maxCalls:3,signal:t.signal,allowRuntime:true,...options,
+    provider:{async decideControl(question,evidence){
+      calls.push({question,evidence});
+      return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:false};
+    }}});
+  t.after(()=>bridge.close());
+  const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
+  async function send(frame,expected=200,bearer=token){
+    const res=await fetch('http://127.0.0.1:'+port+'/v3/control',{method:'POST',
+      headers:{authorization:'Bearer '+bearer},body:JSON.stringify({schemaVersion:3,...frame})});
+    assert.equal(res.status,expected);
+    if(expected===200)return res.json();
+  }
+  await send({kind:'handshake',capability:'aiControlV1'},403,'other');
+  await send({kind:'handshake',capability:'aiControlV1'});
+  return {bridge,send,calls};
+}
+test('native host binds false to one branch and reconciles measured application traffic',async t=>{
+  const {bridge,send,calls}=await setup(t);
+  await send(start);
+  assert.deepEqual(await send(observation),{schemaVersion:3,kind:'decision',observationId:'o1',value:false});
+  await send(ack);
+  await send(terminal);
+  assert.deepEqual(bridge.finish().map(row=>row.skippedSlots),[['then']]);
+  assert.deepEqual(bridge.requests(),new Map([['shop',1],['later',1]]));
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].question,item.question);
+});
+test('native host rejects a duplicate observation without recharging',async t=>{
+  const {bridge,send,calls}=await setup(t);
+  await send(start);await send(observation);await send(observation,409);
+  assert.equal(calls.length,1);
+  assert.throws(()=>bridge.finish(),/incomplete/i);
+});
+test('native host rejects forged skips and missing terminal receipts',async t=>{
+  const {bridge,send}=await setup(t);
+  await send(start);await send(observation);await send(ack);
+  assert.throws(()=>bridge.finish(),/incomplete/i);
+  await send({...terminal,skippedSlots:['else']},409);
+});
+test('native host rejects wrong scope before evidence',async t=>{
+  const {send,calls}=await setup(t);
+  await send({...start,user:2},409);
+  assert.equal(calls.length,0);
+});
+test('a legacy assertion in a selected arm shares the occurrence and budget',async t=>{
+  const calls=[];
+  const bridge=await startNativeControlBridge({users:1,iterations:1,scenario:'shop',maxCalls:2,
+    control:[{kind:'request',stepId:'shop'},item],steps:[{id:'later',assertions:[{id:'check',instruction:'Pending?'}]}],
+    signal:t.signal,allowRuntime:true,provider:{
+      async decideControl(q,e){calls.push(q);return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};},
+      async decideApi(q,e){calls.push(q);return {schemaVersion:2,kind:'assertion',observationId:e.observationId,outcome:'pass'};}
+    }});
+  t.after(()=>bridge.close());
+  const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
+  const post=async(path,data,headers={})=>fetch('http://127.0.0.1:'+port+path,{method:'POST',
+    headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},body:JSON.stringify(data)});
+  for(const f of [{kind:'handshake',capability:'aiControlV1'},start,observation,ack])
+    assert.equal((await post('/v3/control',{schemaVersion:3,...f})).status,200);
+  const nonce='1'.repeat(32);
+  const result=await post('/v2/evaluate',{scenario:'shop',vu:1,iteration:0,stepId:'check',status:202,body:'pending'},
+    {'x-miniperf-attempt':nonce});
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('x-miniperf-attempt'),nonce);
+  assert.deepEqual(await result.json(),{outcome:'pass'});
+  assert.equal((await post('/v3/control',{schemaVersion:3,...terminal})).status,200);
+  assert.equal(bridge.finish().length,1);
+  assert.deepEqual(calls,[item.question,'Pending?']);
+});
+
+test('browser host binds masked pixels to the accepted observation and rejects HTTP evidence',async t=>{
+  const {PNG}=await import('pngjs');
+  const pngBase64=PNG.sync.write(new PNG({width:8,height:8})).toString('base64');
+  for(const sample of ['valid','masked','bad-mask','wrong-id','wrong-kind','wrong-size','wrong-labels','extra-field']){
+    const calls=[];
+    const bridge=await startNativeControlBridge({control:[item],users:1,iterations:1,maxCalls:1,
+      evidence:'page',allowRuntime:true,signal:t.signal,provider:{async decideControl(question,evidence){
+        calls.push(evidence);
+        return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:false};
+      }}});
+    t.after(()=>bridge.close());
+    const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
+    const send=(fields)=>fetch('http://127.0.0.1:'+port+'/v3/control',{method:'POST',
+      headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({schemaVersion:3,...fields})});
+    assert.equal((await send({kind:'handshake',capability:'aiControlV1'})).status,200);
+    assert.equal((await send(start)).status,200);
+    const evidence={schemaVersion:2,observationId:'o1',mode:'decide',pngBase64,viewport:{width:8,height:8},elements:[]};
+    if(sample==='masked')evidence.maskBounds=[[3.5,3.5,1,1]];
+    if(sample==='bad-mask')evidence.maskBounds=[[3,3,-1,1]];
+    if(sample==='wrong-id')evidence.observationId='older';
+    if(sample==='wrong-size')evidence.viewport.width=7;
+    if(sample==='wrong-labels')evidence.labels=['yes','no'];
+    if(sample==='extra-field')evidence.tools=[];
+    const reply=await send(sample==='wrong-kind'?observation:{...observation,evidence});
+    if(sample==='valid'||sample==='masked'){
+      assert.equal(reply.status,200);
+      assert.equal((await reply.json()).value,false);
+      if(sample==='masked'){
+        assert.equal(calls.length,1);
+        assert.equal(Object.hasOwn(calls[0],'maskBounds'),false);
+        const image=PNG.sync.read(Buffer.from(calls[0].pngBase64,'base64'));
+        assert.equal(image.data[4*(2*8+2)+3],255,'black out the fringe outside the supplied rectangle');
+        assert.equal(image.data[3],0,'leave unrelated pixels alone');
+      }else assert.deepEqual(calls,[evidence]);
+      assert.equal((await send(ack)).status,200);
+      assert.equal((await send(terminal)).status,200);
+      assert.equal(bridge.finish().length,1);
+    }else{
+      assert.equal(reply.status,409);
+      assert.equal(calls.length,0);
+    }
+    await bridge.close();
+  }
+});
+
+test('a graceful drain counts complete user iterations only and rejects unfinished control visits',async t=>{
+  const {bridge,send}=await setup(t, [item], {users:2,iterations:3,maxCalls:6});
+  await send(start);
+  await send(observation);
+  await send(ack);
+  assert.throws(()=>bridge.completed(true),/incomplete/i);
+  await send(terminal);
+  assert.throws(()=>bridge.completed(false),/incomplete/i);
+  assert.equal(bridge.completed(true),1);
+  await send({...start,user:2,visitId:'other'});
+  assert.throws(()=>bridge.completed(true),/incomplete/i);
+});
+
+test('browser host replays a saved false and a deterministic loop using actual iteration coordinates',async t=>{
+  const decide={kind:'decide',id:'ready',path:start.path,question:item.question,children:{},destination:'ready'};
+  const repeated={kind:'repeat',count:2,steps:[{...item,id:'inside',path:'steps[2].else[0].steps[0]'}]};
+  const predicate={kind:'predicate',expression:'${ready}',then:[],else:[repeated]};
+  const {bridge,send,calls}=await setup(t,[decide,predicate],{evidence:'page'});
+  const {PNG}=await import('pngjs');
+  const pngBase64=PNG.sync.write(new PNG({width:8,height:8})).toString('base64');
+  for(const i of [0,1,2]){
+    const visitId='visit'+i,observationId='image'+i;
+    await send({...start,visitId,...(i?{nodeId:'inside',path:repeated.steps[0].path,loop:[i]}:{})});
+    const evidence={schemaVersion:2,observationId,mode:'decide',pngBase64,viewport:{width:8,height:8},elements:[]};
+    await send({...observation,visitId,observationId,evidence});
+    await send({...ack,visitId,observationId});
+    await send({...terminal,visitId,observationId,skippedSlots:i?['then']:[]});
+  }
+  assert.equal(calls.length,3);
+  assert.deepEqual(bridge.finish().map(row=>row.loop),[[],[1],[2]]);
+});

@@ -6,17 +6,18 @@ import type {Journey} from './project.js';
 import type {ReplayReceipt} from './runtime-step.js';
 import type {SampleObservation} from '../results.js';
 import type {LdjsonWriter} from '../ldjson.js';
-import {decisionsPerRun} from './decision-budget.js';
+import {decisionsPerRun,estimateRuntime} from './decision-budget.js';
 
 export function nativeDemand(plan:Journey){
-  const perUser=(plan.runtimeNodes?.size??0)*(plan.pacing.iterations??0);
+  const calls=plan.controls?.length?estimateRuntime(plan).perIteration:plan.runtimeNodes?.size;
+  const perUser=(calls??0)*(plan.pacing.iterations??0);
   if(!Number.isSafeInteger(perUser)||!perUser||perUser*plan.concurrency>decisionsPerRun)
     throw Error('Native HTTP journey exceeds the '+decisionsPerRun+' decision budget');
   return perUser;
 }
 
 export async function executeNativeJourney(plan:Journey,yaml:string,assignment:Omit<Assignment,'manifestPath'>|undefined,
-    options:{signal:AbortSignal;drainSignal?:AbortSignal;drainGraceMs:number;provider?:Partial<ApiRuntimeProvider>;directory:string;
+    options:{signal:AbortSignal;runId?:string;drainSignal?:AbortSignal;drainGraceMs:number;provider?:Partial<ApiRuntimeProvider>;directory:string;
       /** Set only for a trusted local run. */
       trustTools?:{root:string};tunnel?:Record<string,string>;
       sample?:(sample:SampleObservation)=>void;onRuntimeReceipt?:(receipt:ReplayReceipt)=>void},
@@ -27,7 +28,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   const partition=assignment?.partition;
   const users=partition?Math.ceil((plan.concurrency-partition.index)/partition.count):plan.concurrency;
   const maxCalls=users*nativeDemand(plan);
-  const nodes=new Map(Array.from(plan.runtimeNodes!.values(),node=>[node.stepId,node]));
+  const nodes=new Map(Array.from(plan.runtimeNodes?.values()??[],node=>[node.stepId,node]));
   // A native program cannot take a drain between iterations. It gets the drain grace to
   // finish, then its engine is stopped gracefully and what it measured is kept. With no
   // grace that is the requested stop. After a grace, requests in flight are uncertain, and like the
@@ -76,7 +77,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     const result=assignment?await runBrokeredNativeApi(yaml,driver,{
       signal,drainSignal:stop.signal,admissionSignal:drainSignal,runId:assignment.runId,runnerId:assignment.runnerId,broker:assignment.broker!,
       partition,releasedAtUnixMs:assignment.releasedAtUnixMs,maxCalls,sample,onReceipt
-    }):await runNativeApi(yaml,driver,{signal,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,trustTools:options.trustTools,tunnel:options.tunnel,
+    }):await runNativeApi(yaml,driver,{signal,runId:options.runId,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,onControlReceipt:onReceipt,trustTools:options.trustTools,tunnel:options.tunnel,
       runtime:{allowRuntime:true,maxCalls,timeoutMs:18000,provider:options.provider as ApiRuntimeProvider,
         onReceipt:({stepId,vu,iteration,observationId,scenario,...decision})=>{
           if(decision.outcome==='skipped')return;
@@ -89,8 +90,8 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     if(!result.ok)throw Error('Native HTTP journey failed. Check request results and AI receipts.');
     if(expired&&!signal.aborted)return interrupted();
     const {drained}=result;
-    const completed=drained?Math.floor(requests*users*result.summary.iterations/result.summary.requests):
-      users*result.summary.iterations;
+    const completed=result.completedIterations??(drained?Math.floor(requests*users*result.summary.iterations/result.summary.requests):
+      users*result.summary.iterations);
     return {users,completed,failed:0,directory:options.directory,...((drained||drainSignal?.aborted)&&{drained:true})};
   }catch(error){
     if(expired&&!signal.aborted)return interrupted();

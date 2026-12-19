@@ -1,0 +1,55 @@
+import {maskImage} from './browser-control-pixels.js';
+import {z} from 'zod';
+import {isDeepStrictEqual} from 'node:util';
+import {controlDecision} from './runtime.js';
+import type {ApiRuntimeProvider,ApiRuntimeReceipt} from './api-runtime.js';
+
+const dimension=z.int().min(1).max(2048),coordinate=z.int().min(0).max(2048);
+export const pageEvidence=z.strictObject({
+  schemaVersion:z.literal(2),observationId:z.string().min(1).max(64),mode:z.literal('decide'),
+  viewport:z.strictObject({width:dimension,height:dimension}),
+  elements:z.array(z.strictObject({ref:z.string().regex(/^e-[1-9][0-9]?$/),role:z.string().max(64),name:z.string().max(256),
+    bounds:z.tuple([coordinate,coordinate,dimension,dimension]),clickable:z.boolean(),editable:z.boolean()})).max(99)
+    .refine(rows=>Buffer.byteLength(JSON.stringify(rows))<=10240),
+  maskBounds:z.array(z.tuple([z.number(),z.number(),z.number().nonnegative(),z.number().nonnegative()])).max(128).optional(),
+  pngBase64:z.string().max(2796204),labels:z.array(z.string().max(64)).optional()
+});
+
+// Native adapters capture and mask pixels in the browser. Reject unexpected
+// metadata, changed labels and dimension mismatches before model dispatch.
+export async function evaluatePageControl(node:{question:string;labels?:string[]},
+    evidence:z.infer<typeof pageEvidence>,observationId:string,
+    decide:NonNullable<ApiRuntimeProvider['decideControl']>,options:{
+      budget:{remaining:number};secrets:readonly string[];timeoutMs:number;signal:AbortSignal
+    }):Promise<ApiRuntimeReceipt>{
+  const {viewport,elements,pngBase64}=evidence;
+  const png=Buffer.from(pngBase64,'base64');
+  if(png.length<33||png.length>2097152||png.toString('base64')!==pngBase64||
+    png.readUInt32BE(16)!==viewport.width||png.readUInt32BE(20)!==viewport.height||
+    evidence.observationId!==observationId||!isDeepStrictEqual(node.labels,evidence.labels)||
+    options.secrets.some(value=>value&&(node.question.includes(value)||elements.some(el=>el.name.includes(value))))||
+    elements.some(({ref,bounds:[x,y,w,h]},i)=>ref!=='e-'+(i+1)||x+w>viewport.width||y+h>viewport.height))
+    throw Error('Invalid browser evidence');
+  const {maskBounds,...observation}=evidence;
+  observation.pngBase64=maskImage(pngBase64,{viewport,masks:maskBounds??[]}).toString('base64');
+  if(options.budget.remaining<1||options.timeoutMs<1)throw Error('Decision unavailable');
+  const signal=AbortSignal.any([options.signal,AbortSignal.timeout(options.timeoutMs)]);
+  signal.throwIfAborted();
+  const began=performance.now();
+  let cancel!:()=>void;
+  const interrupted=new Promise<never>((_,reject)=>{cancel=()=>reject(signal.reason);});
+  signal.addEventListener('abort',cancel,{once:true});
+  options.budget.remaining--;
+  const timing=()=>({decisions:1 as const,observationId,aiMs:Math.round(performance.now()-began)});
+  try{
+    const reply=controlDecision.safeParse(await Promise.race([decide(node.question,observation,signal),interrupted]));
+    signal.throwIfAborted();
+    if(!reply.success||reply.data.observationId!==observationId||
+      (node.labels?typeof reply.data.value!=='string'||!node.labels.includes(reply.data.value):typeof reply.data.value!=='boolean'))
+      return {...timing(),outcome:'operational_failure',reasonCode:'RUNTIME_AI_DECISION_INVALID'};
+    return {...timing(),outcome:'passed',reasonCode:'decided',value:reply.data.value};
+  }catch{
+    return {...timing(),outcome:'operational_failure',reasonCode:options.signal.aborted?'RUNTIME_AI_CANCELLED':
+      signal.aborted?'RUNTIME_AI_TIMEOUT':'RUNTIME_AI_PROVIDER_UNAVAILABLE'};
+  }finally{signal.removeEventListener('abort',cancel);}
+}

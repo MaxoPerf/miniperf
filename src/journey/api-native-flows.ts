@@ -1,4 +1,5 @@
 import {isScalar, LineCounter, parseDocument, stringify, visit} from 'yaml';
+import {childSlots,controlTree} from './control.js';
 import {resolveFlows, type FlowOptions} from './flows.js';
 import {checkSourceActions} from './source-actions.js';
 import {fields, list, only, type Fields} from './project.js';
@@ -8,11 +9,28 @@ import {readBundleFile} from './bundle.js';
 import {parseDatasetCsv} from './variables.js';
 
 type NativeFlowOptions=Pick<FlowOptions,'pins'|'frozen'>;
+// Expanded plans go through source validation again. Encode every flow name
+// together so generated locals cannot collide with an authored destination.
+export function scopeNativeDecision(step:Fields,inFlow:boolean){
+  if(step.decide!==undefined&&typeof step.save==='string')
+    step.save=step.save.replace(/^flow\./,'flow.native.');
+  function reference(value:string){
+    if(!inFlow&&/^\s*\$\{flow\._\d+\./.test(value))throw Error('Cannot read a generated flow destination');
+    return value.replace(/^(\s*\$\{)flow\./,'$1flow.native.');
+  }
+  if(typeof step.if==='string')step.if=reference(step.if);
+  else if(isObject(step.if)){
+    const key=step.if.expression!==undefined?'expression':'actual';
+    const value=step.if[key];
+    if(typeof value==='string')step.if={...step.if,[key]:reference(value)};
+  }
+}
+
 const guidanceKeys=['directives','instructions'];
 const guidance=(obj:Fields)=>guidanceKeys.some(key=>Object.hasOwn(obj,key));
-const needsExpansion=(step:unknown)=>typeof step==='string'||isObject(step)&&(
+const needsExpansion=(step:unknown):boolean=>typeof step==='string'||isObject(step)&&(
   'use' in step||guidance(step)||isObject(step.ai)&&guidance(step.ai)||
-  typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai));
+  typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai)||childSlots(step).some(slot=>slot.steps.some(needsExpansion)));
 
 // Inline dataset files so the parser and the emitters stay file-free.
 function inlineDatasets(project:Fields,root:string):boolean {
@@ -65,23 +83,30 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
   });
   const resolutions=new Map(expanded.resolution.map(row=>[row.path,row]));
   let remaining=16*1024*1024;
-  scenario.steps=expanded.steps.map((raw,i)=>{
-    const step=fields(raw,'steps['+i+']');
-    const entry=resolutions.get('steps['+i+']');
-    remaining-=Buffer.byteLength(JSON.stringify(step));
-    if(remaining<0)throw Error('Expanded native API project exceeds 16 MiB');
-    if(!entry||typeof step.ai==='string'&&!entry.guidance.length)return step;
-    const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
-    if(entry.guidance.length){
-      if(ai.action==='request')throw Error('Use directives on response assertions only for native HTTP compilation');
-      if(typeof ai.instruction!=='string'||!ai.instruction.trim()||entry.guidance.some(g=>!g.text.trim()))
-        throw Error('Native HTTP instructions and directives must contain text');
-      ai.instruction=[...entry.guidance.map(g=>g.text),ai.instruction].join('\n');
+  const controls=controlTree(expanded.steps,'http',expanded.sources);
+  function applyGuidance(steps:unknown[],base:string){
+    for(const [i,raw] of steps.entries()){
+      const path=base+'['+i+']';
+      const step=fields(raw,path);
+      if(controls.length)scopeNativeDecision(step,!!expanded.sources[path]?.calls.length);
+      if(base==='steps'&&(remaining-=Buffer.byteLength(JSON.stringify(step)))<0)
+        throw Error('Expanded native API project exceeds 16 MiB');
+      for(const slot of childSlots(step))applyGuidance(slot.steps,path+'.'+slot.key);
+      const entry=resolutions.get(path);
+      if(!entry||typeof step.ai==='string'&&!entry.guidance.length)continue;
+      const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
+      if(entry.guidance.length){
+        if(ai.action==='request')throw Error('Use directives on response assertions only for native HTTP compilation');
+        if(typeof ai.instruction!=='string'||!ai.instruction.trim()||entry.guidance.some(g=>!g.text.trim()))
+          throw Error('Native HTTP instructions and directives must contain text');
+        ai.instruction=[...entry.guidance.map(g=>g.text),ai.instruction].join('\n');
+      }
+      for(const key of guidanceKeys){delete step[key];delete ai[key];}
+      step.ai=ai;
     }
-    for(const key of guidanceKeys){delete step[key];delete ai[key];}
-    step.ai=ai;
-    return step;
-  });
+  }
+  applyGuidance(expanded.steps,'steps');
+  scenario.steps=expanded.steps;
   for(const key of guidanceKeys){delete project[key];delete scenario[key];}
   const text=stringify(project,{lineWidth:0});
   if(Buffer.byteLength(text)>16*1024*1024)throw Error('Expanded native API project exceeds 16 MiB');

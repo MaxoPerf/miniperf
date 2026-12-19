@@ -6,7 +6,7 @@ import {Headers} from 'undici';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
 import {aiJson,collectCredentials} from './ai-json.js';
-import {decision} from './runtime.js';
+import {decision,controlDecision} from './runtime.js';
 import {decisionClock,type DecisionClock} from './decision-budget.js';
 import {apiAllow,apiDestinations,apiMethods} from './api-destinations.js';
 
@@ -16,7 +16,7 @@ export interface ApiRuntimeResponse {
   headers?:Record<string,string>;
 }
 
-export type ApiRuntimeMode='assert'|'act'|'type'|'read';
+export type ApiRuntimeMode='assert'|'act'|'type'|'read'|'decide';
 export {apiAllow,apiDestinations,apiMethods};
 const envelope={schemaVersion:z.literal(2),observationId:z.string().min(1).max(64)};
 export const apiRequestReply=z.strictObject({...envelope,kind:z.literal('request'),method:z.string().max(16),url:z.string().max(2048)});
@@ -34,6 +34,7 @@ export interface ApiRuntimeEvidence {
 }
 
 export interface ApiRuntimeProvider {
+  decideControl?(instruction:string,evidence:unknown,signal:AbortSignal):Promise<unknown>;
   decideApi(instruction:string,evidence:ApiRuntimeEvidence,signal:AbortSignal,
     access?:import('./provider.js').JourneyToolAccess):Promise<unknown>;
 }
@@ -51,12 +52,14 @@ export interface ApiRuntimeOptions {
   secrets?:readonly string[];
   /** Defaults to assert. Other modes return a choice for the host to apply. */
   mode?:ApiRuntimeMode;
+  labels?:string[];
   /** Required for act and type. */
   allow?:{origins:string[];methods?:string[]};
 }
 
 export interface ApiRuntimeReceipt {
   observationId:string;
+  value?:boolean|string;
   outcome:'passed'|'assertion_failed'|'operational_failure';
   reasonCode:string;
   decisions:0|1;
@@ -197,8 +200,8 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
     const reviewed=apiDestinations.safeParse(options.allow);
     if(!reviewed.success)return receipt('RUNTIME_AI_NOT_AUTHORIZED');
     allow=reviewed.data;
-  }else if(mode!=='assert'&&mode!=='read')return receipt('RUNTIME_AI_INVALID_STEP');
-  if(typeof options.provider?.decideApi!=='function')return receipt('RUNTIME_AI_PROVIDER_UNAVAILABLE');
+  }else if(mode!=='assert'&&mode!=='read'&&mode!=='decide')return receipt('RUNTIME_AI_INVALID_STEP');
+  if(typeof (mode==='decide'?options.provider?.decideControl:options.provider?.decideApi)!=='function')return receipt('RUNTIME_AI_PROVIDER_UNAVAILABLE');
   const budgets=new Set([options.budget]);
   if(options.userBudget!==undefined)budgets.add(options.userBudget);
   for(const entry of budgets){
@@ -222,9 +225,17 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
     for(const entry of budgets)entry.remaining--;
     offBefore=clock.offMs;
     started=performance.now();
-    const raw=await Promise.race([options.provider.decideApi(instruction,observed.evidence,signal),cancelled]);
+    const raw=await Promise.race([(mode==='decide'?options.provider.decideControl!(instruction,{...observed.evidence,...(options.labels?{labels:options.labels}:{})},signal):options.provider.decideApi!(instruction,observed.evidence,signal)),cancelled]);
     if(clock.failure)return receipt('RUNTIME_AI_HOOK_FAILED');
     if(signal.aborted||elapsed()>=timeout)return interrupted();
+    if(mode==='decide'){
+      const reply=controlDecision.safeParse(raw);
+      if(!reply.success)return receipt('RUNTIME_AI_DECISION_INVALID');
+      if(reply.data.observationId!==observationId)return receipt('RUNTIME_AI_TARGET_CHANGED');
+      const value=reply.data.value;
+      if(options.labels ? typeof value!=='string'||!options.labels.includes(value) : typeof value!=='boolean')return receipt('RUNTIME_AI_DECISION_INVALID');
+      return {...receipt('decided','passed'),value};
+    }
     if(mode!=='assert'){
       const schema=mode==='read'?apiValueReply:apiRequestReply;
       const reply=z.union([schema,apiUncertainReply]).safeParse(raw);
@@ -254,9 +265,15 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
     if(code==='cancelled')return receipt('RUNTIME_AI_CANCELLED');
     if(code==='unauthorized')return receipt('RUNTIME_AI_NOT_AUTHORIZED');
     if(code==='refused')return receipt('RUNTIME_AI_PROVIDER_REFUSED');
+    if(mode==='decide'&&code==='invalid_response')return receipt('RUNTIME_AI_DECISION_INVALID');
     return receipt('RUNTIME_AI_PROVIDER_UNAVAILABLE');
   } finally {
     clock.stop();
     signal.removeEventListener('abort',stop);
   }
+}
+
+/** Evaluate a read-only control on the current response. */
+export function evaluateApiControl(instruction:string,response:ApiRuntimeResponse,options:ApiRuntimeOptions){
+  return evaluateApiRuntime(instruction,response,{...options,mode:'decide'});
 }

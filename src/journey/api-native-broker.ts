@@ -1,7 +1,7 @@
 import type {NativeApiHost} from '../executors/load/api-host.js';
-import {brokerApiStep,type Broker} from './broker.js';
+import {openControlVisit,brokerApiStep,type Broker} from './broker.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
-import type {ApiNativePlan} from './api-native-plan.js';
+import {apiNativeBounds,type ApiNativePlan} from './api-native-plan.js';
 import type {ApiRuntimeReceipt} from './api-runtime.js';
 import type {startScopedApiRuntimeBridge} from './api-runtime-bridge.js';
 
@@ -31,16 +31,28 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
   const grants=new Map<string,{node:ReturnType<typeof runtimeNode>;origin:string}>();
   let position=0;
   for(const request of plan.steps){
+    // Control plans use a request table. Each assertion immediately follows
+    // its request in the same expanded list, including nested switch cases.
+    let base='steps';
+    if(plan.control){
+      const path=request.path;
+      const offset=path?.at(-1);
+      if(!path||path[0]!=='scenarios'||path[1]!==scenario||path[2]!=='steps'||typeof offset!=='number')
+        throw Error('Invalid managed native API path');
+      base+=path.slice(3,-1).map(key=>typeof key==='number'?'['+key+']':'.'+key).join('');
+      position=offset;
+    }
     position++;
     const origin=new URL(request.url).origin;
     for(const assertion of request.assertions){
       if(assertion.action||assertion.tools)throw Error('Managed HTTP runtime AI supports only assertions without tools');
-      const node=runtimeNode(scenario,'steps['+position+']','assert','http');
+      const node=runtimeNode(scenario,base+'['+position+']','assert','http');
       position++;
       grants.set(assertion.id,{node,origin});
     }
   }
-  if(!grants.size||grants.size*plan.users*plan.iterations!==options.maxCalls||
+  const calls=plan.control?apiNativeBounds(plan).runtimeCalls:grants.size;
+  if(!grants.size||calls*plan.users*plan.iterations!==options.maxCalls||
      !runId||!runnerId||!broker.path||!(/^[a-f0-9]{64}$/.test(broker.handshake)))
     throw Error('Invalid managed native API grant');
   return async(identity,signal,execute)=>{
@@ -63,4 +75,42 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
     if(!verdict)throw Error('Missing native API verdict');
     return verdict;
   };
+}
+
+
+// Resolve the origin and reconstruct the reviewed metadata from the native
+// projection. The adapter supplies only occurrence coordinates and evidence.
+export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
+  const {broker,runId,runnerId}=options;
+  const {revision}=broker;
+  if(!revision||!/^[a-f0-9]{64}$/.test(revision)||!plan.control?.length||!runId||!runnerId||!broker.path||!/^[a-f0-9]{64}$/.test(broker.handshake))
+    throw Error('Invalid managed native decision grant');
+  const origins=new Map(plan.steps.map(step=>[step.id,new URL(step.url).origin]));
+  const reviewed=new Map<string,string>();
+  function visit(items:NonNullable<ApiNativePlan['control']>){
+    let origin:string|undefined;
+    for(const node of items){
+      if(node.kind==='request'){origin=origins.get(node.stepId);continue;}
+      if(node.kind!=='ifValue'){
+        const source=node.refresh?new URL(node.refresh.url).origin:origin;
+        if(!source)throw Error('Missing native decision evidence origin');
+        reviewed.set(node.path,source);
+      }
+      for(const child of Object.values(node.children))visit(child);
+      if(node.kind!=='decide')origin=undefined;
+    }
+  }
+  visit(plan.control);
+  if(!reviewed.size)throw Error('Missing native decision evidence origin');
+  const scope:NonNullable<Parameters<typeof import('./api-native-control.js').startNativeControlBridge>[0]['openVisit']>=
+    (start,{children,refresh,...fields},signal)=>{
+      const origin=reviewed.get(fields.path);
+      if(!origin)throw Error('Missing native decision grant');
+      return openControlVisit(broker,runId,runnerId,revision,{
+        ...fields,controlVersion:1,evidence:'http',children:Object.keys(children),
+        ...(refresh&&{refresh:{method:refresh.method,url:refresh.url}})
+      },{nodeId:start.nodeId,path:start.path,user:start.user,iteration:start.iteration,loop:start.loop,attempt:1},
+      origin,signal,plan.scenario);
+    };
+  return scope;
 }

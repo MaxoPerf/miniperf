@@ -1,5 +1,5 @@
 import {multipartUpload,validateNativePayload} from '../../journey/api-native-payload.js';
-import type {apiNativePlan} from '../../journey/api-native-plan.js';
+import type {apiNativePlan,NativeControlItem} from '../../journey/api-native-plan.js';
 import {gatlingCorrelationPlugin} from './correlation-plugins.js';
 import {gatlingRuntimePlugin} from './gatling-runtime-plugin.js';
 
@@ -12,14 +12,14 @@ function literal(value:string):string {
 }
 
 export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:number):Record<string,string> {
-  const {users,iterations,steps,scenario}=plan;
+  const {users,iterations,steps,scenario,control}=plan;
   const checks=steps.flatMap(step=>step.assertions);
   const actions=Object.fromEntries(checks.flatMap(({id,action,save})=>action?[[id,{action,save}]]:[]));
   const follows=checks.filter(check=>check.allow).length;
   const acts=Object.keys(actions).length>0;
   const total=users*iterations*(steps.length+follows);
   if(![users,iterations].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=2147483647)||
-     !steps.length||!Number.isSafeInteger(total))throw Error('Invalid Gatling execution budget');
+     (!steps.length&&!control)||!Number.isSafeInteger(total))throw Error('Invalid Gatling execution budget');
   const ids=checks.map(check=>check.id);
   const correlate=steps.some(step=>step.extract||step.query)||checks.some(check=>check.action==='read');
   const payloads=steps.map(step=>{
@@ -30,9 +30,9 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
   });
   const retries=steps.some(step=>step.retry),cleanups=steps.some(step=>step.cleanup);
   // Branches and retries make the request count depend on responses, so only fixed plans assert it.
-  const counted=!retries&&!cleanups&&!steps.some(step=>step.when);
+  const counted=!control&&!retries&&!cleanups&&!steps.some(step=>step.when);
   const payload=payloads.some(({headers,body})=>headers!==undefined||body!==undefined);
-  const quiet=correlate||payload||acts;
+  const quiet=!!control||correlate||payload||acts;
   const dataset=plan.datasets!==undefined;
   const {index:shard,count:shards}=plan.shard??{index:0,count:1};
   const applyData=dataset?`
@@ -63,10 +63,12 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
 `:'';
   const parts:string[]=[];
   const cleanupParts:string[]=[];
+  const leaves=new Map<string,string>();
   // Bound generated method size and chain nesting on large reviewed plans.
   const batch=payload||follows?10:100;
   const headerList=(headers:Record<string,string>)=>'new String[]{'+Object.entries(headers).flat().map(literal).join(', ')+'}';
   const clear=plan.isolateCookies?'.exec(flushCookieJar())':'';
+  const delay=(ms:number)=>control?`s -> MiniPerfRuntime.delay(s, ${ms}L)`:`java.time.Duration.ofMillis(${ms}L)`;
   const names=(list:{id:string}[])=>literal(list.map(check=>check.id).join(','));
   // Cleanup steps are a validated suffix. They run outside the block that a failure leaves.
   const main=cleanups?steps.findIndex(step=>step.cleanup):steps.length;
@@ -94,7 +96,7 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
         return `\n    flow = flow${clear}.exec(doSwitch("#{__miniperf_next}").on(\n${cases.join(',\n')}));`;
       }).join('');
       // The pause follows the last follow-up. A failed request leaves the block before it.
-      const pause=thinkTimeMs?`.pause(java.time.Duration.ofMillis(${thinkTimeMs}L))`:'';
+      const pause=thinkTimeMs?`.pause(${delay(thinkTimeMs)})`:'';
       const {when,retry}=step;
       const statuses=retries?`, ${retry?retry.attempts:0}, java.util.List.of(${(retry?.statuses??[]).join(', ')})`:'';
       const call=`request(${literal(id)}, ${literal(method)}, ${literal(url)}, ${status}${content}${own}${bindings}${data}${statuses})`;
@@ -105,7 +107,7 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
         `.asLongAs(s -> s.getInt("__miniperf_attempt") == 0 || ${again}).on(`+
         // A failed check saves no status, so clear the previous one before each send.
         `exec(s -> s.set("__miniperf_attempt", s.getInt("__miniperf_attempt") + 1).set("__miniperf_status", 0)).exec(${call})`+
-        `.doIf(s -> ${again}).then(pause(java.time.Duration.ofMillis(${retry.delayMs}L))))`:'';
+        `.doIf(s -> ${again}).then(pause(${delay(retry.delayMs)})))`:'';
       if(when||retry){
         const chain=(retry?sent:`exec(${call})`)+pause;
         const condition=when?`doIf(s -> ${when.negate?'!':''}MiniPerfCorrelation.is(s, ${literal(when.var)}, ${literal(when.equals)})).then(${chain})`:`exec(${chain})`;
@@ -114,11 +116,64 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
       return `    flow = flow${clear}.exec(${call})${followed?'':pause};`+
         followed+(followed&&pause?`\n    flow = flow${pause};`:'');
     });
+    if(control){
+      lines.forEach((line,index)=>leaves.set(steps[i+index].id,line));
+      continue;
+    }
     (i<main?parts:cleanupParts).push(`  private static ChainBuilder part${parts.length+cleanupParts.length}(ChainBuilder flow) {
 ${lines.join('\n')}
     return flow;
   }`);
   }
+  // Keep each authored list as an independent Gatling chain, including nested branches.
+  function render(items:NativeControlItem[]):string {
+    const lines=items.map(node=>{
+      if(node.kind==='request'){
+        const line=leaves.get(node.stepId);
+        if(!line)throw Error('Missing Gatling request '+node.stepId);
+        return line;
+      }
+      const arms=node.children;
+      const branch=(condition:string)=>`.doIfOrElse(${condition}).then(${render(arms.then)}).orElse(${render(arms.else??[])})`;
+      if(node.kind==='ifValue'){
+        const expected=node.equals===undefined?'null':literal(node.equals);
+        return `    flow = flow${branch(`s -> MiniPerfRuntime.saved(s, ${literal(node.variable)}, ${expected})`)};`;
+      }
+      const {kind,children,refresh}=node;
+      const destination=literal(node.destination??'');
+      let body=`.exec(MiniPerfRuntime.observe(${literal(node.labels?.join(',')??'')}))`;
+      if(kind==='if')body+=branch('MiniPerfRuntime::selected');
+      if(kind==='switch'){
+        const cases=node.labels!.map(label=>`onCase(${literal(label)}).then(${render(children['cases.'+label])})`);
+        body+=`.doSwitch(MiniPerfRuntime::label).on(${cases.join(',\n            ')})`;
+      }
+      if(refresh){
+        const {method,url,headers}=refresh;
+        const loop=kind==='waitFor'?'':`exec(MiniPerfRuntime::body).exec(${render(children.steps??children.do)})`;
+        const request=`http(s -> ${literal(node.id)}).httpRequest(${literal(method)}, s -> ${literal(url)})
+              .check(status().transform(code -> code >= 100 && code < 400).is(true).name("miniperf authored assertion (http-code)"))`;
+        // Gatling must finish the iteration before checking the loop predicate again.
+        body=`.asLongAs(s -> MiniPerfRuntime.more(s, ${node.maxAttempts}, ${kind==='while'}), false).on(
+            pause(s -> MiniPerfRuntime.interval(s, ${node.intervalMs}L))${kind==='until'?'.exec('+loop+')':''}${clear}
+            .exec(MiniPerfRuntime.refresh(${request}, ${headerList(headers??{})}))${kind==='while'?'.doIf(MiniPerfRuntime::selected).then('+loop+')':''})`;
+      }
+      return `    flow = flow.exec(MiniPerfRuntime.begin(${literal(node.id)}, ${literal(node.path)}, ${node.timeoutMs??0}L, ${destination}))
+        ${body}
+        .exec(MiniPerfRuntime.end(${literal(kind)}, ${destination}, ${literal(Object.keys(children).join(','))}));`;
+    });
+    let chain='exec(s -> s)';
+    for(let i=0;i<lines.length;i+=batch){
+      const name='part'+parts.length;
+      parts.push(`  private static ChainBuilder ${name}(ChainBuilder flow) {
+${lines.slice(i,i+batch).join('\n')}
+    return flow;
+  }`);
+      chain=name+'('+chain+')';
+    }
+    return chain;
+  }
+  const mainFlow=control?`    ChainBuilder flow = ${render(control)};`:
+    '    ChainBuilder flow = exec(s -> s);\n'+parts.map((_,index)=>`    flow = part${index}(flow);`).join('\n');
   // Avoid Gatling's expression parser. Encode once, independently of JVM defaults.
   const sendPayload=`
     for (int i = 0; i < headers.length; i += 2) {
@@ -143,6 +198,7 @@ ${lines.join('\n')}
   const correlation=correlate?`
     action = MiniPerfCorrelation.bind(action, bindings${retries?', attempts > 0 ? expected : 0':''});`:'';
   const reset=correlate?'MiniPerfCorrelation.reset(s.markAsSucceeded())':'s.markAsSucceeded()';
+  const capture=control?'\n    action = MiniPerfRuntime.capture(action);':'';
   const simulation=`// Gatling 3.13.5 Java DSL, JDK 21. From this directory with Gatling dependencies on CP:
 // javac --release 11 -encoding UTF-8 -cp "$CP" *.java
 // java -Dgatling.data.enableAnalytics=false${quiet?' -Dlogback.configurationFile=logback.xml':''} --add-opens=java.base/java.lang=ALL-UNNAMED -cp ".:$CP" io.gatling.app.Gatling -s MiniPerfSimulation -nr -rf "$PWD/results"
@@ -156,7 +212,7 @@ public class MiniPerfSimulation extends Simulation {${dataField}
   // file instead: users send nothing more, and Gatling stops itself and writes
   // everything out.
   private static final java.io.File DRAIN = new java.io.File("miniperf.stop");
-  private static final ChainBuilder UNLESS_DRAINING = exitHereIf(s -> DRAIN.exists());
+  private static final ChainBuilder UNLESS_DRAINING = ${control?'MiniPerfRuntime.guard()':'exitHereIf(s -> DRAIN.exists())'};
 
   private static ChainBuilder request(String label, String method, String url, int expected${payload?', String[] headers, String body':''}${ids.length?', String checks':''}${correlate?', String bindings':''}${dataset?', String data':''}${retries?', int attempts, java.util.List<Integer> retryable':''}) {
     var action = http(s -> label).httpRequest(method, s -> url)
@@ -164,26 +220,27 @@ public class MiniPerfSimulation extends Simulation {${dataField}
           // An earlier attempt with a retryable status passes. The last one must match.
           if (code == expected || attempts > 0 && retryable.contains(code) && s.getInt("__miniperf_attempt") < attempts) return code;
           throw new IllegalStateException("Unexpected HTTP status");
-        }).saveAs("__miniperf_status")`:'status().is(expected).name("miniperf authored assertion (http-code)")'});${applyPayload}${applyData}${correlation}${runtime}
+        }).saveAs("__miniperf_status")`:'status().is(expected).name("miniperf authored assertion (http-code)")'});${applyPayload}${applyData}${correlation}${capture}${runtime}
     return UNLESS_DRAINING.exec(action);
   }${follower}
 
 ${[...parts,...cleanupParts].join('\n\n')}
 
   {
-    ChainBuilder flow = exec(s -> s);
-${parts.map((_,index)=>`    flow = part${index}(flow);`).join('\n')}${cleanups?`
+${mainFlow}${cleanups?`
     ChainBuilder cleanup = exec(s -> s);
 ${cleanupParts.map((_,index)=>`    cleanup = part${parts.length+index}(cleanup);`).join('\n')}`:''}
     // The stop scenario is a virtual user too, so number the load users here.
     var started = new java.util.concurrent.atomic.AtomicLong();
     var finished = new java.util.concurrent.atomic.AtomicInteger();
     var users = scenario(${literal(scenario)})
-        .exec(s -> s.set("__miniperf_user", started.incrementAndGet()))
+        .exec(s -> s.set("__miniperf_user", started.incrementAndGet()))${control?`
+        .exec(MiniPerfRuntime.handshake())
+        .exec(s -> s.set("__miniperf_control_user", 1L + ${shard}L + (s.getLong("__miniperf_user") - 1) * ${shards}L))`:''}
         .repeat(${iterations}, "iteration")
         // Reset the user before entering the failure scope. Earlier KOs
         // still fail the global assertion even if a later iteration succeeds.
-        .on(exec(s -> ${reset}).exitBlockOnFail().on(flow)${cleanups?'.exec(cleanup)':''})
+        .on(exec(s -> ${control?'MiniPerfRuntime.reset('+reset+')':reset}).exitBlockOnFail().on(flow)${control?'.exec(MiniPerfRuntime.finish())':''}${cleanups?'.exec(cleanup)':''})
         .exec(s -> {
           finished.incrementAndGet();
           return s;
@@ -205,6 +262,6 @@ ${cleanupParts.map((_,index)=>`    cleanup = part${parts.length+index}(cleanup);
     ...(dataset?{'datasets.json':JSON.stringify(plan.datasets)}:{}),
     // Standalone Logback defaults to DEBUG and logs resolved requests.
     ...(quiet?{'logback.xml':'<configuration><root level="OFF"/></configuration>\n'}:{}),
-    ...(ids.length?{'MiniPerfRuntime.java':gatlingRuntimePlugin(ids,timeoutMs,actions)}:{}),
+    ...(ids.length||control?{'MiniPerfRuntime.java':gatlingRuntimePlugin(ids,timeoutMs,actions,!!control)}:{}),
   };
 }

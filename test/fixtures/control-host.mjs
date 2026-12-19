@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 // Adapter test double only. Each server is a separate, loopback-bound session.
-export async function startControlHost(values) {
+export async function startControlHost(values, {token, reply} = {}) {
   const replies = [...values];
   const requests = [];
   const visits = new Map();
@@ -19,13 +19,14 @@ export async function startControlHost(values) {
   const server = createServer(async (req, res) => {
     let status = 400, result = {error:'invalid frame'};
     try {
+      if (token && req.headers.authorization !== 'Bearer '+token) throw Error('authorization');
       let body = '';
-      for await (const chunk of req) { body += chunk; if (body.length > 65536) throw Error('size'); }
+      for await (const chunk of req) { body += chunk; if (body.length > (token ? 2 * 1024 * 1024 : 65536)) throw Error('size'); }
       const f = JSON.parse(body);
       const fields = Object.hasOwn(keys, f?.kind) ? keys[f.kind] : undefined;
       const expected = fields && ['schemaVersion','kind',...fields];
       const exact = expected && Object.keys(f).length === expected.length && expected.every(key => Object.hasOwn(f, key));
-      if (req.method !== 'POST' || req.url !== '/' || !exact || f.schemaVersion !== 3) throw Error('shape');
+      if (req.method !== 'POST' || req.url !== (token ? '/v3/control' : '/') || !exact || f.schemaVersion !== 3) throw Error('shape');
       const ok = () => { status = 200; result = {schemaVersion:3,kind:'acknowledgement'}; requests.push(f); };
       const conflict = () => { status = 409; result = {error:'invalid state'}; };
       if (f.kind === 'handshake') {
@@ -47,9 +48,10 @@ export async function startControlHost(values) {
           if (visit.ack || f.observationId !== visit.last) conflict(); else { visit.ack = true; ok(); }
         } else {
           if (!(f.observationId === null || nonempty(f.observationId)) || !nonempty(f.outcome) || !integer(f.bodyCount) || !Array.isArray(f.skippedSlots) || !f.skippedSlots.every(nonempty)) throw Error('terminal');
-          if (!visit.ack || f.observationId !== visit.last) conflict(); else { visit.closed = true; ok(); }
+          if ((!visit.ack && !['operational_failure','cancelled'].includes(f.outcome)) || f.observationId !== visit.last) conflict(); else { visit.closed = true; ok(); }
         }
       }
+      if (reply && status === 200) result = reply(f, result);
     } catch { /* Invalid input is rejected without echoing evidence. */ }
     res.writeHead(status, {'content-type':'application/json'}).end(JSON.stringify(result));
   });

@@ -1,4 +1,4 @@
-import { responseSelector, apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
+import { responseSelector, apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type NativeControlItem, type apiNativePlan } from '../../journey/api-native-plan.js';
 import { multipartUpload, validateNativePayload } from '../../journey/api-native-payload.js';
 import { bool, element, prop } from './jmeter-elements.js';
 import { jmeterCorrelationPlugin } from './correlation-plugins.js';
@@ -148,8 +148,9 @@ function codeAssertion(name: string, pattern: string, type: number) {
 }
 
 function httpSampler(id: string, request: Record<'domain'|'port'|'protocol'|'path'|'method', string> & { body?: string },
-  children: string[]) {
-  return tree(
+  children: string[], controlled: boolean) {
+  const timeout = controlled ? '${mp_timeout}' : 30000;
+  return (controlled ? control('guard') + '\n' : '') + tree(
     'HTTPSamplerProxy',
     'HttpTestSampleGui',
     id,
@@ -163,14 +164,14 @@ function httpSampler(id: string, request: Record<'domain'|'port'|'protocol'|'pat
       bool('HTTPSampler.follow_redirects', false),
       bool('HTTPSampler.auto_redirects', false),
       bool('HTTPSampler.use_keepalive', true),
-      prop('HTTPSampler.connect_timeout', 30000),
-      prop('HTTPSampler.response_timeout', 30000),
+      prop('HTTPSampler.connect_timeout', timeout),
+      prop('HTTPSampler.response_timeout', timeout),
     ],
-    children,
+    controlled ? [...children, control('verify')] : children,
   );
 }
 
-function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan: Plan, cleanups: boolean) {
+function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan: Plan, cleanups: boolean, refresh = false) {
   const { id, method, url, status, assertions, query, extract } = step;
   let { headers, body } = validateNativePayload(step);
   if (step.upload) {
@@ -187,7 +188,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
   ])] : [];
   if (
     typeof id !== 'string' ||
-    !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) ||
+    (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) && !(refresh && /^steps[.\[\]a-zA-Z0-9_-]{1,507}$/.test(id))) ||
     !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ||
     !Number.isInteger(status) ||
     status < 100 ||
@@ -251,7 +252,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
   }
   // A retried step passes its retryable statuses until the last attempt. The state lives in vars, per user.
   const { retry } = step;
-  const check = retry
+  const check = refresh ? codeAssertion('Refresh succeeded', '2[0-9]{2}', 1) : retry
     ? tree('JSR223Assertion', 'TestBeanGUI', 'Expected HTTP ' + status + ' within ' + retry.attempts + ' attempts', [
         prop('scriptLanguage', 'groovy'),
         prop('parameters', JSON.stringify({ id, status, ...retry })),
@@ -276,7 +277,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
     domain: target.hostname, port: target.port, protocol: target.protocol.slice(0, -1), path, method, body,
   }, [...managers, check, ...correlation, ...live(first),
     // Listeners run after assertions, so this sees the final verdict of the sample.
-    ...(cleanups ? [script('JSR223Listener', 'Remember a failure of ' + id, "if (!prev.isSuccessful()) vars.put('mp_failed', 'true')")] : [])]);
+    ...(cleanups ? [script('JSR223Listener', 'Remember a failure of ' + id, "if (!prev.isSuccessful()) vars.put('mp_failed', 'true')")] : [])], !!plan.control);
   const samplers = [main, ...followUps.map(({ step: follow, checks }) => httpSampler(follow.id, {
     // A complete URL in the path replaces the empty server fields.
     domain: '', port: '', protocol: '', path: '${mp_next_url}', method: '${mp_next_method}', body: follow.body,
@@ -294,11 +295,11 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
       prop('cacheKey', ''),
     ]),
     ...live(checks),
-  ]))];
+  ], !!plan.control))];
   // A pause action runs after the last sampler and records no sample. A failed
   // request starts the next iteration, so it skips the pause as other engines do.
   if (step.thinkTimeMs) {
-    const pause = tree('TestAction', 'TestActionGui', 'Think time after ' + id, [
+    const pause = plan.control ? control('pause', { ms: step.thinkTimeMs }) : tree('TestAction', 'TestActionGui', 'Think time after ' + id, [
       '<intProp name="ActionProcessor.action">1</intProp>',
       '<intProp name="ActionProcessor.target">0</intProp>',
       prop('ActionProcessor.duration', step.thinkTimeMs),
@@ -347,6 +348,70 @@ function unlessFailed(name: string, child: string) {
   ], [child]);
 }
 
+function control(op: string, params: Record<string, unknown> = {}) {
+  const command = JSON.stringify({ op, ...params });
+  if (command.includes('${')) throw Error('Invalid JMeter control parameters');
+  return tree(op === 'verify' ? 'JSR223Assertion' : 'JSR223Sampler', 'TestBeanGUI', 'MiniPerf ' + op, [
+    prop('scriptLanguage', 'groovy'),
+    prop('parameters', command),
+    prop('filename', pluginDir + 'runtime.groovy'),
+    prop('cacheKey', 'true'),
+  ]);
+}
+
+function controlSamplers(plan: Plan) {
+  const requests = new Map(plan.steps.map(step => [step.id, step]));
+  const { index: offset, count: stride } = plan.shard ?? { index: 0, count: 1 };
+  let next = 0;
+  function emit(items: NativeControlItem[], origins: Map<string, string>): string[] {
+    return items.flatMap(node => {
+      if (node.kind === 'request') {
+        const request = requests.get(node.stepId);
+        if (!request) throw Error('Invalid JMeter control request');
+        requests.delete(node.stepId);
+        return [sampler(request, origins, plan, false)];
+      }
+      const index = next++;
+      const slots = Object.keys(node.children);
+      const condition = (slot: string) => {
+        if (!/^(then|else|again|cases\.[a-zA-Z_][a-zA-Z0-9_-]{0,62})$/.test(slot))
+          throw Error('Invalid JMeter control arm');
+        return "${__groovy(vars.get('mp_control_" + index + "') == '" + slot + "')}";
+      };
+      const arm = (slot: string, steps: NativeControlItem[]) =>
+        tree('IfController', 'IfControllerPanel', slot, [
+          prop('IfController.condition', condition(slot)),
+          bool('IfController.evaluateAll', false),
+          bool('IfController.useExpression', true),
+        ], emit(steps, new Map(origins)));
+      const arms = () => Object.entries(node.children).map(([slot, steps]) => arm(slot, steps));
+      if (node.kind === 'ifValue')
+        return [control('ifValue', { index, variable: node.variable, equals: node.equals }), ...arms()];
+
+      const { id, path, kind, labels, destination, maxAttempts, timeoutMs, intervalMs, refresh } = node;
+      const start = control('start', { index, id, path, kind, labels, destination, maxAttempts, timeoutMs,
+        intervalMs, offset, stride, slots });
+      const end = control('terminal', { index });
+      if (!maxAttempts) return [start, ...arms(), end];
+
+      if (!refresh || !['HEAD', 'GET'].includes(refresh.method)) throw Error('Invalid JMeter control refresh');
+      const body = node.children.steps ?? node.children.do ?? [];
+      return [start, tree('WhileController', 'WhileControllerGui', kind, [
+        prop('WhileController.condition', condition('again')),
+      ], [
+        control('attempt', { index }),
+        ...(kind === 'until' ? emit(body, new Map(origins)) : []),
+        sampler({ id, ...refresh, status: 200, assertions: [] }, origins, plan, false, true),
+        control('check', { index }),
+        ...(kind === 'while' ? [arm('again', body)] : []),
+      ]), end];
+    });
+  }
+  const result = emit(plan.control!, new Map());
+  if (requests.size) throw Error('Unused JMeter control request');
+  return result;
+}
+
 /** A self-contained, fixed-budget JMX. The bridge owns instructions and credentials. */
 export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, string> {
   const { scenario, users, iterations, steps } = plan;
@@ -365,7 +430,7 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
     !Number.isSafeInteger(iterations) ||
     iterations < 1 ||
     iterations > 2147483647 ||
-    !steps.length ||
+    (!steps.length && !plan.control?.length) ||
     !Number.isSafeInteger(users * iterations * steps.length)
   )
     throw Error('Invalid JMeter API execution budget');
@@ -374,11 +439,12 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
   if (!Number.isInteger(ramp)) throw Error('JMeter rampUp requires whole seconds');
   const checks = steps.flatMap((step) => step.assertions);
   const actions = Object.fromEntries(checks.flatMap(({ id, action, save }) => action ? [[id, { action, save }]] : []));
-  const plugin = checks.length ? jmeterRuntimePlugin(checks.map((check) => check.id), timeoutMs, actions) : undefined;
+  const plugin = checks.length || plan.control ? jmeterRuntimePlugin(checks.map(check => check.id), timeoutMs, actions, !!plan.control) : undefined;
   const origins = new Map<string, string>();
   const cleanups = steps.some((step) => step.cleanup);
-  const samplers = steps.map(step => sampler(step, origins, plan, cleanups));
+  const samplers = plan.control ? controlSamplers(plan) : steps.map(step => sampler(step, origins, plan, cleanups));
   if (cleanups) samplers.unshift(script('JSR223Sampler', 'Forget earlier failures', "vars.put('mp_failed', 'false'); SampleResult.setIgnore()"));
+  const onError = plan.control ? 'stopthread' : cleanups ? 'continue' : 'startnextloop';
   const test = tree(
     'TestPlan',
     'TestPlanGui',
@@ -389,8 +455,8 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
       '<elementProp name="TestPlan.user_defined_variables" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>',
     ],
     [
-      ...(plugin ? [preflight()] : []),
-      tree('ThreadGroup', 'ThreadGroupGui', scenario, group(users, iterations, cleanups ? 'continue' : 'startnextloop', ramp), samplers),
+      ...(plan.control ? [tree('SetupThreadGroup', 'SetupThreadGroupGui', 'MiniPerf setup', group(1, 1, 'stoptestnow'), [control('handshake')])] : plugin ? [preflight()] : []),
+      tree('ThreadGroup', 'ThreadGroupGui', scenario, group(users, iterations, onError, ramp), samplers),
     ],
   );
   const xml =

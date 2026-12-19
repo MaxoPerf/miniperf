@@ -125,7 +125,12 @@ export async function locustApiLaunch(host:NativeApiHost):Promise<NativeApiCount
       requests+=count;
       failed+=errors;
     }
-    if(counts.size>summary.requests/perStep)throw Error();
+    // Distinct users can choose different arms, so the union can exceed any one path.
+    if(host.variable&&host.requestIds){
+      const ids=new Set(host.requestIds);
+      for(const name of counts.keys())if(!ids.has(name))throw Error();
+      if(requests>mostRequests(host))throw Error();
+    }else if(counts.size>summary.requests/perStep)throw Error();
   } catch {
     signal.throwIfAborted();
     throw Error('Locust did not produce valid final request counts');

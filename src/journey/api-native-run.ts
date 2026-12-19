@@ -1,3 +1,6 @@
+import {apiNativeControls} from './api-native-plan.js';
+import {startNativeControlBridge} from './api-native-control.js';
+import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
 import {completeRequests,labelLimit} from '../executors/load/api-host.js';
 import {admitFreeApiRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import type {NativeApiExecutor} from '../portable-executors.js';
@@ -19,11 +22,13 @@ import {requireDriverVersion} from './api-driver-pin.js';
 import {createTools} from './tools.js';
 import {runtimeTools} from './runtime-tools.js';
 import {randomUUID} from 'node:crypto';
-import {nativeBrokerScope,type NativeBrokerRun} from './api-native-broker.js';
+import {nativeControlScope,nativeBrokerScope,type NativeBrokerRun} from './api-native-broker.js';
 import {startScopedApiRuntimeBridge,type ApiBridgeOptions} from './api-runtime-bridge.js';
 
 const launch:Record<NativeApiExecutor,typeof k6ApiLaunch|typeof jmeterApiLaunch|typeof locustApiLaunch|typeof gatlingApiLaunch>={k6:k6ApiLaunch,jmeter:jmeterApiLaunch,locust:locustApiLaunch,gatling:gatlingApiLaunch};
 export interface NativeApiRunOptions {
+  runId?:string;
+  onControlReceipt?:(receipt:ReplayReceipt)=>void;
   /** Local load warning, e.g. runtime AI steps for many users. */
   onWarning?:(message:string)=>void;
   signal:AbortSignal;
@@ -140,25 +145,33 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     if(freeRuntime.onUsage!==undefined&&typeof freeRuntime.onUsage!=='function')
       throw Error('Invalid free runtime usage callback');
   }
-  const bridgeTimeout=freeRuntime||managed?18000:runtime?.timeoutMs??5000;
+  let bridgeTimeout=freeRuntime||managed?18000:runtime?.timeoutMs??5000;
   const release=managed?.releasedAtUnixMs;
   if((managed?.partition!==undefined&&(!managed.partition||release===undefined))||
       (release!==undefined&&(!Number.isSafeInteger(release)||release<=0||release>Date.now()+60000)))
     throw Error('Invalid managed native API partition');
-  const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition);
+  const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition,runtime?.timeoutMs===undefined?20000:undefined);
+  if(plan.control){
+    bridgeTimeout=runtime?.timeoutMs??18000;
+    if(freeRuntime||managed&&summary.runtimeCalls!==managed.maxCalls)throw Error('Native AI controls require a negotiated decision grant');
+    if(runtime?.dedupe||runtime?.sampleRate!==undefined&&runtime.sampleRate!==1)
+      throw Error('Native AI controls cannot be sampled or deduplicated');
+    if(!managed&&typeof runtime?.provider?.decideControl!=='function')throw Error('Native AI controls require decideControl');
+  }
   if(plan.driverVersion)await requireDriverVersion(executor,plan.driverVersion,signal);
   if(!managed){const warning=runtimeAiMessage(summary.users,steps.length);if(warning)options.onWarning?.(warning);}
   const timeout=runDeadline(plan,bridgeTimeout,options.timeoutMs);
-  const scope=managed?nativeBrokerScope(plan,managed):undefined;
+  const openVisit=managed&&plan.control?nativeControlScope(plan,managed):undefined;
+  const scope=managed&&(!plan.control||steps.length)?nativeBrokerScope(plan,managed):undefined;
   let provider=runtime?.provider;
   if(summary.runtimeCalls){
     if(freeRuntime){
       if(summary.runtimeCalls>freeRuntime.maxCalls)
         throw Error('Planned API runtime calls exceed the authorized free --runtime-budget');
-    }else if(!scope){
+    }else if(!scope&&!openVisit){
       if(runtime?.allowRuntime!==true||!Number.isSafeInteger(runtime.maxCalls)||summary.runtimeCalls>runtime.maxCalls)
         throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
-      if(typeof provider?.decideApi!=='function')throw Error('Invalid runtime provider');
+      if(!plan.control&&typeof provider?.decideApi!=='function')throw Error('Invalid runtime provider');
     }
     if(summary.users>256)throw Error('Live API runs support at most 256 concurrent users per bridge');
   }else if(runtime||freeRuntime)throw Error('No API runtime assertions in this plan');
@@ -169,7 +182,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   if(plan.toolConfig&&!trust)throw Error('Runtime AI tools require --trust-tools');
   // One registry per virtual user, as in the built-in runner.
   const registries=new Map<number,ReturnType<typeof createTools>>();
-  const run={id:randomUUID()};
+  const run={id:managed?.runId??options.runId??randomUUID()};
   function toolAccess({vu}:{vu:number},names:string[],sensitive:string[]){
     let tools=registries.get(vu);
     if(!tools)registries.set(vu,tools=createTools(plan.toolConfig!,trust!.root,signal,options.tunnel));
@@ -178,9 +191,10 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   // Runtime evidence accepts 128 secrets, including the bridge grant and attempt ID.
   // A type input is not sent yet. The bridge masks it per user from its step on.
   const secrets=summary.runtimeCalls?[...requestEchoes(
-    [...plan.steps,...checksPlanned.filter(check=>check.action!=='type')],126,runtime?.secrets)]:[];
+    [...plan.steps,...Array.from(apiNativeControls(plan.control),node=>node.refresh??{}),...checksPlanned.filter(check=>check.action!=='type')],126,runtime?.secrets)]:[];
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
-  let bridge:Awaited<ReturnType<typeof startScopedApiRuntimeBridge>>|undefined;
+  let controls:Awaited<ReturnType<typeof startNativeControlBridge>>|undefined;
+  let bridge:Awaited<ReturnType<typeof startScopedApiRuntimeBridge>>|typeof controls|undefined;
   let revoke:(()=>Promise<void>)|undefined;
   let passed=0,failed=0,errors=0,skipped=0;
   const checks=new Map<string,{passed:number;failed:number}>();
@@ -221,8 +235,36 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       signal.throwIfAborted();
       provider=session.provider;
     }
-    if(summary.runtimeCalls&&!provider&&!scope)throw Error('Missing API runtime provider');
-    if(provider||scope)bridge=await startScopedApiRuntimeBridge({
+    if(summary.runtimeCalls&&!provider&&!scope&&!openVisit)throw Error('Missing API runtime provider');
+    if(plan.control){
+      controls=await startNativeControlBridge({control:plan.control,users:summary.users,iterations:summary.iterations,
+        openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,
+        onAssertion:r=>{
+          if(r.outcome==='passed')passed++;
+          else if(r.outcome==='assertion_failed')failed++;
+          else errors++;
+          runtime?.onReceipt?.(r);
+        },maxCalls:summary.runtimeCalls,provider:provider??{},secrets,allowRuntime:true,timeoutMs:bridgeTimeout,
+        onTerminal({user,iteration,path,visitId,loop,bodyCount,skippedSlots,outcome},attempt,receipt,unconfirmed){
+          const passed=outcome==='passed';
+          (managed?.onReceipt??options.onControlReceipt)?.({
+            ...runtimeNode(plan.scenario,path,'decide','http'),scenario:plan.scenario,browser:'http',userId:user,iteration,
+            invocationId:visitId,visitId,runId:run.id,loop,bodyCount,skippedSlots,attempt,event:'terminal',
+            outcome:passed?'passed':'operational_failure',chargeStatus:attempt?'unknown':'unbilled',
+            reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':passed?'RUNTIME_AI_CONTROL_PASSED':
+              outcome==='cancelled'?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_CONTROL_FAILED',
+            aiMs:0,actionMs:0,decisions:0,...(receipt&&{observationId:receipt.observationId})
+          });
+        },
+        onReceipt(start,attempt,receipt){
+          if(receipt.outcome==='passed')passed++;else errors++;
+          const {user,iteration,path,visitId,loop}=start;
+          const row={...runtimeNode(plan.scenario,path,'decide','http'),...receipt,scenario:plan.scenario,browser:'http',
+            userId:user,iteration,invocationId:receipt.observationId,actionMs:0,attempt,visitId,loop,event:'decision' as const,runId:run.id,chargeStatus:'unknown' as const};
+          (managed?.onReceipt??options.onControlReceipt)?.(row);
+        }});
+      bridge=controls;
+    }else if(provider||scope)bridge=await startScopedApiRuntimeBridge({
       protocol:2,schedule:{users:summary.users,iterations:summary.iterations},
       provider,allowRuntime:true,secrets,steps,signal,timeoutMs:bridgeTimeout,...(plan.toolConfig&&{toolAccess}),
       maxCalls:summary.runtimeCalls,maxCallsPerUser:summary.runtimeCalls/summary.users,parallelism:summary.users,
@@ -245,7 +287,10 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     const requestIds=apiRequestIds(plan);
     const perStep=summary.users*summary.iterations;
     let variable:NativeApiHost['variable'];
-    if(plan.steps.some(step=>step.when||step.retry)){
+    if(plan.control){
+      const attempts=new Map(requestIds.map(id=>[id,summary.requests/perStep]));
+      variable={attempts,min:0,max:summary.requests};
+    }else if(plan.steps.some(step=>step.when||step.retry)){
       const attempts=new Map(plan.steps.map(step=>[step.id,step.retry?.attempts??1]));
       // A conditional step may be skipped. Every other label is sent at least once per user iteration.
       const skippable=plan.steps.filter(step=>step.when).length;
@@ -256,7 +301,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     const remaining=new Map(requestIds.map(id=>[id,labelLimit(bounds,id)]));
     let observed=0,failedSamples=0;
     const sink=options.sample;
-    const sample:NativeApiHost['sample']=sink?row=>{
+    const sample:NativeApiHost['sample']=sink||controls?row=>{
       const left=remaining.get(row.label);
       if(!left||!Number.isFinite(row.timestampMs)||row.timestampMs<=0||
          !Number.isFinite(row.elapsedMs)||row.elapsedMs<0||typeof row.passed!=='boolean'||
@@ -265,7 +310,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       remaining.set(row.label,left-1);
       observed++;
       if(!row.passed)failedSamples++;
-      sink({label:row.label,elapsedMs:row.elapsedMs,timestampMs:row.timestampMs,passed:row.passed,
+      sink?.({label:row.label,elapsedMs:row.elapsedMs,timestampMs:row.timestampMs,passed:row.passed,
         ...(row.responseCode!==undefined?{responseCode:row.responseCode}:{})});
     }:undefined;
     const {admissionSignal}=options;
@@ -289,9 +334,19 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       throw Error('Native program interrupted at the run deadline. Measured requests were kept.');
     // A drained run is judged on what it did.
     const drained=!!drainSignal?.aborted||unstarted;
+    let completedIterations=controls&&unstarted?0:undefined;
+    if(controls&&!unstarted){
+      completedIterations=controls.completed(drained);
+      const expected=controls.requests();
+      for(const [id,left] of remaining){
+        if(labelLimit(bounds,id)-left!==(expected.get(id)??0))throw Error('Native samples disagree with control receipts');
+        expected.delete(id);
+      }
+      if(expected.size)throw Error('Missing native application samples');
+    }
     const ok=counts.failed===0&&failed===0&&errors===0&&
-      (drained||completeRequests(bounds,counts.requests)&&passed+skipped===summary.runtimeCalls);
-    return {summary,observed:counts,runtime:{passed,failed,errors,...(skipped&&{skipped})},ok,...(drained&&{drained})};
+      (drained||completeRequests(bounds,counts.requests)&&(!!controls||passed+skipped===summary.runtimeCalls));
+    return {...(completedIterations!==undefined&&{completedIterations}),summary,observed:counts,runtime:{passed,failed,errors,...(skipped&&{skipped})},ok,...(drained&&{drained})};
   }finally{
     try{
       await bridge?.close();

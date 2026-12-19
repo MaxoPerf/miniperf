@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {closeSync,constants,fstatSync,lstatSync,openSync} from 'node:fs';
 import {createConnection,type Socket} from 'node:net';
@@ -11,7 +12,7 @@ import {aiJson} from './ai-json.js';
 import {parseStrictJson} from './strict-json.js';
 import {decision,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 
-export interface Broker {path:string;handshake:string}
+export interface Broker {path:string;handshake:string;revision?:string}
 
 export function takeBroker():Broker|undefined {
   const path=process.env.MAXOPERF_RUNTIME_AI_SOCKET;
@@ -242,4 +243,111 @@ export async function brokerApiStep(broker:Broker,runId:string,runnerId:string,n
     if(failure)throw new RuntimeFailure(failure);
     if(receipt.outcome==='assertion_failed')throw Object.assign(new RuntimeFailure('ASSERTION_FALSE'),{name:'AssertionError'});
   }finally{socket.destroy()}
+}
+
+async function controlGrant(socket:Socket,broker:Broker,runId:string,runnerId:string,revision:string,scenario:string|undefined,
+    node:import('./control.js').PlannedControl,signal:AbortSignal){
+  const hello=await exchange(socket,{schemaVersion:3,handshake:broker.handshake,capability:'aiControlV1',
+    runId,runnerId,revision,...(scenario&&{scenario}),nodeId:node.id},
+    AbortSignal.any([signal,AbortSignal.timeout(20000)]),256*1024);
+  const grant=z.strictObject({modes:z.array(z.enum(['act','assert','decide'])).min(1),
+    origins:z.array(z.string().refine(value=>/^https?:\/\//.test(value)&&URL.parse(value)?.origin===value)).min(1),
+    maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)}).safeParse(hello.grant);
+  const keys=['schemaVersion','capability','runId','runnerId','revision','node','grant'];
+  if(Object.keys(hello).length!==keys.length||keys.some(k=>!Object.hasOwn(hello,k))||hello.schemaVersion!==3||
+    hello.capability!=='aiControlV1'||hello.runId!==runId||hello.runnerId!==runnerId||hello.revision!==revision||
+    !isDeepStrictEqual(hello.node,node)||!grant.success||!grant.data.modes.includes('decide'))
+    throw new RuntimeFailure('NOT_AUTHORIZED');
+  return grant.data;
+}
+
+// Negotiate every reviewed node, including dormant arms, before any application traffic.
+// A capability probe opens no visit and never reserves an observation or charge.
+export async function checkControlGrant(broker:Broker,runId:string,runnerId:string,scenario:string,
+    node:import('./control.js').PlannedControl,demand:number,signal:AbortSignal,requiredOrigin?:string){
+  if(!broker.revision||!/^[a-f0-9]{64}$/.test(broker.revision)||!Number.isSafeInteger(demand)||demand<1)
+    throw new RuntimeFailure('NOT_AUTHORIZED');
+  const socket=createConnection(broker.path);
+  socket.on('error',()=>socket.destroy());
+  try{
+    const grant=await controlGrant(socket,broker,runId,runnerId,broker.revision,scenario,node,signal);
+    if(grant.maxDecisions<demand||requiredOrigin&&!grant.origins.includes(requiredOrigin)||node.refresh&&!grant.origins.includes(new URL(node.refresh.url).origin))
+      throw new RuntimeFailure('NOT_AUTHORIZED');
+  }finally{socket.destroy();}
+}
+
+/** Versioned control exchange. A visit must be opened before any authored effect. */
+export async function openControlVisit(broker:Broker,runId:string,runnerId:string,revision:string,
+    node:import('./control.js').PlannedControl,occurrence:import('./control.js').ControlOccurrence,
+    origin:string,signal:AbortSignal,scenario?:string){
+  const {createHash}=await import('node:crypto');
+  node=structuredClone(node);occurrence=structuredClone(occurrence);
+  const invalid=()=>new RuntimeFailure('NOT_AUTHORIZED');
+  if(!/^[a-f0-9]{64}$/.test(revision)||occurrence.nodeId!==node.id||occurrence.path!==node.path||
+    !Number.isSafeInteger(occurrence.user)||occurrence.user<0||!Number.isSafeInteger(occurrence.iteration)||occurrence.iteration<0||
+    !Array.isArray(occurrence.loop)||occurrence.loop.some(n=>!Number.isSafeInteger(n)||n<0)||
+    URL.parse(origin)?.origin!==origin||!/^https?:\/\//.test(origin))throw invalid();
+  const visitId=createHash('sha256').update(JSON.stringify([runId,runnerId,revision,scenario,node.id,node.path,
+    occurrence.user,occurrence.iteration,occurrence.loop])).digest('hex');
+  const socket=createConnection(broker.path);
+  socket.on('error',()=>socket.destroy());
+  const active=signal;
+  let closed=false,lastObservation:string|null=null,attempt=0;
+  let pending:{observationId:string;value:boolean|string}|undefined;
+  let inFlight=false;
+  const attempted=new Set<string>();
+  const send=(frame:unknown,operationSignal:AbortSignal,max?:number)=>exchange(socket,frame,AbortSignal.any([operationSignal,AbortSignal.timeout(20000)]),max);
+  const ack=(reply:Record<string,unknown>,observationId:string|null,fresh=false)=>{
+    const expected={schemaVersion:3,kind:'acknowledgement',visitId,observationId,accepted:true,...(fresh?{fresh:true}:{})};
+    if(JSON.stringify(Object.keys(reply).sort())!==JSON.stringify(Object.keys(expected).sort())||
+       Object.entries(expected).some(([k,v])=>reply[k]!==v))throw new RuntimeFailure('RECEIPT_UNCONFIRMED');
+  };
+  try{
+    const grant=await controlGrant(socket,broker,runId,runnerId,revision,scenario,node,active);
+    if(!grant.origins.includes(origin))throw invalid();
+    const start={schemaVersion:3,kind:'visit-start',visitId,nodeId:node.id,path:node.path,
+      user:occurrence.user,iteration:occurrence.iteration,loop:occurrence.loop};
+    ack(await send(start,active),null,true);
+    return {
+      visitId,
+      async decideControl(_instruction:string,evidence:unknown,stepSignal?:AbortSignal){
+        if(closed||pending||inFlight||_instruction!==node.question||!evidence||typeof evidence!=='object'||Array.isArray(evidence))throw invalid();
+        const observation=evidence as Record<string,unknown>;
+        if(observation.schemaVersion!==2||observation.mode!=='decide'||
+          JSON.stringify(observation.labels??null)!==JSON.stringify(node.labels??null))throw invalid();
+        const observationId=observation.observationId;
+        if(typeof observationId!=='string'||!z.string().uuid().safeParse(observationId).success||attempted.has(observationId))throw invalid();
+        attempted.add(observationId);inFlight=true;
+        const current=AbortSignal.any([active,stepSignal??active]);
+        const reply=await send({schemaVersion:3,kind:'observation',visitId,observationId,attempt:++attempt,evidence:observation,origin},current,8192);
+        const valid=z.strictObject({schemaVersion:z.literal(3),kind:z.literal('decision'),observationId:z.literal(observationId),
+          value:z.union([z.boolean(),z.string()])}).safeParse(reply);
+        if(!valid.success||(node.labels?!node.labels.includes(String(valid.data.value))||typeof valid.data.value!=='string':typeof valid.data.value!=='boolean'))
+          throw new RuntimeFailure('DECISION_INVALID');
+        pending={observationId,value:valid.data.value};lastObservation=observationId;inFlight=false;
+        return valid.data;
+      },
+      async confirm(observationId:string,value:boolean|string,stepSignal?:AbortSignal){
+        if(closed||!pending||pending.observationId!==observationId||pending.value!==value)throw invalid();
+        const current=AbortSignal.any([active,stepSignal??active]);
+        try{ack(await send({schemaVersion:3,kind:'complete',visitId,observationId,value},current),observationId);}
+        catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
+        pending=undefined;lastObservation=observationId;
+      },
+      async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal){
+        if(closed||(pending&&outcome==='passed')||!Number.isSafeInteger(bodyCount)||bodyCount<0||!Array.isArray(skippedSlots)||
+          skippedSlots.some(slot=>!node.children.includes(slot))||new Set(skippedSlots).size!==skippedSlots.length||
+          !['passed','operational_failure','cancelled'].includes(outcome))throw invalid();
+        closed=true;
+        // A stopped adapter may still settle a failure on this socket. No
+        // successful terminal or decision can outlive the original grant.
+        const signal=outcome==='passed'?active:settlement??active;
+        try{ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:lastObservation,outcome,bodyCount,skippedSlots},signal),null);}
+        catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
+        finally{socket.destroy();}
+      },
+      acquire(){if(closed||active.aborted)throw new RuntimeFailure('CANCELLED');return acquire(socket,broker.path+'.fence');},
+      close(){closed=true;socket.destroy();},
+    };
+  }catch(error){socket.destroy();throw error;}
 }

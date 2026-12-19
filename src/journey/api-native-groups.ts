@@ -1,9 +1,8 @@
-import {runtimeAiMessage} from './decision-budget.js';
+import {decisionsPerRun,runtimeAiMessage} from './decision-budget.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {fields,list} from './project.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
-import {apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
-import {apiRequestIds} from './api-native-export.js';
+import {apiNativeBounds,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
 import {runNativeApi,type NativeApiRunOptions} from './api-native-run.js';
 
 /** Most named groups in one project, and the most users across all of them. */
@@ -110,15 +109,17 @@ export function apiNativeGroups(yaml:string,expand:(group:string)=>string=group=
     const expanded=expand(source.yaml);
     const plan=apiNativePlan(expanded);
     const {users,iterations}=plan;
-    const checks=plan.steps.reduce((total,step)=>total+step.assertions.length,0);
+    const {requests,runtimeCalls}=apiNativeBounds(plan);
     const schedule:ApiGroupSchedule={startsAtMs:0,users,iterations,rampUpMs:plan.rampUpMs??0,
-      requests:apiRequestIds(plan).length*users*iterations,runtimeCalls:checks*users*iterations};
+      requests:requests*users*iterations,runtimeCalls:runtimeCalls*users*iterations};
     return {...source,yaml:expanded,plan,schedule};
   });
   const users=groups.reduce((total,group)=>total+group.schedule.users,0);
   if(users>maxApiGroupUsers)throw Error('Groups total '+users+' users. The limit is '+maxApiGroupUsers+'. No requests were sent.');
   const requests=groups.reduce((total,group)=>total+group.schedule.requests,0);
   if(!Number.isSafeInteger(requests))throw Error('Total request count must be a safe integer');
+  if(groups.some(group=>group.plan.control)&&groups.reduce((n,group)=>n+group.schedule.runtimeCalls,0)>decisionsPerRun)
+    throw Error('Native HTTP groups exceed the '+decisionsPerRun+' decision budget');
   return groups;
 }
 

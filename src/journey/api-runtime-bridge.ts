@@ -10,7 +10,7 @@ import {requestEchoes} from './api-request-echoes.js';
 
 const stepId=/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 const scenario=/^[^\x00-\x1f\x7f]{1,128}$/;
-const requestSchema=z.object({
+export const requestSchema=z.object({
   stepId:z.string().regex(stepId),scenario:z.string().regex(scenario),
   vu:z.number().int().safe().positive(),iteration:z.number().int().safe().nonnegative(),
   status:z.number().int().min(100).max(599),
@@ -301,7 +301,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
 
 // Bound authorization and settlement as well as inference. Never promote a
 // scope failure to a passing verdict, even if inference already completed.
-async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal,timeoutMs:number,
+export async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal,timeoutMs:number,
   evaluate:(provider:ApiRuntimeProvider,signal:AbortSignal)=>Promise<ApiRuntimeReceipt>):Promise<ApiRuntimeReceipt>{
   const deadline=AbortSignal.timeout(timeoutMs);
   const local=new AbortController();
