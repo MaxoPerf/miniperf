@@ -1,0 +1,7 @@
+steps:
+  - request: {url: '${SHOP_ORIGIN}/orders/17/status'}
+  - if: {ai: 'Is the order pending?'}
+    then:
+      - use: ./status-v1.yaml
+    else:
+      - request: {url: '${SHOP_ORIGIN}/orders/17/receipt', method: POST}

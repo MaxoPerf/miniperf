@@ -1,8 +1,8 @@
+import {childSlots} from './control.js';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,openSync,readSync,realpathSync} from 'node:fs';
-import {isNode,LineCounter,parseDocument} from 'yaml';
-import {basename,isAbsolute,relative,resolve,sep} from 'node:path';
-import {fields,type Project,type Journey} from './project.js';
+import {isAbsolute,relative,resolve,sep} from 'node:path';
+import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
 import {toolPins} from './tool-pins.js';
 
@@ -80,7 +80,7 @@ export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,pa
         pin(...pair);
         use?.(pair[0],path);
       }
-      for(const key of ['steps','do','then','else']) if(Array.isArray(row[key])) uploads(row[key],path+'.'+key);
+      for(const slot of childSlots(row)) uploads(slot.steps,path+'.'+slot.key);
     }
   }
   uploads(plan.steps,'steps');
@@ -103,33 +103,6 @@ export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,pa
   return Object.fromEntries(Object.entries(pins).sort(([a],[b])=>a<b?-1:a>b?1:0));
 }
 
-// Resolve line numbers only on a failed check, from the exact source already read.
-// The expanded path distinguishes repeated calls of the same authored step.
-function locations(plan:Journey,file:string,project:string,paths:Set<string>){
-  const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
-  const result=[];
-  for(const path of paths){
-    const source=plan.sources?.[path];
-    if(!source)continue;
-    const label=source.file||basename(file);
-    const location=plan.name+'.'+path+' ('+label+':'+source.path+')';
-    if(!docs.has(source.file)){
-      const lines=new LineCounter();
-      const text=source.file?plan.flowPins[source.file].content:project;
-      docs.set(source.file,{doc:parseDocument(text,{lineCounter:lines,prettyErrors:false}),lines});
-    }
-    const {doc,lines}=docs.get(source.file)!;
-    const keys=source.path.match(/\w+/g)??[];
-    const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
-    if(isNode(step)&&step.range){
-      const {line,col}=lines.linePos(step.range[0]);
-      result.push(location+' at '+label+':'+line+':'+col);
-    }else result.push(location);
-    if(result.length===16)break;
-  }
-  return result.length?' Stale steps: '+result.join(', ')+(paths.size>result.length?' …':'')+'.':'';
-}
-
 // Keep the lock fingerprint for the historical iteration default.
 export function compilationInputs(bundle:Project,plan:Journey){
   const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
@@ -147,7 +120,10 @@ export function compilationInputs(bundle:Project,plan:Journey){
     if(!uses.has(file))uses.set(file,new Set());
     uses.get(file)!.add(path);
   });
-  const locate=(paths:Set<string>,project:string)=>locations(plan,bundle.file,project,paths);
+  const locate=(paths:Set<string>,project:string)=>{
+    const result=stepLocations(plan,bundle.file,project,paths);
+    return result.length?' Stale steps: '+result.join(', ')+(paths.size>result.length?' …':'')+'.':'';
+  };
   return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate}};
 }
 

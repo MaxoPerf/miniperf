@@ -9,14 +9,15 @@ import {isObject} from '../plan.js';
 import {BrowserSelectionError,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
-import {estimateRuntime,sharedBudget} from './decision-budget.js';
+import {estimateRuntime,sharedBudget,runtimeDemand,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
 import {readFileSync} from 'node:fs';
-import {dirname} from 'node:path';
-import {LineCounter,parseDocument} from 'yaml';
+import {basename,dirname} from 'node:path';
+import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
+import {childSlots,controlTree,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -42,6 +43,7 @@ export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
   return nativeApiEngines().some(engine=>engine===value);
 }
 export interface Journey {
+  controls?:PlannedControl[];
   driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
   sources?:ReturnType<typeof resolveFlows>['sources'];
@@ -127,6 +129,33 @@ export function browserConfiguration(project:Fields,scenario:Fields) {
   return {name,options};
 }
 
+// Resolve line numbers only on a failed check, from the exact source already read.
+// The expanded path distinguishes repeated calls of the same authored step.
+export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+  const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
+  const result=[];
+  for(const path of paths){
+    const source=plan.sources?.[path];
+    if(!source)continue;
+    const label=source.file||basename(file);
+    const location=plan.name+'.'+path+' ('+label+':'+source.path+')';
+    if(!docs.has(source.file)){
+      const lines=new LineCounter();
+      const text=source.file?plan.flowPins[source.file].content:project;
+      docs.set(source.file,{doc:parseDocument(text,{lineCounter:lines,prettyErrors:false}),lines});
+    }
+    const {doc,lines}=docs.get(source.file)!;
+    const keys=source.path.match(/[\w-]+/g)??[];
+    const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
+    if(isNode(step)&&step.range){
+      const {line,col}=lines.linePos(step.range[0]);
+      result.push(location+' at '+label+':'+line+':'+col);
+    }else result.push(location);
+    if(result.length===16)break;
+  }
+  return result;
+}
+
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
   return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
 }
@@ -190,6 +219,11 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       pins:snapshot?.pins,frozen:!!snapshot,read:typeof upstream==='function'?upstream:undefined,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined
     });
+    const executor=String(row.executor??'journey');
+    const controls=controlTree(steps,executor,sources,(path,message)=>{
+      const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
+      throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
+    });
     countSteps(steps,(row,kind)=>{
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
@@ -214,9 +248,14 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+    plans.push({...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
+  const estimates=plans.map(estimateRuntime);
+  if(estimates.some(item=>item.hasControls)){
+    const {peakDemand}=runtimeDemand(estimates);
+    if(peakDemand===null||peakDemand>decisionsPerRun) throw new InvalidJourney('AI control demand is unknown or exceeds '+decisionsPerRun+' decisions');
+  }
   // One reviewed decision is shared by every row of a scenario. Pin its
   // ordered browser choices just like an authored matrix, without multiplying
   // user budgets or modifying the YAML used for export.
@@ -236,16 +275,20 @@ export function coordination(project:Project['project'],hasSharedAction:boolean)
 }
 
 export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind)=>void,scenario='journey'):number {
-  const count=(items:unknown[])=>countSteps(items,visit,scenario);
-  return steps.reduce<number>((total,step)=>{
-    const row=fields(step,'step');
-    const kind=checkStepAction(row,scenario);
-    visit?.(row,kind);
-    if(kind==='branch') return total+count(list(row.then,'then'))+count(list(row.else??[],'else'));
-    if(kind==='transaction') return total+count(list(row.steps,'steps'));
-    if(kind==='loop') return total+count(list(row.steps??row.do,'steps'));
-    return total+1;
-  },0);
+  function count(items:unknown[],parent:string):number {
+    return items.reduce<number>((total,step,index)=>{
+      const path=parent+'['+index+']';
+      const row=fields(step,'step');
+      const kind=checkStepAction(row,scenario+'.'+path);
+      visit?.(row,kind);
+      if(kind==='branch'){list(row.then,'then');list(row.else??[],'else');}
+      else if(kind==='transaction')list(row.steps,'steps');
+      else if(kind==='loop')list(row.steps??row.do,'steps');
+      else if(kind!=='choice')return total+1;
+      return total+childSlots(row).reduce((sum,slot)=>sum+count(slot.steps,path+'.'+slot.key),0);
+    },0);
+  }
+  return count(steps,'steps');
 }
 
 export function explainProject(bundle:Project,showGuidance=false,profile?:string){
@@ -259,7 +302,12 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
     ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
     pageUses:bundle.plans[index].pageUses??[],
     tunnels:tunnelNames(bundle,bundle.plans[index],profile),
-    runtimeAI:{...estimates[index],runBudget},
+    runtimeAI:{...estimates[index],runBudget,...(bundle.plans[index].controls&&{
+      capability:'aiControlV1' as const,
+      controls:bundle.plans[index].controls.map(({question,refresh,...control})=>({
+        ...control,...(showGuidance&&{question}),...(refresh&&{refresh:{method:refresh.method}})
+      }))
+    })},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))

@@ -448,7 +448,7 @@ Changes:
 
 ## `journey-outcome`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -457,17 +457,18 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 | `execution` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `userId` | integer | yes | none | maximum 9007199254740991 |
 | `iteration` | integer | yes | none | maximum 9007199254740991 |
-| `position` | string | yes | none | pattern `^(?:root\|[1-9]\d*(?:\.(?:then\.\|else\.)?[1-9]\d*)*)$` |
+| `position` | string or string | yes | none |  |
 | `sampleKind` | `"transaction"` or `"step"` or `"request"` | yes | none |  |
 | `outcome` | `"skipped"` or `"timed_out"` or `"uncertain"` | yes | none |  |
 
 Changes:
 
 - 1.0.0: Initial run --progress JSON output.
+- 1.1.0: Represent case descendants in outcome positions. Migrating from 1.0.0: check the value of `position`.
 
 ## `journey-plan`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -478,10 +479,11 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial plan JSON output.
+- 1.1.0: Identify plans containing bounded AI controls. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `journey-project`
 
-Version 1.22.0, owner miniperf. Unknown fields are rejected.
+Version 1.23.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -542,6 +544,7 @@ Changes:
 - 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition. Migrating from 1.21.0: no declared field was removed, newly required or retyped.
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
+- 1.23.0: Add bounded AI decision, branch and loop controls. Migrating from 1.22.0: check the value of `#step`.
 
 ## `journey-run-result`
 

@@ -168,7 +168,7 @@ export function checkSourceActions(
   const origin = scenario === undefined ? 'flow' : 'project';
   checkGuidance(doc, file, lines, source, origin, origin);
   if (scenario !== undefined) checkScenarioFormat(source, file, lines);
-  const pending = [source.get('steps', true)];
+  const pending: unknown[] = [source.get('steps', true)];
   const visited = new Set<unknown>();
   while (pending.length) {
     const body = resolve(pending.pop());
@@ -178,6 +178,13 @@ export function checkSourceActions(
       const step = resolve(item);
       if (!isMap(step)) continue;
       checkConflicts(step, actionKeys, file, lines, origin);
+      const saved=resolve(step.get('save',true));
+      const save=isScalar(saved)?saved.value:undefined;
+      if(step.has('decide')&&typeof save==='string'&&/^flow\._\d+(?:\.|$)/.test(save)){
+        const node=step.get('save',true);
+        const {line,col}=lines.linePos(isNode(node)?node.range?.[0]??0:0);
+        throw Error(`${file}:${line}:${col} generated flow destinations cannot be authored`);
+      }
       if (step.has('ai') || step.has('use')) {
         checkGuidance(doc, file, lines, step, 'step', origin);
         checkGuidance(doc, file, lines, step.get('ai', true), 'ai', origin);
@@ -186,7 +193,9 @@ export function checkSourceActions(
       if (loop) checkConflicts(step, loopBodies, file, lines, origin);
       if (step.has('if'))
         pending.push(step.get('then', true), step.get('else', true));
-      if (step.has('transaction') || loop)
+      const cases=resolve(step.get('cases',true));
+      if(step.has('switch')&&isMap(cases)) for(const item of cases.items) pending.push(item.value);
+      if (step.has('transaction') || step.has('while') || loop)
         pending.push(step.get('steps', true), step.get('do', true));
     }
   }

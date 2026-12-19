@@ -231,7 +231,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
-  if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&plan.resolution.some(row=>row.mode==='runtime')))
+  if(options.live&&!options.evaluateRuntime&&bundle.plans.some(plan=>plan.controls?.length))
+    throw Error('Live compilation of AI controls requires --evaluate-runtime.');
+  if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.resolution.some(row=>row.mode==='runtime'))))
     throw Error('Use miniperf run for HTTP response assertions. Live compilation evaluates browser steps.');
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
@@ -265,11 +267,16 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{}),...(linked.probes||linked.summary.length||linked.warnings.length?{linked}:{})};
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {pluginHooks?:PluginHookRunner;projectRevision?:string;freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment;
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {
+  /** Require frozen execution without live inference, including dormant arms. */
+  strictReplay?:boolean;
+  pluginHooks?:PluginHookRunner;projectRevision?:string;freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment;
   /** Explicit grants for command, ssh, credential bindings and plugin monitors. */
   monitorPermissions?:readonly string[];monitorSources?:MonitorRunOptions['sources'];onMonitorWarning?:(message:string)=>void;onWarning?:(message:string)=>void;
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}) {
+  if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
+  if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
   // reviewed origin mid-run. Managed workers must never invoke local tunnel factories.
   let tunnels:TunnelBindings|undefined=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
@@ -288,6 +295,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  const hasControls=bundle.plans.some(plan=>plan.controls?.length);
+  const runtime=hasControls||bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
+  if(options.strictReplay&&runtime)throw Error('Strict replay cannot evaluate runtime AI. Remove live controls and assertions before replay.');
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
@@ -306,7 +316,6 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const overrides=localOverrides||bundle.project.tools||bundle.project.mcp;
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
-  const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
   function checkRuntimeAccess(runtime:boolean){
     if(assignment?.captureErrorBodies&&(overrides||assignment.nativeApiEngine||
        tunnels||grant||Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length))
@@ -379,6 +388,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // The compiler can defer an auto assertion. Recheck the resolved permissions
   // before creating any browser, tunnel or evaluator session.
   if(bundle.plans.some(plan=>plan.runtimeNodes?.size)){
+    if(options.strictReplay)throw Error('Strict replay cannot evaluate runtime AI deferred by the compilation lock.');
     checkRuntimeAccess(true);
     checkEvaluator(true);
     if(bundle.plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size))

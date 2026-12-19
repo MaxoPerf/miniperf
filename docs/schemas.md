@@ -100,6 +100,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.23.0 | miniperf | `sha256:8e057851298a8ddef1cb16dc19e0c307f84b2871f0e3a47aad55f3fc2da4c5b1` | Add bounded AI decision, branch and loop controls. |
 | journey-project | 1.22.0 | miniperf | `sha256:5b2d35b7aa85858a0749bd7638b42054aa5f5ed98a6fb4e1f87bb03ec93c25eb` | Pin the exact engine version of a native API run with execution driverVersion. |
 | journey-project | 1.21.2 | miniperf | `sha256:2155285bbae936b21f4e83622d1025047840bb38a35913e14973729b214a50e0` | Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. |
 | journey-project | 1.21.1 | miniperf | `sha256:eb923707453712a4701149217c5034317553fc717d1b6ba907bc3438e4e491f5` | Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition. |
@@ -136,6 +137,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-native-summary | 1.0.0 | miniperf | `sha256:ba79417d1f56cf33a3882a385ca60a3211c824e6eea4b8a176d87e69254cb9e4` | Initial plan and compile --executor JSON output. |
 | journey-correlation-plan | 1.0.0 | miniperf | `sha256:bb0bf1fb18b10383f6e7ec504e414a518784d4e622f3264232fb03e941ad0367` | Initial plan --correlate JSON output. |
 | journey-correlation-compile | 1.0.0 | miniperf | `sha256:5297518f4f43d84e0e2177e2bc1a131176420c647a12865abf58e1e3a9c05ae6` | Initial compile --correlate JSON output. |
+| journey-plan | 1.1.0 | miniperf | `sha256:c3a20763291d8d3deb8b18f9af761c3006f446c3170d8583180195940bc3d179` | Identify plans containing bounded AI controls. |
+| journey-outcome | 1.1.0 | miniperf | `sha256:a3560909b247659ac358cad44552ad6381bb3a62622fe9e4186c28706e5baf28` | Represent case descendants in outcome positions. |
 | result-manifest | 1.0.0 | miniperf | `sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56` | Initial version 1 manifest of worker reports. |
 | monitor-recording | 1.0.0 | miniperf | `sha256:0e3fd8c1f8f8829af49bf1b90a5a197e559a2a9badc747d8be48805c3615c58c` | Initial version 1 recording of monitoring checks and samples. |
 | external-report | 1.0.0 | miniperf | `sha256:8c008a31fbcc00ef99ec25d52b1b72a62f56ce53f798563c37b0a1b6e3ca174c` | Initial description of report schema versions 1, 2 and 3. |

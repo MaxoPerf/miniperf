@@ -1,0 +1,4 @@
+steps:
+  - if: {ai: 'Is the status pending?'}
+    then: [{click: {css: '#next'}}]
+    else: [{click: {css: '#next'}}]

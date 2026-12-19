@@ -1,0 +1,6 @@
+steps:
+  - waitFor:
+      ai: 'Is the order confirmed?'
+      refresh: {url: '${SHOP_ORIGIN}/orders/17/status', method: GET}
+      maxAttempts: 4
+      timeout: 12s

@@ -1,3 +1,4 @@
+import {controlNode} from './control.js';
 import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
@@ -137,6 +138,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
       for(const value of steps) {
         const s=fields(value,'step');
         const kind=checkStepAction(s,plan.name);
+        if(controlNode(s,plan.name)) throw Error('AI controls require the decision runtime');
         actions.set(s,kind);
         if(s.sensitive!==undefined&&(typeof s.sensitive!=='boolean'||s.save===undefined))
           throw Error('sensitive: true or false marks a saved step result. Add save to '+plan.name+', or set sensitive on an extractor.');
@@ -209,6 +211,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
             if(Array.isArray(ai.tools)&&ai.tools.length) permissions.add('tools');
             if(!options.evaluator) throw Error('Runtime AI requires an explicit --provider or --runtime-provider.'+providerHint);
           }
+        } else if(kind==='choice'||kind==='decision') {
+          throw Error('AI controls require the decision runtime');
         } else if(kind==='call') {
           requireTrust('tools','Tool execution requires --trust-tools');
         } else {
@@ -423,6 +427,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         return response;
       }
       const handlers:Record<ActionKind,(s:Fields,position:string,label:string)=>Promise<unknown>>={
+        async choice() {throw Error('AI controls require the decision runtime');},
+        async decision() {throw Error('AI controls require the decision runtime');},
         async transaction(s,position) {
           const label=String(s.transaction);
           await measure(position,'transaction',label,undefined,()=>hooks.phase('Transaction',()=>

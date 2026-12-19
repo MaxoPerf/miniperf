@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
@@ -221,10 +222,7 @@ function workspaceCalls(flow:z.infer<typeof version>){
   const pending=flow.steps?.slice()??[];
   for(const step of pending){
     if(!step||typeof step!=='object'||Array.isArray(step))throw Error('Invalid workspace flow step');
-    for(const field of ['then','else','do']){
-      const nested=step[field];
-      if(Array.isArray(nested))for(const child of nested)pending.push(child);
-    }
+    for(const slot of childSlots(step))for(const child of slot.steps)pending.push(child as Record<string,unknown>);
     const source=step.source as {lineId?:unknown;flow?:unknown}|undefined;
     if(source?.flow==null||step.action==='drag')continue;
     const parsed=marker.safeParse(source.flow);
@@ -254,7 +252,7 @@ function decidable(list:Record<string,unknown>[]):boolean {
   return list.some(step=>{
     const ai=step.ai as {instruction:string;action?:unknown;mode?:string}|undefined;
     return ai&&(ai.mode==='runtime'||ai.mode===undefined&&!Array.isArray(ai.action)&&!!runtimeVerb(ai.instruction))||
-      ['steps','then','else'].some(field=>Array.isArray(step[field])&&decidable(step[field] as Record<string,unknown>[]));
+      childSlots(step).some(slot=>decidable(slot.steps as Record<string,unknown>[]));
   });
 }
 
@@ -323,7 +321,7 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
         children[key]={flowId:child.flowId,flowVersionId:child.flowVersionId};
         step.use=key;
       }
-      for(const field of ['steps','then','else'])if(Array.isArray(step[field]))rewrite(step[field] as Record<string,unknown>[]);
+      for(const slot of childSlots(step))rewrite(slot.steps as Record<string,unknown>[]);
     }
   };
   rewrite(steps);

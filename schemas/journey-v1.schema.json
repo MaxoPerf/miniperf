@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.22.0",
+  "$id": "urn:miniperf:journey-project:1.23.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -3140,6 +3140,337 @@
                   "echo-string"
                 ]
               }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "hooks": {
+              "$ref": "#/$defs/localHooks"
+            },
+            "decide": {
+              "type": "object",
+              "properties": {
+                "ai": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                },
+                "choices": {
+                  "type": "array",
+                  "minItems": 2,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+                  }
+                }
+              },
+              "required": [
+                "ai"
+              ],
+              "additionalProperties": false
+            },
+            "save": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "decide",
+            "save"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "hooks": {
+              "$ref": "#/$defs/localHooks"
+            },
+            "switch": {
+              "type": "object",
+              "properties": {
+                "ai": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "ai"
+              ],
+              "additionalProperties": false
+            },
+            "cases": {
+              "type": "object",
+              "minProperties": 2,
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/steps"
+              }
+            }
+          },
+          "required": [
+            "switch",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "hooks": {
+              "$ref": "#/$defs/loopHooks"
+            },
+            "refresh": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "GET",
+                    "HEAD"
+                  ]
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "timeout": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ]
+            },
+            "interval": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ]
+            },
+            "steps": {
+              "$ref": "#/$defs/steps"
+            },
+            "do": {
+              "$ref": "#/$defs/steps"
+            },
+            "while": {
+              "type": "object",
+              "properties": {
+                "ai": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "ai"
+              ],
+              "additionalProperties": false
+            },
+            "maxAttempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max-attempts": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "while",
+            "timeout"
+          ],
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "steps"
+              ]
+            },
+            {
+              "required": [
+                "do"
+              ]
+            }
+          ],
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "maxAttempts",
+                  "max-attempts"
+                ]
+              }
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxAttempts"
+                  ]
+                },
+                {
+                  "required": [
+                    "max-attempts"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "hooks": {
+              "$ref": "#/$defs/loopHooks"
+            },
+            "refresh": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "GET",
+                    "HEAD"
+                  ]
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "timeout": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ]
+            },
+            "interval": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ]
+            },
+            "steps": {
+              "$ref": "#/$defs/steps"
+            },
+            "do": {
+              "$ref": "#/$defs/steps"
+            },
+            "repeat": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "until": {
+              "type": "object",
+              "properties": {
+                "ai": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "ai"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "repeat",
+            "until",
+            "timeout"
+          ],
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "steps"
+              ]
+            },
+            {
+              "required": [
+                "do"
+              ]
             }
           ]
         }

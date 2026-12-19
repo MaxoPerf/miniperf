@@ -159,6 +159,7 @@ function destinations(steps:unknown, outputs?:Record<string,string>) {
         }
       }
       for(const field of ['steps','then','else','do']) visit(step[field]);
+      if(record(step.cases)) for(const body of Object.values(step.cases)) visit(body);
     }
   }
   visit(steps);
@@ -201,6 +202,7 @@ function localizeFlow(steps:unknown,scope:Scoped):unknown {
           :selectors]));
     }
     for(const key of ['steps','then','else','do'])if(Array.isArray(step[key]))step[key]=visit(step[key]);
+    if(record(step.cases)) step.cases=Object.fromEntries(Object.entries(step.cases).map(([key,body])=>[key,visit(body)]));
     return step;
   }):list;
   return visit(templates(steps,scope));
@@ -237,6 +239,8 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
     const call=(value:unknown)=>typeof value==='string'?splitUse(value)?.use:undefined;
     if(typeof step==='string'&&call(step)!==call(source))throw Error('Flow paths must be literal');
     if(!record(step))continue;
+    if(step.decide!==undefined&&typeof step.save==='string'&&/^flow\._\d+(?:\.|$)/.test(step.save)&&step.save!==source?.save)
+      throw Error('Generated flow destinations cannot be supplied as parameters');
     if(step.use!==source?.use||call(step.ai)!==call(source?.ai))throw Error('Flow paths must be literal');
     for(const [before,after] of [[source,step],[source?.ai,step.ai]]){
       if(!record(after))continue;
@@ -249,6 +253,7 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
       }
     }
     for(const key of ['steps','then','else','do'])checkDirectivePaths(source?.[key],step[key]);
+    if(record(step.cases)) for(const [key,body] of Object.entries(step.cases)) checkDirectivePaths(source?.cases?.[key],body);
   }
 }
 
@@ -290,6 +295,7 @@ export function bindFlow(flow:Fields, inputs:unknown, outputs:Record<string,stri
       if(!record(item)) return bind(item,read,outputs,charge);
       const head={...item};
       for(const field of ['steps','do','then','else']) if(Array.isArray(item[field])) head[field]=undefined;
+      if(record(item.cases))head.cases=undefined;
       const saved=destinations([head],outputs);
       const result=bind(head,read,outputs,charge) as Fields;
       for(const name of saved) writes.set(name,'definite');
@@ -300,10 +306,19 @@ export function bindFlow(flow:Fields, inputs:unknown, outputs:Record<string,stri
         for(const name of new Set([...yes.keys(),...no.keys()]))
           writes.set(name,yes.get(name)==='definite'&&no.get(name)==='definite'?'definite':'possible');
       }
+      if(record(item.cases)){
+        const arms=Object.entries(item.cases).map(([key,body])=>{
+          const arm=new Map(writes);
+          return {key,body:Array.isArray(body)?sequence(body,arm):body,arm};
+        });
+        result.cases=Object.fromEntries(arms.map(({key,body})=>[key,body]));
+        for(const name of new Set(arms.flatMap(({arm})=>[...arm.keys()])))
+          writes.set(name,arms.every(({arm})=>arm.get(name)==='definite')?'definite':'possible');
+      }
       for(const field of ['steps','do']){
         const body=item[field];
         if(!Array.isArray(body)) continue;
-        if(item.repeat===undefined && item['for-each']===undefined){
+        if(item.repeat===undefined && item['for-each']===undefined && item.while===undefined){
           result[field]=sequence(body,writes);
           continue;
         }
@@ -647,6 +662,9 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         pageTarget(step,output);
         for (const body of ['steps','then','else','do']) {
           if (Array.isArray(step[body])) step[body]=walk(step[body],file,stack,directives,mode,path+'.'+body,output+'.'+body,0,prefix,local);
+        }
+        if(record(step.cases)) for(const [label,body] of Object.entries(step.cases)) {
+          if(Array.isArray(body)) step.cases[label]=walk(body,file,stack,directives,mode,path+'.cases.'+label,output+'.cases.'+label,0,prefix,local);
         }
         result.push(step);
       } catch(error) {

@@ -1,5 +1,6 @@
 import {csvWindow} from './data-loop.js';
 import type {Project} from './project.js';
+import {childSlots,controlNode} from './control.js';
 
 /** One observation can lead to another after a wait or scroll. */
 export const decisionsPerStep=3;
@@ -16,23 +17,31 @@ function multiply(value:Count,n:Count):Count {
 
 /** Work from expanded flow steps, so every call has its own effective mode. */
 export function estimateRuntime(plan:Project['plans'][number]){
-  function count(steps:unknown[]):Count {
+  const hasControls=Boolean(plan.controls?.length);
+  function count(steps:unknown[],peak=false):Count {
     let total=0;
     for(const step of steps){
       const row=step as Record<string,unknown>;
       let value:Count=0;
-      if(row.if!==undefined){
-        const left=count(row.then as unknown[]),right=count((row.else??[]) as unknown[]);
+      const control=controlNode(row,'step');
+      if(control){
+        const costs=childSlots(row).map(slot=>count(slot.steps,peak));
+        if(costs.some(n=>n===null)) return null;
+        const child=(control.kind==='if'||control.kind==='switch')?Math.max(0,...costs as number[]):costs.reduce<number>((a,n)=>a+(n??0),0);
+        value=control.kind==='while'||control.kind==='until'?multiply(control.maxAttempts!,safe(1+child)):
+          control.kind==='waitFor'?control.maxAttempts!:safe(1+child);
+      }else if(row.if!==undefined){
+        const left=count(row.then as unknown[],peak),right=count((row.else??[]) as unknown[],peak);
         value=left===null||right===null?null:Math.max(left,right);
       }else if(row.repeat!==undefined||row['for-each']!==undefined){
         const items=row['for-each'];
         const times=Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):csvWindow(items,plan.loopFiles)?.count??null;
-        value=multiply(count((row.steps??row.do) as unknown[]),times);
+        value=multiply(count((row.steps??row.do) as unknown[],peak),times);
       }else if(row.transaction!==undefined){
-        value=count(row.steps as unknown[]);
+        value=count(row.steps as unknown[],peak);
       }else if(row.ai!==undefined){
         const ai=row.ai as {mode?:string};
-        value=(ai.mode??row.mode)==='runtime'?1:0;
+        value=(ai.mode??row.mode)==='runtime'?(peak&&plan.executor!=='http'?decisionsPerStep:1):0;
       }
       if(value===null||!Number.isSafeInteger(total+value)) return null;
       total+=value;
@@ -42,7 +51,9 @@ export function estimateRuntime(plan:Project['plans'][number]){
   const perIteration=count(plan.steps);
   const initialDecisions=multiply(multiply(perIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
   const limit=plan.executor==='http'?1:decisionsPerStep;
-  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand:multiply(initialDecisions,limit)};
+  const peakPerIteration=count(plan.steps,true);
+  const peakDemand=multiply(multiply(peakPerIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
+  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand,...(hasControls?{hasControls:true}:{})};
 }
 
 export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){

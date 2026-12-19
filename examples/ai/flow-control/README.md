@@ -1,0 +1,5 @@
+# Synthetic flow-control fixtures
+
+`shop.mjs` starts an isolated loopback shop. Its status is pending twice, then confirmed; POSTs to receipt, notify and return are recorded in `effects`. `v1.yaml` and `browser-v1.yaml` are versioned HTTP and browser grammar fixtures for the proposed controls, including nested file flows; substitute the instance origin before using it. It is not evidence that native or managed execution supports these controls.
+
+`test/fixtures/control-host.mjs` is a test-only loopback v3 adapter double. It records accepted frames in `requests`, uses a fixed queue of boolean or label replies and requires a handshake, a visit and an acknowledgement before terminal completion. It does not evaluate evidence or implement production authorization. Run the independent host and shop checks with `node --test examples/ai/flow-control/{host,shop}.test.mjs`. After building the new grammar, run `node --test examples/ai/flow-control/plan.test.mjs` to plan both examples without effects. Runtime and native-engine behavior require separate execution evidence.

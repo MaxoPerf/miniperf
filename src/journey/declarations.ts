@@ -206,6 +206,9 @@ export type SharedAction = keyof typeof sharedFields;
 export const controlHandlers = {
   transaction: 'transaction',
   if: 'branch',
+  switch: 'choice',
+  while: 'loop',
+  decide: 'decision',
   repeat: 'loop',
   'for-each': 'loop',
   use: 'flow',

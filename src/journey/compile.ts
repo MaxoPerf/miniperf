@@ -1,3 +1,4 @@
+import {childSlots,controlNode} from './control.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
@@ -479,9 +480,6 @@ const literalRequest=(instruction:string)=>{
   } catch {return undefined;}
 };
 
-const branches = (step:Record<string,unknown>) =>
-  ['steps','then','else','otherwise','do'].filter(k => Array.isArray(step[k]));
-
 /** Match before inference so a typo cannot cause a full paid compile. */
 function selection(steps:unknown[], options:CompileOptions) {
   const {step,until,changed,frozen} = options;
@@ -496,9 +494,9 @@ function selection(steps:unknown[], options:CompileOptions) {
     for (const [index,row] of list.entries()) {
       const path=parent+'['+index+']';
       if (!isMap(row)) throw Error(path+': expected a step mapping');
-      const children=branches(row);
+      const children=childSlots(row);
       if (children.length) {
-        for (const key of children) walk(row[key] as unknown[],path+'.'+key);
+        for (const {key,steps} of children) walk(steps,path+'.'+key);
         continue;
       }
       ordinal++;
@@ -562,7 +560,7 @@ export function explainDeferred(bundle:Project){
           item.modeSource='lock';
           step.ai={...(typeof step.ai==='string'?{instruction:step.ai}:step.ai as object),mode:'runtime',action:'assert'};
         }
-        for(const key of branches(step))visit(step[key] as unknown[],path+'.'+key);
+        for(const child of childSlots(step))visit(child.steps,path+'.'+child.key);
       });
     }
     visit(plan.steps,'steps');
@@ -665,11 +663,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if (!isMap(step) || !Object.hasOwn(step,'ai')) {
         if (!isMap(step)) { materialize.push(()=>result.push(step)); continue; }
         const copy = {...step};
-        const children = branches(step);
-        append(Object.fromEntries(Object.entries(step).filter(([k])=>!children.includes(k))));
-        for (const k of children) {
-          append(k);
-          copy[k] = await visit(step[k] as unknown[],pathId+'.'+k);
+        const control=controlNode(step,where);
+        if(control)hasAi=true;
+        const children=childSlots(step);
+        const slots=new Set(children.map(child=>child.key.split('.')[0]));
+        append(Object.fromEntries(Object.entries(step).filter(([k])=>!slots.has(k))));
+        const cases:Record<string,unknown>={};
+        if(control?.kind==='switch')copy.cases=cases;
+        for(const child of children){
+          append(child.key);
+          const nested=await visit(child.steps,pathId+'.'+child.key);
+          if(control?.kind==='switch')cases[child.key.slice('cases.'.length)]=nested;
+          else copy[child.key]=nested;
         }
         materialize.push(()=>result.push(copy));
         continue;

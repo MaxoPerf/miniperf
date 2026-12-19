@@ -1,0 +1,85 @@
+[
+  {
+    "id": "journey-outcome",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --progress CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "timestampMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "execution": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "userId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "iteration": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:root|[1-9]\\d*(?:\\.(?:then\\.|else\\.)?[1-9]\\d*)*)$"
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9]\\d*(?:\\.(?:(?:then|else)\\.|cases\\.[A-Za-z_][A-Za-z0-9_-]{0,62}\\.)?[1-9]\\d*)+$"
+            }
+          ]
+        },
+        "sampleKind": {
+          "type": "string",
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "skipped",
+            "timed_out",
+            "uncertain"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "timestampMs",
+        "execution",
+        "userId",
+        "iteration",
+        "position",
+        "sampleKind",
+        "outcome"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-outcome:1.1.0"
+    },
+    "digest": "sha256:a3560909b247659ac358cad44552ad6381bb3a62622fe9e4186c28706e5baf28",
+    "changes": "Represent case descendants in outcome positions."
+  }
+]

@@ -3,7 +3,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
-import {journeyOutputs} from './journey-output.js';
+import {journeyOutputs,controlJourneyOutputs} from './journey-output.js';
 import {journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
@@ -20,6 +20,10 @@ import {dataFormats} from './data-formats.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
 export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
+export const decisionReplySchema = z.strictObject({
+  schemaVersion:z.literal(3), kind:z.literal('decision'), observationId:z.string().min(1),
+  value:z.union([z.boolean(),z.string().min(1)]),
+});
 import { createHash } from 'node:crypto';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
@@ -347,6 +351,12 @@ for(const [id,[command,shape]] of Object.entries(journeyOutputs)){
     schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
     changes:'Initial '+command+' JSON output.'});
 }
+for(const [id,shape] of Object.entries(controlJourneyOutputs)){
+  const schema={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.1.0'};
+  entries.push({id,version:'1.1.0',owner:'miniperf',producers:[journeyOutputs[id as keyof typeof controlJourneyOutputs][0]+' CLI'],consumers:['local automation'],
+    schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:id==='journey-plan'?'Identify plans containing bounded AI controls.':'Represent case descendants in outcome positions.'});
+}
 for(const {id,title,producers,consumers,changes,shape} of dataFormats){
   const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':1.0.0',title,...shape};
   entries.push({id,version:'1.0.0',owner:'miniperf',producers,consumers,schema,
@@ -469,7 +479,7 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 ];
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
@@ -501,6 +511,9 @@ function hasJourneyFeature(project:unknown,field:'release122'|'release1212'|'rel
   function visit(steps:unknown, inherited:unknown):boolean {
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
+      if(field==='release123'&&(['decide','switch','while','until'].some(k=>Object.hasOwn(step,k))||
+        record(step.if)&&Object.hasOwn(step.if,'ai')||
+        [step.waitFor,step['wait-for']].some(wait=>record(wait)&&Object.hasOwn(wait,'ai'))))return true;
       if(files(step)||files(step.ai))return true;
       if(added(step))return true;
       if(field==='lookups'&&record(step.ai)&&Array.isArray(step.ai.tools)&&step.ai.tools.some(record))return true;
@@ -515,7 +528,8 @@ function hasJourneyFeature(project:unknown,field:'release122'|'release1212'|'rel
           [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
-      return ['steps','do','then','else'].some(k=>visit(step[k], inherited));
+      return ['steps','do','then','else'].some(k=>visit(step[k], inherited))||
+        record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,inherited));
     });
   }
   if(!record(project)||!record(project.scenarios))return false;
@@ -539,6 +553,10 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!value||typeof value!=='object'||Array.isArray(value)||
       (numeric? !('version' in value)||value.version!==1 : !('schemaVersion' in value)||value.schemaVersion!=='1.0.0'))
       throw Error('Unsupported '+id+' version');
+    if(id==='journey-plan'&&'scenarios' in value&&Array.isArray(value.scenarios)&&value.scenarios.some(s=>
+      s&&typeof s==='object'&&'runtimeAI' in s&&s.runtimeAI&&typeof s.runtimeAI==='object'&&
+      ('hasControls' in s.runtimeAI||'controls' in s.runtimeAI)))return '1.1.0';
+    if(id==='journey-outcome'&&'position' in value&&typeof value.position==='string'&&value.position.includes('.cases.'))return '1.1.0';
     return '1.0.0';
   }
   if (id.startsWith('mcp-cloud-') && value && typeof value === 'object' && 'schemaVersion' in value) {
@@ -581,6 +599,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release123'))return '1.23.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release122'))return '1.22.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release1212'))return '1.21.2';
   if(id==='journey-project'&&hasJourneyFeature(value,'release1211'))return '1.21.1';
@@ -719,9 +738,11 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       else if(key==='oneOf'&&path==='$/events/*'&&Array.isArray(a.oneOf)&&Array.isArray(b.oneOf)&&a.oneOf.length===b.oneOf.length)
         a.oneOf.forEach((branch:Schema,i:number)=>walk(branch,(b.oneOf as Schema[])[i],path+'/'+i));
       else if(key==='anyOf'&&source?.id==='journey-project'&&(path==='$/$defs/step'||path==='$/$defs/browser')&&
-          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===2&&b.anyOf.length===2&&
-          same(a.anyOf[0],b.anyOf[0])&&a.anyOf[1]?.properties&&b.anyOf[1]?.properties)
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===2&&b.anyOf.length>=2&&
+          same(a.anyOf[0],b.anyOf[0])&&a.anyOf[1]?.properties&&b.anyOf[1]?.properties){
         walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
+        if(b.anyOf.length>2)additive=true;
+      }
       else if (key === 'anyOf' && Array.isArray(a[key]) && Array.isArray(b[key]) &&
         (a[key] as unknown[]).every((v,i)=>same(v,(b[key] as unknown[])[i]))) additive = true;
       else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;

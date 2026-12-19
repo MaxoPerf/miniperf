@@ -146,7 +146,7 @@ const protocolActions = ['websocket', 'grpc'];
 const step = {
   type: 'object',
   properties: fields,
-  ...one([...controlActions.filter((key) => !protocolActions.includes(key)), 'action', ...baseActions]),
+  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while'].includes(key)), 'action', ...baseActions]),
   allOf: [
     { if: { required: ['transaction'] }, then: { required: ['steps'] } },
     { if: { required: ['if'] }, then: { required: ['then'] } },
@@ -705,7 +705,34 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
+function release123Schema(){
+  const schema=structuredClone(release122Schema());
+  schema.$id='urn:miniperf:journey-project:1.23.0';
+  const defs=schema.$defs as {step:{anyOf:unknown[]}};
+  // Keep the published mapping intact: if, waitFor and repeat historically
+  // accepted open values. The journey parser enforces AI-specific refinements.
+  const question={...string,maxLength:2000,pattern:'\\S'};
+  const predicate=object({ai:question},['ai']);
+  const label={...string,pattern:'^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$'};
+  const labels={type:'array',minItems:2,uniqueItems:true,items:label};
+  const decision=object({ai:question,choices:labels},['ai']);
+  const common={id:string,label:string,hooks:ref('localHooks')};
+  const refresh=object({url:string,method:values('GET','HEAD')},['url']);
+  const loop={...common,hooks:ref('loopHooks'),refresh,timeout:duration,interval:duration,steps:block,do:block};
+  defs.step.anyOf.push(
+    withYamlAliases(object({...common,decide:decision,save:string},['decide','save'])),
+    withYamlAliases(object({...common,switch:predicate,cases:{type:'object',minProperties:2,propertyNames:label,additionalProperties:block}},['switch','cases'])),
+    withYamlAliases({...object({...loop,while:predicate,maxAttempts:integer},['while','maxAttempts','timeout']),...one(['steps','do'])}),
+    withYamlAliases({...object({...loop,repeat:integer,until:predicate},['repeat','until','timeout']),...one(['steps','do'])}),
+  );
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.23.0' as const,
+    changes:'Add bounded AI decision, branch and loop controls.',
+    schema:release123Schema(),
+  },
   {
     kind:'project', version:'1.22.0' as const,
     changes:'Pin the exact engine version of a native API run with execution driverVersion.',

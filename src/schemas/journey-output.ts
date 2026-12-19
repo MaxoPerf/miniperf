@@ -59,3 +59,24 @@ export const journeyOutputs={
   })],
   'journey-correlation-compile':['compile --correlate',object({...correlation,ids:strings.min(1),projectSha256:text})]
 } as const;
+
+// The JSON discriminator remains 1.0.0 for existing CLI consumers. Registry
+// versions select the additional control metadata and case positions.
+export const controlJourneyOutputs={
+  'journey-plan':journeyOutputs['journey-plan'][1].extend({
+    scenarios:z.array(planned.extend({runtimeAI:planned.shape.runtimeAI.unwrap().extend({
+      hasControls:z.literal(true).optional(),
+      controls:z.array(object({
+        controlVersion:z.literal(1),kind:z.enum(['if','switch','decide','waitFor','while','until']),
+        path:text,id:text,evidence:z.enum(['page','http']),children:strings,
+        question:text.optional(),labels:strings.optional(),destination:text.optional(),
+        maxAttempts:positive.optional(),timeoutMs:positive.optional(),intervalMs:positive.optional(),
+        refresh:z.strictObject({method:z.enum(['GET','HEAD'])}).optional()
+      })).optional()
+    }).optional()})).min(1)
+  }),
+  'journey-outcome':journeyOutputs['journey-outcome'][1].extend({
+    position:z.union([journeyOutputs['journey-outcome'][1].shape.position,
+      text.regex(/^[1-9]\d*(?:\.(?:(?:then|else)\.|cases\.[A-Za-z_][A-Za-z0-9_-]{0,62}\.)?[1-9]\d*)+$/)])
+  })
+} as const;
