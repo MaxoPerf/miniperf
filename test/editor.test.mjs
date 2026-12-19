@@ -182,7 +182,7 @@ test('language server publishes diagnostics and answers editor requests',async t
   assert.equal((await next()).result[0].range.start.line,1);
   send({id:3,method:'textDocument/rename',params:{textDocument:{uri},position:at(project,'${token}',3),newName:'session'}});
   assert.equal((await next()).result.changes[uri].length,2);
-  send({id:4,method:'textDocument/hover',params:{textDocument:{uri},position:{line:0,character:0}}});
+  send({id:4,method:'textDocument/unknown',params:{textDocument:{uri},position:{line:0,character:0}}});
   assert.equal((await next()).error.code,-32601);
   send({id:5,method:'shutdown'});
   await next();

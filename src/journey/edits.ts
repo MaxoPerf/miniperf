@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 import {checkScenarioFormat,editableAction,isLoopStep} from './source-actions.js';
 import {CST, visit as walk, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Scalar} from 'yaml';
 
@@ -51,8 +52,13 @@ function sourceIndex(text:string,file:string) {
       if(!isMap(step)) continue;
       const childKeys=step.has('if') ? (step.has('else') ? ['then','else'] : ['then'])
         : step.has('transaction') ? ['steps']
-        : isLoopStep(step) ? [step.has('do')?'do':'steps'] : [];
+        : isLoopStep(step)||step.has('while') ? [step.has('do')?'do':'steps'] : [];
       for(const key of childKeys) visit(step.get(key,true),[...stepPath,key],scenario,start,readOnly);
+      const cases=step.get('cases',true);
+      if(step.has('switch') && isMap(cases)) for(const {key,value} of cases.items) {
+        if(isScalar(key) && typeof key.value==='string')
+          visit(value,[...stepPath,'cases',key.value],scenario,start,readOnly||protectedNode(cases));
+      }
     }
   }
   for(const {key,value} of scenarios.items) {
@@ -123,4 +129,17 @@ export function editJourney(text:string,changes:JourneyEdit[]):string {
     if(checked.scalar(path).value!==value) throw Error('Unsafe YAML replacement');
   }
   return result;
+}
+
+// Rewrite only step lists on a shallow copy. Each case map must stay independent of the source.
+export function rewriteChildren(row:Record<string,unknown>,rewrite:(steps:unknown[])=>unknown[]){
+  let cases:Record<string,unknown>|undefined;
+  for(const slot of childSlots(row)){
+    if(slot.key.startsWith('cases.')){
+      cases??={...row.cases as Record<string,unknown>};
+      cases[slot.key.slice(6)]=rewrite(slot.steps);
+    }else row[slot.key]=rewrite(slot.steps);
+  }
+  if(cases)row.cases=cases;
+  return row;
 }

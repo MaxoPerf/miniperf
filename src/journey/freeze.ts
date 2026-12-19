@@ -1,3 +1,4 @@
+import {rewriteChildren} from './edits.js';
 import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -9,6 +10,7 @@ import {compilationInputs} from './dependencies.js';
 import {journeyBundle,restoreJourney} from './exchange.js';
 import {referencedToolNamespaces} from './tool-pins.js';
 import {fields,readProject} from './project.js';
+import {childSlots} from './control.js';
 
 type Row=Record<string,unknown>;
 
@@ -22,8 +24,7 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       const step=list[index];
       if(!step||typeof step!=='object')continue;
       const row=step as Row;
-      for(const key of ['steps','then','else','otherwise','do'])
-        if(Array.isArray(row[key]))visit(row[key]);
+      for(const slot of childSlots(row))visit(slot.steps);
       if(row.ai===undefined)continue;
       const ai=typeof row.ai==='string'?{instruction:row.ai}:fields(row.ai,'ai');
       delete row.instructions;
@@ -79,9 +80,7 @@ function comparable(steps:unknown[]):unknown[]{
       delete ai.instructions;
       row.ai=ai;
     }
-    for(const key of ['steps','then','else','otherwise','do'])
-      if(Array.isArray(row[key]))row[key]=comparable(row[key]);
-    return row;
+    return rewriteChildren(row,comparable);
   });
 }
 
@@ -117,7 +116,8 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       delete plan.scenario.directives;
       delete plan.scenario.instructions;
     }
-    if(!instructions)throw Error('No generated actions or scheduled calls to freeze. Compile the full project first.');
+    const hasControls=plans.some(plan=>plan.controls?.length);
+    if(!instructions&&!hasControls)throw Error('No generated actions or scheduled calls to freeze. Compile the full project first.');
     // Resolve every invocation before pruning. Hooks, other scenarios and
     // scheduled calls can share a namespace or server with the compiler.
     const retained=new Set(plans.flatMap(({scenario})=>
@@ -178,6 +178,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     if(write)await restoreJourney(frozen,resolve(write.output),frozenRevision);
     const resources=inspection.mcpResources;
     return {entry,revision,instructions,actions,frozenRevision,
+      ...(hasControls?{runtimeAI:{mode:'decide' as const,runBudget:inspection.decisionBudget}}:{}),
       ...(resources?{resourceReview:{
         sha256:resources.sha256,
         worker:resources.reads.reduce((sum,read)=>sum+read.worker,0),
@@ -195,8 +196,9 @@ export function freezeJourney(file:string,output:string,revision:string){return 
 // Keep agent confirmations and CLI previews on the same bounded allowlist.
 export function freezeReceipt(result:Awaited<ReturnType<typeof snapshot>>){
   const {revision,entry,frozenRevision,instructions,actions,compilerToolsOmitted,
-    compilerNamespacesOmitted,scheduledCalls,resourceReview}=result;
+    compilerNamespacesOmitted,scheduledCalls,resourceReview,runtimeAI}=result;
   return {revision,entry,frozenRevision,instructions,actions,
+    ...(runtimeAI?{runtimeAI}:{}),
     ...(compilerToolsOmitted?{compilerToolsOmitted}:{}),
     ...(compilerNamespacesOmitted?{compilerNamespacesOmitted}:{}),
     ...(scheduledCalls?{scheduledCalls}:{}),

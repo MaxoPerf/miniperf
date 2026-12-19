@@ -650,6 +650,11 @@ export class AssistantService {
     const meta = metadata(item,index);
     return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
   }
+  async controlResults(path:string) {
+    const {inspectControlReceipts}=await import('../journey/local-report.js');
+    const file=await this.read(path,true).catch(()=>{throw Error('Use a regular .ai.ldjson file up to 1 MiB inside the workspace without symlinks.');});
+    return redact(inspectControlReceipts(file.text));
+  }
   async results(path:string, filter:ResultFilter = {}, context?:'summary'|'comparison') {
     const parsed = resultFilter.safeParse(filter);
     if (!parsed.success) throw Error('Invalid result filter');

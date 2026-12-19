@@ -14,6 +14,7 @@ import {takeControlOptions} from '../controls/environment.js';
 import {serveControlIpc} from '../controls/ipc.js';
 import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
 import {attachTerminal} from '../terminal/index.js';
+import {describeReceipt} from '../terminal/report.js';
 import {attachPlainTerminal} from '../terminal/plain.js';
 import {liveWindowMs,ResultAggregator} from '../results.js';
 import {parseArgs} from '../cli-options.js';
@@ -21,7 +22,7 @@ import {resolve,dirname,join,basename} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
 import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
-import {loadProfile,stepTree} from '../terminal/plan.js';
+import {describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
 import {countSteps,fields,readProject} from './project.js';
@@ -71,11 +72,13 @@ const help = `miniperf plan|compile|run [project.yaml]
   --profile NAME        Select configuration profile
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
+  --strict-replay       Reject runtime AI evaluation (requires --frozen)
   --project-revision SHA256  Check a local frozen project and pin its results for upload
   --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
-  --runtime-provider maxoperf  Use free accountless visual or API evaluation
+  AI controls           Pass --runtime-provider or --provider explicitly for decisions. Saved defaults do not grant access.
+  --runtime-provider maxoperf  Use free accountless visual or API evaluation for assertions
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
   --runtime-stream      Stream only the evaluator provider
@@ -120,13 +123,14 @@ export async function journeyCommand(command:string,args:string[]) {
   // A bare --correlate on compile means: produce the recordings yourself.
   const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
     'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
-    'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,'strict-replay':flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
     'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
+  if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
       Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
     throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
@@ -186,6 +190,7 @@ export async function journeyCommand(command:string,args:string[]) {
     // Defaults for repeated local runs. A flag always wins.
     v.frozen??=process.env.MINIPERF_FROZEN==='1'||undefined;
   }
+  if(v['strict-replay']&&(!v.frozen||command!=='run'||v.live||v['evaluate-runtime']||v.executor!==undefined))throw Error('--strict-replay requires journey run --frozen and cannot evaluate live');
   if(v.executor!==undefined&&!canPackageApi(v.executor))
     throw Error('Choose --executor '+nativeApiExecutorList);
   if(v.portable&&(!canPackageApi(v.executor)||!['plan','compile'].includes(command)))
@@ -399,7 +404,8 @@ export async function journeyCommand(command:string,args:string[]) {
         if(ai.compiled===undefined&&(typeof ai.instruction!=='string'||!deterministic(ai.instruction.trim())))ambiguous=true;
       });
       compile=!v.frozen&&modes.includes('compile-on-run')||command==='compile'&&!v.frozen&&ambiguous&&modes.some(m=>m!=='runtime');
-      runtimeAi=modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
+      // A legacy assertion must not silently authorize a decision in the same project.
+      runtimeAi=!plans.some(plan=>plan.controls?.length)&&modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
     }catch{/* the command reports an invalid project */}
     if(!v['check-free']){
       applyAiDefaults(v,{role:'compile',needed:compile,managed:false,detect:true});
@@ -445,6 +451,8 @@ export async function journeyCommand(command:string,args:string[]) {
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
       }
+      for(const control of s.controls??[])
+        console.log('  '+describeControl(control));
       for(const use of s.pageUses??[])
         console.log('  '+use.path+' · '+JSON.stringify(use.target)+' · '+JSON.stringify(use.file)+' · '+use.stamp.slice(0,12));
       for(const item of s.resolution??[]){
@@ -504,7 +512,7 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
       env:v.preview?{}:publicEnv??bindings(v.env),
-      frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
+      frozen:v.frozen,strictReplay:v['strict-replay'],provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
       providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
@@ -559,14 +567,17 @@ export async function journeyCommand(command:string,args:string[]) {
     const terminal=interactive?attachTerminal({handoff:{project:file,results:directory},aggregator,meta,users:()=>users,onStop:()=>{stoppedByUser=true;stop();},controls:assignment?undefined:controls}):undefined;
     // No dashboard: the same rows and summary a piped project run prints. The closing line below names the results.
     const stream=!terminal&&!v.json?attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta,users:()=>users.active}):undefined;
+    const decisions:string[]=[];
     const debug=v.break?(await import('./breakpoints.js')).breakpoints(v.break,{json:!!v.json,signal,abort:stop}):undefined;
     const result=await (async()=>{
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
         const report=await runJourney(file,{...settings,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
-          onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
-            receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
+          onRuntimeReceipt:receipt=>{
+            if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
+            else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
+          },
           onJourneyOutcome:v.progress?event=>console.error(v.json?JSON.stringify({journeyOutcome:event}):
             event.sampleKind+' '+event.position+' · user '+event.userId+' · '+event.outcome):
             !v.json&&!terminal?event=>{
@@ -600,6 +611,7 @@ export async function journeyCommand(command:string,args:string[]) {
           // The dashboard is gone: leave the figures in the scrollback.
           if(terminal&&aggregator.transactionIndex('all').latestMs!==undefined)attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta})
             .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined);
+          for(const row of decisions)console.log(row);
         } finally {await ipc?.close();}
       }
     })();

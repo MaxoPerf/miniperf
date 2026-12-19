@@ -25,7 +25,7 @@ export {createProvider as createJourneyProvider,type JourneyProviderOptions} fro
 export {editJourney,inspectJourney} from './journey/edits.js';
 export type {WorkerGroup} from './journey/worker-groups.js';
 export {previewLoadWorkers,previewJourneyBundle,packJourney,inspectJourneyBundle,inspectFrozenJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';
-export {externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
+export {inspectControlReceipts,externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
 
 export type {CompileProgress} from './journey/compile.js';
 export {previewPageElement,pinPageElement,previewFlowSnapshot,compareFlowSources,pinJourneyFlows} from './journey/pin-flows.js';

@@ -210,9 +210,20 @@ export async function runInspect(args:string[]):Promise<number> {
     ].join('\n\n'):JSON.stringify(formats));
     return 0;
   }
-  const usage='Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]';
+  const usage='Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]\n       miniperf inspect RUN.ai.ldjson [--plain|--json]';
   if(args[0]&&['--help','-help','-h'].includes(args[0])){process.stdout.write(usage+'\n');return 0;}
   const path=args[0];if(!path||path.startsWith('-'))throw new Error(usage);
+  if(path.endsWith('.ai.ldjson')){
+    const options=args.slice(1).map(longOption);
+    if(options.length>1||options.some(arg=>!['--plain','--json'].includes(arg)))throw new Error(usage);
+    const {inspectControlReceipts}=await import('./journey/local-report.js');
+    const report=inspectControlReceipts(await readBounded(path,{remaining:streamLimit}));
+    if(options[0]==='--plain'||(!options.length&&process.stdout.isTTY)){
+      const {describeReceipt}=await import('./terminal/report.js');
+      console.log(report.receipts.map(describeReceipt).join('\n'));
+    }else console.log(JSON.stringify(report));
+    return 0;
+  }
   let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   let explicitTier: SampleKind | undefined;
   for (let i = 1; i < args.length; i++) {

@@ -1,3 +1,4 @@
+import {rewriteChildren} from './edits.js';
 import {readdirSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -68,8 +69,7 @@ function splice(project:Project,path:StepPath,count:number,items:unknown[]){
     if(!record(step))return step;
     const result={...step};
     if('ai' in result){delete result.mode;delete result.directives;delete result.instructions;}
-    for(const field of ['steps','then','else','do'])if(Array.isArray(result[field]))result[field]=(result[field] as unknown[]).map(bare);
-    return result;
+    return rewriteChildren(result,steps=>steps.map(bare));
   };
   const meaning=(yaml:string)=>{
     const plan=project.plan(yaml);
@@ -106,8 +106,9 @@ function review(project:Project,edit:{updated:string;pins:Pins},details:Fields){
 // ---- detach -------------------------------------------------------------
 
 function stepPath(value:string):StepPath{
-  if(!/^steps\[\d+\](\.(steps|then|else|do)\[\d+\])*$/.test(value))throw Error('Select a step such as steps[0] or steps[1].then[0]');
-  return value.split('.').flatMap(part=>{const [,key,index]=/^(\w+)\[(\d+)\]$/.exec(part)!;return [key,Number(index)];});
+  if(!/^steps\[\d+\](?:\.(?:steps|then|else|do|cases\.(?!(?:__proto__|prototype|constructor)\[)[A-Za-z_][\w-]{0,62})\[\d+\])*$/.test(value))
+    throw Error('Select a step such as steps[0] or steps[1].then[0]');
+  return [...value.matchAll(/([\w-]+)|\[(\d+)\]/g)].map(([,key,index])=>key??Number(index));
 }
 
 function detached(input:string,scenario:string,step:string){
@@ -147,8 +148,7 @@ function detached(input:string,scenario:string,step:string){
     if(all.length)result.directives=all;
     if(mode!==undefined&&('ai' in result||isCall)&&result.mode===undefined)result.mode=mode;
     if(typeof result.id==='string'&&!isCall)result.id=prefix+result.id;
-    for(const field of ['steps','then','else','do'])if(Array.isArray(result[field]))result[field]=(result[field] as unknown[]).map(move);
-    return result;
+    return rewriteChildren(result,steps=>steps.map(move));
   }
   return review(project,splice(project,path,1,bound.map(move)),{step,flow:key,steps:bound.length});
 }

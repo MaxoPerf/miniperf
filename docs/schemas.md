@@ -137,7 +137,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-native-summary | 1.0.0 | miniperf | `sha256:ba79417d1f56cf33a3882a385ca60a3211c824e6eea4b8a176d87e69254cb9e4` | Initial plan and compile --executor JSON output. |
 | journey-correlation-plan | 1.0.0 | miniperf | `sha256:bb0bf1fb18b10383f6e7ec504e414a518784d4e622f3264232fb03e941ad0367` | Initial plan --correlate JSON output. |
 | journey-correlation-compile | 1.0.0 | miniperf | `sha256:5297518f4f43d84e0e2177e2bc1a131176420c647a12865abf58e1e3a9c05ae6` | Initial compile --correlate JSON output. |
-| journey-plan | 1.1.0 | miniperf | `sha256:c3a20763291d8d3deb8b18f9af761c3006f446c3170d8583180195940bc3d179` | Identify plans containing bounded AI controls. |
+| journey-plan | 1.1.0 | miniperf | `sha256:438eb9b84b6a93f786930ba83a64b33ff2381e316a90aa9bc4251356243f4ae6` | Identify plans containing bounded AI controls. |
 | journey-outcome | 1.1.0 | miniperf | `sha256:a3560909b247659ac358cad44552ad6381bb3a62622fe9e4186c28706e5baf28` | Represent case descendants in outcome positions. |
 | result-manifest | 1.0.0 | miniperf | `sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56` | Initial version 1 manifest of worker reports. |
 | monitor-recording | 1.0.0 | miniperf | `sha256:0e3fd8c1f8f8829af49bf1b90a5a197e559a2a9badc747d8be48805c3615c58c` | Initial version 1 recording of monitoring checks and samples. |

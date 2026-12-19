@@ -213,7 +213,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     inputSchema:{path:z.string().min(1)}
   },async ({path})=>wrap(()=>service.projectTools(path)));
   server.registerTool('flow_resolve',{
-    description:'Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
+    description:'Inspect expanded AI steps, nested flow paths, effective modes, control evidence requirements, bounded decision estimates and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}
   },async ({path,scenario})=>wrap(()=>service.resolveFlows(path,scenario)));
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with '+nativeApiExecutorList+' to check a standalone load project. Use correlate to compare recorded JSON, public ID headers, Location query fields, URL-encoded forms and key=value text locally. Returns candidate metadata without captured values.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false),executor:z.enum(nativeApiExecutors).optional(),correlate:z.string().min(1).optional(),portable:z.boolean().optional()}},async ({path,scenario,frozen,executor,correlate,portable})=>wrap(()=>service.previewCompilation(path,frozen,scenario,executor,correlate,portable)));
@@ -283,9 +283,15 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     inputSchema:z.object({path:z.string().min(1).max(512)}).strict()
   },async ({path})=>wrap(()=>service.monitorReplay(path)));
   server.registerTool('results_explain',{
-    description:'Compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.',
+    description:'Read a local .ai.ldjson file alone for control decisions, skipped branches and charge status, or compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.',
     inputSchema:{path:z.string().min(1),filter:filter.optional(),...comparisonOptions.shape},
-  },async ({path,filter,includeResultComparison})=>wrap(()=>service.results(path,filter,includeResultComparison ? 'comparison' : undefined)));
+  },async ({path,filter,includeResultComparison})=>wrap(()=>{
+    if(path.endsWith('.ai.ldjson')){
+      if(filter||includeResultComparison)throw Error('KPI filters and comparisons do not apply to control receipts.');
+      return service.controlResults(path);
+    }
+    return service.results(path,filter,includeResultComparison ? 'comparison' : undefined);
+  }));
   const evidenceSelection = {
     path:z.string().min(1), scenarioId:z.string().min(1),
     sampleKind:filter.shape.sampleKind, stepLabel:filter.shape.stepLabel

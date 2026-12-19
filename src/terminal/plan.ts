@@ -1,4 +1,5 @@
 // The parts of `plan` that are easier to see than to read: planned users over time and the step tree.
+import type {PlannedControl} from '../journey/control.js';
 import type {Step} from '../journey/breakpoints.js';
 import {Canvas, chart, safe, type Look} from './chart.js';
 
@@ -25,4 +26,9 @@ export function loadProfile(loads: readonly PlannedLoad[], look: Look, columns: 
 export function stepTree(name: string, steps: readonly Step[], look: Look): string {
   const [branch, last] = look.unicode ? ['├─', '└─'] : ['|-', '`-'];
   return [safe(name), ...steps.map((step, i) => safe(`${i === steps.length - 1 ? last : branch} ${step.position}  ${step.label}  ${step.action}`))].join('\n') + '\n';
+}
+
+export function describeControl(node:Omit<PlannedControl,'question'|'refresh'>){
+  return node.path+' · '+node.kind+' · requires runtime decide access to masked '+node.evidence+' evidence'+
+    (node.maxAttempts===undefined?'':' · up to '+node.maxAttempts+' attempts in '+node.timeoutMs+' ms');
 }

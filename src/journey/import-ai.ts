@@ -100,7 +100,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     const instruction = prefix?.[2] ?? text;
     if (instruction.startsWith('@')) fail(line, 'Expected @compiled, @runtime or @onrun followed by an instruction.');
     if (/^(if|repeat|else|otherwise)\b/i.test(instruction)) {
-      if (row?.pin || guidance.length || mode)
+      if (row?.pin || guidance.length || (mode && !(mode === 'runtime' && /^if\s/i.test(instruction))))
         fail(line, 'Put the mode on an action inside the block.');
       const [header, child] = splitBlock(instruction);
       if (!header) fail(line, 'End the block header with a colon.');
@@ -116,12 +116,17 @@ function convert(input: string | readonly AIEditorLine[]) {
         body.push({ id: identify(header, line, row), repeat: Number(repeat[1]), steps: nested });
       } else if (/^if\s+/i.test(header)) {
         const predicate = header.slice(2).trim();
-        try {
-          condition(predicate);
-        } catch {
-          fail(line, 'Use a native boolean expression after If.');
+        if (mode === 'runtime') {
+          if (!predicate || predicate.length > 2000 || predicate.includes('${')) fail(line, 'Use a static runtime question up to 2000 characters.');
+          if (literalCredential(predicate)) fail(line, 'Remove literal credentials from the runtime question.');
+        } else {
+          try {
+            condition(predicate);
+          } catch {
+            fail(line, 'Use a native boolean expression after If.');
+          }
         }
-        body.push({ id: identify(header, line, row), if: predicate, then: nested });
+        body.push({ id: identify(header, line, row), if: mode === 'runtime' ? { ai: predicate } : predicate, then: nested });
       } else fail(line, 'Expected Repeat N times, If, Otherwise or Else.');
       frames.push({ body: nested, line });
       if (child && row) fail(line, 'Expand inline editor blocks into individual rows.');
@@ -287,7 +292,7 @@ export async function importAICommand(args: string[]) {
     },
   });
   if (values.help) {
-    console.log(help);
+    console.log(help + '\nUse "@runtime If the cookie banner is visible:" for a live question. Indent its actions and align "Otherwise:" with the header. Plain If takes a native expression.');
     return 0;
   }
   if (positionals.length !== 1 || !values.output || !/(?<!\.lock)\.ya?ml$/i.test(values.output))

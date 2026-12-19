@@ -37,10 +37,10 @@ Inputs · `element`, `only`, `path*`, `scenario*`, `restore`
 
 ### `flow_resolve`
 
-Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.
+Inspect expanded AI steps, nested flow paths, effective modes, control evidence requirements, bounded decision estimates and ordered guidance sources. Omits prompt and directive text. No execution or inference.
 
 Inputs · `path*`, `scenario`
-<!-- contract 8ee58ea665fde069a6f265c49b6b99a47b4422d4413e72a2c806e64e176d8ad8 -->
+<!-- contract e0d07e4f8bea10fc0726649f6eee5b4ae3eb55237ba0eb01b22d300078829536 -->
 
 ### `flow_suggest`
 
@@ -121,10 +121,10 @@ Inputs · `path*`
 
 ### `results_explain`
 
-Compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.
+Read a local .ai.ldjson file alone for control decisions, skipped branches and charge status, or compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.
 
 Inputs · `path*`, `filter`, `includeResultComparison`
-<!-- contract 8e750828c341d9b2ca5e199efc235e84baa2b7b08e584c58501d0bcf8b1c9106 -->
+<!-- contract 3f7712f67b2bab3f76b409a4c940348770ff99ae9663121679dd63417f0a6015 -->
 
 ### `results_export_preview`
 

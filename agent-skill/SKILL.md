@@ -399,7 +399,24 @@ Check targets, redirects, load, hooks and data access. With permission to write 
 any required provider, run `miniperf compile miniperf.yaml`. Inspect generated actions
 and the lock before authorized traffic with `miniperf run miniperf.yaml --frozen --json`.
 
-Frozen replay still evaluates runtime AI steps. Use `miniperf ai discover` offline,
+Import an AI condition explicitly with `@runtime If the cookie banner is visible:`.
+Indent the actions and align `Otherwise:` with the header. Keep deterministic expressions
+such as `If loop.first:` in ordinary mode. Inspect `flow_resolve` or the plan above for
+each control's path, masked evidence type and peak demand. Review the target origins,
+the shared 30-decision limit and the provider before granting read-only `decide` access.
+An action or assertion grant does not authorize a decision. For local controls, pass
+`--runtime-provider NAME` or `--provider NAME` explicitly. Saved settings, automatic
+detection and free evaluation do not grant decision access.
+
+Frozen replay still evaluates runtime AI steps. To reject live AI before traffic, use
+`miniperf run miniperf.yaml --frozen --strict-replay` or set both `frozen` and
+`strictReplay` to true with the SDK. Review each visit with `--progress --json`.
+For offline review, run `miniperf inspect RUN.ai.ldjson --plain` or give the workspace-relative `.ai.ldjson` path to `results_explain`
+or `miniperf assistant explain --results PATH`. Match observations and terminal records
+by `visitId`. A successful false is a decision. Check `skippedSlots` and the final outcome.
+An unknown charge may still incur a cost. Reconcile usage and effects before retrying.
+
+Use `miniperf ai discover` offline,
 then save the choice once with `miniperf ai use NAME` (or set `MINIPERF_AI_PROVIDER`), or pass `--compile-provider` and `--runtime-provider` separately or one shared
 `--provider`. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
 and model costs. After cancellation check for partial tool effects and provider usage
