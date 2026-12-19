@@ -55,7 +55,7 @@ function rank(entry,query){
     if(exact.some(term=>term.toLowerCase()===query))return entry.parent?0:1;
     if(entry.terms.toLowerCase().split(/\s+/).includes(query))return 2;
   }
-  return includes([entry.title,entry.section,entry.source,entry.format,entry.topic,entry.aliases,
+  return includes([entry.title,entry.section,entry.source,entry.format,entry.topic,...entry.aliases,
     entry.headings,entry.terms].join(' '),query)?3:-1;
 }
 function search(){
@@ -138,7 +138,10 @@ select('#recovery button').onclick=loadSearch;
 dialog.onclose=()=>{
   if(dialog.open)return;
   request?.abort();
-  returnFocus?.focus({preventScroll:true});
+  if(returnFocus){
+    returnFocus.focus({preventScroll:true});
+    returnFocus.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
 };
 find.oninput=search;
 find.onkeydown=event=>{
@@ -166,7 +169,11 @@ matches.addEventListener('click',event=>{
   if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;
   returnFocus=null;
   dialog.close();
-  if(link.href===location.href)focusAnchor();
+  if(link.href===location.href){
+    event.preventDefault();
+    if(link.hash)focusAnchor();
+    else select('#content').focus();
+  }
 });
 document.addEventListener('keydown',event=>{
   if(event.isComposing)return;
@@ -174,7 +181,7 @@ document.addEventListener('keydown',event=>{
     if(dialog.open){
       event.preventDefault();
       dialog.close();
-    }else if(menu.open){
+    }else if(menu.open&&rail.contains(event.target)){
       menu.open=false;
       select('.navToggle').focus();
     }
@@ -222,36 +229,56 @@ if(filter){
     const label=projects?(total===1?' project':' projects'):(total===1?' entry':' entries');
     select('.filter output').textContent=total?total+label:projects?'No matching projects. Clear filters.':'No matches';
   }
-  select('.filter').addEventListener('input',filterLibrary);
+  const groups=[...document.querySelectorAll('.facets details')];
+  const names=new Set([filter.name,...facets.map(box=>box.name)]);
+  function readFilters(){
+    const params=new URLSearchParams(location.search);
+    filter.value=params.get(filter.name)||'';
+    for(const box of facets)box.checked=params.getAll(box.name).includes(box.value);
+  }
+  function saveFilters(project){
+    const url=new URL(location.href);
+    for(const name of names)url.searchParams.delete(name);
+    if(filter.value)url.searchParams.set(filter.name,filter.value);
+    for(const box of facets)if(box.checked)url.searchParams.append(box.name,box.value);
+    history.replaceState({project,scroll:scrollY,open:groups.map(group=>group.open)},'',url);
+  }
+  select('.filter').addEventListener('input',()=>{
+    filterLibrary();
+    saveFilters();
+  });
   const clear=select('.clear');
   clear.hidden=false;
   clear.onclick=()=>{
     filter.value='';
     for(const box of facets)box.checked=false;
-    for(const detail of document.querySelectorAll('.facets details'))detail.open=false;
+    for(const group of groups)group.open=false;
     filterLibrary();
+    saveFilters();
     filter.focus();
   };
-  if(projects){
-    document.addEventListener('click',event=>{
-      const item=event.target.closest('a[data-project]');
-      if(!item||event.ctrlKey||event.metaKey||event.shiftKey)return;
-      history.replaceState({project:item.dataset.project,query:filter.value,scroll:scrollY,
-        checked:facets.map(box=>box.checked),open:[...document.querySelectorAll('.facets details')].map(d=>d.open)},'');
-    });
-    window.addEventListener('pageshow',()=>{
-      const saved=history.state;
-      if(!saved?.project)return;
-      filter.value=saved.query;
-      facets.forEach((box,i)=>box.checked=saved.checked[i]);
-      document.querySelectorAll('.facets details').forEach((detail,i)=>detail.open=saved.open[i]);
-      filterLibrary();
-      document.querySelectorAll('[data-project]').forEach(item=>{
-        if(item.dataset.project===saved.project)item.focus({preventScroll:true});
-      });
+  document.addEventListener('click',event=>{
+    const link=event.target.closest('a[href]');
+    if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||link.hasAttribute('download'))return;
+    saveFilters(link.dataset.project);
+  });
+  function restoreFilters(){
+    const saved=history.state;
+    readFilters();
+    if(saved?.open)groups.forEach((group,i)=>group.open=saved.open[i]);
+    filterLibrary();
+    if(saved?.project){
+      const item=[...document.querySelectorAll('[data-project]')].find(item=>item.dataset.project===saved.project);
+      item?.focus({preventScroll:true});
       window.scrollTo({top:saved.scroll,behavior:'instant'});
-    });
+    }
   }
+  window.addEventListener('pageshow',restoreFilters);
+  // An outline jump creates a same-document history entry without a pageshow.
+  window.addEventListener('popstate',restoreFilters);
+  // A deferred script can arrive after the reader has started filtering.
+  if(!history.state?.open&&(filter.value||facets.some(box=>box.checked)))saveFilters();
+  else readFilters();
   filterLibrary();
 }
 
@@ -264,18 +291,20 @@ for(const el of document.querySelectorAll('pre>code')){
 for(const button of document.querySelectorAll('[data-md]')){
   button.hidden=false;
   button.onclick=async()=>{
+    if(button.hasAttribute('aria-disabled'))return;
     const message=select('.actions [role=status]');
     message.textContent='Copying…';
-    button.disabled=true;
+    button.setAttribute('aria-disabled','true');
     try{
       const data=await fetch(button.dataset.md,{signal:AbortSignal.timeout(12000)});
-      if(!data.ok)throw Error();
+      const type=data.headers.get('content-type')?.split(';')[0].trim();
+      if(!data.ok||!/^text\/(?:plain|(?:x-)?markdown)$/i.test(type))throw Error();
       const text=await data.text();
-      if(!text.trim())throw Error();
+      if(!text.trim()||text.trimStart().startsWith('<'))throw Error();
       await navigator.clipboard.writeText(text);
       message.textContent='Copied';
     }catch{message.textContent='Copy unavailable. Open Markdown to copy the text.'}
-    finally{button.disabled=false}
+    finally{button.removeAttribute('aria-disabled')}
   };
 }
 
@@ -288,7 +317,6 @@ function stopAll(){
 reduce.addEventListener('change',()=>{if(reduce.matches)stopAll()});
 for(const video of document.querySelectorAll('video')){
   video.onplay=()=>stop?.();
-  video.onerror=()=>video.closest('figure').querySelector('figcaption').prepend('Video unavailable. Open the full-size recording. ');
 }
 for(const img of document.querySelectorAll('img[data-motion]')){
   const figure=img.closest('figure'),button=figure.querySelector('.toggle');

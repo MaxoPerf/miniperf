@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {copyFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, globSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {dirname, join} from 'node:path';
 import {lastProof, receiptName, select, selection} from '../scripts/test-affected.mjs';
 
@@ -117,10 +118,38 @@ test('a nested fixture selects its own verifier even with a computed filename', 
   assert.deepEqual(result.tests, [verifier]);
 });
 
-test('full discovery includes every example verifier exactly once', () => {
-  const expected = readdirSync(new URL('../examples/', import.meta.url), {recursive: true})
-    .filter(path => path.endsWith('/verify.test.mjs')).map(path => 'examples/' + path).sort();
+// Bug: moving projects removed the published verifier commands and a scan of survivors stayed green.
+// Fix: compare both layouts with the pre-move inventory and only schedule the topic folders.
+test('legacy inputs and verifier commands still match their canonical projects', () => {
+  execFileSync(process.execPath, ['scripts/ci/sync-example-inputs.mjs']);
+});
+
+test('the compatibility check fails if a published path disappears from Git', t => {
+  const {root} = repository(t);
+  const check = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/ci/sync-example-inputs.mjs', import.meta.url))],
+    {cwd: root, encoding: 'utf8'});
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /Missing compatibility input: examples\/apachebench\/build.sh/);
+});
+
+test('full discovery includes every original example verifier exactly once', () => {
+  const {moves} = JSON.parse(readFileSync('site/navigation.json', 'utf8'));
+  const inputs = readFileSync('test/fixtures/legacy-example-inputs.txt', 'utf8').trim().split(/\r?\n/);
+  const shipped = execFileSync('git', ['ls-files', '-z', 'examples'], {encoding: 'utf8'}).split('\0')
+    .filter(path => Object.hasOwn(moves, path.split('/').slice(0, 2).join('/')));
+  assert.deepEqual(shipped, inputs);
+  const original = inputs.filter(path => path.endsWith('/verify.test.mjs'));
+  assert.equal(original.length, 17);
+  const paths = pattern => globSync(pattern).map(file => file.replaceAll('\\', '/')).sort();
+  assert.deepEqual(paths('examples/*/verify.test.mjs'), original);
   const actual = selection({env: {}}).tests.filter(path => path.startsWith('examples/'));
-  assert.ok(expected.length >= 17);
-  assert.deepEqual(actual, expected);
+  const expected = original.map(path => moves[dirname(path)] + '/verify.test.mjs');
+  assert.equal(new Set(expected).size, original.length);
+  for (const file of expected) assert.ok(actual.includes(file), file);
+  const {scripts} = JSON.parse(readFileSync('package.json', 'utf8'));
+  for (const command of [scripts.test, scripts['test:qualification']]) {
+    const [pattern] = command.match(/examples\/[^' ]+verify\.test\.mjs/);
+    assert.deepEqual(paths(pattern), actual);
+  }
+  assert.deepEqual(actual, paths('examples/*/*/verify.test.mjs'));
 });

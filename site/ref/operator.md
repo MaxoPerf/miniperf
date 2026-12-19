@@ -10,10 +10,12 @@ miniperf inspect books-results --plain --tier=transaction --filter=passed
 
 | Flag | Behavior |
 | --- | --- |
+| `--help`, `-h` | Print usage and exit. |
+| `--json` | With `--formats` only, print the list as JSON. This is the default when piping the list. |
 | `--formats` | List available result readers and import limits. Choose `--plain` or `--json`. |
 | `--plain` | Print an append-only summary without taking over the terminal. |
-| `--tier` | Select transaction, step or request. Accepts a separate value or an equals sign. |
-| `--filter=VALUE` | Choose all, passed, failed_error_code or failed_assertion. Use an equals sign. |
+| `--tier VALUE` | Select transaction (default), step or request. Accepts a separate value or an equals sign. |
+| `--filter=VALUE` | Choose all (default), passed, failed_error_code or failed_assertion. Use an equals sign. |
 | `--exclude-failed-transactions` | Select passed. Use only one filter. |
 | `--show-evidence` | Include retained exchange details in plain output. Review sensitive content before sharing. |
 
@@ -46,25 +48,67 @@ Start with read access. Check the [tool inputs and permissions](../../agent-skil
 
 ## Author and diagnose
 
-Use `miniperf assistant author`, `diagnose` or `explain` with the input appropriate to the operation. Check the preview and destination before enabling outbound inference.
+Start with a local file or result. A provider request starts with a preview. Review the destination, context and possible charges before sending anything.
+
+| Operation | Input | Effect |
+| --- | --- | --- |
+| `assistant author` | `--file PATH` | Validate a project locally. Add `--content YAML` to preview a change. |
+| `assistant diagnose` | `--results PATH` | Review a workspace KPI file locally. |
+| `assistant explain` | `--results PATH` | Read the summary and explanation for the selected results. |
+
+These options apply to local assistant operations. Result filters require `--results`. Use one spelling per filter.
 
 | Flags | Meaning |
 | --- | --- |
-| `--file PATH`, `--content YAML`, `--base-digest SHA256` | Select a project file, proposed content and the expected base when editing. |
+| `--file PATH`, `--content YAML` | With author, select a project and optionally supply the proposed content. |
+| `--apply`, `--confirm`, `--base-digest SHA256` | To write the proposed content, supply all three with the reviewed base digest. |
 | `--results PATH` | Read a workspace KPI file locally. |
-| `--include-result-summary` or `--include-result-comparison` | Preview selected metrics or compare selected, all and passed counts and p95. Use only one. Sending still needs approval. |
-| `--tier`, `--filter` | Select `transaction` (default), `request` or `step` and `all` (default), `passed`, `failed_assertion` or `failed_error_code`. Aliases are `--sample-kind` and `--outcome`. |
-| `--scenario-id`, `--scenario-ref`, `--executor`, `--label`, `--step-label` | Require an exact match for each supplied value. |
-| `--from-ms`, `--to-ms` | Start inclusive, end exclusive. Use UTC epoch milliseconds aligned to whole seconds. |
-| `--mode local` or `--mode byo`, `--endpoint URL`, `--model NAME` | Choose an inference destination. |
-| `--plugin PACKAGE`, `--provider namespace:id` | Use a trusted inference plugin. |
-| `--prompt TEXT`, `--context TEXT` | Supply the task and context. |
-| `--api-key-env NAME`, `--send`, `--approve-digest SHA256` | Read credentials from the environment and authorize the reviewed provider request. |
-| `--apply`, `--confirm` | Confirm a reviewed write where supported. |
+| `--include-result-summary` or `--include-result-comparison` | With diagnose or explain, preview selected metrics or compare selected, all and passed counts and p95. Requires results and an explicit provider. Sending still needs approval. |
+| `--tier NAME` or `--sample-kind NAME` | Select `transaction` (default), `request` or `step`. |
+| `--filter VALUE` or `--outcome VALUE` | Select `all` (default), `passed`, `failed_assertion` or `failed_error_code`. |
+| `--exclude-failed-transactions` | Shorthand for `--filter passed`. Omit other outcome filters. |
+| `--scenario-id ID`, `--scenario-ref NAME`, `--executor NAME`, `--label LABEL`, `--step-label LABEL` | Require an exact match for each supplied value. |
+| `--from-ms INCLUSIVE`, `--to-ms EXCLUSIVE` | Use nonnegative UTC epoch milliseconds aligned to whole seconds. |
+| `--mode local` or `--mode byo`, `--endpoint URL`, `--model NAME` | Choose an inference destination. An HTTP provider needs an endpoint and model. The Anthropic adapter supplies its own default endpoint. Installed agents use their CLI login and reject endpoint and mode overrides. |
+| `--plugin PACKAGE`, `--provider NAME` | Choose `anthropic`, `codex`, `claude`, `agy` or `cursor`, or supply a trusted plugin with its `namespace:id`. |
+| `--prompt TEXT`, `--context TEXT` | A provider request needs a prompt. Context is optional. |
+| `--describe TEXT` | With author only, replace `--prompt` with a description for a new YAML project. Review the generated target before use. |
+| `--api-key-env NAME` | Name the variable holding the API key. Keep the key itself out of shell history. |
+| `--send`, `--approve-digest SHA256` | To send the reviewed request, repeat it with both options. |
 
-Preview a frozen copy with `miniperf assistant freeze --file PATH`. To create it, add `--output DIR --revision SHA256 --apply --confirm`.
+### miniperf assistant freeze
 
-For MaxoPerf use `miniperf assistant hosted author` with `--origin`, `--account-id`, `--surface`, `--session-id`, either `--test-id` or `--project-id`, and `--prompt`. For `hosted diagnose` use `--origin` and either `--run-id` or `--share-token-env`. Set `--token-env` to override MAXOPERF_API_KEY. Review before repeating with `--send --approve-digest SHA256`. Use `--help` for current surfaces.
+| Flag | Meaning |
+| --- | --- |
+| `--file PATH` | Required. Preview a frozen copy of this project. |
+| `--output DIR`, `--revision SHA256`, `--apply`, `--confirm` | Supply all four with the reviewed revision to create the copy. |
+
+### miniperf assistant hosted
+
+Both hosted operations preview by default. Keep the token itself out of command arguments.
+
+| Flag | Meaning |
+| --- | --- |
+| `--origin HTTPS_ORIGIN` | Required MaxoPerf API origin. |
+| `--token-env NAME` | Authenticated requests read `MAXOPERF_API_KEY` by default. Omit for a shared diagnosis. |
+| `--send`, `--approve-digest SHA256` | Supply both after reviewing the preview to authorize the request. |
+
+### miniperf assistant hosted author
+
+| Flag | Meaning |
+| --- | --- |
+| `--account-id ID` | Required account for the selected test or project. |
+| `--surface SURFACE` | Required. Choose `http-builder.request`, `http-builder.requests`, `load-profile.section`, `failure-criteria.section` or `browser-steps.classify`. With a test ID you can also use `schedule.cron` or `browser-steps.resolve-line`. |
+| `--session-id UUID` | Required AI session identifier. |
+| `--test-id ID` or `--project-id ID` | Supply exactly one context. |
+| `--prompt TEXT` | Required authoring instructions, 1 to 2,000 characters after trimming spaces. |
+
+### miniperf assistant hosted diagnose
+
+| Flag | Meaning |
+| --- | --- |
+| `--run-id ID` | Select an authenticated run. Supply either this or a share token variable. |
+| `--share-token-env NAME` | Read a share token from this environment variable. Omit `--run-id` and `--token-env`. |
 
 ## Plugin commands and SDK
 
@@ -78,11 +122,34 @@ miniperf tool --offline --plugin local-stock-probe stock:fingerprint
 
 Run the checks from a built plugin project with its lockfile. Run the final command inside the installed stock example.
 
-| Command | Options |
+### miniperf sdk scaffold
+
+Supply a new directory name. The default template is a JavaScript executor.
+
+| Flag | Effect |
 | --- | --- |
-| `sdk scaffold DIR` | Create a new directory. Add `--monitor` for a [queue reader](guide-monitor-extension.html) or omit it for an executor. Combine either with `--typescript` for a typed build. |
-| `sdk check ENTRY` | Load trusted JavaScript. Use `--allow-monitor manifest-id:source-id` to check a single monitor, including cancellation and cleanup. Supply `--valid FILE` and `--invalid FILE` for configuration checks, `--capabilities LIST` for comma-separated permissions, `--lock FILE` and `--previous-lock FILE` for dependency checks. |
-| `tool` | Use `--offline` to disable downloads. Repeat `--plugin PACKAGE` before the command ID. Everything after the ID and optional `--` separator goes to the tool unchanged. |
+| `--monitor` | Create a [queue reader](../guides/monitor-extension.md). |
+| `--typescript` | Use TypeScript for either template. |
+
+### miniperf sdk check
+
+Supply the built plugin entry file. This loads and runs JavaScript. Check only a trusted plugin.
+
+| Flag | Effect |
+| --- | --- |
+| `--allow-monitor ID` | Check one `manifest-id:source-id`, including cancellation and cleanup. |
+| `--check-reader ID` | Check one `manifest-id:reader-id`. Requires `--data-file`. |
+| `--data-file FILE` | Supply a local input file to the selected reader. Requires `--check-reader`. |
+| `--valid FILE`, `--invalid FILE` | Check examples of valid and invalid JSON configuration. |
+| `--capabilities LIST` | Supply comma-separated permissions. |
+| `--lock FILE`, `--previous-lock FILE` | Check dependencies against the selected lockfiles. |
+
+### miniperf tool
+
+| Flag | Effect |
+| --- | --- |
+| `--offline` | Disable downloads. |
+| `--plugin PACKAGE` | Required before the command ID. Repeat to add trusted packages. Everything after the ID and optional `--` separator goes to the tool unchanged. |
 
 ## Create an extension
 

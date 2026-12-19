@@ -2,6 +2,8 @@
 
 Set `execution[].executor` to the name in the first column. Use `scenario` to name a scenario or supply it inline. The registered adapters share the CLI, terminal and reporting pipeline. The native tool determines which observations are available. The following workloads have run on Linux.
 
+[Compare seven local examples](../examples/engines/load-lab/README.md#compare-the-seven-targets) with the same Books server, including [k6 HTTP](../examples/engines/load-lab/README.md#k6-http) and [k6 browser](../examples/engines/load-lab/README.md#k6-browser). Check the setup and managed limits for the version you plan to use.
+
 A local execution can also reference an existing script filename. A matching name in `scenarios` takes precedence. The CLI records inline workloads as named entries in `effective.json`. Existing managed scenario IDs and references still identify their measurements.
 
 For an ordinary generated JMeter plan, `concurrency: {local: 2}` selects two local workers. JMeter truncates numeric fractions toward zero and assigns one worker when the truncated value is zero. For example, `0`, `0.5`, `-0.5` and `1.5` each select one worker, while `2.9` selects two. A value of `-1` stops before the first request. Decimal integer text such as `"2"` is accepted. Blank text and `"1.5"` fail validation. Both YAML booleans select one worker. These rules select worker count. Set `iterations: 1` to run the scenario once per worker. Live control and URL throughput profiles use their own concurrency settings.

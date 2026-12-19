@@ -51,18 +51,42 @@ const {builtinAliases}=await import('../dist/cli-aliases.js');
 // Only grammar-owned keys have alternate spellings. Module IDs and literal maps
 // (headers, environment and request bodies) are never rewritten.
 const workload={};
-function visitGrammar(rule,path=''){
+function visitGrammar(rule,paths=['']){
   for(const name of new Set([...(rule.keys??[]),...Object.keys(rule.fields??{})])){
     const alternate=rule.keys?.includes(name)?aliasFor(name):name;
     const field=workload[name]??={alternate,paths:[]};
-    field.paths.push(path+name);
-    if(rule.fields?.[name])visitGrammar(rule.fields[name],path+name+'.');
+    const names=alternate===name?[name]:[name,alternate];
+    const scoped=paths.flatMap(prefix=>names.map(key=>prefix+key));
+    field.paths.push(...scoped);
+    if(rule.fields?.[name])visitGrammar(rule.fields[name],scoped.map(key=>key+'.'));
   }
-  if(rule.values)visitGrammar(rule.values,path+'<name>.');
-  if(rule.items&&!rule.fields)visitGrammar(rule.items,path);
-  for(const [name,child] of Object.entries(rule.byModule??{}))visitGrammar(child,path+name+'.');
+  if(rule.values)visitGrammar(rule.values,paths.map(path=>path+'<name>.'));
+  if(rule.items&&!rule.fields)visitGrammar(rule.items,paths);
+  for(const [name,child] of Object.entries(rule.byModule??{}))visitGrammar(child,paths.map(path=>path+name+'.'));
 }
 visitGrammar(workloadGrammar());
+// workloadGrammar() is the static snapshot. The parser selects the following
+// additional branches only for protocol: rte (see src/workload-keys.ts).
+const extract=['match-no','from-variable'];
+const extractor={values:{keys:extract}};
+const terminal={
+  keys:['rte-config'],
+  fields:{
+    'rte-config':{keys:['terminal-type','connection-timeout']},
+    requests:{items:{
+      keys:['include-scenario','set-variables','rte-action','attention-key','wait-for',
+        'extract-cursor-position','extract-field-position','think-time','follow-redirects',
+        'extract-regexp','extract-jsonpath','extract-css-jquery','extract-xpath'],
+      fields:{
+        'wait-for':{fields:{silent:{keys:['stable-time']},text:{keys:['search-area']}}},
+        'extract-field-position':{keys:['base-position','field-offset']},
+        'extract-regexp':extractor,'extract-jsonpath':extractor,'extract-css-jquery':extractor,
+        'extract-xpath':{values:{keys:[...extract,'validate-xml','ignore-whitespace','use-namespaces','use-tolerant-parser']}},
+      }
+    }}
+  }
+};
+visitGrammar(terminal,['scenarios.<name>.','execution.scenario.']);
 const actions={};
 for(const name of [...browserActions,...controlActions]){
   const alias=aliasFor(name);

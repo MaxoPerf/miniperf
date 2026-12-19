@@ -383,7 +383,7 @@ Expect one completed iteration in the first run and two in the second. Each brow
 
 ## Write sentences and let compile link the responses
 
-[Follow a changing ID across API calls](../site/guides/correlation.md#write-sentences-and-let-compile-link-the-responses)
+Use disposable data. Compilation can send real GET and POST probes and share URLs and response excerpts with an AI provider. Saved recordings retain full URLs and redact only selected JSON fields. Review the [recording precautions and offline plan](../site/guides/correlation.md#write-sentences-and-let-compile-link-the-responses)
 
 ## Correlate a string inside a JSON array
 

@@ -135,7 +135,7 @@ ALT='Recording: a ramping checkout load test with errors in the terminal UI, the
 def hero_clip(root):
     a=root+'assets/tours/hero'
     return (f'<figure class="hero-clip"><video controls muted loop playsinline preload="metadata" width="1280" height="720" poster="{a}.png" aria-label="{ALT}">'
-            f'<source src="{a}.webm" type="video/webm"><source src="{a}.mp4" type="video/mp4"><img src="{a}.gif" width="1280" height="720" alt="{ALT}"></video><figcaption>{HERO_CAPTION} <a href="{a}.mp4">Full-size MP4</a></figcaption></figure>')
+            f'<source src="{a}.webm" type="video/webm"><source src="{a}.mp4" type="video/mp4"><img src="{a}.gif" width="1280" height="720" alt="{ALT}"></video><figcaption>{HERO_CAPTION} <a href="{a}.mp4">Full-size MP4</a> · <a href="{a}.gif">GIF</a> · <a href="{a}.png">Still image</a></figcaption></figure>')
 
 def inline(body,key):
     if key=='start':

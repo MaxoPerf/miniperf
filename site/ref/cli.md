@@ -12,7 +12,7 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Run a workload | Supply one or more files, a URL, a script or saved results |
 | Review dependencies or export a project | `project` |
 | Work with MaxoPerf | `cloud` |
-| [Replay monitor checks](ref-modules.html#offline-monitor-replay) | `monitor replay FILE` |
+| [Replay monitor checks](modules.md#offline-monitor-replay) | `monitor replay FILE` |
 | Check a project with line and column | `check miniperf.yaml --json` |
 | Repeat the check or plan after each save | `watch [check\|plan] miniperf.yaml` |
 | Move scenario steps into a flow | `flow extract miniperf.yaml --scenario NAME --steps 2-4 --name FLOW` |
@@ -25,7 +25,7 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
 | Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
 
-For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` or `--regions @regions.json` for [ordered AWS placements](guide-cloud-scale.html#upload-and-register-without-sending-traffic) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
+For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` or `--regions @regions.json` for [ordered AWS placements](../guides/cloud-scale.md#upload-and-register-without-sending-traffic) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
 
 ### Project and session commands
 
@@ -33,6 +33,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | --- | --- |
 | `miniperf monitor` | Replay recorded monitor checks with `monitor replay`. |
 | `miniperf sdk` | Create a plugin package from the SDK template. |
+| `miniperf cloud` | Exchange projects and results with MaxoPerf, review a managed run or authorize a launch. |
 | `miniperf project` | Inspect, validate, freeze and pack a project. |
 | `miniperf doctor` | Check the environment before a run. |
 | `miniperf ai` | Discover, probe and choose AI providers. |
@@ -61,10 +62,10 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 
 | If your test contains | Use | Keep out of this format |
 | --- | --- | --- |
-| `scenarios.<name>.steps` with actions like `request` or `assertText` | [Journey YAML for the Books API](ref-journey.html#smallest-useful-api-journey) | Classic settings such as `settings.defaultExecutor` and `modules.jmeter`. |
-| An executor in `execution` that runs a script or a request list | [Workload YAML for JMeter](ref-workload.html#smallest-useful-workload) | Journey actions inside a workload HTTP request. Keep the external engine's script in its own language. |
+| `scenarios.<name>.steps` with actions like `request` or `assertText` | [Journey YAML for the Books API](journey.md#smallest-useful-api-journey) | Classic settings such as `settings.defaultExecutor` and `modules.jmeter`. |
+| An executor in `execution` that runs a script or a request list | [Workload YAML for JMeter](workload.md#smallest-useful-workload) | Journey actions inside a workload HTTP request. Keep the external engine's script in its own language. |
 
-Both formats can have an `execution` list. A Journey schedule selects `journey`, `http` or `browser`. A Workload can select a [registered executor](executors.html). Check one project at a time with `miniperf plan books.yaml` for the journey or `miniperf -lint catalog.yaml` for the workload.
+Both formats can have an `execution` list. A Journey schedule selects `journey`, `http` or `browser`. A Workload can select a [registered executor](../../docs/executors.md). Check one project at a time with `miniperf plan books.yaml` for the journey or `miniperf -lint catalog.yaml` for the workload.
 
 ## Workload options
 
@@ -85,18 +86,23 @@ miniperf --install-tools -o modules.install-checker.include=k6
 | `--no-system-configs` | `-n` | Skip system, bundled and user defaults. Supply the configuration your workload needs. |
 | `--allow-monitor KIND` | | Authorize one trusted monitor kind for a workload. Repeat for additional kinds. |
 | `--exclude-failed-transactions` | | Set the console filter to passed without changing the saved verdict. |
-| `--allow-unsigned-plugin` | | Opt in to running trusted local unsigned code. Review [plugin trust](ref-operator.html#plugin-trust) first. Use the double dash. |
+| `--allow-unsigned-plugin` | | Opt in to running trusted local unsigned code. Review [plugin trust](operator.md#plugin-trust) first. Use the double dash. |
 | `--` | | Treat remaining workload arguments as filenames. |
 
 ## Additional command options
 
 | Operation | Options | Usage and limits |
 | --- | --- | --- |
+| `browser list` | | List local browsers and installation status. |
+| `browser install NAME` | | Download a Playwright build for `chromium`, `firefox` or `webkit`. |
+| `watch check FILE` | `--json` | Repeat validation on save. This is the default watch action. The file defaults to `miniperf.yaml`. |
 | `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |
 | `monitor sources` | `--plugin PACKAGE` | List sources. Repeat for additional trusted plugins. |
+| `secret list` | | List locally stored secret names. |
+| `secret rm NAME` | | Remove a stored secret. Verify its name with `secret list` first. |
 | `secret set NAME` | `--for FILE`, `--any-project` | Default scope is miniperf.yaml. Repeat `--for` to allow named files. Only grant every project access after review. Use double dashes. |
-| `import FILE` | `--format NAME`, `--format-version N` | Supply the [reader name](../../docs/import-formats.md). Specify its version if needed. |
-| `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Choose fresh destinations for results and report. Use one output style. |
+| `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
+| `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |
 
 ## Logging
@@ -107,18 +113,18 @@ The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to 
 
 Inspect every source and included file before granting access. A grant covers **all entries of that kind** in the workload. It belongs to the invocation. A workload cannot grant itself access by setting a YAML field.
 
-- Journey runs accept the same flag. See [journey monitors](guide-monitoring.html#check-a-queue-from-a-journey).
+- Journey runs accept the same flag. See [journey monitors](../guides/monitoring.md#check-a-queue-from-a-journey).
 - Use `--allow-monitor command` for local diagnostics and `--allow-monitor ssh` for remote ones. Each needs its own grant.
 - For a query that references credentials such as `tokenEnv` or `queryKeyEnv`, authorize the source kind. The YAML key `newRelic` uses the CLI name `new-relic`. Grant a custom collector by its registered name.
 - An unauthenticated loopback query needs no grant. Review endpoints and query text even when no credentials are required.
 
-For example, after preparing the [queue lag workload](guide-monitoring.html#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
+For example, after preparing the [queue lag workload](../guides/monitoring.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
 
 ```sh
 QUEUE_LAG_MS=1000 miniperf -n -allow-monitor command -o settings.artifactsDir=check run.yaml
 ```
 
-With a strict `above: 1s` check, 1,000 ms passes. A breach or unavailable required observation under the default failure policy returns exit 3. If authorization is missing, review the [monitor settings](ref-modules.html#monitoring-sources) before trying again. Never pass secret values in options or query expressions.
+With a strict `above: 1s` check, 1,000 ms passes. A breach or unavailable required observation under the default failure policy returns exit 3. If authorization is missing, review the [monitor settings](modules.md#monitoring-sources) before trying again. Never pass secret values in options or query expressions.
 
 ## Built-in aliases
 

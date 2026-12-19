@@ -1,4 +1,18 @@
 (()=>{
+for(const video of document.querySelectorAll('figure video')){
+  const status=document.createElement('span');
+  status.setAttribute('role','status');
+  video.closest('figure').querySelector('figcaption').prepend(status);
+  function checkVideo(){
+    status.textContent=video.error||video.networkState===video.NETWORK_NO_SOURCE
+      ?'Video unavailable. Open the GIF or still image. ':'';
+  }
+  // Errors on individual sources don't bubble. The player may already have
+  // exhausted every source before this deferred script runs.
+  video.addEventListener('error',checkVideo,true);
+  video.addEventListener('loadedmetadata',checkVideo);
+  checkVideo();
+}
 const apply=({stars,forks,at})=>{
 for(const [attr,count] of Object.entries({stars,forks}))document.querySelectorAll('[data-'+attr+']').forEach(el=>{
 el.textContent=count.toLocaleString('en-US');el.title='GitHub · checked '+new Date(at).toLocaleString()})};

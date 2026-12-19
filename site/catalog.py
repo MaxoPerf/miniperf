@@ -143,6 +143,33 @@ def search_description(title,kind,lead,body,outline):
         summary+=' '+part
     return summary if len(summary)<=175 else summary[:170].rsplit(' ',1)[0].rstrip('.,')+'…'
 
+def project_card(members):
+    """Group file searches by project, and derive facets from runnable entries."""
+    project=members[0]['project']
+    readme=next((r for r in members if r['source']==project+'/README.md'),None)
+    examples=[r for r in members if r['kind']=='YAML' and r['source']==r.get('entrypoint',r['source'])]
+    landing=readme or (examples or members)[0]
+    aliases=list(landing['aliases'])
+    for row in members:
+        for path in [row['source'],*row['aliases']]:
+            aliases.extend((path,Path(path).name))
+    card=dict(landing,aliases=list(dict.fromkeys(aliases)))
+    for field in facets:
+        values=[]
+        for item in ([readme] if readme else [])+examples:
+            value=item.get(field,[])
+            if field=='format' and value=='Reference':continue
+            values.extend(value if isinstance(value,list) else [value])
+        card[field]=list(dict.fromkeys(values))
+    return landing,card
+
+def reference_terms(source,entries):
+    words=re.findall(r'`([a-zA-Z][.a-zA-Z0-9_-]+)`',source)
+    words.extend(re.findall(r'--[a-z][a-z0-9-]*',source))
+    for entry in entries:
+        words.extend([entry['title'],*entry.get('aliases',[])])
+    return ' '.join(dict.fromkeys(words))
+
 def render(out,mp,tracked,pages,revision):
     version=json.loads((mp/'package.json').read_text())['version']
     owners={}
@@ -198,6 +225,8 @@ def render(out,mp,tracked,pages,revision):
             register(ids,item['id'],src)
             if f'id="{item["anchor"]}"' not in body:raise ValueError(f'Stale anchor in {src}: {item["anchor"]}')
             subentries.append({**entry,'related':[],'aliases':[],**item,'parent':key,'href':entry['href']+'#'+item['anchor']})
+        if details or src.startswith('reference/'):
+            entry['terms']=reference_terms(plain if src.startswith('reference/') else '',details)
         catalog.append(entry)
         content[file]=dict(body=body,lead=lead,markdown=file[:-5]+'.md',plain=plain,raw=raw)
     def target(dest,src):
@@ -217,6 +246,8 @@ def render(out,mp,tracked,pages,revision):
         raw,_,fragment=dest.partition('#')
         name=os.path.normpath(os.path.join(os.path.dirname(src),unquote(raw)))
         if name.startswith('site/assets/'):file='../'+name[5:]
+        elif name.startswith('site/ref/') and name.endswith('.md'):
+            file='ref-'+Path(name).stem+'.html'
         elif name.startswith('site/guides/') and name.endswith('.md'):
             file='guide-'+Path(name).stem+'.html'
         else:file=links.get(name,'https://github.com/MaxoPerf/miniperf/blob/'+revision+'/'+name)
@@ -366,12 +397,9 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         kind='CLI' if key.startswith('cli') else 'Lookup'
         if key.startswith('executor-'):kind='Executor'
         body=lookup(body,key)
-        keywords=' '.join(dict.fromkeys(re.findall(r'`([a-zA-Z][.a-zA-Z0-9_-]+)`',source)))
-        flags=' '.join(sorted(set(re.findall(r'--[a-z][a-z0-9-]*',source))))
         source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if kind=='Executor' else key+'.md')
         meta={'id':'ref.'+key,'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
         add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,plain_links(source,source_file),**meta)
-        catalog[-1]['terms']=keywords+' '+flags
     split_links(navigation['splits'],content)
     for row in catalog+subentries:
         for key in row['related']:
@@ -381,16 +409,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
     projects=[]
     for project in sorted({r['project'] for r in catalog if 'project' in r}):
         members=[r for r in catalog if r.get('project')==project]
-        readme=next((r for r in members if r['source']==project+'/README.md'),None)
-        examples=[r for r in members if r['kind']=='YAML' and r['source']==r.get('entrypoint',r['source'])]
-        landing=readme or (examples or members)[0]
-        card=dict(landing)
-        for field in facets:
-            values=[]
-            for item in ([readme] if readme else [])+examples:
-                value=item.get(field,[])
-                values.extend(value if isinstance(value,list) else [value])
-            card[field]=list(dict.fromkeys(values))
+        landing,card=project_card(members)
         projects.append(card)
         for row in members:
             row['supporting']=row!=landing
@@ -406,6 +425,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         (library/article['markdown']).write_text(article['plain'])
     menus={d['title']:[r for r in catalog if r['destination']==d['title'] and not r.get('supporting') and r['kind']!='Source'] for d in destinations}
     menus['Examples']=projects
+    menus['Library']=[]
     lookups=menus['Reference']
     sections={'commands':'Commands and flags','executors':'Executor directory',**groups}
     reference_menu={key:[] for key in sections}
@@ -418,7 +438,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
         row=by_path.get(path,{})
         download=Path(row.get('source','')).name
-        active=row.get('destination') or next((d['title'] for d in destinations if d['href']==path),'Reference' if path in reference_pages else 'Guides')
+        active=row.get('destination') or next((d['title'] for d in destinations if d['href']==path),'Reference' if path in reference_pages else 'Library')
         chain=menus[active]
         position=next((i for i,r in enumerate(chain) if r['href']==path),-1)
         previous=chain[position-1] if position>0 else None
@@ -500,10 +520,12 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         lead=f'{len(projects)} projects. Keep the scripts, fixtures and data files together. Read the setup instructions before running each project.',entries=projects)
     (out/'sitemap.xml').write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{esc(url)}</loc></url>\n' for url in sitemap)+'</urlset>\n')
     search=[]
+    project_aliases={card['href']:card['aliases'] for card in projects}
     for row in catalog+subentries:
         body=content[Path(row['href'].partition('#')[0]).name]['body']
         labels=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
-        search.append({**row,'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
+        search.append({**row,'aliases':project_aliases.get(row['href'],row['aliases']),
+                       'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',
         '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']

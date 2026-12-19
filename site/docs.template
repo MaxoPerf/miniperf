@@ -68,6 +68,14 @@
 {% for v in versions if not v.current %}<a href="{{ root }}{{ v.href }}">{{ v.version }}{% if v.home %} docs home{% endif %}</a>{% endfor %}
 </details>
 {% else %}<span class="version">Docs build {{ versions[0].version }}</span>{% endif %}
+{% if active=='Library' %}
+<nav aria-label="Library">
+<a class="overview"{% if path=='library/index.html' %} aria-current="page"{% endif %} href="{{ root }}library/">All guides and files</a>
+{% for key,label in groups.items() %}
+<a class="overview"{% if group==key %} aria-current="page"{% endif %} href="{{ root }}library/topic-{{ key }}.html">{{ label }}</a>
+{% endfor %}
+</nav>
+{% else %}
 {% set home = destinations|selectattr('title','equalto',active)|first %}
 <a class="overview" href="{{ root }}{{ home.href }}"{% if path==home.href %} aria-current="page"{% endif %}>{{ active }}</a>
 {% if active in ('Guides','Examples') %}<a class="extension" href="{{ root }}library/guide-extending.html"{% if path=='library/guide-extending.html' %} aria-current="page"{% endif %}>Extending MiniPerf ↗</a>{% endif %}
@@ -75,20 +83,21 @@
 {% for key,label in (sections if active=='Reference' else groups).items() %}
 {% set links = reference_menu[key] if active=='Reference' else menus[active]|selectattr('group','equalto',key)|list %}
 {% if links %}
-<details {% if (reference_section==key if active=='Reference' else group==key) %}open{% endif %}>
+<details {% if (reference_section==key if active=='Reference' else row.projectHref|default(path) in links|map(attribute='href')) %}open{% endif %}>
 <summary>{{ 'Extension guides' if key=='extending' and active=='Guides' else label }}</summary>
 {% if key in ('commands','executors') %}
 <a {% if path=='library/'+key+'.html' %}aria-current="page"{% endif %} href="{{ root }}library/{{ key }}.html">Overview</a>
 {% endif %}
 {% for entry in links if entry.href!='library/guide-extending.html' %}
-<a {% if entry.href==path or entry.href==row.projectHref|default('') %}aria-current="page"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+<a {% if entry.href==path %}aria-current="page"{% elif entry.href==row.projectHref|default('') %}aria-current="location"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
 {% endfor %}
 </details>
 {% endif %}
 {% endfor %}
 </nav>
+{% endif %}
 <div class="downloads">
-<a href="{{ root }}library/">All guides and files</a>
+{% if active!='Library' %}<a href="{{ root }}library/">All guides and files</a>{% endif %}
 <a href="{{ root }}assets/miniperf-examples.zip" download>Example projects ↓</a>
 <a href="{{ root }}llms-full.txt">Agent handbook ↗</a>
 <a href="https://github.com/MaxoPerf/miniperf/fork">Fork on GitHub ↗</a>
@@ -96,11 +105,14 @@
 </div>
 </aside>
 <main id="content" tabindex="-1">
-<nav class="crumb" aria-label="Breadcrumb"><a href="{{ root }}library/">Library</a> <span>/</span>
-{% if path!=home.href %}<a href="{{ root }}{{ home.href }}">{{ active }}</a> <span>/</span> {% endif %}
-{% if row.supporting|default(false) %}<a href="{{ root }}{{ row.projectHref }}">{{ row.project }}</a> <span>/</span>{% elif group in groups and kind!='Topic' and groups[group]!=row.short|default(title) %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %}
+<nav class="crumb" aria-label="Breadcrumb">{% if path!='library/index.html' %}<a href="{{ root }}library/">Library</a> <span>/</span>{% endif %}
+{% if active!='Library' and path!=home.href %}<a href="{{ root }}{{ home.href }}">{{ active }}</a> <span>/</span> {% endif %}
+{% if row.supporting|default(false) %}<a href="{{ root }}{{ row.projectHref }}">{{ row.project }}</a> <span>/</span>{% elif active!='Library' and group in groups and kind!='Topic' and groups[group]!=row.short|default(title) %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %}
 {{ row.short|default(title) }}</nav>
-<h1>{{ title }}</h1>
+{% if row.supporting|default(false) %}
+<h1>{{ download if kind=='Source' else row.title }}</h1>
+<p class="source" translate="no">{% for part in row.source.split('/') %}{{ part }}{% if not loop.last %}/<wbr>{% endif %}{% endfor %}</p>
+{% else %}<h1>{{ title }}</h1>{% endif %}
 {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
 {% if markdown %}<div class="actions"><a href="{{ markdown }}">Markdown ↗</a><button data-md="{{ markdown }}" hidden>Copy for agent</button>{% if raw %}<a download="{{ download }}" href="{{ raw }}">Download source ↓</a>{% endif %}<span role="status"></span></div>{% endif %}
 {% if outline or listings %}<details class="mobile-outline"><summary>On this page</summary>{{ contents() }}</details>{% endif %}
@@ -123,9 +135,9 @@
 <button type="button" class="clear" hidden>Clear filters</button>
 </div>
 {% for topic,label,items in listings %}
-<section class="listing"><h2 tabindex="-1" id="section-{{ outline|length + loop.index }}"><a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a></h2>
+<section class="listing"><h2 tabindex="-1" id="section-{{ outline|length + loop.index }}">{% if kind=='Topic' %}{{ label }}{% else %}<a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a>{% endif %}</h2>
 {% for item in items %}
-<a class="item" href="{{ root }}{{ item.href }}" data-source="{{ item.source }}" data-terms="{{ item.terms|default('') }}"{% if examples %} data-project="{{ item.project }}" data-facets='{{ item|tojson }}'{% endif %}>
+<a class="item" href="{{ root }}{{ item.href }}" data-source="{{ item.source }}" data-terms="{{ item.terms|default('') }} {{ item.aliases|default([])|join(' ') }}"{% if examples %} data-project="{{ item.project }}" data-facets='{{ item|tojson }}'{% endif %}>
 <span>{{ item.title }}<small>{{ item.project if examples else item.source }}</small></span>
 <b>{{ item.testType|join(' · ') if examples else item.kind }}</b></a>
 {% endfor %}

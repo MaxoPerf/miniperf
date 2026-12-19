@@ -1,4 +1,4 @@
-import {conformReader} from '../../../scripts/reader-conformance.mjs';
+import {conformReader} from '../../../dist/reader-conformance.js';
 
 conformReader({
   plugin: new URL('./index.js', import.meta.url), packageName: 'acme-reader-example', id: 'acme', reader: 'csv',

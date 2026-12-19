@@ -1,6 +1,10 @@
 *{box-sizing:border-box}
 :root{color-scheme:dark;--bg:var(--ctp-void);--lime:var(--ctp-mauve);--white:var(--ctp-text);--muted:var(--ctp-subtext0);--line:var(--ctp-surface0);--panel:var(--ctp-mantle);--code:var(--ctp-mantle);--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:"Helvetica Neue",Arial,sans-serif;--head:80px;--r:12px}
 [hidden]{display:none!important}
+/* Keep nearby links in place while the deferred script enables these buttons. */
+@media(scripting:enabled){
+.searchOpen[hidden],.actions button[hidden],.clear[hidden]{display:flex!important;visibility:hidden}
+}
 :where(button,a,summary,label){touch-action:manipulation}
 :where(a,button,input,summary,[tabindex]){scroll-margin-top:calc(var(--head) + 10px)}
 :target:focus,article [tabindex="-1"]:focus{outline:2px solid var(--lime);outline-offset:4px;border-radius:4px}
@@ -22,6 +26,7 @@ header{background:var(--bg);position:sticky;top:0;z-index:3;border-bottom:1px so
 .top,.top a,.top nav,.searchOpen,.actions,.crumb,.item,footer,figcaption,.filter,dialog form{display:flex;align-items:center;gap:14px}
 .top{min-height:var(--head);gap:clamp(12px,1.8vw,22px);font-size:14px;white-space:nowrap}
 .top nav{margin-inline:auto;gap:clamp(12px,2vw,24px);color:var(--ctp-subtext1)}
+.top>a:not(.brand),figcaption a,footer>a:not(.brand),.crumb a{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:32px}
 .top nav a{padding:9px 0}
 .top nav a[aria-current],.destinations [aria-current]{color:var(--lime);text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:2px}
 .top a,aside a,.item,.crate,.crumb a,.listing h2 a,footer a{text-decoration:none;color:inherit}
@@ -85,6 +90,7 @@ h2{font-size:26px;margin:48px 0 14px;letter-spacing:-.015em;padding-top:28px;bor
 article>h2:first-child{border-top:0;padding-top:0;margin-top:30px}
 h3{font-size:19px;margin:30px 0 10px;letter-spacing:-.01em}
 [id]{scroll-margin-top:calc(var(--head) + 20px)}
+.source{color:var(--muted);font:14px/1.5 var(--mono);margin:0 0 14px}
 .lead{font-size:18px;line-height:1.6;margin:0 0 22px;text-wrap:pretty}
 article>p:first-child{font-size:17px}
 .actions{font-size:13px;flex-wrap:wrap;margin:18px 0 22px;gap:8px}
@@ -132,7 +138,7 @@ footer .brand .wm em{font-size:10px}
 .item{min-width:0;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:14px 0;line-height:1.45}
 .item[hidden]{display:none}
 .item small{display:block;font:12px/1.45 var(--mono);margin-top:4px}
-.item b{font:600 10px/1.5 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--lime);text-align:right;max-width:40%}
+.item b{flex-shrink:0;overflow-wrap:normal;font:600 10px/1.5 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--lime);text-align:right;max-width:40%}
 .listing h2{font-size:22px;margin-top:36px;border-top:0;padding-top:0}
 .filter{margin:24px 0 16px;flex-wrap:wrap;gap:10px}
 .filter output{max-width:100%;font-variant-numeric:tabular-nums}
@@ -203,7 +209,8 @@ main{padding-top:22px}
 .top{font-size:13px;gap:10px}
 .tiles{grid-template-columns:1fr}
 .top button{font-size:13px;padding:6px 8px}
-.item b{font-size:9px}
+.listing .item{flex-direction:column;align-items:flex-start;gap:6px}
+.item b{max-width:100%;text-align:left}
 .facets{grid-template-columns:repeat(2,minmax(0,1fr))}
 .lead,article>p:first-child{font-size:16px}h2{font-size:23px}h3{font-size:18px}article{font-size:16px}
 }

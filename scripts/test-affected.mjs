@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 export const FULL_MARKER = '[ci full-tests]';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/(?:[^/]+\/)+verify\.test\.mjs)$/.test(file);
+export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/[^/]+\/[^/]+\/verify\.test\.mjs)$/.test(file);
 // Inputs every suite depends on, and test helpers.
 const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-affected\.mjs|scripts\/ci\/require-all-tests\.mjs|\.github\/(?:workflows|actions)\/.*)$/.test(file)
   || (/^test\/[^/]+\.[cm]?js$/.test(file) && !isTest(file));

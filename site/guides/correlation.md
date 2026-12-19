@@ -1,6 +1,6 @@
 # Follow a changing ID across API calls
 
-Create a reservation, then look it up using the ID issued on that visit. Compare two recordings to find the link, optionally ask a model to review it, and run the approved rule with two users. Each iteration gets a new ID. No model is involved in replay.
+Create a reservation, then look it up using the ID issued on that visit. Compare two recordings to find the link, optionally ask a model to review it, and run the approved rule with two users. Each iteration gets a new ID. The approved reservation test replays without a model. The final order example uses live AI.
 
 ## Start with a repeatable service
 
@@ -110,6 +110,8 @@ for (let visit = 0; visit < 2; visit++) {
 await writeFile('visits.json', JSON.stringify(visits), {mode: 0o600, flag: 'wx'});
 ```
 
+The recorder sends two POSTs and two GETs to the local service. It writes full URLs and bodies to `visits.json` without redaction. The plan writes `review.json`. Check your environment and [saved provider settings](choose-provider.md#set-your-ai-provider-once) first. Even without a provider flag, `plan --correlate` can send candidate IDs, step names, field paths and query names to a configured provider for review. Check those names for sensitive data and approve any charges. For a rules-only review, use an environment with no compile provider configured.
+
 ```sh
 node record.mjs
 miniperf plan shop.yaml --correlate visits.json --output review.json
@@ -126,7 +128,7 @@ miniperf plan shop.yaml --correlate visits.json --compile-provider local \
   --compile-endpoint http://127.0.0.1:8080/v1 --compile-model local --output ai-review.json
 ```
 
-The provider sees candidate IDs, step names, JSON paths, header names, redirect parameters or body field names, query names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
+For this candidate review, MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
 
 ## Approve a mapping and run it
 
@@ -518,13 +520,39 @@ scenarios:
       - ai: {mode: runtime, instruction: The order is paid}
 ```
 
+### Preview the load offline
+
+From the repository root or the directory containing the unpacked [examples](https://miniperf.io/assets/miniperf-examples.zip), check [shop.yaml](../../examples/performance/api-load/shop.yaml) without contacting the target or an AI provider.
+
 ```sh
-node examples/performance/api-load/server.mjs   # in another terminal
-miniperf compile examples/performance/api-load/shop.yaml
-miniperf run examples/performance/api-load/shop.yaml --frozen
+miniperf plan examples/performance/api-load/shop.yaml --explain
 ```
 
-Compile writes `shop.lock.yaml` with one request per sentence, taking the status from "expect 201". When a request needs a value an earlier response returned, compile finds it on the first run:
+The plan shows one runtime AI check per user. **100 users need 100 decisions, above the shared limit of 30 decisions per run.** Stop here for an offline preview. For a live trial, change `concurrency` to `1` and remove `rampUp` in your copy of `shop.yaml`. Repeat the plan and verify one user and one decision.
+
+### Review traffic and data sharing before compiling
+
+Use only an authorized test service and disposable data. The compiler sends real GET and POST probes, which create orders on the local server. It writes `shop.lock.yaml` beside the project. A run creates more orders and writes local results under `.miniperf/results/`.
+
+Check [both AI providers](choose-provider.md#set-your-ai-provider-once) and approve the data transfer and possible charges first. MiniPerf can select a provider automatically from environment variables, saved settings or an installed agent. The compiler can send instructions, full URLs including query values, statuses and filtered response excerpts. Even with `--frozen`, each user asks the runtime provider to judge the order response.
+
+**Protect recordings separately.** With `--save-recordings FILE`, MiniPerf reserves a new file before probing and refuses to overwrite an existing one. It replaces scalar values under credential-like JSON keys such as `token`, `password` and `apiKey` with `[redacted]`. Full URLs, other fields and non-JSON bodies can remain intact. This filter applies only to the saved file. Link detection uses the original bodies and provider evidence has separate filtering. Keep secrets and personal data out of URLs and responses. Inspect recordings before reuse or sharing, keep them out of source control and delete them when finished.
+
+### Compile the one-user test
+
+Stop your previous test service if it still uses port 8787. In one terminal, start the in-memory order service.
+
+```sh
+node examples/performance/api-load/server.mjs
+```
+
+In a second terminal, compile the edited project. Before probing, MiniPerf prints the methods and paths to standard error. It skips link-local and cloud metadata addresses, never follows redirects and discards response bodies over 32 KiB.
+
+```sh
+miniperf compile examples/performance/api-load/shop.yaml
+```
+
+Compile writes one request per sentence to the lock, taking the status from "expect 201". When a request needs a value an earlier response returned, compile looks for the link on the first run.
 
 1. It sends the compiled requests to the origins your sentences name, in order. A request that fails with an unexpected status, such as a 400 saying `missing query parameter ref`, goes to the compile provider with that error and the earlier responses. The provider names the parameter and the response field that fills it.
 2. It sends the whole sequence a second time with the proposed link.
@@ -536,11 +564,21 @@ Sent 5 probe requests to the origins your sentences name to link responses
 Linked steps[0] → steps[1]: $.orders[0].id → query ref
 ```
 
-The lock records the link on the requests themselves (`extract` on the producer, `query: {ref: '${orders}'}` on the consumer), so the frozen run sends a fresh id each iteration. Probing sends real GET and POST requests, at most two passes plus one retry per linked step. Nothing else leaves the machine except the redacted evidence sent to your compile provider. A step that is not GET or POST, or sends form data, is not probed.
+The lock records the link on the requests themselves (`extract` on the producer, `query: {ref: '${orders}'}` on the consumer), so the frozen run sends a fresh id each iteration. Probing sends real GET and POST requests, at most two passes plus one retry per linked step. A step that is not GET or POST, or sends form data, is not probed.
 
-- `--correlate` (no value) forces this on a project whose lock is already compiled. `--no-correlate` turns it off, and compile then never contacts the target.
+- `--correlate` (no value) forces this on a project whose lock is already compiled. `--no-correlate` turns off probes for this project. Compilation can still use a provider.
 - `--correlate visits.json` links from recordings you supply instead of probing. Each visit is an array of `{id, url, status, body}` in step order. Use the compiled step id (`steps[0]`, `steps[1]`) or the default `step-1`, `step-2`.
 - `--save-recordings FILE` keeps the recordings compile made, in that same format.
 - To review a link before accepting it, use `miniperf plan` and `compile --approve-correlation` above on explicit `request` steps.
-- The lock's `outputHash` covers each request but not its links, so review the links in `git diff shop.lock.yaml`.
+- The lock's `outputHash` covers each request but excludes its links. Open `examples/performance/api-load/shop.lock.yaml` and check the target and both sides of the link. If either is missing, fix the mapping before running.
+
+### Run after reviewing the lock
+
+Confirm the project still specifies one user. Only continue if you approve the live requests and runtime AI charges.
+
+```sh
+miniperf run examples/performance/api-load/shop.yaml --frozen
+```
+
+Check for one completed iteration and zero failures. Stop the order server with Ctrl+C to discard the test orders.
 

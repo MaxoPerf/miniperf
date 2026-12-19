@@ -456,9 +456,9 @@
   },
   "examples/performance/api-load/shop.yaml": {
     "title": "Load test an order API and find the order ID automatically",
-    "why": "Send 100 users through create-then-check without writing the order ID by hand.",
+    "why": "Preview a 100-user plan that links an order ID across requests.",
     "read": "Two plain sentences name the requests. Compile turns them into requests, runs them twice against the target, sees the order ID change and links it from the first response to the second request. The runtime step asks an AI whether the order is paid.",
-    "verify": "The offline plan warns about a runtime decision for each of 100 users. Before compiling, start node examples/performance/api-load/server.mjs locally. Compilation makes real requests and writes a lock. A frozen run calls a provider and can incur charges.",
+    "verify": "The offline plan warns that 100 users each need a runtime decision. The run limit is 30. For a live trial, set concurrency to 1 and remove rampUp. Use disposable data and approve provider charges and sharing of URLs and response excerpts first. Compilation probes the target and writes a local lock. Frozen runs still call AI and save local results.",
     "command": "miniperf plan examples/performance/api-load/shop.yaml",
     "project": "examples/performance/api-load",
     "entrypoint": "examples/performance/api-load/shop.yaml",

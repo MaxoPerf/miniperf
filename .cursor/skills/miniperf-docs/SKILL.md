@@ -14,6 +14,12 @@ Work in the MiniPerf checkout for the change. The [packaged operator skill](../.
 3. Identify the versions and evidence for each claim. A build version alone cannot establish the first supported release. Distinguish local behavior from managed availability.
 4. For any MiniPerf.io change, start the [SEO and Google Search review](#seo-and-google-search) before editing. Include generated content, templates, media and hosting.
 
+## Compare executor coverage
+
+Follow [THE BIG 6](../../../CONTRIBUTING.md#the-big-6) for every documentation edit, including help, examples, recordings and agent guidance. Check JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright independently. Start with the [Books comparison](../../../examples/engines/load-lab/README.md#compare-the-seven-targets). Keep each target’s tested version, prerequisites, runnable example, expected result and managed limits current. Link focused pages back to the comparison. Verify separate searches for `k6 HTTP` and `k6 browser` reach their respective examples.
+
+Record a decision for each target in the pull request. Link success and failure evidence for changed behavior and existing evidence for unchanged behavior. Explain unaffected paths and track gaps. A local test, including one simulating a worker, cannot establish hosted availability.
+
 ## Implement in the same change
 
 - Update source declarations, the [feature matrix](../../../CONTRIBUTING.md#feature-matrix), reference, articles, aliases, discovery and affected examples together. Check search, `llms.txt`, help, SDK and agent instructions. Regenerate tool guidance with `npm run docs:tools` after building when discovery changes.

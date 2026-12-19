@@ -73,17 +73,18 @@ To inspect the failure, leave the header out and run once more. Use a fresh outp
 miniperf run examples/api/first-run/books.yaml --json --output failed
 ```
 
-After the expected nonzero exit, inspect the saved request.
+After the expected nonzero exit, redirect the inspection to a fresh `failed.json` file. In an interactive terminal, `inspect` opens a dashboard by default. Redirecting its output saves JSON instead. Print just the summary with Node.js.
 
 ```sh
-miniperf inspect failed --tier=request --filter=failed_assertion
+miniperf inspect failed --tier=request --filter=failed_assertion > failed.json
+node -p "JSON.stringify(require('./failed.json').summary)"
 ```
 
 Look for `"count":1` and `"responseCodes":{"401":1}` in the summary. That single failed request confirms the server refused the missing header.
 
 Restore both lines with the original indentation and run again. Check for `"completed":1` and `"failed":0`. If the connection fails, check that terminal A still shows the ready message and that the URL matches the server.
 
-Press **Ctrl+C** in terminal A to stop the server. Keep the results you need before deleting the ZIP and disposable example directory, including `failed/` and `examples/api/first-run/.miniperf/`.
+Press **Ctrl+C** in terminal A to stop the server. Keep the results you need before deleting the ZIP and disposable example directory, including `failed/`, `failed.json` and `examples/api/first-run/.miniperf/`.
 
 ## Choose your next test
 

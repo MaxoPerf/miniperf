@@ -1,11 +1,14 @@
-# Create an order and check it with 100 users over 1 minute.
-# Start the target first: node examples/performance/api-load/server.mjs
-# Then: miniperf compile examples/performance/api-load/shop.yaml
-#       miniperf run examples/performance/api-load/shop.yaml --frozen
-# Compile turns each sentence into a request, tries the requests against the target twice and
-# links the order id the first response returns to the request that needs it.
-# The last step asks an AI for every user. At 100 users use an API provider (miniperf ai use openai),
-# a local agent such as codex serves only a few decisions at once.
+# Preview only: miniperf plan examples/performance/api-load/shop.yaml --explain
+# 100 users need 100 runtime AI checks, above the limit of 30 decisions per run.
+# For a live trial, set concurrency to 1, remove rampUp and check the plan again.
+# Verify the compile and runtime providers first. An installed agent may be selected.
+# Approve charges and sharing of instructions, URLs and response data. Use demo data.
+# Compile sends real POST and GET probes and writes a local lock. Each frozen run
+# creates orders, calls AI per user and saves results under .miniperf/results/.
+# Start the target: node examples/performance/api-load/server.mjs
+# Compile: miniperf compile examples/performance/api-load/shop.yaml
+# Review shop.lock.yaml before running the one-user test.
+# Run: miniperf run examples/performance/api-load/shop.yaml --frozen
 version: 1
 execution: [{executor: http, scenario: shop, concurrency: 100, rampUp: 1m}]
 scenarios:

@@ -1,5 +1,6 @@
 """Generate lookup pages directly from the CLI declarations and runtime registries."""
 import json,re,subprocess
+from itertools import product
 from pathlib import Path
 
 sections={
@@ -7,6 +8,8 @@ sections={
     'workload':'load','utilities':'setup','modules':'tools','operator':'agents'
 }
 launch={
+    'project':('Inspect or package a project. The project file defaults to `miniperf.yaml`. Fetching flows or adding a library can download files','miniperf project pack examples/performance/mixed-load/group.yaml --json'),
+    'cloud':('Review the exact revision, region, bindings and cost before applying. A launch can generate billable traffic. Check an uncertain receipt using its original key','miniperf cloud --help'),
     'init':('Create a starter project','miniperf init --type api --output smoke.yaml'),
     'record':('Capture a browser journey','miniperf record http://127.0.0.1:41417/record --private --output new.yaml'),
     'doctor':('Check prerequisites and bindings','miniperf doctor examples/api/journey/forest.yaml --json'),
@@ -19,25 +22,60 @@ launch={
     'plan compile run':('Inspect, compile and execute a journey','miniperf plan examples/api/journey/guidance.yaml --explain\nminiperf compile examples/api/journey/guidance.yaml\nminiperf run examples/api/journey/guidance.yaml --frozen --json')
 }
 
+def subcommand(items,name):
+    anchor='cmd-'+name.replace(' ','-')
+    items.append(entry('cli',anchor,name,'CLI','Commands',['miniperf '+name]))
+    return anchor
+
+
+def signatures(command,usage,items):
+    """Keep indented notes with their signature and shared requirements above the list."""
+    if command not in ('project','cloud'):
+        return ['```text\n'+usage+'\n```']
+    first_note='Required for all commands' if command=='cloud' else 'For external flows'
+    calls,separator,notes=usage.partition('\n'+first_note)
+    if not separator:raise ValueError('Check shared instructions in '+command+' --help')
+    blocks=['```text\n'+first_note+notes+'\n```']
+    for block in re.split(r'\n(?=miniperf )',calls):
+        name=re.match(r'miniperf ([a-z]+(?: [a-z][a-z-]*)+)',block)[1]
+        if name in inline:
+            target='ref-cli.html#cmd-'+name.replace(' ','-')
+            blocks.append(f'### [miniperf {name}]({target})')
+        elif name in launch:
+            blocks.append(f'### [miniperf {name}](ref-cli-{name.replace(" ","-")}.html)')
+        else:
+            blocks.append(f'### miniperf {name} {{#{subcommand(items,name)}}}')
+        blocks.append('```text\n'+block.rstrip()+'\n```')
+    return blocks
+
+
 def flags(command,options,glossary,items):
-    if command in ('project','cloud'):
-        source=Path('../src/journey/'+('exchange' if command=='project' else 'cloud')+'.ts').read_text()
-        usage=source.split('const help=`',1)[1].split('`;',1)[0]
-        scope='Offline project operations' if command=='project' else 'MaxoPerf project and run operations'
-    else:
-        scope,usage=launch[command]
+    scope,example=launch[command]
+    invocation='run' if command=='plan compile run' else command
+    usage=subprocess.check_output(['node','../dist/cli.js',*invocation.split(),'--help'],text=True,timeout=30).strip()
     title='miniperf '+command.replace('plan compile run','plan, compile and run')
-    body=[f'# {title}',scope+'. Use the flags listed in the signature for your operation. Long options accept one or two dashes.',
-          '## Usage','```'+('text' if command in ('cloud','project') else 'sh')+'\n'+usage+'\n```']
+    body=[f'# {title}',scope+'. Long options accept one or two dashes.',
+          '## Usage','```sh\n'+example+'\n```']
+    if command=='ai probe':
+        choices=re.search(r'--check ([a-z|-]+)',usage)[1].split('|')
+        glossary=glossary|{'check':'Required. Choose '+', '.join('`'+value+'`' for value in choices)+'.'}
     if command=='plan compile run':
+        journey=dict(re.findall(r'^  --([a-z-]+)(?: [A-Z0-9/=]+)?  +(.+)$',usage,re.M))
+        for phase in ('compile','runtime'):
+            for name in ('api-key-env','api-key-header','endpoint','model'):
+                journey[phase+'-'+name]=glossary[name]+' Applies to '+phase+' only.'
+        journey['frozen']+='. Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'
+        glossary=glossary|journey
+        usage=usage.splitlines()[0]
         body.append('## Native HTTP export\n\nUse `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. Use `run --executor` with explicit generated-code permission and a budget for live decisions. See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
         body.insert(3,'Start the library server in a separate terminal with `node examples/api/journey/server.mjs` before replay. Planning prints the intended workload. Compilation can write a lock or use a provider. Running sends traffic.')
-    if command=='cloud':
-        body.insert(3,'Review the exact revision, region, bindings and cost before applying. A launch can generate billable traffic. Check an uncertain receipt using its original key.')
-    if command=='plan compile run':
-        glossary={**glossary,'frozen':glossary['frozen']+'. Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'}
+    heading='## Command syntax'
+    if ' ' in command and command!='plan compile run':
+        heading+=f' {{#{subcommand(items,command)}}}'
+    body.extend([heading,'Square brackets mark optional arguments. Use the options listed for your operation.'])
+    body.extend(signatures(command,usage,items))
     body.append('## Options')
-    body.append('Check `miniperf '+command.split()[0]+' --help` for the required combination of options. Use one spelling per option. With an invalid value, correct the argument before retrying. [Check the exit code](ref-results.html#exit-codes-and-verdicts) before repeating a command that can write files or send traffic.')
+    body.append('Run `miniperf '+invocation+' --help` to check your installed version. Use one spelling per option. With an invalid value, correct the argument before retrying. [Check the exit code](ref-results.html#exit-codes-and-verdicts) before repeating a command that can write files or send traffic.')
     return '\n\n'.join(body+[option_table(command,options,glossary,items)])+'\n'
 
 
@@ -76,8 +114,53 @@ def option_table(command,options,glossary,items,prefix=''):
         'browser serve':{'version':'Require this browser version.','lease':'Session duration. Without a lease, close manually with Ctrl+C.'},
         'flow extract':{'scenario':'Required scenario name.','steps':'Required inclusive step range, for example 2-4.','name':'Required name for the extracted flow.','write':'Apply the changes. Omit for a preview.'},
         'watch plan':{'executor':'Select an engine to plan. Watching never starts a run.'},
-        'init':{'output':'Choose a new file. Defaults to miniperf.yaml.'},
-        'project tools try':{'trust-tools':'Required to execute the selected method. Review its effects before granting access.'}
+        'init':{
+            'url':'Use an HTTP or HTTPS starting URL without credentials or sensitive parameters. Defaults to `https://example.com/`.',
+            'output':'Choose a new .yaml or .yml file. Lock filenames are reserved.'},
+        'record':{
+            'output':'Required. Choose a new file. An existing path stops recording before the browser opens.',
+            'browser':'Defaults to `chrome`. Also accepts `chromium`, `firefox`, `webkit`, `edge` and `msedge`.',
+            'executable':'Use this local browser executable instead of the selected channel.',
+            'private':'Replace all typed values with secret references. Otherwise ordinary input is saved.',
+            'frame-origin':'Trust one child origin for cross-origin interactions. Otherwise they prevent saving.'},
+        'ai probe':{
+            'provider':'Required. Select a provider from `miniperf ai discover`.',
+            'send':'Preview only by default. Allow synthetic requests that may incur charges.',
+            'cost-per-request':'Nonnegative USD per provider request. Without a price, the cost is unknown.'},
+        'project import-ai':{'output':'Required. Choose a new .yaml or .yml project file, excluding lock files.'},
+        'project add-library':{
+            'git':'Choose a Git URL with `--commit` or use `--library`.',
+            'commit':'Required with `--git`. Pin the full commit SHA.',
+            'path':'Optional subdirectory for Git only. Defaults to the repository root.',
+            'revision':'Required with `--apply`. Use the revision shown in the preview.'},
+        'project import-mcp':{
+            'from':'Read a workspace JSON or TOML configuration. Defaults to `.mcp.json`.',
+            'server':'Omit to list servers. Select one to preview an import.',
+            'method':'With `--server`, supply 1 to 128 distinct methods.',
+            'as':'Local namespace. Defaults to the server name.',
+            'revision':'Required with `--apply`. Use the revision shown in the preview.'},
+        'project tools':{'trust-tools':'Required with `--connect`. Connecting can execute code or send configured headers.'},
+        'project tools try':{
+            'args':'Method arguments as a JSON object. Defaults to `{}`.',
+            'trust-tools':'Required to execute the selected method. Review its effects before granting access.'},
+        'project tools add':{
+            'function':'Required. Expose a distinct method as `NAME[:PARAMETER,...]`.',
+            'write':'Save the tool declaration. The default is a preview.'},
+        'project':{
+            'revision':'Confirm the SHA-256 from the preview before writing. With frozen inspection, optionally pin the revision.',
+            'output':'With freeze or pack, specify a new destination and the reviewed revision together. Both are required for unpack. Report accepts a new file without a revision.',
+            'scenario':'Required for flow commands. Optional for activate.',
+            'only':'With pin-flows, select a single pinned dependency path.'},
+        'cloud':{
+            'key':'Required request ID for registration, compilation and run operations. Use 8 to 128 letters, digits, underscores or dashes. Reuse it for retries and receipt checks.',
+            'name':'Required project name for every operation except sources.',
+            'mode':'Choose `graceful` (default) or `kill` for cancellation. Forced stops can lose results.',
+            'direction':'Sync compares by default. Choose `push` or `pull` to apply changes.',
+            'expiry':'Choose `1day`, `2weeks` (default), `1month` or `1year` for a public link.',
+            'output':'Required new project name for compile and compile-status, new review file for register, or new local directory for pull with `--apply`. For review, use only with `--apply`.',
+            'workers':'For one region, supply 1 to 10,000 workers. Omit with `--regions`.',
+            'seconds':'Required registration duration from 1 to 86,400 seconds. Runtime AI allows up to 86,398.',
+            'max-decisions':'Required for runtime AI. Allow at least one decision per worker and at most 30 total.'}
     }
     descriptions=glossary|overrides.get(command,{})
     table=['| Option | Takes | Purpose |','| --- | --- | --- |']
@@ -90,7 +173,10 @@ def option_table(command,options,glossary,items,prefix=''):
             flag+=' or `-'+row['short']+'`'
         arg='Boolean switch' if row['type']=='boolean' else 'String'
         if row.get('multiple'):arg+=' · repeatable'
-        table.append(f'| {marker(anchor)}{flag} | {arg} | {descriptions[name]} |')
+        description=descriptions[name]
+        if 'default' in row and '(default)' not in description:
+            description+=f' Defaults to `{row["default"]}`.'
+        table.append(f'| {marker(anchor)}{flag} | {arg} | {description} |')
         items.append(entry('cli.'+command.replace(' ','.'),anchor,'--'+name,'CLI','miniperf '+command,aliases))
     return '\n'.join(table)
 
@@ -110,34 +196,42 @@ inline={
 
 def manual_flags(key,source,items):
     """Anchor handwritten option tables for parsers that don't use parseArgs."""
+    topics={'Inspect saved results':'miniperf inspect','Serve MCP over stdio':'miniperf mcp',
+            'Author and diagnose':'miniperf assistant'}
     scope=''
     lines=source.splitlines()
     seen=set()
     for pos,line in enumerate(lines):
         if line.startswith('## '):scope=line[3:]
+        if line.startswith('### miniperf '):
+            scope=line[4:]
+            command=scope.removeprefix('miniperf ')
+            if ' ' in command:
+                lines[pos]+=f' {{#{subcommand(items,command)}}}'
         if not line.startswith('| `') or scope=='Choose a command':continue
         row=line.split('|')
-        field=row[2] if key=='utilities' or scope=='Additional command options' else row[1]
-        if key=='utilities' and not field.strip().startswith('`--'):continue
-        if key=='operator' and scope=='Plugin commands and SDK':field=row[2]
+        field=row[1]
+        topic=topics.get(scope,scope)
+        if scope=='Additional command options' or field.startswith(' `assistant '):
+            command=re.match(r' `([a-z]+(?: [a-z]+)*)',field)[1]
+            if ' ' in command:lines[pos]=line.replace('| ', '| '+marker(subcommand(items,command)),1)
+            if scope!='Additional command options':continue
+            topic='miniperf '+command
+            field=row[2]
+        if key=='utilities' and not field.strip().startswith('`--'):field=row[2]
         for name in re.findall(r'(?<![\w-])--([\w-]+)',field):
-            if (scope,name) in seen:continue
-            seen.add((scope,name))
+            if (topic,name) in seen:continue
+            seen.add((topic,name))
             short=re.findall(r'`(-[a-z])(?: |`)',line)
             aliases=[] if name in ('for','any-project','allow-unsigned-plugin') else ['-'+name]
-            anchor='option-'+re.sub('[^a-z]+','-',scope.lower())+'-'+name
-            topic=row[1].strip(' `') if scope=='Additional command options' else scope
+            anchor='option-'+re.sub('[^a-z0-9]+','-',topic.lower())+'-'+name
             items.append(entry(key,anchor,'--'+name,'CLI',topic,aliases+short))
-            lines[pos]=lines[pos].replace('| ', '| '+marker(anchor),1)
+            spelling='`--'+name
+            lines[pos]=lines[pos].replace(spelling,marker(anchor)+spelling,1)
     return '\n'.join(lines)+'\n'
 
 
 def commands(data,glossary):
-    source=Path('../src/journey/cli.ts').read_text()
-    journey=dict(re.findall(r'^  --([a-z-]+)(?: [A-Z0-9/=]+)?  +(.+)$',source,re.M))
-    for phase in ('compile','runtime'):
-        for name in ('api-key-env','api-key-header','endpoint','model'):
-            journey[phase+'-'+name]=glossary[name]+' Applies to '+phase+' only.'
     root=Path('ref/cli.md').read_text()
     items=[]
     root=manual_flags('cli',root,items)
@@ -167,16 +261,14 @@ def commands(data,glossary):
         root=root.replace('| `'+command+'` |','| '+marker(anchor)+token+' |',1)
         items.append(entry('cli',anchor,name,'CLI','Commands',[command]))
     for command,(signature,detail) in inline.items():
-        anchor='cmd-'+command.replace(' ','-')
+        anchor=subcommand(items,command) if ' ' in command else 'cmd-'+command
         root+=f'\n## miniperf {command} {{#{anchor}}}\n\n`{signature}` · {detail}\n\n'
         root+=option_table(command,data['registry'][command],glossary,items,anchor+'-')+'\n'
-        if ' ' in command:
-            items.append(entry('cli',anchor,command,'CLI','Commands',['miniperf '+command]))
     yield 'cli','setup',root,dict(entries=items)
     for command,options in data['registry'].items():
         if command in inline:continue
         items=[]
-        text=flags(command,options,glossary|journey if command=='plan compile run' else glossary,items)
+        text=flags(command,options,glossary,items)
         aliases=[command] if ' ' in command and command!='plan compile run' else []
         yield 'cli-'+command.replace(' ','-'),'setup',text,dict(entries=items,aliases=aliases)
 
@@ -195,7 +287,16 @@ def actions(key,text,data,items):
         alt=[] if name==alias else [alias]
         spelling=f' (also `{alias}`)' if alt and f'`{alias}`' not in text[start+match.end(1):].split('\n',1)[0] else ''
         text=text[:start+match.start(1)]+marker(name)+match[1]+spelling+text[start+match.end(1):]
-        items.append(entry('journey.'+key,name,name,'Journey YAML',topic,alt,[guide]))
+        items.append(entry('journey.'+key,name,name,'Journey YAML',topic,
+                           [*alt,*('step.'+n for n in [name,*alt])],[guide]))
+    if key=='journey':
+        for field,owners,heading in [('notEquals',['if','assert'],section),
+                                     ('timeoutMs',['await','pop','barrier'],'Shared state and synchronization')]:
+            at=text.index('`'+field+'`',text.index('## '+heading))
+            aliases=[path for owner in owners for path in spelling_paths(owner+'.'+field)]
+            anchor='key-'+field
+            text=text[:at]+marker(anchor)+text[at:]
+            items.append(entry('journey',anchor,field,'Journey YAML',heading,[*spelling_paths(field)[1:],*aliases]))
     return text
 
 
@@ -211,12 +312,38 @@ def schema_type(field):
     if value=='array' and 'items' in field:value+=' of '+schema_type(field['items'])
     if isinstance(value,list):value=' or '.join(value)
     for key,label in [('minimum','min'),('maximum','max'),('exclusiveMinimum','greater than'),
-                      ('minLength','min length'),('minItems','min items'),('maxItems','max items')]:
+                      ('minLength','min length'),('maxLength','max length'),('minItems','min items'),('maxItems','max items')]:
         if key in field:value+=f', {label} {field[key]}'
     return value
 
 
-def schema_entries(key,text,schema,items):
+def schema_fields(node,definitions,scopes,prefix='',visited=()):
+    """Follow inline objects and unions. Named scopes own their own rows, even
+    when many paths share a definition or a branch points back to steps."""
+    if not isinstance(node,dict):return
+    if '$ref' in node:
+        ref=node['$ref'].split('/')[-1]
+        if ref not in scopes and ref not in visited:
+            yield from schema_fields(definitions[ref],definitions,scopes,prefix,(*visited,ref))
+    for union in ('anyOf','oneOf','allOf'):
+        for choice in node.get(union,[]):
+            yield from schema_fields(choice,definitions,scopes,prefix,visited)
+    if 'items' in node:
+        yield from schema_fields(node['items'],definitions,scopes,prefix,visited)
+    if 'additionalProperties' in node:
+        yield from schema_fields(node['additionalProperties'],definitions,scopes,prefix+'<name>.',visited)
+    for name,field in node.get('properties',{}).items():
+        if '-' in name:continue
+        kebab=re.sub(r'([a-z0-9])([A-Z])',r'\1-\2',name).lower()
+        alt=kebab if kebab!=name and kebab in node['properties'] else ''
+        required=name in node.get('required',[]) or any(
+            alt and {name,alt}=={k for option in rule.get('anyOf',[]) for k in option.get('required',[])}
+            for rule in node.get('allOf',[]))
+        yield prefix+name,field,alt,required
+        yield from schema_fields(field,definitions,scopes,prefix+name+'.',visited)
+
+
+def schema_entries(key,text,schema,items,actions):
     """Attach the schema contract at the existing explanation, in its actual scope."""
     definitions=schema['$defs']
     scopes={
@@ -224,47 +351,59 @@ def schema_entries(key,text,schema,items):
             ('project',schema,'Project and scenario keys'),
             ('scenario',definitions['scenario'],'Project and scenario keys'),
             ('execution',definitions['execution'],'Execution and pacing'),
+            ('step',definitions['step'],'Control flow and conditions'),
             ('tool',definitions['tool'],'Tool declarations and calls'),
             ('hook',definitions['hook'],'Lifecycle hooks'),
             ('projectHooks',definitions['projectHooks'],'Lifecycle hooks'),
             ('localHooks',definitions['localHooks'],'Lifecycle hooks'),
             ('loopHooks',definitions['loopHooks'],'Lifecycle hooks')],
-        'browser':[('browser',definitions['browser']['anyOf'][1],'Browser selection and options')],
+        'browser':[('browser',definitions['browser'],'Browser selection and options')],
         'intent':[('ai',definitions['ai'],'Step syntax')]
     }
+    named={scope for group in scopes.values() for scope,_,_ in group}
+    known={item['title'] for item in items}
     details=[]
     for scope,node,heading in scopes[key]:
         start=text.index('## '+heading)
         end=text.find('\n## ',start)
+        if end<0:end=len(text)
         section=text[start:end]
         hook_keys=[]
-        for name,field in node['properties'].items():
-            if '-' in name:continue
-            kebab=re.sub(r'([a-z0-9])([A-Z])',r'\1-\2',name).lower()
-            alt=[kebab] if kebab!=name and kebab in node['properties'] else []
-            path=name if scope=='project' else scope+'.'+name
-            anchor='field-'+path.replace('.','-')
-            entry_aliases=alt+([name,*[scope+'.'+k for k in alt]] if path!=name else [])
-            items.append(entry('journey.field',anchor,path,'Journey YAML',heading,entry_aliases,['ref.'+key]))
+        for relative,field,kebab,required in schema_fields(node,definitions,named):
+            if scope=='step' and relative in actions:continue
+            nested='.' in relative
+            name=relative.split('.')[-1]
+            path=relative if scope=='project' or (scope=='step' and nested and relative.split('.')[0] in actions) else scope+'.'+relative
+            if path in known or (scope=='project' and path.startswith(('execution.','ai.'))):continue
+            known.add(path)
+            anchor='field-'+path.replace('<name>','name').replace('.','-')
+            aliases=[path.removesuffix(name)+kebab] if kebab else []
+            if path.startswith('ai.compiled.scriptEval.'):aliases.extend(spelling_paths(path)[1:])
+            if path!=name and name not in actions:aliases.extend([name,kebab] if kebab else [name])
+            if path.startswith('mcp.servers.<name>.'):
+                aliases.extend('server.'+n for n in (name,kebab) if n)
+            items.append(entry('journey.field',anchor,path,'Journey YAML',heading,aliases,['ref.'+key]))
             token='`'+name+'`'
             # Avoid matching an unrelated example or a word inside a code block.
             match=re.search(r'^\| [^|\n]*?('+re.escape(token)+r')',section,re.M)
-            spelling=' or `'+kebab+'`' if alt else ''
+            spelling=' or `'+kebab+'`' if kebab else ''
             if scope.endswith('Hooks'):
                 hook_keys.append(marker(anchor)+token+spelling)
-            elif match:
+            elif match and not nested and scope!='step':
                 a,b=match.span(1)
                 if spelling in section[b:section.find('\n',b)]:spelling=''
                 section=section[:a]+marker(anchor)+token+spelling+section[b:]
             else:
-                required='Required' if name in node.get('required',[]) else 'Optional'
-                details.append(f'| {marker(anchor)}`{path}`{spelling} | {schema_type(field)} | {required}. {field.get("description","")} |')
+                requirement='Required in this form' if required else 'Optional'
+                if scope=='step' and not nested:requirement='Depends on the action'
+                if path.startswith('ai.compiled.') and path.count('.')==2:requirement='Depends on the compiled action'
+                details.append(f'| {marker(anchor)}`{path}`{spelling} | {schema_type(field)} | {requirement}. {field.get("description","")} |')
         if hook_keys:
             label={'projectHooks':'Project','localHooks':'Local scope','loopHooks':'Loop'}[scope]
             section+='\n**'+label+' event keys** · '+', '.join(hook_keys)+'\n'
         text=text[:start]+section+text[end:]
     if details:
-        text+='\n## Additional schema fields\n\nUse the [Journey schema](docs-schemas.html) for the complete validation rules. Omission depends on the selected source or mode. A field without a stated default has no documented default here.\n\n| Field | Type | Requirement |\n| --- | --- | --- |\n'+'\n'.join(details)+'\n'
+        text+='\n## Additional schema fields\n\nUse the [Journey schema](docs-schemas.html) for the complete validation rules. Dots show nesting. Replace `<name>` with your own key. Requirements apply within the chosen form. A field without a stated default has no documented default here.\n\n| Field | Type | Requirement |\n| --- | --- | --- |\n'+'\n'.join(details)+'\n'
     return text
 
 
@@ -286,12 +425,15 @@ def workload_entries(texts,data,items):
     positions={}
     for key in ('workload','modules'):
         code=False
+        column=1
         for i,line in enumerate(texts[key].splitlines()):
             if line.startswith('```'):code=not code
             if code:continue
+            if not line.startswith('| '):column=1
+            if line.startswith('| Location | Field |'):column=2
             for match in re.finditer(r'`([\w.-]+)(?=[:`])',line):
                 field=match[1]
-                priority=0 if line.startswith('| ') and line[:match.start()].count('|')==1 else 1
+                priority=0 if line.startswith('| ') and line[:match.start()].count('|')==column else 1
                 positions.setdefault(field,[]).append((priority,key,i,match.start()))
     inserts={}
     for name,info in grammars.items():
@@ -302,15 +444,18 @@ def workload_entries(texts,data,items):
         matches=[pos for k in (name,alternate) for pos in positions.get(k,[])]
         if not matches:raise ValueError('Missing workload field: '+name)
         # Prefer the declared spelling when two owners reverse the alias pair.
-        _,key,line,at=min(matches,key=lambda p:(p[0],p[1]!='workload',p not in positions.get(name,[]),p[2]))
+        preferred=name if alternate in grammars else title
+        _,key,line,at=min(matches,key=lambda p:(p[0],p[1]!='workload',p not in positions.get(preferred,[]),p[2]))
         for path in info['paths']:
             if '.' in path:
                 aliases.append(path)
-                if title!=name:aliases.append(path.removesuffix(name)+title)
+                if path.startswith('scenarios.<name>.'):
+                    suffix=path.removeprefix('scenarios.<name>.').removeprefix('requests.')
+                    if '.' in suffix:aliases.append(suffix)
         if name=='execution':aliases.append('Workload execution')
         anchor=title if alternate not in grammars or name==alternate or '-' in name else 'module-'+title
         inserts.setdefault((key,line),[]).append((at,marker(anchor)))
-        items[key].append(entry('workload',anchor,title,'Workload YAML','Workload fields',aliases,['guide.performance']))
+        items[key].append(entry('workload',anchor,title,'Workload YAML','Workload fields',dict.fromkeys(aliases),['guide.performance']))
     for key in ('workload','modules'):
         lines=texts[key].splitlines()
         for (page,index),markers in inserts.items():
@@ -320,12 +465,22 @@ def workload_entries(texts,data,items):
         texts[key]='\n'.join(lines)+'\n'
 
 
+def spelling_paths(path):
+    """Only for positions known to accept both styles, never literal map keys."""
+    parts=[]
+    for name in path.split('.'):
+        kebab=re.sub(r'([a-z0-9])([A-Z])',r'\1-\2',name).lower()
+        parts.append([name,kebab] if name!=kebab else [name])
+    return ['.'.join(segments) for segments in product(*parts)]
+
+
 def manual_fields(key,text,items,fmt):
     # Some single-word keys have no alternate spelling and therefore do not
     # appear in the workload spelling grammar. Their table defines the context.
     tables={
         'journey':{'Datasets and allocation':'dataset','HTTP request keys':'request',
                    'API assertions, extraction and saved responses':'request'},
+        'browser':{'Browser action options':''},
         'workload':{'Top-level keys':'','Run settings':'settings','Execution fields':'execution',
                     'Scenario fields':'scenario','HTTP request fields':'request',
                     'Generated JMeter HTTP assertions':'assert'},
@@ -351,14 +506,17 @@ def manual_fields(key,text,items,fmt):
             anchor='key-'+path.replace('.','-')
             lines[pos]=lines[pos].replace('`'+name+'`',marker(anchor)+'`'+name+'`',1)
             aliases=[name] if scope else []
-            if name in ('assertJsonpath','extractJsonpath','followRedirects','cookieTransfer','assumeSuccess','masterPublishUrl'):
-                aliases.append(re.sub(r'([A-Z])',r'-\1',name).lower())
-            if name=='masterPublishUrl':aliases.append('master_publish_url')
-            items.append(entry(key,anchor,path,fmt,heading,aliases))
+            if key in ('journey','browser') or name in ('assumeSuccess','masterPublishUrl'):
+                aliases.extend(spelling_paths(path)[1:])
+                aliases.extend(spelling_paths(name.split('.')[-1]))
+            if name=='assertJsonpath.expectedValue':
+                for protocol in ('websocket','grpc'):aliases.extend(spelling_paths(protocol+'.'+name))
+            if name=='masterPublishUrl':aliases.extend(['master_publish_url','settings.master_publish_url'])
+            items.append(entry(key,anchor,path,fmt,heading,dict.fromkeys(aliases)))
     return '\n'.join(lines)+'\n'
 
 
-def references():
+def references(*,include_commands=True):
     data=json.loads(subprocess.check_output(['node','options.mjs'],text=True))
     glossary=json.loads(Path('ref/options.json').read_text())
     matrix=json.loads(Path('../docs/feature-matrix.json').read_text())['areas']
@@ -367,7 +525,7 @@ def references():
     registered={e for group in data['executors'].values() for e in group}
     assert registered==set(executors),registered.symmetric_difference(executors)
     data['registered']=registered
-    yield from commands(data,glossary)
+    if include_commands:yield from commands(data,glossary)
     texts={key:Path('ref/'+key+'.md').read_text() for key in sections}
     entries={key:[] for key in sections}
     workload_entries(texts,data,entries)
@@ -376,7 +534,8 @@ def references():
         meta={}
         if key in ('journey','browser','intent'):
             meta['format']='Journey YAML'
-            text=schema_entries(key,text,schema,items)
+            if key in ('journey','browser'):text=manual_fields(key,text,items,meta['format'])
+            text=schema_entries(key,text,schema,items,data['actions'])
         if key in ('journey','browser'):
             text=actions(key,text,data,items)
         if key=='intent':
@@ -396,7 +555,7 @@ def references():
         if key=='modules':
             text=vocabulary(text,matrix['modules']['features'],items,'module','Workload YAML','Modules','Service settings')
         if key in ('operator','utilities'):text=manual_flags(key,text,items)
-        if key in ('journey','workload','modules'):
+        if key in ('workload','modules'):
             text=manual_fields(key,text,items,meta['format'])
         for var in dict.fromkeys(re.findall(r'`((?:MINIPERF|MAXOPERF)_[A-Z_]+)`',text)):
             anchor='env-'+var
@@ -407,4 +566,9 @@ def references():
         for name in names:
             text=f'# {name} executor\n\n'+executors[name]
             text+='\n\nCheck [workload execution fields](ref-workload.html#execution-fields) and [compare engines](executors.html). Verify the engine prerequisites locally before requesting a managed run.\n'
-            yield 'executor-'+name,'engines',text,dict(aliases=[name],format='Workload YAML',related=['ref.workload'])
+            modes=[]
+            if name=='k6':
+                for mode in ('HTTP','browser'):
+                    modes.append(entry('executor','k6-'+mode.lower(),'k6 '+mode,'Workload YAML',
+                                       'k6 scripts',['k6/'+mode.lower()]))
+            yield 'executor-'+name,'engines',text,dict(aliases=[name],format='Workload YAML',related=['ref.workload'],entries=modes)

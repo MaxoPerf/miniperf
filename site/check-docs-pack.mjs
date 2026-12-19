@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {cpSync,existsSync,globSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {cpSync,existsSync,globSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {parse} from 'yaml';
@@ -32,11 +32,54 @@ function verifyFiles(folder){
     assert.ok(readFileSync(path).equals(readFileSync(name)),path+' differs from Git workspace');
   }
 }
+function verifyExampleTests(installedRoot,zip){
+  const run=(cwd,file,expected)=>{
+    const result=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd,env,encoding:'utf8',timeout:120000});
+    if(result.error)throw result.error;
+    assert.equal(result.status,0,file+'\n'+result.stderr+'\n'+result.stdout);
+    assert.match(result.stdout,expected);
+  };
+  // Exercise the previously published command against the actual npm contents.
+  run(installedRoot,'examples/reader-plugin/verify.test.mjs',/ok \d+ - reader acme:csv: rejects a malformed fixture/);
+  // The guide copies only this directory. Expose the installed candidate as its local dependency.
+  const lab=join(tmp,'stock-lab');
+  cpSync(join(zip,'examples/extensions/extension'),lab,{recursive:true});
+  mkdirSync(join(lab,'node_modules/@maxoperf'),{recursive:true});
+  symlinkSync(installedRoot,join(lab,'node_modules/@maxoperf/miniperf'),'junction');
+  run(lab,'verify.test.mjs',/ok \d+ - the documented guard overlay loads through the CLI/);
+}
 function verifyInstructions(file){
   const text=read(file);
   for(const snippet of ['node '+server,'miniperf run '+books+' --json','"completed":1,"failed":0','401','X-Reader','17','Ctrl+C']){
     assert.ok(text.includes(snippet),file+' missing '+snippet);
   }
+}
+function verifyGitDestinations(git,readme,destinations){
+  const links=[...readme.matchAll(/\[([^\]]+)\]\(https:\/\/github\.com\/MaxoPerf\/miniperf\/blob\/main\/([^)#]+)\)/g)]
+    .filter(([,label])=>destinations.includes(label));
+  assert.deepEqual(links.map(([,label])=>label),destinations);
+  for(const [,,name] of links){
+    const path=join(git,name);
+    for(const [,href] of read(path).matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)){
+      if(!href.includes(':'))assert.ok(existsSync(join(dirname(path),href)),name+' → '+href);
+    }
+  }
+}
+function inspectFailure(cwd,cli){
+  // The reader has a terminal on both streams. Only the documented redirection selects JSON.
+  const inspect='inspect failed --tier=request --filter=failed_assertion > failed.json';
+  const display="JSON.stringify(require('./failed.json').summary)";
+  const guide=read(join(out,'library/guide-first-api.md'));
+  assert.ok(guide.includes('miniperf run '+books+' --json --output failed'));
+  assert.ok(guide.includes('miniperf '+inspect+'\nnode -p "'+display+'"'));
+  execFileSync('python3',['-c',[
+    'import pty,subprocess,sys',
+    'master,terminal=pty.openpty()',
+    'subprocess.run(sys.argv[1:],stdin=terminal,stdout=terminal,check=True,timeout=15)'
+  ].join('\n'),'sh','-c','exec "$1" '+inspect,'inspect',cli],{cwd,env,timeout:20000});
+  const summary=JSON.parse(execFileSync(process.execPath,['-p',display],{cwd,env,timeout:5000}));
+  assert.equal(summary.count,1);
+  assert.deepEqual(summary.responseCodes,{'401':1});
 }
 async function exercise(cwd,cli,advanced){
   const run=(args,expected=0)=>{
@@ -75,6 +118,8 @@ async function exercise(cwd,cli,advanced){
       assert.equal(failures.length,1);
       assert.ok(read(join(results,failures[0])).trim().split('\n').map(JSON.parse).some(row=>
         row.sample_kind==='request'&&row.responseCode==='401'&&row.success===false));
+      run('run '+books+' --json --output failed',1);
+      inspectFailure(cwd,cli);
     }finally{writeFileSync(path,text)}
     pass();
     console.log(cwd,run('--version').trim(),'pass → 401 → pass',Math.round(performance.now()-start),'ms');
@@ -114,7 +159,7 @@ try{
   verifyInstructions(join(git,'README.md'));
   const readme=read(join(git,'README.md'));
   const destinations=['Get started','Guides','Reference','Examples','Integrations'];
-  assert.deepEqual([...readme.matchAll(/\[([^\]]+)\]\(/g)].map(match=>match[1]).filter(x=>destinations.includes(x)),destinations);
+  verifyGitDestinations(git,readme,destinations);
   assert.ok(readme.includes('hero.gif')&&readme.includes('hero.png')&&readme.includes('hero.mp4'));
   assert.ok(readme.includes('site/guides/extending.md'));
   assert.ok(!readme.includes('assets/miniperf-examples.zip'),'README depends on the new Pages ZIP');
@@ -140,6 +185,7 @@ try{
   const published=installed('latest','@maxoperf/miniperf@latest',publishedBin);
   const installedRoot=resolve(dirname(candidate),'../@maxoperf/miniperf');
   verifyFiles(installedRoot);
+  verifyExampleTests(installedRoot,zip);
   verifyInstructions(join(installedRoot,'README.md'));
   assert.equal(read(join(installedRoot,'README.md')),read(join(git,'README.md')));
   await exercise(git,published,false);

@@ -195,6 +195,7 @@ Use 2–5 total attempts, 1–60,000 milliseconds and a nonempty unique subset o
 | `assert` | One check or a list. Each needs `status` or `contains`. Choose `subject: body` (default), `headers` or `http-code`. |
 | `assert.contains` | One literal substring or a nonempty list. Every substring must occur. With `not: true` each must be absent. Negation also inverts a status comparison. |
 | `assertJsonpath` | List of checks with `jsonpath`, optional `expectedValue` and `validate`. With no expected value, check existence. Set `validate: false` to invert the match. |
+| `assertJsonpath.expectedValue` | Optional JSON value to compare at the selected path. The same check works inside `websocket` and `grpc`. You can also write `assert-jsonpath` and `expected-value`. |
 | `extract`, `extractJsonpath` | Destination maps. Use unique plain identifiers across both maps. Select a path directly, `{jsonpath: "$.id", default: 0}` or `{header: ETag, default: ""}`. |
 | Outer `save` | Save the response mapping containing `status`, text `body`, `headers`, `extracted` and, when retry is configured, `attempts`. Treat the full response as potentially sensitive. |
 
@@ -245,6 +246,8 @@ For `forEach: {file: cities.csv, from: 2, to: 3}` every user visits data rows 2 
 | Operators | Parentheses, `!`, ordered comparisons, equality, logical AND and logical OR. Both `==` and `===` use deep equality without type conversion. Both inequality forms invert it. Logical operators require booleans and short-circuit. |
 | Comparison mapping | `actual` plus exactly one of `equals`, `notEquals`, `gt`, `gte`, `lt`, `lte` or `contains`. Ordered comparisons require two numbers or two strings. `contains` checks a substring or deep array membership. |
 
+Use `notEquals` or `not-equals` with `actual` inside `if` or `assert` to check for inequality. For example, `assert: {actual: "${bookId}", notEquals: 0}` fails when the book ID is zero.
+
 Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form for containment. Expression operands are data, so a response cannot introduce new operators.
 
 ## Shared state and synchronization
@@ -260,7 +263,7 @@ Declare initial values under `variables.shared`. Variables, FIFO queues and barr
 | `pop` | `queue`, optional timeout | Remove and return the oldest available item. |
 | `barrier` | `name`, positive integer `count`, optional timeout | Release participants together. Counts must agree. A lost participant breaks the waiting group. |
 
-For a wait, choose `timeout` (default `30s`) or `timeoutMs`, up to 2,147,483,647 positive integer milliseconds. Keep shared runs on one worker unless all partitions use a common coordinator. Coordinated runs exclude hooks and project tools.
+For a wait, choose `timeout` (default `30s`) or `timeoutMs` (also `timeout-ms`), up to 2,147,483,647 positive integer milliseconds. Keep shared runs on one worker unless all partitions use a common coordinator. Coordinated runs exclude hooks and project tools.
 
 ## Shared flow files and calls
 
@@ -315,7 +318,9 @@ Review code and destinations before enabling `--trust-tools`. Local code runs wi
 | `command` | Executable with optional `args` list. |
 | `python` | Python file with optional `interpreter`. |
 | `http` | HTTP(S) endpoint with optional `headers`. |
-| `mcp` | Alias under `mcp.servers`. Choose `command` with optional `args` and `env`, `url` with optional `headers`, or `tunnel` with `path`. Optional `expectedVersion` checks the server version. |
+| `mcp` | Alias under `mcp.servers`. Choose `command` with optional `args` and `env`, `url` with optional `headers`, or `tunnel` with `path`. |
+
+For any of these connections, set `expectedVersion` or `expected-version` on the named server to require an exact version match. Quote the version as a string of one to four numeric parts, such as `"1.2.0"` (40 characters maximum). If the check fails, verify the server release before changing the version.
 
 | Option | Requirement and default |
 | --- | --- |

@@ -9,6 +9,51 @@ const sections=new Map(rows.map(row=>['/'+row.href,row.destination]));
 const local=route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort();
 const focused=locator=>locator.evaluate(el=>el===document.activeElement);
 
+async function openMenu(page){
+  const toggle=page.locator('.navToggle');
+  if(await toggle.isVisible())await toggle.press('Enter');
+  await page.locator('#topics').waitFor();
+}
+
+// Supporting files used to expand their own topic, leaving the parent project hidden.
+// Check the current link both in the static HTML and with scripts running.
+async function locations(page){
+  for(const path of ['/library/','/library/topic-cloud.html']){
+    await page.goto(new URL(path,base).href);
+    await openMenu(page);
+    assert.equal(await page.locator('.destinations [aria-current]').count(),0);
+    assert.equal(await page.locator('#topics [aria-current=page]').evaluate(a=>a.pathname),path);
+  }
+  await page.goto(new URL('/library/examples-journey-browse-yaml.html',base).href);
+  await openMenu(page);
+  const parent=page.locator('#topics details[open] [aria-current=location]');
+  assert.ok(await parent.isVisible());
+  assert.equal(await parent.evaluate(a=>a.pathname),'/library/examples-journey-README.html');
+}
+
+// A late Copy button used to move Download source under the pointer.
+async function delayedDownload(page){
+  const script=Promise.withResolvers();
+  await page.route('**/assets/docs.js',async route=>{
+    await script.promise;
+    await route.fallback();
+  },{times:1});
+  let x,y;
+  try{
+    await page.goto(new URL('/library/examples-journey-checkout-yaml.html',base).href,{waitUntil:'commit'});
+    await page.waitForFunction(()=>document.querySelector('link[href$="docs.css"]')?.sheet!=null);
+    const link=page.locator('.actions a[download]');
+    await link.scrollIntoViewIfNeeded();
+    const box=await link.boundingBox();
+    x=box.x+box.width/2;
+    y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+  }finally{script.resolve()}
+  await page.locator('[data-md]').waitFor();
+  assert.ok(await page.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest('.actions a[download]'),[x,y]),
+    'Download source moved when Copy for agent appeared');
+}
+
 async function staticNavigation(browser,width,delayed){
   const page=await browser.newPage({viewport:{width,height:900},javaScriptEnabled:delayed});
   page.setDefaultTimeout(5000);
@@ -19,8 +64,9 @@ async function staticNavigation(browser,width,delayed){
     await route.fallback();
   });
   try{
-    await page.goto(new URL('/library/guide-first-api.html',base).href,{waitUntil:'commit'});
-    await page.waitForFunction(()=>document.querySelector('link[href$="docs.css"]')?.sheet!=null);
+    if(!delayed)await locations(page);
+    await page.goto(new URL('/library/guide-first-api.html',base).href,{waitUntil:delayed?'commit':'load'});
+    if(delayed)await page.waitForFunction(()=>document.querySelector('link[href$="docs.css"]')?.sheet!=null);
     if(width<=850)await page.locator('.navToggle').press('Enter');
     const nav=page.locator('.destinations:visible a');
     await nav.first().waitFor();
@@ -46,6 +92,8 @@ async function staticNavigation(browser,width,delayed){
 async function discovery(page,visit){
   for(const hub of ['guides','examples','reference']){
     await visit('/library/'+hub+'.html');
+    // Examples exposes Extending in the collapsed menu on narrow screens.
+    if(hub==='examples')await openMenu(page);
     await page.locator('a[href$="guide-extending.html"]:visible').first().press('Enter');
     await page.waitForURL(/guide-extending.html$/);
     assert.equal(await page.locator('h1').textContent(),'Extending MiniPerf');
@@ -88,13 +136,14 @@ async function discovery(page,visit){
   assert.equal(await results.count(),0);
   await find.press('Escape');
   await page.waitForSelector('.searchOpen:focus');
-  for(const [key,term,fragment] of [['/','assertText','assertText'],['Meta+k','--frozen','frozen']]){
+  for(const [key,term,fragment] of [['/','assertText','assertText'],['/','assert-text','assertText'],['Meta+k','--frozen','frozen']]){
     await page.keyboard.press(key);
     await find.fill(term);
     await results.first().waitFor();
     const first=await results.first().evaluate(a=>a.href);
     assert.equal(new URL(first).hash,'#'+fragment);
-    assert.ok((await results.first().textContent()).startsWith(term));
+    const label=term==='assert-text'?fragment:term;
+    assert.ok((await results.first().textContent()).startsWith(label));
     await find.press('ArrowDown');
     await find.press('ArrowDown');
     await find.press('ArrowUp');
@@ -102,7 +151,8 @@ async function discovery(page,visit){
     assert.ok(await focused(find));
     await find.press('Enter');
     await page.waitForURL(first);
-    await page.waitForFunction(term=>document.activeElement!==document.body&&document.activeElement.textContent.includes(term),term);
+    // Re-selecting the current URL used to return focus to the body after the dialog closed.
+    await page.waitForFunction(label=>document.activeElement.closest('main')&&document.activeElement.textContent.includes(label),label);
   }
   await visit('/library/guide-first-api.html');
   const next=page.locator('a[rel=next]');
@@ -115,13 +165,31 @@ async function discovery(page,visit){
   const copy=page.locator('[data-md]'),message=page.locator('.actions [role=status]');
   const markdown=await page.locator('.actions a[href$=".md"]').evaluate(a=>a.href);
   const expected=await (await fetch(markdown)).text();
-  await page.route(markdown,route=>route.fulfill({status:404}),{times:1});
-  await copy.click();
-  await message.filter({hasText:'Open Markdown'}).waitFor();
+  // The disabled button used to drop keyboard focus. A 200 access page could also
+  // overwrite the clipboard. Hold each response until we observe the pending state.
+  await page.evaluate(()=>navigator.clipboard.writeText('unchanged'));
+  for(const response of [
+    {status:404},{status:403},{contentType:'text/html',body:'Access denied'},
+    {contentType:'text/plain',body:'<!doctype html><title>Login</title>'},null
+  ]){
+    const pending=Promise.withResolvers();
+    await page.route(markdown,async route=>{
+      await pending.promise;
+      return response?route.fulfill(response):route.fallback();
+    },{times:1});
+    try{
+      await copy.press('Enter');
+      await message.filter({hasText:'Copying'}).waitFor();
+      assert.ok(await focused(copy));
+    }finally{pending.resolve()}
+    await message.filter({hasText:response?'Open Markdown':'Copied'}).waitFor();
+    assert.ok(await focused(copy));
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),response?'unchanged':expected);
+  }
   await page.evaluate(()=>Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:()=>Promise.reject(Error())}));
-  await copy.click();
-  await page.waitForSelector('[data-md]:enabled');
-  assert.match(await message.textContent(),/Open Markdown/);
+  await copy.press('Enter');
+  await message.filter({hasText:'Open Markdown'}).waitFor();
+  assert.ok(await focused(copy));
   await page.evaluate(()=>delete navigator.clipboard.writeText);
   await copy.click();
   await message.filter({hasText:'Copied'}).waitFor();
@@ -132,6 +200,108 @@ async function discovery(page,visit){
   if(await figure.locator('.toggle').textContent()==='Play')await figure.locator('.toggle').click();
   await figure.getByText(/Recording unavailable/).waitFor();
   assert.match(await figure.locator('[data-motion]').getAttribute('src'),/\.png$/);
+}
+
+// When both source elements failed the video itself never emitted an error.
+async function unavailableVideo(page,visit){
+  await page.route('**/tours/hero.{mp4,webm}',route=>route.abort());
+  for(const path of ['/','/docs.html']){
+    await visit(path);
+    const caption=page.locator('figure:has(video) figcaption');
+    await caption.filter({hasText:'Video unavailable'}).waitFor();
+    for(const extension of ['gif','png'])assert.ok(await caption.locator('a[href$="hero.'+extension+'"]').isVisible());
+    // Bare caption and header links used to have line-height-sized hit areas.
+    if(path==='/docs.html'){
+      const small=await page.locator('.top>a,article figure figcaption a').evaluateAll(nodes=>nodes.filter(a=>{
+        const {width,height}=a.getBoundingClientRect();
+        return width<24||height<24;
+      }).map(a=>a.textContent));
+      assert.deepEqual(small,[]);
+    }
+  }
+}
+
+async function labCommands(page){
+  await page.goto(new URL('/signal/playground.html',base).href);
+  // Copied replay commands must disclose provider costs and transfers before a live run.
+  for(const name of ['load','checkout','browse','sign-in']){
+    await page.locator('[data-test="'+name+'"]').click();
+    await page.locator('[data-view=replay]').click();
+    await page.locator('#copy').click();
+    await page.locator('#copy span').filter({hasText:'Copied'}).waitFor();
+    const copied=await page.evaluate(()=>navigator.clipboard.readText());
+    assert.match(copied,/miniperf compile/);
+    const before=copied.split('miniperf compile')[0];
+    assert.match(before,/provider/i);
+    assert.match(before,/charges|cost/i);
+    assert.match(before,/send/i);
+    assert.match(before,/lock/i);
+    if(name==='load'){
+      assert.match(before,/100 users/);
+      assert.match(before,/30 decisions/);
+      assert.match(before,/POST/);
+      assert.match(before,/miniperf plan .*shop\.yaml --explain/);
+      assert.doesNotMatch(copied,/^miniperf (compile|run)/m);
+    }
+  }
+}
+
+// Grouped results used to drop filenames and aliases along with supporting files.
+// A shared filename must find each project once, never a separate row for each file.
+async function fileSearch(page,input,items){
+  const cases=[
+    ['browse.yaml','examples/api/journey'],
+    ['examples/journey/browse.yaml','examples/api/journey'],
+    ['examples/api/journey/browse.yaml','examples/api/journey'],
+    ['checkout-ramp.yaml','examples/starter/hero'],
+    ['jmeter.yaml','examples/engines/load-lab'],
+    ['books.yaml','examples/api/first-run','examples/integrations/monitoring']
+  ];
+  for(const [term,...projects] of cases){
+    await input.fill(term);
+    const visible=await items.filter({visible:true}).evaluateAll(nodes=>nodes.map(a=>a.dataset.project));
+    assert.deepEqual(visible.sort(),projects.sort(),term);
+  }
+  await input.fill('');
+  await page.locator('.searchOpen').press('Enter');
+  const find=page.locator('#find');
+  const matches=page.locator('#matches [aria-label=Project] a');
+  for(const [term,...projects] of cases){
+    await find.fill(term);
+    await matches.first().waitFor();
+    const expected=projects.map(project=>'/'+rows.find(row=>row.project===project&&!row.supporting).href);
+    assert.deepEqual((await matches.evaluateAll(nodes=>nodes.map(a=>a.pathname))).sort(),expected.sort(),term);
+  }
+  await find.press('Escape');
+  await page.waitForSelector('.searchOpen:focus');
+}
+
+async function filterKeyboard(page,input,output){
+  // When opened at the bottom, closing search used to focus an offscreen button.
+  await page.keyboard.press('End');
+  await page.waitForFunction(()=>scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-1);
+  await page.keyboard.press('Control+k');
+  await page.locator('#find').press('Escape');
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('.searchOpen'),rect=button.getBoundingClientRect();
+    return button===document.activeElement&&rect.top>=0&&rect.bottom<=innerHeight;
+  });
+  const toggle=page.locator('.navToggle');
+  if(await toggle.isVisible()){
+    // Escape in a searchbox used to close the menu and strand a stale count.
+    await openMenu(page);
+    const total=await output.textContent();
+    await input.fill('not-a-project');
+    assert.match(await output.textContent(),/No matching/);
+    await input.press('Escape');
+    assert.equal(await input.inputValue(),'');
+    assert.ok(await focused(input));
+    assert.equal(await output.textContent(),total);
+    assert.ok(await page.locator('#topics').isVisible());
+    await toggle.press('Escape');
+    assert.ok(await focused(toggle));
+    assert.ok(await page.locator('#topics').isHidden());
+  }
 }
 
 async function filters(page,visit){
@@ -145,6 +315,31 @@ async function filters(page,visit){
   const values=Object.fromEntries(keys.map(key=>[key,[...new Set(cards.flatMap(row=>row[key]))]]));
   const output=page.locator('.filter output');
   assert.equal(await output.getAttribute('aria-live'),'polite');
+  const reset=page.getByRole('button',{name:'Clear filters'}),input=page.getByLabel('Search library');
+  await filterKeyboard(page,input,output);
+  // Long mobile labels used to break in the middle of a word.
+  assert.deepEqual(await items.locator('b').evaluateAll(labels=>labels.flatMap(label=>{
+    const range=document.createRange(),broken=[];
+    for(const word of label.textContent.matchAll(/\w+/g)){
+      range.setStart(label.firstChild,word.index);
+      range.setEnd(label.firstChild,word.index+word[0].length);
+      if(range.getClientRects().length>1)broken.push(word[0]);
+    }
+    return broken;
+  })),[]);
+  await fileSearch(page,input,items);
+  // An outline jump keeps the same document. Back and Forward must reapply
+  // the filters even though the page is not loaded again.
+  if(await page.locator('.outline').isVisible()){
+    await input.fill('api');
+    await page.locator('.outline nav a:visible').first().click();
+    await input.fill('browser');
+    await page.goBack();
+    assert.equal(await input.inputValue(),'api');
+    await page.goForward();
+    assert.equal(await input.inputValue(),'browser');
+    await reset.click();
+  }
   const check=async selection=>{
     const expected=cards.filter(row=>Object.entries(selection).every(([key,options])=>options.some(value=>row[key].includes(value))));
     const result=await page.evaluate(selection=>{
@@ -163,7 +358,8 @@ async function filters(page,visit){
     for(const card of cards){
       const files=rows.filter(r=>r.project===card.project&&(!r.supporting||r.kind==='YAML'&&r.source===r.entrypoint));
       assert.ok(card[key].length,card.project+' lacks '+key);
-      const declared=files.flatMap(r=>r[key]??[]);
+      // A Markdown README is not a runnable project format.
+      const declared=files.flatMap(r=>r[key]??[]).filter(value=>key!=='format'||value!=='Reference');
       assert.deepEqual(new Set(card[key]),new Set(declared),card.project+' '+key);
     }
     for(const value of options)await check({[key]:[value]});
@@ -172,7 +368,9 @@ async function filters(page,visit){
   for(const [left,right] of [['testType','executor'],['format','location']]){
     for(const a of values[left])for(const b of values[right])await check({[left]:[a],[right]:[b]});
   }
-  const reset=page.getByRole('button',{name:'Clear filters'}),input=page.getByLabel('Search library');
+  assert.ok(!values.format.includes('Reference'));
+  // Start URL checks in a new document after the synthetic facet combinations.
+  await visit('/library/examples.html');
   await reset.click();
   await input.fill('not-a-project');
   assert.match(await output.textContent(),/No matching projects/);
@@ -184,6 +382,21 @@ async function filters(page,visit){
   const box=page.locator('input[name=testType][value="'+value+'"]');
   await box.check();
   await input.fill('examples/');
+  const extra=page.locator('input[name=testType][value="'+values.testType.find(type=>type!==value)+'"]');
+  await extra.check();
+  const selected=new Set([value,await extra.inputValue()]);
+  const shared=new URL(page.url());
+  assert.equal(shared.searchParams.get('query'),'examples/');
+  assert.deepEqual(new Set(shared.searchParams.getAll('testType')),selected);
+  const filtered=await output.textContent();
+  // Check a fresh visit, without the previous history.state or form restoration.
+  await visit('/library/examples.html');
+  await page.goto(shared.href);
+  assert.equal(await input.inputValue(),'examples/');
+  assert.equal(await output.textContent(),filtered);
+  assert.deepEqual(new Set(await page.locator('input[name=testType]:checked').evaluateAll(nodes=>nodes.map(el=>el.value))),selected);
+  await page.locator('.facets summary').filter({hasText:'Test type'}).click();
+  await extra.uncheck();
   const item=items.last();
   await item.focus();
   const before=await page.evaluate(()=>scrollY);
@@ -198,12 +411,27 @@ async function filters(page,visit){
   assert.ok(await box.isChecked());
   assert.equal(await output.textContent(),count);
   assert.ok(Math.abs((await page.evaluate(()=>scrollY))-before)<2);
+  // A second trip via global search used to restore the previous project's
+  // stale query, facets and focus even after the reader changed their filters.
+  await box.uncheck();
+  await input.fill('browser');
+  const updated=await output.textContent();
+  await page.locator('.searchOpen').press('Enter');
+  await page.locator('#find').fill('assert-text');
+  await page.locator('#matches a[href$="#assertText"]').first().waitFor();
+  await page.locator('#find').press('Enter');
+  await page.waitForURL(/#assertText$/);
+  await page.goBack();
+  assert.equal(await input.inputValue(),'browser');
+  assert.equal(await output.textContent(),updated);
+  assert.ok(!await box.isChecked());
+  assert.ok(!await focused(item));
+  await reset.click();
+  assert.equal(new URL(page.url()).search,'');
 }
 
-const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
-try{
-  for(const width of [390,850,900])for(const delayed of [false,true])await staticNavigation(browser,width,delayed);
-  for(const width of [1440,390,320])for(const reduced of [false,true]){
+async function verify(browser,reduced){
+  for(const width of [1440,390,320,360,400]){
     const page=await browser.newPage({viewport:{width,height:930},reducedMotion:reduced?'reduce':'no-preference'});
     const errors=[];
     page.on('pageerror',err=>errors.push(err.message));
@@ -318,6 +546,10 @@ try{
       return rect.top>=rail.getBoundingClientRect().top&&rect.bottom<=innerHeight&&rail.scrollWidth<=rail.clientWidth;
     }));
     await visit('/library/reference.html');
+    for(const term of ['assert-jsonpath','assertJsonpath']){
+      await search.fill(term);
+      await checkResults('reference/journey');
+    }
     await search.fill('--authorize-load');
     await checkResults('reference/cli-cloud');
     await visit('/library/executors.html');
@@ -349,14 +581,28 @@ try{
     assert.ok(await stills.evaluateAll(images=>images.every(img=>img.naturalWidth===1010 && img.src===img.parentElement.href)));
     await page.goto(new URL('/docs.html?theme=signal#checkout',base).href);
     await page.waitForURL(/guide-checkout.html$/);
-    if(!reduced&&width===1440){
-      await filters(page,visit);
-      await discovery(page,visit);
-    }
+    await locations(page);
+    await delayedDownload(page);
+    await filters(page,visit);
+    await discovery(page,visit);
+    await unavailableVideo(page,visit);
+    if(width===400||width===1440)await labCommands(page);
     await page.goto(new URL('/docs.html#start',base).href);
     await page.waitForURL(/guide-start.html$/);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Library verified at '+width+'px, reduced motion '+reduced);
   }
-}finally{await browser.close()}
+}
+
+// One independent browser per motion preference keeps clipboard checks isolated.
+const runs=await Promise.allSettled([false,true].map(async reduced=>{
+  const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
+  try{
+    // Split the delayed-script and script-free cases between the two browsers.
+    for(const width of [390,850,900])await staticNavigation(browser,width,reduced);
+    await verify(browser,reduced);
+  }finally{await browser.close()}
+}));
+const failures=runs.filter(run=>run.status==='rejected').map(run=>run.reason);
+if(failures.length)throw new AggregateError(failures,'Library browser checks failed');

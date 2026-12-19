@@ -276,9 +276,6 @@ const heroVideo=document.querySelector('#hero-video')
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 if(!motion.matches)heroVideo.play().catch(()=>{})
 motion.addEventListener('change',()=>{if(motion.matches)heroVideo.pause()})
-heroVideo.addEventListener('error',()=>{
-  heroVideo.closest('figure').querySelector('figcaption').prepend('Video unavailable. Open the GIF or still image below. ')
-})
 </script>
 </body>
 </html>

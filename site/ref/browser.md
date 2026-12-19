@@ -288,6 +288,18 @@ Run with `--trust-tools --output out` after review. Each session writes under `o
 
 Use `screenshot: receipt.png` or `screenshot: {path: receipt.jpg, fullPage: true}` for a named capture. Choose a unique PNG or JPEG filename without directory components. Existing files cannot be overwritten. `screenshot: true` captures bytes without naming a file. All screenshot forms require trust.
 
+## Browser action options
+
+These keys belong inside the action or selector mapping. Dots show nesting. You can use either spelling of each key, once per mapping.
+
+| Field | Values |
+| --- | --- |
+| `selector.testId` | String matching a Playwright test ID. Also accepts `test-id`. |
+| `selector.elementId` | Optional DOM ID on a role selector. Also accepts `element-id`. |
+| `assertPageContains.ignoreCase` | Optional boolean, false by default. Also accepts `ignore-case`. |
+| `storeUrl.queryParam` | Name of the query parameter to read. Omit for the full URL. Also accepts `query-param`. |
+| `screenshot.fullPage` | Optional boolean, false by default. Set to true for the entire scrollable page. Also accepts `full-page`. |
+
 ## Limits inside compiled AI steps
 
 `ai.compiled` accepts one supported action or a list of 1–40 actions. The full browser action list above applies to ordinary journey steps. Compiled alternatives use a narrower contract even when runtime mode is active.

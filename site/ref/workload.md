@@ -93,7 +93,7 @@ These are the bundled defaults for a normal CLI invocation. Machine, package and
 | `env` | Name to scalar. The bundled mapping sets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY` to `YES` as text. Use `null` to remove a variable. |
 | `aggregator` | `consolidator` for performance metrics. `functional-consolidator` selects functional mode where supported. |
 | `rampUpExclude` | Off by default. With the consolidator, use the longest configured ramp as the exclusion window. A positive local window requires JMeter or the external results loader throughout the run. |
-| `captureErrorBodies` | Boolean. Defaults on unless `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` is set to a value other than `"1"`. Explicit boolean wins. Capture depends on engine support. Treat the results as sensitive. |
+| `captureErrorBodies` or `capture-error-bodies` | Boolean. Defaults on unless `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` is set to a value other than `"1"`. Explicit boolean wins. Capture depends on engine support. Treat the results as sensitive. |
 | `plugins` | List of installed plugin package names. Empty by default. Load only trusted code. |
 | `sampleListeners` | List of module IDs to receive samples. Empty by default. |
 | `bridgeUrl` | Fallback bridge URL for remote executors. An execution can supply its own `bridgeUrl`. |
@@ -197,7 +197,7 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `env` | Per-execution child environment for supporting engines. Use identifier names and scalar strings, numbers or booleans. |
 | `loadSource` | For k6 select `yaml` or `script`. For a portable Gatling request list set `yaml`. Omit this key for local Gatling feeders and exported Gatling API steps. |
 | `steps` | Numeric legacy pacing option. Native k6 warns and ignores positive values. Use script stages for k6. |
-| `liveControl`, `cohortControl` | Opt into supported local resizing modes. Set `maxVus` at least as high as initial concurrency. |
+| `liveControl` or `live-control`, `cohortControl` or `cohort-control` | Opt into one supported local resizing mode. Set `maxVus` or `max-vus` at least as high as initial concurrency. |
 | `distributed` | JMeter server selection for a distributed plan. |
 | `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
 | `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
@@ -491,14 +491,27 @@ Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `execu
 | Location | Field | Usage |
 | --- | --- | --- |
 | Scenario | `rteServer` | Host and port, for example `127.0.0.1:2323`. |
-| Scenario | `rteProtocol`, `rteConfig.terminalType` | Both required. Local fixture pairs are `VT420` with `VT420-7`, `TN3270` with `IBM-3278-M2` and `TN5250` with `IBM-3179-2`. |
-| Scenario | `rteConfig.ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
-| Scenario | `rteConfig.connectionTimeout` | Connection deadline, for example `4s`. |
-| Request | `rteAction`, `label` | Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample label. |
-| Request | `attentionKey`, `fields` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
-| Request | `waitFor` | Example screen check `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
+| Scenario | `rteProtocol`, `rteConfig` | Required protocol name and connection settings. |
+| `rteConfig` | `terminalType` or `terminal-type` | Required model. Local fixture pairs are `VT420` with `VT420-7`, `TN3270` with `IBM-3278-M2` and `TN5250` with `IBM-3179-2`. |
+| `rteConfig` | `ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
+| `rteConfig` | `connectionTimeout` or `connection-timeout` | Optional connection deadline, for example `4s`. |
+| Request | `rteAction` or `rte-action` | Required. Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample `label`. |
+| Request | `attentionKey` or `attention-key` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
+| Request | `waitFor` or `wait-for` | Optional screen check, for example `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
 
-Use camelCase or kebab-case once per key. For example, `rteAction` and `rte-action` select the same action. Advanced JMX generation supports label and tab input, cursor, sync and silent waits, and the `extractCursorPosition` and `extractFieldPosition` extractors. The loopback sessions exercise ENTER and text waits.
+Use camelCase or kebab-case once per key. The loopback sessions exercise ENTER and text waits. Local JMX generation also accepts these options. Keep them out of the portable profile.
+
+| Location | Field | Usage |
+| --- | --- | --- |
+| `waitFor` | `silent`, `text` | Wait for a quiet interval or match a screen expression. |
+| `waitFor.silent` | `stableTime` or `stable-time` | Duration without changes, for example `500ms`. |
+| `waitFor.text` | `searchArea` or `search-area` | Four coordinates in top, left, bottom, right order. |
+| Request | `extractCursorPosition` or `extract-cursor-position` | Supply a `varname` prefix for the cursor coordinates. |
+| Request | `extractFieldPosition` or `extract-field-position` | Supply a `varname` prefix and the following two fields. |
+| `extractFieldPosition` | `basePosition` or `base-position` | Starting row and column, for example `"4,5"`. |
+| `extractFieldPosition` | `fieldOffset` or `field-offset` | Offset from the starting position. |
+| `extractXpath` result | `validateXml`, `ignoreWhitespace` | Optional booleans. Validation defaults to false and ignoring whitespace defaults to true. |
+| `extractXpath` result | `useNamespaces`, `useTolerantParser` | Optional booleans, both false by default. |
 
 ### Portable terminal profile
 
@@ -602,7 +615,7 @@ These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `rem
 | `java-home` | `gatling` | Java installation. `MINIPERF_GATLING_JAVA_HOME` is the fallback. |
 | `maven-repository` | `gatling` | Repository for Gatling libraries. Not accepted with Gatling 3.9.5. |
 | `additional-classpath` | `gatling`, `junit`, `testng` | Extra JARs and class directories. |
-| `bridge-token` | `remote-*` | Token for the remote worker bridge. Keep it in the environment. |
+| `bridgeToken` or `bridge-token` | `remote-*` | Token for the remote worker bridge. Keep it in the environment. |
 | `orphan-timeout` | `remote-*` | A worker that hears nothing from this CLI for this long stops and removes its run. Whole seconds, default `120s`. |
 | `remote-os` | `remote-*` | Only `linux` is accepted. `REMOTE_OS` is the fallback. |
 | `chromeBinary`, `driverPath` | `selenium` | Chrome executable and its driver. |

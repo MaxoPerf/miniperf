@@ -89,16 +89,12 @@ api=json.loads(subprocess.check_output(['node','options.mjs'],cwd='site',text=Tr
 engines={name for group in api['executors'].values() for name in group}
 assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines}
 entries={(r['source'],r['title']):r for r in search if 'parent' in r}
-options_by_command={(r['topic'],r['title']):r for r in search if 'parent' in r and r['format']=='CLI'}
-for command,options in api['registry'].items():
-    for flag,definition in options.items():
-        entry=options_by_command['miniperf '+command,'--'+flag]
-        if command!='browser serve':assert '-'+flag in entry['aliases'],entry['href']
-        text=(site/entry['href'].split('#')[0]).with_suffix('.md').read_text()
-        line=next(line for line in text.splitlines() if f'id="{entry["anchor"]}"' in line)
-        assert '--'+flag in line and ('Boolean switch' if definition['type']=='boolean' else 'String') in line,line
-        assert ('repeatable' in line)==bool(definition.get('multiple')),line
 schema=json.loads(Path('schemas/journey-v1.schema.json').read_text())
+from check_reference import verify_reference
+from test_yaml_reference import verify_yaml_reference
+verify_reference(site,search,api,schema)
+verify_yaml_reference(search,site)
+
 def action_keys(node):
     if isinstance(node,dict):
         yield from node.get('required',[])
@@ -123,9 +119,6 @@ tools=set(re.findall(r'^### `(\w+)`$',Path('agent-skill/references/tools.md').re
 assert tools and tools<=labels('MCP'),tools-labels('MCP')
 assert 'STEP_FAILED' in labels('Error')
 assert 'assertText' not in workload and 'assert-text' not in workload
-for ext in ('md','html'):
-    browser=(site/'library'/('ref-browser.'+ext)).read_text()
-    assert 'assertText' in browser and 'assert-text' in browser and '15s' in browser,ext
 assert actions<=journey,actions-journey
 assert 'assert-text' in entries['reference/browser','assertText']['aliases']
 assert entries['reference/workload','execution']['format']=='Workload YAML'
@@ -138,6 +131,8 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
         canonical=moved(name)
         if canonical!=name:
             content=archive.read(canonical)
+            if name.endswith('/verify.test.mjs') and name!='examples/extension/verify.test.mjs':
+                content=f"import '../{canonical.removeprefix('examples/')}';\n".encode()
             assert archive.read(name)==content,(name,canonical)
     for name,file in catalog:
         path=(site/'library'/file).resolve()

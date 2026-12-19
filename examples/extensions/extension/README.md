@@ -7,6 +7,8 @@ cp -R examples/extensions/extension stock-lab
 cd stock-lab
 npm init -y
 npm install --ignore-scripts --install-links @maxoperf/miniperf ./plugin
+export PATH="$PWD/node_modules/.bin:$PATH"
+node --test verify.test.mjs
 miniperf -n --allow-unsigned-plugin run.yaml guard.yaml
 ```
 
