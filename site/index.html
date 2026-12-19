@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="assets/miniperf.svg">
+<script defer src="assets/tag-manager.js"></script>
 <meta name="theme-color" content="#09090e">
 <title>MiniPerf | Browser, API and load testing with AI</title>
 <meta name="description" content="Write a browser or API test in plain English, review the compiled steps and replay them under load. Try the Lab or run your first test locally.">
@@ -118,14 +120,13 @@ h1{font-size:15.5vw}.lede{font-size:17px;margin:21px auto 25px;max-width:90%}
 .caption{margin-top:17px}.index{padding-top:40px}.row{gap:10px}footer{gap:15px}footer .brand{width:100%}
 dialog{padding:10px}dialog img{min-width:800px}dialog .viewer{overflow:auto}dialog button{position:sticky;right:0}
 }
-@media(max-width:360px){.repo .word{display:none}.eyebrow:before,.eyebrow:after{display:none}.filename svg{display:none}}
-.demo{width:min(1000px,92%);margin:60px auto 0;text-align:left}.demo h2{margin:12px 0 24px}.demo figure{margin:0;border:1px solid var(--ctp-surface1);border-radius:12px;overflow:hidden;background:var(--ctp-crust)}.demo video,.demo img{display:block;width:100%;height:auto}.demo figcaption{padding:10px 14px;font-size:14px;color:var(--quiet)}.demo figcaption a,.demo p a{color:var(--acid)}.demo p{color:var(--quiet);font-size:15px;line-height:1.6}.demo pre{background:var(--ctp-crust);border:1px solid var(--ctp-surface1);border-radius:10px;padding:14px;overflow-x:auto;font:13px/1.55 var(--mono);color:var(--ctp-text)}
-.demo .cmd-title{font-size:clamp(20px,2.4vw,26px);letter-spacing:-.03em;font-weight:600;margin:28px 0 14px;color:var(--ctp-text)}
-.cmdbox{position:relative}.demo .cmdbox pre{margin:0;padding:16px 96px 16px 18px;user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
-.cmdcopy{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--ctp-surface1);border-radius:8px;background:var(--ctp-mantle);color:var(--ctp-subtext1);font:500 13px var(--mono);cursor:pointer}
-.cmdcopy svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-@media(max-width:600px){.cmdcopy{position:static}.demo .cmdbox pre{padding-right:14px;margin:0}.cmdbox{display:flex;flex-direction:column}.cmdbox pre{order:1}.cmdcopy{order:2;align-self:flex-start;margin-top:8px}}
-.cmdcopy:hover,.cmdcopy:focus-visible{color:var(--ctp-text);border-color:var(--ctp-mauve)}
+@media(max-width:360px){.repo span{display:none}.eyebrow:before,.eyebrow:after{display:none}.filename svg{display:none}}
+.play,.demo{max-width:1160px;width:92%;margin-inline:auto}
+.demo{margin-top:32px}
+.demo figure{margin:0;border:1px solid var(--ctp-surface1);border-radius:14px;overflow:hidden;background:var(--ctp-crust)}
+.demo video,.demo img{display:block;width:100%;height:auto}
+.demo figcaption{padding:10px 14px;font-size:14px;color:var(--quiet)}
+.demo figcaption a{color:var(--acid)}
 .draw{-webkit-text-fill-color:var(--ctp-mauve);animation:mark-ink .35s 1.05s forwards;position:relative;display:inline-block;isolation:isolate;font-weight:inherit;padding:0 .06em;margin:0 -.06em}
 .draw:before{content:"";position:absolute;z-index:-1;left:0;right:0;top:.14em;bottom:.02em;border-radius:.1em .22em .12em .26em;background:linear-gradient(100deg,color-mix(in srgb,var(--ctp-teal) 88%,transparent),var(--ctp-teal) 55%,color-mix(in srgb,var(--ctp-teal) 90%,transparent));transform:scaleX(0) skewX(-6deg);transform-origin:0 50%;animation:mark-swipe .9s .5s cubic-bezier(.65,0,.35,1) forwards}
 @keyframes mark-ink{to{-webkit-text-fill-color:var(--ctp-crust)}}
@@ -137,37 +138,39 @@ dialog{padding:10px}dialog img{min-width:800px}dialog .viewer{overflow:auto}dial
 h1{font-size:clamp(42px,7vw,114px);font-weight:750;line-height:.98;letter-spacing:-.069em}
 .scope{top:clamp(118px,10.6vw,164px);height:min(45vw,670px)}
 .lede{margin:22px auto 26px;max-width:36em}
-.play{max-width:1160px;width:92%;margin:clamp(45px,5vw,85px) auto 0;scroll-margin-top:20px}
+.play{margin-top:clamp(45px,5vw,85px);scroll-margin-top:20px}
 iframe{width:100%;border:0;display:block;color-scheme:dark}
 .lab-links{display:flex;justify-content:center;flex-wrap:wrap;gap:12px 30px;margin:17px auto 0;font:14px/1.5 var(--mono);color:var(--acid)}
 .lab-links a:hover{text-decoration:underline}
 .movie-head{margin:95px auto 0}.movie-head h2{margin:12px 12px 32px}.terminal{margin-top:0}
-@media(max-width:800px){h1{font-size:9.55vw}h1 span{display:inline}.scope{height:390px;top:137px}.play{width:96%}.movie-head{margin-top:65px}}
+@media(max-width:800px){h1{font-size:9.55vw}h1 span{display:inline}.scope{height:390px;top:137px}.play,.demo{width:96%}.movie-head{margin-top:65px}}
 @media(max-width:600px){.hero{padding-top:38px}.scope{height:295px;top:175px}.eyebrow{font-size:clamp(8px,2.1vw,10px);margin-bottom:18px}.lede{font-size:16px}.lab-links{font-size:12px;gap:6px 16px}.play{margin-top:38px}nav{gap:4px}}
-nav{gap:8px 20px;flex-wrap:wrap}
+nav{gap:0 18px;flex-wrap:wrap;justify-content:center}
+nav [aria-current]{color:var(--acid)}
 [data-build]{color:var(--quiet);font:12px var(--mono);white-space:nowrap}
 @media(max-width:1120px){.bar{flex-wrap:wrap;gap:4px;padding-block:12px 4px}nav{width:100%;order:3;justify-content:center;gap:0 20px}}
-@media(max-width:600px){[data-build]{display:none}nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0;text-align:center;border-top:1px solid var(--line);margin-top:8px}nav a{font-size:13px;padding:7px 0}}
+@media(max-width:600px){[data-build]{display:none}nav{gap:0 15px;text-align:center;border-top:1px solid var(--line);margin-top:8px}nav a{font-size:13px;padding:7px 0;min-width:20%}}
+@media(max-width:360px){nav{column-gap:9px}nav a{font-size:12px}}
 </style>
 <script src="assets/common.js" defer></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"MiniPerf","url":"https://miniperf.io/"}</script>
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0">
-<symbol id="mark" viewBox="0 0 42 36"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
 <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
 </svg>
 <a href="#main" class="skip">Skip to content</a>
 <header><div class="bar">
-<a class="brand" href="./" aria-label="MiniPerf.io home"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a>
+<div class="brand" translate="no"><a href="./" aria-label="MiniPerf.io home"><img src="assets/miniperf.svg" width="44" height="44" alt=""><b>MiniPerf<small>.io</small></b></a><a class="byline" href="https://maxoperf.com/">by MaxoPerf</a></div>
 <nav aria-label="Documentation">
+<a href="./" aria-current="page">Home</a>
 <a href="docs.html">Get started</a>
 <a href="library/guides.html">Guides</a>
 <a href="library/reference.html">Reference</a>
 <a href="library/examples.html">Examples</a>
 <a href="library/integrations.html">Integrations</a>
-<a href="#lab">Lab</a>
+<a href="https://maxoperf.com/">MaxoPerf<span aria-hidden="true"> ↗</span></a>
 </nav>
 <span data-build></span>
 <div class="repo">
@@ -200,22 +203,8 @@ nav{gap:8px 20px;flex-wrap:wrap}
 <video id="hero-video" controls muted loop playsinline preload="metadata" width="1280" height="720" poster="assets/tours/hero.png" aria-label="Recording: a ramping checkout load test with errors in the terminal UI, then an AI-guided checkout in a real browser with the guidance line being run highlighted (the photo check is answered by a hosted vision model, GPT-4o through OpenRouter)">
 <source src="assets/tours/hero.webm" type="video/webm"><source src="assets/tours/hero.mp4" type="video/mp4">
 <img src="assets/tours/hero.gif" width="1280" height="720" alt="Recording: a ramping checkout load test with errors in the terminal UI, then an AI-guided checkout in a real browser with the guidance line being run highlighted (the photo check is answered by a hosted vision model, GPT-4o through OpenRouter)"></video>
-<figcaption>Recording: 25 users start over 20 seconds against a local checkout. A user stops after a failed step, so at most 11 are active at once. In the AI-guided part, the guidance panel is added to the recording, and the run was paused with <code>--break</code> before each line. The photo check is answered by GPT-4o, a hosted vision model, through OpenRouter. <a href="assets/tours/hero.mp4">Full-size MP4</a> · <a href="assets/tours/hero.gif">GIF</a> · <a href="assets/tours/hero.png">Still image</a></figcaption>
+<figcaption hidden><a href="assets/tours/hero.gif">GIF</a> · <a href="assets/tours/hero.png">Still image</a></figcaption>
 </figure>
-<h2 class="cmd-title" id="cmd-title">Run these tests from your terminal</h2>
-<p>To run what the recording shows, install MiniPerf (<code>npm install -g @maxoperf/miniperf</code>) and clone the <a href="https://github.com/MaxoPerf/miniperf">repository</a>. Start the local checkout on 127.0.0.1:8794 in one terminal and leave it running:</p>
-<div class="cmdbox"><pre tabindex="0" aria-label="Checkout server command"><code>node examples/starter/hero/checkout-server.mjs</code></pre><button class="cmdcopy" data-copy="node examples/starter/hero/checkout-server.mjs" aria-label="Copy the checkout server command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg><span>Copy</span></button></div>
-<p>The recording uses the original project paths. From the current repository root in a second terminal, run the load test (it ends FAILED on purpose, because the checkout returns errors), then the AI-guided test. The AI test contacts the public demo store and sends a screenshot to your chosen vision provider. Check your permissions and provider charges first. You need Chrome and a vision model. AI_ENDPOINT is the HTTPS base URL of an OpenAI-compatible API, AI_MODEL a model that reads images and AI_API_KEY your key for it. The first two values below are the ones used in the recording:</p>
-<div class="cmdbox"><pre tabindex="0" aria-label="Test commands"><code>export AI_ENDPOINT=https://openrouter.ai/api/v1
-export AI_MODEL=openai/gpt-4o
-export AI_API_KEY=your-api-key
-miniperf run examples/starter/hero/checkout-ramp.yaml
-miniperf run examples/starter/hero/checkout-ai.yaml --frozen \
-  --runtime-provider byo \
-  --runtime-model &quot;$AI_MODEL&quot; \
-  --runtime-endpoint &quot;$AI_ENDPOINT&quot; \
-  --runtime-api-key-env AI_API_KEY</code></pre><button class="cmdcopy" data-copy="export AI_ENDPOINT=https://openrouter.ai/api/v1&#10;export AI_MODEL=openai/gpt-4o&#10;export AI_API_KEY=your-api-key&#10;miniperf run examples/starter/hero/checkout-ramp.yaml&#10;miniperf run examples/starter/hero/checkout-ai.yaml --frozen \&#10;  --runtime-provider byo \&#10;  --runtime-model &quot;$AI_MODEL&quot; \&#10;  --runtime-endpoint &quot;$AI_ENDPOINT&quot; \&#10;  --runtime-api-key-env AI_API_KEY" aria-label="Copy the test commands"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg><span>Copy</span></button></div>
-<p>checkout-ai.yaml runs against the public demo store <a href="https://demo.maxoperf.com">https://demo.maxoperf.com</a>. Each run keeps its dashboard open at the end. Press <code>q</code> when it finishes.</p>
 </section>
 </section>
 <section class="index" aria-labelledby="workflow">
@@ -243,12 +232,13 @@ miniperf run examples/starter/hero/checkout-ai.yaml --frozen \
 </div></section>
 
 </main>
-<footer><a class="brand" href="./" aria-label="MiniPerf.io home"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a><a href="https://github.com/MaxoPerf/miniperf/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/MaxoPerf/miniperf">GitHub</a><a href="docs.html">Get started</a></footer>
+<footer><div class="brand" translate="no"><a href="./" aria-label="MiniPerf.io home"><img src="assets/miniperf.svg" width="44" height="44" alt=""><b>MiniPerf<small>.io</small></b></a><a class="byline" href="https://maxoperf.com/">by MaxoPerf</a></div><a href="https://maxoperf.com/">MaxoPerf<span aria-hidden="true"> ↗</span></a><a href="https://github.com/MaxoPerf/miniperf/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/MaxoPerf/miniperf">GitHub</a><a href="docs.html">Get started</a></footer>
 <script>
 const playground=document.getElementById('playground')
 function fitLab(){
  const body=playground.contentDocument.body
  if(!body)return
+ body.ownerDocument.documentElement.classList.add("embedded")
  function resize(){playground.style.height=Math.ceil(body.getBoundingClientRect().height+2)+'px'}
  new ResizeObserver(resize).observe(body);resize()
 }

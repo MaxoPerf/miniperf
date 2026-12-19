@@ -23,15 +23,16 @@ input:focus-visible{outline-offset:1px;border-color:var(--lime)}
 /* Header: the same bar as the home page. */
 header{background:var(--bg);position:sticky;top:0;z-index:3;border-bottom:1px solid var(--line)}
 .top,.layout{width:min(1200px,90%);margin:auto}
-.top,.top a,.top nav,.searchOpen,.actions,.crumb,.item,footer,figcaption,.filter,dialog form{display:flex;align-items:center;gap:14px}
+.top,.sites,.top nav,.searchOpen,.actions,.crumb,.item,footer,figcaption,.filter,dialog form{display:flex;align-items:center;gap:14px}
 .top{min-height:var(--head);gap:clamp(12px,1.8vw,22px);font-size:14px;white-space:nowrap}
 .top nav{margin-inline:auto;gap:clamp(12px,2vw,24px);color:var(--ctp-subtext1)}
-.top>a:not(.brand),figcaption a,footer>a:not(.brand),.crumb a{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:32px}
+.sites a,figcaption a,footer>a,.crumb a{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:32px}
 .top nav a{padding:9px 0}
 .top nav a[aria-current],.destinations [aria-current]{color:var(--lime);text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:2px}
 .top a,aside a,.item,.crate,.crumb a,.listing h2 a,footer a{text-decoration:none;color:inherit}
 .top a:hover,aside a:hover,.item:hover,.crumb a:hover,.listing h2 a:hover,footer a:hover{color:var(--lime)}
-.top a.brand:hover,footer a.brand:hover{color:var(--ctp-text)}
+.sites{gap:16px}
+.sites span,footer>a span{margin-left:3px}
 .searchOpen{color:var(--muted);gap:6px;flex:0 1 134px;padding:7px 10px;background:var(--panel);border-color:var(--ctp-surface1);font-size:14px}
 .searchOpen:hover{color:var(--ctp-text)}
 kbd{margin-left:auto;border:1px solid var(--ctp-surface1);border-radius:4px;padding:0 6px;font:12px/1.6 var(--mono);color:var(--muted)}
@@ -131,9 +132,7 @@ main summary:after{right:2px}
 .pager small{display:block;color:var(--muted);font:13px/1.8 var(--sans)}
 .pager [rel=next]{margin-left:auto;text-align:right}
 footer{margin-top:54px;padding-top:20px;border-top:1px solid var(--line);font-size:14px;color:var(--muted);flex-wrap:wrap}
-footer .brand{margin-right:auto;font-size:19px}
-footer .brand svg{width:30px;height:27px}
-footer .brand .wm em{font-size:10px}
+footer .brand{margin-right:auto;font-size:19px;--mark:34px}
 /* Library lists and cards share the home page's row and card look. */
 .item{min-width:0;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:14px 0;line-height:1.45}
 .item[hidden]{display:none}
@@ -185,7 +184,9 @@ dialog form button:before{content:"×" / "";font-size:20px;line-height:1}
 }
 @media(max-width:980px){
 .layout{width:94%}
-.top nav{gap:10px}
+.top nav,.sites{gap:10px}
+.top .brand{font-size:18px;--mark:32px}
+.top{gap:10px;font-size:13px}
 kbd{display:none}
 }
 @media(max-width:850px){
@@ -206,7 +207,8 @@ main{padding-top:22px}
 [id]{scroll-margin-top:20px}
 }
 @media(max-width:550px){
-.top{font-size:13px;gap:10px}
+.top{flex-wrap:wrap;gap:0 10px;padding-block:6px}
+.sites{width:100%;justify-content:space-between;border-top:1px solid var(--line);margin-top:5px}
 .tiles{grid-template-columns:1fr}
 .top button{font-size:13px;padding:6px 8px}
 .listing .item{flex-direction:column;align-items:flex-start;gap:6px}

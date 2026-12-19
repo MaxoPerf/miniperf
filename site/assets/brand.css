@@ -1,10 +1,10 @@
-/* One logo for every page: wave mark + gradient wordmark + "by MaxoPerf". Markup (identical everywhere):
-   <a class="brand"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></svg><span class="wm"><b>MiniPerf<small>.io</small></b><em>by MaxoPerf</em></span></a> */
-.brand{display:inline-flex;align-items:center;gap:8px;font:700 24px/1.1 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.045em;color:var(--ctp-text);text-decoration:none;white-space:nowrap;flex:none}
-.brand svg{width:40px;height:36px;flex:none;color:var(--ctp-mauve);stroke:currentColor;fill:none;stroke-width:3.3;stroke-linecap:round;stroke-linejoin:round}
-.brand .wm{display:flex;flex-direction:column;gap:3px}
-.brand .wm b{font:inherit;line-height:1;background:linear-gradient(100deg,var(--ctp-lavender),var(--ctp-blue));-webkit-background-clip:text;background-clip:text;color:var(--ctp-lavender);-webkit-text-fill-color:transparent}
-.brand .wm b small{font:inherit;-webkit-text-fill-color:var(--ctp-subtext0);color:var(--ctp-subtext0)}
-.brand .wm em{font:500 11px/1 "Helvetica Neue",Arial,sans-serif;font-style:normal;letter-spacing:0;color:var(--ctp-subtext0)}
-a.brand:hover .wm b{filter:brightness(1.12)}
-@media(max-width:600px){.brand{font-size:20px;gap:6px}.brand svg{width:30px;height:28px}}
+/* The site, favicon and GitHub README share the same wave mark. */
+.brand{--mark:44px;position:relative;display:flex;flex-direction:column;align-items:flex-start;padding-left:calc(var(--mark) + 6px);font:700 24px/1 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.045em;color:var(--ctp-text);white-space:nowrap;flex:none}
+.brand img{position:absolute;left:0;top:50%;transform:translateY(-50%);width:var(--mark);height:var(--mark)}
+.brand a{display:inline-flex;align-items:center;text-decoration:none;min-height:24px}
+.brand b{font:inherit;background:linear-gradient(100deg,var(--ctp-lavender),var(--ctp-blue));-webkit-background-clip:text;background-clip:text;color:var(--ctp-lavender);-webkit-text-fill-color:transparent}
+.brand small{font:inherit;-webkit-text-fill-color:var(--ctp-subtext0);color:var(--ctp-subtext0)}
+.brand a.byline{font:500 12px/1 "Helvetica Neue",Arial,sans-serif;letter-spacing:0;color:var(--ctp-subtext0)}
+.brand a.byline:hover{color:var(--ctp-mauve);text-decoration:underline;text-underline-offset:3px}
+.brand a:hover b{filter:brightness(1.12)}
+@media(max-width:600px){.brand{font-size:20px;--mark:34px}}
