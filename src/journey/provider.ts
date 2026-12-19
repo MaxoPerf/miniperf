@@ -13,7 +13,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {z} from 'zod';
-import {agentCredentialName,providerEndpoint} from '../assistant/provider.js';
+import {agentCredentialName,providerEndpoint,validProviderKey} from '../assistant/provider.js';
 import {credentialHeaders,runInference} from '../assistant/inference-plugin.js';
 import {resolvePluginPackage} from '../plugins.js';
 import {decision} from './runtime.js';
@@ -457,6 +457,8 @@ const reservedHeaders=['content-type','content-length','accept','host','connecti
 export function createProvider(settings:JourneyProviderOptions) {
   // Bind credentials, model and signal to the endpoint selected for this role.
   const options={...settings};
+  if(options.apiKey!==undefined&&(typeof options.apiKey!=='string'||!validProviderKey(options.apiKey)))
+    throw new InferenceFailure('invalid_request');
   if(options.stream!==undefined && typeof options.stream!=='boolean') throw new InferenceFailure('invalid_request');
   const command=agentCommands.get(options.provider);
   const plugin=pluginProvider(options.provider);

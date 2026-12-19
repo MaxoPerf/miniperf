@@ -95,6 +95,26 @@ test('remote controls reject expired nonterminal receipts but allow confirmed cl
   }
 });
 
+// Bug: a renewed lease hid expiry of the lease used to authorize a write.
+// Fix: only a terminal close can be confirmed after the discovered lease ends.
+test('a renewed lease cannot confirm a delayed pause after discovery expires',async t=>{
+  let now=100;
+  t.mock.method(Date,'now',()=>now);
+  const {options,calls}=await fixture(t,({method,url})=>{
+    if(method==='GET')return {sessions:[{...record,leaseExpiresAt:101}]};
+    now=200;
+    return {...record,version:5,state:url.endsWith('/close')?'closed':'paused',leaseExpiresAt:300};
+  });
+  for(const provider of ['fleet','third-party']){
+    const client=mp.remoteBrowserSessions(provider,options);
+    now=100;
+    await assert.rejects(client.control(id,'pause'),/unconfirmed/);
+    now=100;
+    assert.equal((await client.control(id,'close')).state,'closed');
+  }
+  assert.equal(calls.filter(c=>c.method==='POST').length,4);
+});
+
 test('third-party sessions report their own protocols and only offer commands they can perform',async t=>{
   const third={id,runId,browser:'safari',protocols:{playwright:false,cdp:false,webdriver:true},
     state:'takenOver',actions:['click','resume','close']};

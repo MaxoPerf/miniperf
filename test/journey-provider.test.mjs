@@ -43,6 +43,22 @@ test('local provider keeps screenshot separate from metadata and returns structu
   assert.equal(image.image_url.url,'data:image/png;base64,'+pngBase64);
 });
 
+// Bug: HTTP header normalization could send a different key from the one filtered from evidence.
+// Fix: reject ambiguous keys before either compile or runtime can reach the provider.
+test('journey providers reject ambiguous keys and allow local compile and runtime without a key',async t=>{
+  const steps=[{click:{css:'#order'}}];
+  const {options,calls}=await fixture(t,n=>n===1?{steps}:decision);
+  for(const settings of [options,{...options,apiKeyHeader:'x-gateway-key'},{...options,provider:'anthropic'}]){
+    for(const apiKey of ['key ',' key','ke\ty','ke\ny','']){
+      assert.throws(()=>createProvider({...settings,apiKey}),{code:'invalid_request'});
+    }
+  }
+  const provider=createProvider(options);
+  assert.deepEqual(await provider.compile('click #order'),steps);
+  assert.deepEqual(await provider.decide('inspect',evidence),decision);
+  assert.deepEqual(calls.map(c=>c.auth),[undefined,undefined]);
+});
+
 test('rejects invalid provider output, stale decision and rate limit without retries or disclosure',async t=>{
   const {options,calls}=await fixture(t,(n,res)=>{
     if(n===1)return {steps:'secret-output'};

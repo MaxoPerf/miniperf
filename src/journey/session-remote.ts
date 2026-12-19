@@ -112,7 +112,7 @@ export function remoteBrowserSessions(provider:RemoteSessionProvider,{url,runId,
     const updated=result.data;
     if(!valid(updated)||updated.id!==id||updated.runId!==runId||updated.browser!==prior.browser||
        updated.state!==expected[action]||
-       (updated.state!=='closed'&&leaseElapsed(updated.leaseExpiresAt??prior.leaseExpiresAt))||
+       (updated.state!=='closed'&&(leaseElapsed(prior.leaseExpiresAt)||leaseElapsed(updated.leaseExpiresAt)))||
        (prior.version!==undefined&&(updated.version===undefined||updated.version<=prior.version)))
       throw unconfirmed();
     return updated;
