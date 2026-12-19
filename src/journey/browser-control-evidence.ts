@@ -1,7 +1,7 @@
 import {maskImage} from './browser-control-pixels.js';
 import {z} from 'zod';
 import {isDeepStrictEqual} from 'node:util';
-import {controlDecision} from './runtime.js';
+import {controlDecision,decisionFailure} from './runtime.js';
 import type {ApiRuntimeProvider,ApiRuntimeReceipt} from './api-runtime.js';
 
 const dimension=z.int().min(1).max(2048),coordinate=z.int().min(0).max(2048);
@@ -48,8 +48,9 @@ export async function evaluatePageControl(node:{question:string;labels?:string[]
       (node.labels?typeof reply.data.value!=='string'||!node.labels.includes(reply.data.value):typeof reply.data.value!=='boolean'))
       return {...timing(),outcome:'operational_failure',reasonCode:'RUNTIME_AI_DECISION_INVALID'};
     return {...timing(),outcome:'passed',reasonCode:'decided',value:reply.data.value};
-  }catch{
+  }catch(error){
     return {...timing(),outcome:'operational_failure',reasonCode:options.signal.aborted?'RUNTIME_AI_CANCELLED':
-      signal.aborted?'RUNTIME_AI_TIMEOUT':'RUNTIME_AI_PROVIDER_UNAVAILABLE'};
+      signal.aborted?'RUNTIME_AI_TIMEOUT':
+      decisionFailure(error).message};
   }finally{signal.removeEventListener('abort',cancel);}
 }

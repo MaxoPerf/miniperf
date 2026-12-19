@@ -222,7 +222,22 @@ export async function capture(page:Page,url:string,deadline:number,signal:AbortS
   }
 }
 
-async function inference(decide: Decide, instruction:string, evidence:unknown, signal:AbortSignal){
+/** Map only known decision failures into receipts. Never include a provider diagnostic. */
+export function decisionFailure(error:unknown):RuntimeFailure {
+  if(error instanceof RuntimeFailure&&/^RUNTIME_AI_(DECISION_UNCERTAIN|DECISION_INVALID|NOT_AUTHORIZED|TARGET_CHANGED|RECEIPT_UNCONFIRMED|CANCELLED|TIMEOUT|PROVIDER_REFUSED)$/.test(error.message))
+    return error;
+  const code=error instanceof Error&&'code' in error?error.code:undefined;
+  switch(code){
+    case 'invalid_response':return new RuntimeFailure('DECISION_INVALID');
+    case 'refused':return new RuntimeFailure('PROVIDER_REFUSED');
+    case 'unauthorized':return new RuntimeFailure('NOT_AUTHORIZED');
+    case 'timeout':return new RuntimeFailure('TIMEOUT');
+    case 'cancelled':return new RuntimeFailure('CANCELLED');
+    default:return new RuntimeFailure('PROVIDER_UNAVAILABLE');
+  }
+}
+
+async function inference(decide: Decide, instruction:string, evidence:unknown, signal:AbortSignal,control:boolean){
   signal.throwIfAborted();
   let interrupt!:()=>void;
   const stopped=new Promise<never>((_,reject)=>{interrupt=()=>reject(signal.reason)});
@@ -230,6 +245,7 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
   try {
     return await Promise.race([decide(instruction,evidence,signal),stopped]);
   } catch (error) {
+    if(control)throw decisionFailure(error);
     if(error instanceof RuntimeFailure)throw error;
     const code=error instanceof Error && 'code' in error ? error.code : undefined;
     if(code==='free_exhausted')throw new RuntimeFailure('FREE_ALLOWANCE_EXHAUSTED');
@@ -309,7 +325,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         }
         decisions++;
         const started=performance.now(),off=clock.offMs;
-        const response=await inference(decide,instruction,structuredClone(evidence),signal)
+        const response=await inference(decide,instruction,structuredClone(evidence),signal,mode==='decide')
           .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
         signal.throwIfAborted();
         checkSource();

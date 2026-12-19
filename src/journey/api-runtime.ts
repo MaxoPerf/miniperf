@@ -6,7 +6,7 @@ import {Headers} from 'undici';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
 import {aiJson,collectCredentials} from './ai-json.js';
-import {decision,controlDecision} from './runtime.js';
+import {decision,controlDecision,decisionFailure} from './runtime.js';
 import {decisionClock,type DecisionClock} from './decision-budget.js';
 import {apiAllow,apiDestinations,apiMethods} from './api-destinations.js';
 
@@ -260,12 +260,12 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
   } catch(error) {
     if(clock.failure)return receipt('RUNTIME_AI_HOOK_FAILED');
     if(signal.aborted)return interrupted();
+    if(mode==='decide')return receipt(decisionFailure(error).message);
     const code=error instanceof Error&&'code' in error?error.code:undefined;
     if(code==='timeout')return receipt('RUNTIME_AI_TIMEOUT');
     if(code==='cancelled')return receipt('RUNTIME_AI_CANCELLED');
     if(code==='unauthorized')return receipt('RUNTIME_AI_NOT_AUTHORIZED');
     if(code==='refused')return receipt('RUNTIME_AI_PROVIDER_REFUSED');
-    if(mode==='decide'&&code==='invalid_response')return receipt('RUNTIME_AI_DECISION_INVALID');
     return receipt('RUNTIME_AI_PROVIDER_UNAVAILABLE');
   } finally {
     clock.stop();
