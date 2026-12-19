@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
-import {ActiveControlRegistry,runJourney,planJourney} from '@maxoperf/miniperf';
+import {SharedState} from '../dist/journey/variables.js';
+import {ActiveControlRegistry,runJourney,planJourney,startJourneyCoordinator} from '@maxoperf/miniperf';
 
 async function fixture(t,execution={},browser=false,project={},afterRequest=[]) {
   const root=await mkdtemp(join(tmpdir(),'resize-'));
@@ -31,7 +32,8 @@ async function fixture(t,execution={},browser=false,project={},afterRequest=[]) 
     await Promise.allSettled(runs);
     await rm(root,{recursive:true,force:true});
   });
-  async function start(index=0,count=1){
+  async function start(index=0,count=1,hub){
+    const outcomes=[];
     const runnerId=count===1?'local':'worker-'+index;
     const controls=new ActiveControlRegistry({runId:'demo',sessionId:'session'});
     const manifestPath=join(root,'manifest-'+index+'.json');
@@ -39,7 +41,8 @@ async function fixture(t,execution={},browser=false,project={},afterRequest=[]) 
     await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executionIndex:0,scenarioId,scenarioRef:'cart',
       executor:'journey',artifactStem:'00-'+scenarioId}]}));
     const assignment=count===1?undefined:{manifestPath,runnerId,runId:'demo',partition:{index,count},releasedAtUnixMs:release};
-    const run=runJourney(file,{trustTools:browser,frozen:true,signal:signal.signal,directory:join(root,runnerId),controls,assignment});
+    if(hub)assignment.shared={path:hub.path,token:hub.tokens[index]};
+    const run=runJourney(file,{...(hub&&{drainGraceMs:250,onJourneyOutcome:e=>outcomes.push(e)}),trustTools:browser,frozen:true,signal:signal.signal,directory:join(root,runnerId),controls,assignment});
     runs.push(run);
     let revision=0;
     async function send(kind,target,deadlineMs=2000){
@@ -48,7 +51,7 @@ async function fixture(t,execution={},browser=false,project={},afterRequest=[]) 
         previousRevision:revision,revision:++revision,selector:{runnerId,scenarioId:row.scenarioId},target,deadlineMs,
         ...(kind==='concurrency'?{unit:'virtual-users'}:{})});
     }
-    return {controls,run,send,resize:(n,ms)=>send('concurrency',n,ms)};
+    return {controls,run,send,outcomes,resize:(n,ms)=>send('concurrency',n,ms)};
   }
   const release=Date.now()+100;
   async function wait(n){
@@ -331,4 +334,76 @@ test('retiring a producer drains its handoff and lets the survivor continue',{ti
   await send('stop');
   hits[2].res.end();
   assert.equal((await run).completed,3);
+});
+
+// Bug: a drained remote pop could consume an order intended for the replacement user.
+// Fix: cancel just that user's wait and confirm retirement before admitting the next reader.
+test('a remote reader retires at the drain deadline without stealing the replacement’s order',
+  {timeout:15000,skip:process.platform==='win32'},async t=>{
+  const hub=await startJourneyCoordinator({directory:process.cwd(),runId:'demo',runnerIds:['worker-0','worker-1']});
+  t.after(()=>hub.close());
+  const waiting=Promise.withResolvers();
+  const pop=SharedState.prototype.pop;
+  t.mock.method(SharedState.prototype,'pop',function(...args){
+    const read=pop.apply(this,args);
+    waiting.resolve();
+    return read;
+  });
+  const {start,hits,wait}=await fixture(t,{concurrency:2},false,{
+    datasets:{readers:{generate:{id:'${row.id}'}}},
+    headers:{'X-Row':'row-${data.readers.id}'}
+  },[{if:'user.id == 1',then:[{push:{queue:'orders',value:'${data.readers.id}'}}],
+    else:[{pop:{queue:'orders',timeout:'30s'},save:'order'},{assert:'order == 1 && data.readers.id == 4'}]}]);
+  const [writer,reader]=await Promise.all([start(0,2,hub),start(1,2,hub)]);
+  await wait(2);
+  assert.deepEqual(hits.map(h=>h.row).sort(),['row-1','row-2']);
+  hits.find(h=>h.id===2).res.end();
+  await waiting.promise;
+  assert.equal((await reader.resize(0)).status,'applied');
+  assert.equal((await reader.resize(1)).status,'applied');
+  await wait(3);
+  assert.equal(hits[2].id,4);
+  assert.equal(hits[2].row,'row-4');
+  assert.equal(hits[2].cookie,undefined);
+  await Promise.all([writer.send('stop'),reader.send('stop')]);
+  hits.find(h=>h.id===1).res.end();
+  hits[2].res.end();
+  const [sent,received]=await Promise.all([writer.run,reader.run]);
+  assert.equal(sent.completed,1);
+  assert.equal(received.completed,1);
+  assert.equal(received.cancelled,1);
+  assert.ok(reader.outcomes.some(e=>e.userId===2&&e.sampleKind==='step'&&e.outcome==='timed_out'));
+});
+
+test('a late snapshot cannot start a counter write after resize grace',
+  {timeout:15000,skip:process.platform==='win32'},async t=>{
+  const refreshing=Promise.withResolvers(),release=Promise.withResolvers();
+  let hold=false;
+  const hub=await startJourneyCoordinator({
+    directory:process.cwd(),runId:'demo',runnerIds:['worker-0','worker-1'],
+    async authorize({phase,runnerId}){
+      if(hold&&runnerId==='worker-0'&&phase==='dispatch'){
+        refreshing.resolve();
+        await release.promise;
+      }
+      return true;
+    }
+  });
+  t.after(()=>hub.close());
+  const {start,hits,wait}=await fixture(t,{concurrency:2},false,{variables:{shared:{count:0}}},
+    [{increment:{name:'count'},save:'ticket'},{assert:'ticket == 1'}]);
+  const [retiring,survivor]=await Promise.all([start(0,2,hub),start(1,2,hub)]);
+  await wait(2);
+  hold=true;
+  hits.find(h=>h.id===1).res.end();
+  await refreshing.promise;
+  // Hold the pre-increment snapshot beyond the 250ms grace, but below the policy deadline.
+  assert.equal((await retiring.resize(0,500)).status,'timeout');
+  release.resolve();
+  assert.equal((await retiring.resize(0)).status,'applied');
+  await Promise.all([retiring.send('stop'),survivor.send('stop')]);
+  hits.find(h=>h.id===2).res.end();
+  const [first,second]=await Promise.all([retiring.run,survivor.run]);
+  assert.equal(first.cancelled,1);
+  assert.equal(second.completed,1);
 });

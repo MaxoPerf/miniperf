@@ -12,30 +12,53 @@ process.stdin.resume();process.stdin.on('end',()=>{${body}});
 `;
 const fail=text=>`process.stderr.write(${JSON.stringify(text)},()=>process.exit(1));`;
 const controls=[
-  ['offline',fail('getaddrinfo ENOTFOUND api.example.invalid'),'unavailable'],
-  ['malformed output',`process.stdout.write('this is not json');`,'invalid_response'],
-  ['rate limit',fail('API error 429: rate limit reached private-detail'),'rate_limited'],
-  ['expired credential',fail('401 authentication failed private-detail'),'unauthorized'],
+  ['offline',fail('getaddrinfo ENOTFOUND api.example.invalid'),'unavailable',-32603],
+  ['malformed output',`process.stdout.write('this is not json\\n');`,'invalid_response'],
+  ['rate limit',fail('API error 429: rate limit reached private-detail'),'rate_limited',429],
+  ['expired credential',fail('401 authentication failed private-detail'),'unauthorized',401],
   ['disconnect after dispatch',`process.kill(process.pid,'SIGKILL');`,'unavailable'],
 ];
 
+// Cursor and agy exchange visual requests over ACP. Fail only after the actual prompt.
+const acpStub=(launches,body,errorCode)=>'#!'+process.execPath+`
+process.getBuiltinModule('readline').createInterface({input:process.stdin}).on('line',line=>{
+  const {id,method}=JSON.parse(line);
+  const send=message=>console.log(JSON.stringify({jsonrpc:'2.0',id,...message}));
+  if(method==='initialize')return send({result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true}}}});
+  if(method==='session/new')return send({result:{sessionId:'session'}});
+  if(method!=='session/prompt')process.exit(1);
+  process.getBuiltinModule('fs').appendFileSync(${JSON.stringify(launches)},'x');
+  ${errorCode===undefined?body:`send({error:{code:${errorCode},message:'private-detail'}});`}
+});`;
+
+const requests={
+  compile:client=>client.compile('click #order'),
+  runtime:client=>client.decide('Check status',{observationId:'obs1',pngBase64:'iVBORw0KGgo='}),
+};
 for(const [name,binary] of [['codex','codex'],['claude','claude'],['agy','agy'],['cursor','cursor-agent']]){
-  test(name+' adapter negative controls return typed failures after one dispatch',{skip:process.platform==='win32'},async t=>{
-    const root=await mkdtemp(resolve('.controls-agent-'));
-    const saved={PATH:process.env.PATH,HOME:process.env.HOME};
-    t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
-    Object.assign(process.env,{PATH:root,HOME:root});
-    const compile=()=>createProvider({provider:name,signal:AbortSignal.timeout(20000)}).compile('click #order');
-    const failure=code=>error=>error.code===code&&!String(error.message).includes('private-detail');
-    await assert.rejects(compile(),failure('unavailable'),'unavailable binary');
-    const launches=join(root,'launches');
-    for(const [control,body,code] of controls){
-      await rm(launches,{force:true});
-      await writeFile(join(root,binary),stub(launches,body),{mode:0o700});
-      await assert.rejects(compile(),failure(code),control);
-      assert.equal(await readFile(launches,'utf8'),'x',control+' dispatches once');
-    }
-  });
+  for(const [role,request] of Object.entries(requests)){
+    test(name+' '+role+' negative controls return typed failures after one dispatch',{skip:process.platform==='win32'},async t=>{
+      const root=await mkdtemp(resolve('.controls-agent-'));
+      const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+      t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
+      Object.assign(process.env,{PATH:root,HOME:root});
+      const run=()=>request(createProvider({provider:name,inheritAgentKey:false,signal:AbortSignal.timeout(20000)}));
+      const failure=code=>error=>{
+        assert.equal(error.code,code);
+        assert.doesNotMatch(error.message,/private-detail/);
+        return true;
+      };
+      await assert.rejects(run(),failure('unavailable'),'unavailable binary');
+      const launches=join(root,'launches');
+      const script=role==='runtime'&&(name==='agy'||name==='cursor')?acpStub:stub;
+      for(const [control,body,code,errorCode] of controls){
+        await rm(launches,{force:true});
+        await writeFile(join(root,binary),script(launches,body,errorCode),{mode:0o700});
+        await assert.rejects(run(),failure(code),control);
+        assert.equal(await readFile(launches,'utf8'),'x',control+' dispatches once');
+      }
+    });
+  }
 }
 
 test('only Claude Code is given a bounded retry count, so its failures keep their cause',{skip:process.platform==='win32'},async t=>{

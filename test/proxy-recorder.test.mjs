@@ -210,3 +210,25 @@ scenarios: {checkout: {script: test_shop.py}}
   assert.match(await readFile(join(dir,'smart.jmx'),'utf8'),/jmeterTestPlan/);
   assert.doesNotMatch(output,/mpxs_|secretvalue/);
 });
+
+// Bug: an unsupported Selenium browser could provision a recorder before Python refused the run.
+// Fix: reject the resolved combination before any contact with the platform or proxy.
+test('proxy2jmx refuses generated non-Chrome Selenium before contacting the recorder', {timeout:15000}, async t=>{
+  const {compilePlan}=await import('../dist/plan.js');
+  const {runSession,resolveBuiltinPlan}=await import('../dist/session.js');
+  const state=await peers(t), dir=await mkdtemp(join(tmpdir(),'mp-recorder-refusal-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const config={modules:{capture:{...state.settings,class:'vendor.modules.Proxy2JMX'},
+    ui:{class:'vendor.modules.SeleniumExecutor',command:join(dir,'no-browser-expected')}},
+    services:['capture'],execution:[{executor:'ui',scenario:'checkout'}],
+    scenarios:{checkout:{browser:'Chrome',requests:['http://127.0.0.1/']}}};
+  assert.doesNotThrow(()=>resolveBuiltinPlan(compilePlan(config),config));
+  for (const browser of ['Firefox','Safari']) {
+    config.scenarios.checkout.browser=browser;
+    await assert.rejects(runSession(compilePlan(config),config,{projectDir:dir,signal:t.signal}), /proxy2jmx.*Chrome/);
+    assert.deepEqual(state.calls,[]);
+    assert.deepEqual(state.proxied,[]);
+  }
+  config.services=[{module:'capture','run-at':'cloud'}];
+  assert.equal(resolveBuiltinPlan(compilePlan(config),config).services.length,0);
+});

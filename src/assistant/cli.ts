@@ -4,7 +4,7 @@ import {previewInference,sendInference} from './inference-plugin.js';
 import { resultFilter } from './result-filter.js';
 import type { ResultFilter } from '../results.js';
 import { AssistantService } from './service.js';
-import { assistantAdapters, previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
+import { assistantAdapters, providerKey, previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
 
 const selections = {
   '--scenario-id':'scenarioId', '--scenario-ref':'scenarioRef', '--executor':'executor', '--label':'label',
@@ -37,7 +37,14 @@ type IO = {stdout?: (text:string)=>void; stderr?: (text:string)=>void; signal?:A
 const PROJECT_FORMAT = 'Reply with one MiniPerf project as plain YAML, without code fences or commentary. Shape: version: 1; execution: [{scenario: <name>, executor: http, concurrency: 1, iterations: 1}]; scenarios: {<name>: {steps: [{request: {url: TARGET/path, method: GET, status: 200}}]}}. Web addresses are redacted, so write the literal TARGET where the scheme and host belong, for the user to replace. Description: ';
 
 export async function runAssistantCommand(argv:string[], workspace:string, io:IO = {}): Promise<number> {
-  const out = io.stdout ?? (text => { process.stdout.write(text); });
+  const write = io.stdout ?? (text => { process.stdout.write(text); });
+  let apiKey:string|undefined;
+  const containsKey=(text:string)=>apiKey && (text.includes(apiKey) || text.includes(JSON.stringify(apiKey).slice(1,-1)));
+  const out=(text:string)=>{
+    if (containsKey(text))
+      throw new Error('Provider preview contains the selected credential');
+    write(text);
+  };
   const err = io.stderr ?? (text => { process.stderr.write(text); });
   try {
     const [operation,...args] = argv;
@@ -60,7 +67,8 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       const arg=longOption(args[i]!);
       const eq=arg.indexOf('=');
       const key=eq < 0 ? arg : arg.slice(0,eq);
-      if (!allowed.has(key) || key in values) throw new Error(`Unknown or repeated assistant option ${key}`);
+      // Unknown arguments may be credentials, even before --api-key-env is parsed.
+      if (!allowed.has(key) || key in values) throw new Error('Unknown or repeated assistant option. See assistant --help.');
       if (flags.has(key)) {
         if (eq >= 0) throw Error(key+' takes no value');
         values[key]='true';
@@ -74,6 +82,16 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       if (operation !== 'author' || values['--prompt'] !== undefined) throw Error('--describe drafts a new project with author and replaces --prompt');
       values['--prompt'] = PROJECT_FORMAT + values['--describe'];
     }
+    const adapter=values['--plugin'] ? undefined : assistantAdapters.find(name=>name===values['--provider']);
+    const env=io.env ?? process.env;
+    const name=values['--api-key-env'];
+    if (name!==undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
+    const agent=adapter !== undefined && adapter !== 'anthropic';
+    const endpointPreview=!agent && !values['--plugin'] && !values['--send'] && !values['--apply'] &&
+      (values['--endpoint'] || adapter === 'anthropic');
+    const selectedKey=name && Object.hasOwn(env,name) ? env[name] : undefined;
+    if (name && !selectedKey && !endpointPreview) throw new Error('API key environment variable is not set');
+    apiKey=providerKey(adapter,selectedKey,env);
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
     if(operation==='freeze'){
       const path=values['--file'],output=values['--output'],revision=values['--revision'];
@@ -121,8 +139,6 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       } else out(`${JSON.stringify({operation,preview})}\n`);
     } else if (values['--apply'] || values['--confirm'] || values['--base-digest']) throw new Error('Apply requires a file and proposed content');
     if (values['--endpoint'] || values['--model'] || values['--prompt'] || values['--send'] || values['--plugin'] || values['--provider']) {
-      const adapter=values['--plugin'] ? undefined : assistantAdapters.find(name=>name===values['--provider']);
-      const agent=adapter !== undefined && adapter !== 'anthropic';
       if (agent) {
         if (values['--endpoint'] || values['--mode']) throw new Error(`Provider ${adapter} uses its installed CLI and takes no --endpoint or --mode`);
         if (!values['--prompt']) throw new Error('Provider requires --prompt');
@@ -137,33 +153,29 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       if (!adapter && (values['--plugin'] || values['--provider'])) {
         if (!values['--plugin'] || !values['--provider']) throw new Error('Use --provider '+assistantAdapters.join(', ')+', or --plugin PACKAGE with --provider namespace:id');
         if (mode === 'hosted') throw new Error('See miniperf assistant hosted --help for hosted operations');
-        const name=values['--api-key-env'];
-        if (name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
-        const key=name ? (io.env ?? process.env)[name] : undefined;
-        if (name && !key) throw new Error('API key environment variable is not set');
         const preview=await previewInference(workspace,values['--plugin'],values['--provider'],
-          {mode,endpoint:options.endpoint,model:options.model,prompt:options.prompt,context:options.context ?? '',operation:operation as 'author'|'diagnose'|'explain'},key,name);
+          {mode,endpoint:options.endpoint,model:options.model,prompt:options.prompt,context:options.context ?? '',operation:operation as 'author'|'diagnose'|'explain'},apiKey,name);
         out(JSON.stringify({operation,provider:values['--provider'],preview})+'\n');
         if (values['--send']) {
           if (!values['--approve-digest']) throw new Error('Sending requires the reviewed --approve-digest');
-          const proposals=await sendInference(workspace,preview,{approved:true,previewDigest:values['--approve-digest'],apiKey:key,signal:io.signal,onText:out});
+          const proposals=await sendInference(workspace,preview,{approved:true,previewDigest:values['--approve-digest'],apiKey,signal:io.signal,onText:out});
           out('\n');
           if (proposals.length) out(JSON.stringify({operation,toolProposals:proposals})+'\n');
         }
         return 0;
       }
-      const preview=previewProviderRequest(options);
+      const preview=previewProviderRequest(options,apiKey,env);
       out(`${JSON.stringify({operation,provider:adapter ?? mode,preview})}\n`);
       if (values['--send']) {
         if (!values['--approve-digest']) throw new Error('Sending requires the reviewed --approve-digest');
-        const name = values['--api-key-env'];
-        if (name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
-        const apiKey = name ? (io.env ?? process.env)[name] : undefined;
-        if (name && !apiKey) throw new Error('API key environment variable is not set');
-        await sendProviderRequest(options,{approved:true,previewDigest:values['--approve-digest'],apiKey,signal:io.signal,onText:chunk=>out(chunk)});
+        await sendProviderRequest(options,{approved:true,previewDigest:values['--approve-digest'],apiKey,signal:io.signal,onText:chunk=>out(chunk)},env);
         out('\n');
       }
     } else if (!values['--results'] && !values['--file']) throw new Error('Provide results, an author preview, or a provider request');
     return 0;
-  } catch (error) { err(`assistant: ${error instanceof Error ? error.message : 'operation failed'}\n`); return 1; }
+  } catch (error) {
+    const message = error instanceof Error && !containsKey(error.message) ? error.message : 'operation failed';
+    err(`assistant: ${message}\n`);
+    return 1;
+  }
 }

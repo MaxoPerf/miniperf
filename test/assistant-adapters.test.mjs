@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {delimiter,join,resolve} from 'node:path';
+import {cliLauncher} from '../dist/native-tools.js';
 import {runAssistantCommand} from '../dist/assistant/cli.js';
 import {previewProviderRequest,sendProviderRequest} from '../dist/assistant/provider.js';
 
@@ -55,19 +56,36 @@ test('the assistant sends one reviewed Anthropic Messages request',async t=>{
   assert.doesNotMatch(echoed.stdout+echoed.stderr,/echo fixture/);
 });
 
-test('the assistant asks each installed agent for a reviewed plain answer',{skip:process.platform==='win32'},async t=>{
+function setEnv(t,name,value){
+  const previous=process.env[name];
+  t.after(()=>{if(previous===undefined)delete process.env[name];else process.env[name]=previous;});
+  process.env[name]=value;
+}
+async function agentRoot(t){
   const root=await mkdtemp(resolve('.assistant-agent-'));
-  const saved={PATH:process.env.PATH,HOME:process.env.HOME};
-  t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
-  process.env.PATH=root+':'+saved.PATH;
-  process.env.HOME=root;
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  setEnv(t,'PATH',root+delimiter+process.env.PATH);
+  setEnv(t,'HOME',root);
+  if(process.platform==='win32')setEnv(t,'USERPROFILE',root);
+  return root;
+}
+async function installAgent(root,command,source){
+  const entry=join(root,command);
+  await writeFile(entry,'#!/usr/bin/env node\n'+source+'\n',{mode:0o700});
+  // Verify the npm shim resolves to our fixture on every host before dispatch.
+  await writeFile(entry+'.cmd','@echo off\r\nnode "%dp0%\\'+command+'" %*\r\n');
+  assert.deepEqual(await cliLauncher(command,root,'win32'),{command:process.execPath,args:[entry]});
+}
+
+test('the assistant asks each installed agent for a reviewed plain answer',async t=>{
+  const root=await agentRoot(t);
   for(const [name,command] of [['codex','codex'],['claude','claude'],['agy','agy'],['cursor','cursor-agent']]){
     await t.test(name,async s=>{
       const reply='Plain answer from '+name+'.';
       const output=name==='agy'?JSON.stringify({event:'result',result:{response:reply}}):reply;
-      await writeFile(join(root,command),'#!/usr/bin/env node\nimport {writeFileSync} from "node:fs";let input="";process.stdin.on("data",d=>input+=d).on("end",()=>{'+
+      await installAgent(root,command,'import {writeFileSync} from "node:fs";let input="";process.stdin.on("data",d=>input+=d).on("end",()=>{'+
         'writeFileSync(process.env.HOME+"/request",JSON.stringify([process.argv.slice(2),input]));'+
-        'process.stdout.write('+JSON.stringify(output)+');});\n',{mode:0o700});
+        'process.stdout.write('+JSON.stringify(output)+');});');
       const args=['explain','--provider',name,...prompt];
       const digest=await approve(args);
       await assert.rejects(readFile(join(root,'request')),{code:'ENOENT'});
@@ -97,4 +115,32 @@ test('the assistant asks each installed agent for a reviewed plain answer',{skip
   }
   assert.match((await assistant(['explain','--provider','unknown','--endpoint','http://127.0.0.1:1','--model','m',...prompt])).stderr,
     /Use --provider anthropic, codex, claude, agy, cursor/);
+});
+
+// Bug: the launcher could read a different key from process.env after preview.
+// Fix: only the credential selected from the supplied environment reaches the agent.
+test('installed agents isolate ambient credentials and reject inherited key echoes',async t=>{
+  const root=await agentRoot(t);
+  for(const [name,command,variable] of [['codex','codex','CODEX_API_KEY'],['claude','claude','ANTHROPIC_API_KEY'],['cursor','cursor-agent','CURSOR_API_KEY']]){
+    await t.test(name,async s=>{
+      setEnv(s,variable,'fixture-ambient-key');
+      await installAgent(root,command,'process.stdin.resume(); process.stdin.on("end",()=>{'+
+        'const key=process.env.'+variable+'; console.log(key==="fixture-explicit-key"?"explicit":key??"no key");});');
+      const args=['author','--provider',name,'--prompt','hi'];
+      const env={[variable]:'fixture-inherited-key'};
+      const digest=await approve(args,env);
+      const send=[...args,'--send','--approve-digest',digest];
+      const inherited=await assistant(send,env);
+      assert.equal(inherited.code,1);
+      assert.match(inherited.stderr,/response contains the credential/);
+      const isolated=await assistant(send,{});
+      assert.equal(isolated.code,0,isolated.stderr);
+      assert.ok(isolated.stdout.endsWith('no key\n'));
+      const explicit=await assistant([...send,'--api-key-env','KEY'],{...env,KEY:'fixture-explicit-key'});
+      assert.equal(explicit.code,0,explicit.stderr);
+      assert.ok(explicit.stdout.endsWith('explicit\n'));
+      for(const result of [inherited,isolated,explicit])
+        assert.doesNotMatch(result.stdout+result.stderr,/fixture-(ambient|inherited|explicit)-key/);
+    });
+  }
 });

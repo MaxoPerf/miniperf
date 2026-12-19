@@ -77,9 +77,11 @@ Local stubs and loopback endpoints do not certify a live provider. Run `--send` 
 
 ## Probe result contract
 
-`miniperf ai probe --json` prints one JSON object. Fields: `provider`, `check`, `maxTurns`, `data` (the synthetic data scope that would leave the host), `estimate` (`maxRequests`, `concurrentRequests`, `maxReplyBytes`, `timeoutMs`, `maxCostUsd` or `null`, and `agentProcessLimit` for installed agents) and `status`. A preview carries no other field. A run with `--send` adds `elapsedMs`.
+`miniperf ai probe --json` prints one JSON object. Fields: `provider`, `check`, `maxTurns`, `data` (the synthetic data scope that would leave the host), `estimate` (`maxRequests`, `concurrentRequests`, `maxReplyBytes`, `timeoutMs`, `maxCostUsd` or `null`, and `agentProcessLimit` for installed agents) and `status`. A preview sends no request. A check that starts adds `elapsedMs`. Unsupported operations can fail before the check starts.
 
-`status` is `preview` for an offline preview. With `--send` it is one of `passed`, `unsupported_operation`, `unauthorized`, `rate_limited`, `unavailable`, `invalid_response`, `invalid_request` or `not_observed`. Only `passed` certifies the check. Treat every other value as not certified; MiniPerf never retries on another provider.
+Only a `status` of `passed` certifies the check. An offline preview returns `preview`. A cancellation probe can return `not_observed` if the answer arrived before cancellation. Other failures use the [provider failure codes](errors.md#inference-provider-failures). MiniPerf never switches providers after a failure.
+
+For visual checks with `agy` or `cursor`, MiniPerf reads the numeric error code from the agent’s ACP reply. A 401 or 403 returns `unauthorized`. Check the agent’s sign-in and model access. A 429 returns `rate_limited`. Check the provider’s quota before sending more requests. If the agent disconnects without a reply, the result is `unavailable`. The probe omits private agent diagnostics.
 
 A developer example that gates a release on one adapter is [qualify.mjs](../examples/ai/inference-provider/qualify.mjs). It runs the checks you name and exits 0 only when every one is `passed`. Set `KEY_HEADER` for a gateway that expects the key in its own header.
 

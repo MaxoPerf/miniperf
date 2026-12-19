@@ -62,12 +62,20 @@ function bearerSource(name?: string) {
   return {bearerTokenEnv:name};
 }
 
-function preview<T>(request: T, secretBinding = '') {
-  const digest = createHash('sha256').update(JSON.stringify(request)).update(secretBinding).digest('hex');
+const validCredential = /^[\x21-\x7e]+$/;
+function preview<T>(request: T, credential?: string, bindCredential = false) {
+  const serialized = JSON.stringify(request);
+  if (credential !== undefined) {
+    if (!validCredential.test(credential)) throw new Error('Hosted authentication is required');
+    if (serialized.includes(credential) || serialized.includes(JSON.stringify(credential).slice(1,-1)))
+      throw new Error('Hosted preview contains the selected credential');
+  }
+  // Only a share token selects the report and must be bound to the digest.
+  const digest = createHash('sha256').update(serialized).update(bindCredential && credential ? credential : '').digest('hex');
   return {request, digest:`sha256:${digest}`};
 }
 
-export function previewHostedIntent(input: HostedIntentRequest) {
+export function previewHostedIntent(input: HostedIntentRequest, accessToken?: string) {
   const context = input.context;
   if (!hostedAuthorSurfaces.includes(input.surface)) throw new Error('Unsupported hosted author surface');
   if (!/^acn-[0-9a-f]{10}$/.test(input.accountId) || !z.uuid().safeParse(input.aiSessionId).success) throw new Error('Invalid hosted account or session ID');
@@ -75,20 +83,20 @@ export function previewHostedIntent(input: HostedIntentRequest) {
     || ('projectId' in context && /^prj-[0-9a-f]{10}$/.test(context.projectId) && testOrProject.includes(input.surface)))) throw new Error('Invalid test or project anchor for hosted surface');
   if (!input.text.trim() || input.text.trim().length > 2000) throw new Error('Hosted prompt must contain 1 to 2000 characters');
   return preview({method:'POST' as const, endpoint:`${httpsOrigin(input.origin)}/v1/ai-intent/convert`, accountId:input.accountId, ...bearerSource(input.tokenEnv),
-    body:{surface:input.surface, aiSessionId:input.aiSessionId, text:redactProviderText(input.text.trim()), context}});
+    body:{surface:input.surface, aiSessionId:input.aiSessionId, text:redactProviderText(input.text.trim()), context}}, accessToken);
 }
 
-export function previewHostedDiagnosis(input: HostedDiagnosis) {
+export function previewHostedDiagnosis(input: HostedDiagnosis, accessToken?: string) {
   const origin = httpsOrigin(input.origin);
   if ('shareToken' in input) {
     const shareId = /^mprs_(rsl-[0-9a-f]{10})_[A-Za-z0-9_-]{16,}$/.exec(input.shareToken)?.[1];
     if (!shareId) throw new Error('Invalid run share token');
     return preview({method:'GET' as const, endpoint:`${origin}/v1/public/runs/{share-token}/root-cause`, shareId,
-      effect:'Reads the shared report. This route never requests analysis.'}, input.shareToken);
+      effect:'Reads the shared report. This route never requests analysis.'}, input.shareToken, true);
   }
   if (!runId.safeParse(input.runId).success) throw new Error('Invalid hosted run ID');
   return preview({method:'GET' as const, endpoint:`${origin}/v1/runs/${input.runId}/root-cause`, ...bearerSource(input.tokenEnv),
-    effect:'Opening a finished run can request background analysis under its account preferences.'});
+    effect:'Opening a finished run can request background analysis under its account preferences.'}, accessToken);
 }
 
 export class HostedResponseError extends Error {
@@ -119,7 +127,7 @@ async function responseText(response: Response) {
 async function requestJson(endpoint: string, init: RequestInit, digest: string, approval: Approval, credential: string) {
   if (!approval.approved) throw new Error('Hosted request requires explicit approval');
   if (approval.previewDigest !== digest) throw new Error('Hosted request differs from approved preview');
-  if (!credential || !/^[\x21-\x7e]+$/.test(credential)) throw new Error('Hosted authentication is required');
+  if (!validCredential.test(credential)) throw new Error('Hosted authentication is required');
   const timeout = AbortSignal.timeout(90_000);
   const signal = approval.signal ? AbortSignal.any([approval.signal, timeout]) : timeout;
   let response: Response;
@@ -143,7 +151,7 @@ async function requestJson(endpoint: string, init: RequestInit, digest: string, 
 }
 
 export async function sendHostedIntent(input: HostedIntentRequest, approval: Approval) {
-  const {request, digest} = previewHostedIntent(input);
+  const {request, digest} = previewHostedIntent(input,approval.accessToken);
   const token = approval.accessToken ?? '';
   const data = await requestJson(request.endpoint,{method:request.method,headers:{
     'Content-Type':'application/json', Authorization:`Bearer ${token}`, 'X-Account-Id':request.accountId,
@@ -154,7 +162,7 @@ export async function sendHostedIntent(input: HostedIntentRequest, approval: App
 }
 
 export async function readHostedDiagnosis(input: HostedDiagnosis, approval: Approval) {
-  const {request, digest} = previewHostedDiagnosis(input);
+  const {request, digest} = previewHostedDiagnosis(input,approval.accessToken);
   const shared = 'shareToken' in input;
   const token = shared ? input.shareToken : approval.accessToken ?? '';
   const endpoint = shared ? request.endpoint.replace('{share-token}',encodeURIComponent(token)) : request.endpoint;

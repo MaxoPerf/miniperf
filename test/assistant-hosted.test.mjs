@@ -2,6 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { previewHostedIntent, sendHostedIntent } from '../dist/assistant/hosted.js';
 
+test('a hosted intent cannot send its bearer token as prompt text',async()=>{
+  // The CLI-only check left the direct send path unguarded. Even an approved
+  // digest must fail before transport if the prompt contains the selected key.
+  const accessToken='fixture-"quoted"\\key';
+  const request={origin:'https://managed.example.test',accountId:'acn-0000000001',surface:'load-profile.section',
+    aiSessionId:'550e8400-e29b-41d4-a716-446655440000',text:'copy '+accessToken,context:{testId:'tst-0000000002'}};
+  const {digest}=previewHostedIntent(request);
+  let calls=0;
+  await assert.rejects(sendHostedIntent(request,{approved:true,previewDigest:digest,accessToken,
+    transport:async()=>{calls++;return new Response('',{status:403});}}),/Hosted preview contains the selected credential/);
+  assert.equal(calls,0);
+});
+
 test('hosted intent client requires approved scoped request and propagates denial', async () => {
   const request = {origin:'https://managed.example.test',accountId:'acn-0000000001',surface:'load-profile.section',aiSessionId:'550e8400-e29b-41d4-a716-446655440000',text:'ramp to 2',context:{testId:'tst-0000000002'}};
   const preview = previewHostedIntent(request);

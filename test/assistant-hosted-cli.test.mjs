@@ -71,6 +71,26 @@ test('hosted CLI uses the reviewed v1 operation over verified loopback TLS', {ti
   }
   const authorize = (args,preview) => [...args,'--send','--approve-digest',preview.digest];
 
+  await t.test('rejects padded and JSON-escaped credentials before printing a hosted preview',async () => {
+    // Comparing a raw token with serialized, trimmed text used to miss both forms.
+    // Check both streams and the request count, including a diagnosis with the key in its origin.
+    const before=calls.length;
+    for (const credential of [' '+token+' ',token+'"\\suffix']) {
+      const args=author.map(x=>x===authorPrompt?credential:x);
+      for (const extra of [[],['--send','--approve-digest','unreviewed']]) {
+        const run=await start([...args,...extra],{...env,TEST_ACCESS:credential}).done;
+        assert.equal(run.code,1);
+        assert.equal(run.stdout,'');
+        assert.match(run.stderr,/Hosted authentication|Hosted preview/);
+      }
+    }
+    const run=await start(viewer.map(x=>x===origin?'https://'+token+'.example.test':x)).done;
+    assert.equal(run.code,1);
+    assert.equal(run.stdout,'');
+    assert.match(run.stderr,/Hosted preview/);
+    assert.equal(calls.length,before);
+  });
+
   await t.test('author preview binds the scoped redacted payload and sends one authenticated conversion',async () => {
     const p = await review(author);
     assert.equal(p.request.method,'POST');

@@ -102,7 +102,7 @@ function canFill(node:Element) {
 
 // A locator can retarget on navigation. Pin the node before checking its document
 // and keep the value out of the browser until every ancestor has passed.
-async function fillFrame(el:Locator|ElementHandle,origin:string,start:string|undefined,value:string,timeout:number) {
+async function fillFrame(el:Locator|ElementHandle,origin:string,start:string|undefined,value:string,timeout:number,editContent:boolean) {
   const deadline=Date.now()+timeout;
   const node='elementHandle' in el ? await el.elementHandle({timeout}) : el;
   requireInput(node,'missing frame input');
@@ -120,16 +120,25 @@ async function fillFrame(el:Locator|ElementHandle,origin:string,start:string|und
     await node.waitForElementState('editable',{timeout:remaining(deadline)});
     // Playwright fill may send text to the page keyboard after focusing. Keep
     // the write on the checked node even when a focus handler moves focus.
-    const filled=await node.evaluate((element,text)=>{
-      if(!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement))return false;
+    const filled=await node.evaluate((element,{text,editContent})=>{
+      if(!(element instanceof HTMLElement))return false;
+      const field=element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+      if(!field && !(editContent && element.isContentEditable))return false;
       element.focus();
       if(!element.isConnected || element.ownerDocument!==document || element.matches(':disabled,[readonly]'))return false;
-      const prototype=element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype,'value')!.set!.call(element,text);
-      if(element.value!==text)return false;
+      if(field) {
+        const prototype=element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype,'value')!.set!.call(element,text);
+        if(element.value!==text)return false;
+      } else {
+        // Match the recorder's plain-line contract. Never inject markup or replace a rich editor.
+        if(!element.isContentEditable || Array.from(element.querySelectorAll('*')).some(child=>
+          child.localName!=='br' && (child.localName!=='div' || child.attributes.length>0)))return false;
+        element.innerText=text;
+      }
       element.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
       return true;
-    },value);
+    },{text:value,editContent});
     requireInput(filled,'frame input requires a connected, editable text field');
   } finally {if(node!==el)await node.dispose();}
 }
@@ -864,7 +873,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       }
       case 'type': case 'typeSecret': case 'editContent': {
         const text=string(spec.by ? spec.text : spec.value ?? spec.text);
-        if(config.frameOrigin && frame!==page.mainFrame())return fillFrame(el,config.frameOrigin,firstOrigin,text,opts.timeout);
+        if(config.frameOrigin && frame!==page.mainFrame())return fillFrame(el,config.frameOrigin,firstOrigin,text,opts.timeout,action==='editContent');
         // Firefox fills newlines into editable content as spaces unless it keeps white space, so type the line breaks.
         if(action==='editContent'&&text.includes('\n')&&await (el as {evaluate(read:(node:HTMLElement)=>boolean):Promise<boolean>}).evaluate(node=>node.isContentEditable)) {
           const [first,...rest]=text.split('\n');

@@ -51,8 +51,11 @@ export function collectCredentials(secrets:Set<string>,...sources:unknown[]) {
   for(const source of sources) {
     if(source&&typeof source==='object') for(const [key,value] of Object.entries(source)) {
       if(privateKey.test(key)&&typeof value==='string'&&value) {
+        // Fetch trims header padding. Protect both spellings and the credential without its scheme.
+        const normalized=value.trim();
         secrets.add(value);
-        secrets.add(value.replace(/^(?:bearer|basic)\s+/i,''));
+        secrets.add(normalized);
+        secrets.add(normalized.replace(/^(?:bearer|basic)\s+/i,''));
       }
     }
   }

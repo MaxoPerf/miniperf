@@ -33,7 +33,7 @@ test('generated Selenium rejects incomplete blocks before launch',()=>{
     {foreach:'row',locators:[],do:['clickByElement(row)']},{foreach:'row',locators:[{css:'li'}],do:[]},
     'clickByElement(row)','resizeWindow(big)','switchFrame()',{type:'drag',source:[{id:'a'}]},
   ])assert.throws(()=>compile([action]),/Selenium/,JSON.stringify(action));
-  assert.throws(()=>compile([],{browser:'safari'}),/Chrome and Firefox/);
+  assert.throws(()=>compile([],{browser:'webkit'}),/Chrome, Firefox and Safari/);
 });
 
 test('default-address prefixes relative request URLs only',()=>{
@@ -67,7 +67,11 @@ for(const {browser,skip,settings} of browsers)
       if(req.url==='/start')return res.setHeader('set-cookie','seen=1; Path=/'),res.end(page);
       if(req.url==='/frame')return res.end(`<button id=framed onclick="fetch('/framed')">frame</button>`);
       if(req.url==='/cookies')return res.end(req.headers.cookie?'<title>kept</title>':'<title>cleared</title>');
-      res.end(req.url==='/popup'?'<title>Popup</title>':'ok');
+      // Bug: a new Firefox tab could still be blank at the next title assertion.
+      // Fix: openWindow must select its own handle and wait for navigation.
+      if(req.url==='/popup')return setTimeout(()=>res.end(
+        `<script>if (window.opener?.location.pathname === '/start') document.title = 'Popup';</script>`),350);
+      res.end('ok');
     });
     await new Promise(done=>server.listen(0,'127.0.0.1',done));
     t.after(()=>new Promise(done=>server.close(done)));

@@ -25,7 +25,7 @@ import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-m
 import { apiritifPlugin, collectApiritifCapture, prepareApiritifCapture } from './functional/apiritif-evidence.js';
 import { apiritifCases, prepareApiritif } from './functional/apiritif-iterations.js';
 import { withSeleniumIdentity, seleniumRunner, seleniumRunnerSettings, type SeleniumRunner } from './functional/selenium-dispatch.js';
-import { seleniumScenario } from './functional/selenium-actions.js';
+import { checkSafariCapabilities, seleniumScenario } from './functional/selenium-actions.js';
 import { seleniumScript } from './functional/selenium-runtime.js';
 import { readSeleniumTransactions, seleniumRequestLabel, type SeleniumResult } from './functional/selenium-results.js';
 import { observedFailures } from './functional/trace.js';
@@ -103,6 +103,17 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     // Generated journeys and Python suites get their users and repeats from one pytest process per journey.
     const holdMs = executor === 'selenium' ? durationMs(load['hold-for'] ?? 0) : 0, rampMs = executor === 'selenium' ? durationMs(load['ramp-up'] ?? 0) : 0;
     const users = load.concurrency ?? 1, repeats = load.iterations ?? (holdMs ? Infinity : 1);
+    if (generated && executor === 'selenium' && String(execution.scenario.browser).toLowerCase() === 'safari') {
+      // Safari permits a single, visible WebDriver session. Reject before creating a user cohort.
+      checkSafariCapabilities(execution.scenario.capabilities ?? {});
+      if (users !== 1) throw new Error('Safari supports only one user at a time');
+      const options = execution.moduleSettings ?? {};
+      for (const key of ['headless', 'noSandbox', 'chromeBinary', 'chromedriver', 'driverPath', 'firefoxBinary', 'geckodriver', 'geckodriverPath']) {
+        if (key === 'headless' || key === 'noSandbox' ? options[key] === true : options[key] !== undefined)
+          throw new Error(`Safari does not support modules.selenium.${key}`);
+      }
+      if (process.platform !== 'darwin') throw new Error('Safari requires macOS and safaridriver with Remote Automation enabled');
+    }
     const seleniumLoad = executor === 'selenium' && !isolated && !pytestCase &&
       (feedsSelenium || users !== 1 || repeats !== 1 || rampMs !== 0 || holdMs !== 0);
     if (seleniumLoad) for (const key of ['concurrency', 'iterations']) {
@@ -164,7 +175,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     const missingSource = execution[seleniumRow]?.missingPath;
     let observedMissingSource = false;
     let publishEnvironment:Record<string,string>|undefined;
-    let seleniumFirefox = false;
+    let missingCaptureBrowser: 'Firefox' | 'Safari' | undefined;
       let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let stdout=()=>'', stderr=()=>'', processed = false, done = false;
@@ -238,7 +249,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             seleniumTransactions = {path: join(dir, 'transactions.ldjson'), labels: journey.transactions.map(item => item.label)};
             const usesPublisher = journey.publishes;
             const firefox = journey.browser === 'firefox';
-            seleniumFirefox = firefox;
+            missingCaptureBrowser = firefox ? 'Firefox' : journey.browser === 'safari' ? 'Safari' : undefined;
             let geckodriverPath = settings.geckodriverPath;
             if (settings.geckodriver !== undefined) {
               const driver = settings.geckodriver;
@@ -416,8 +427,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             const failed = cases.find(item => item.status === 'failed' || item.status === 'broken');
             if (failed) throw new Error(`Apiritif iteration failed: ${failed.message ?? failed.status}`);
           }
-          if (seleniumFirefox && execution.captureErrorBodies !== false)
-            await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Failed response capture is unavailable for Firefox journeys'});
+          if (missingCaptureBrowser && execution.captureErrorBodies !== false)
+            await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:`Failed response capture is unavailable for ${missingCaptureBrowser} journeys`});
           if (executor === 'selenium' && generated && execution.captureErrorBodies !== false) {
             try {
               const path = join(dir, 'selenium-evidence.json');

@@ -8,7 +8,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport,StreamableHTTPError} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {z} from 'zod';
-import {callExternal,toolFile} from './tool-external.js';
+import {callExternal,httpRefused,toolFile,type ToolDelivery} from './tool-external.js';
 import {packageEntry} from './tool-pins.js';
 
 import {origin,tunnelToken} from './tunnels.js';
@@ -218,23 +218,22 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     }
   }
 
-  async function invoke(namespace:string,method:string,tool:Tool,args:Fields,ctx:Fields,aborted:AbortSignal,ai:boolean,dispatch:()=>void) {
+  async function invoke(namespace:string,method:string,tool:Tool,args:Fields,ctx:Fields,aborted:AbortSignal,ai:boolean,delivery:ToolDelivery) {
     const name=namespace+'.'+method;
     const selection=own(tool.functions,method) as {parameters?:string[];resource?:string}|undefined;
     if(tool.functions && !selection) throw Error('Undeclared tool '+name);
-    // From dispatch on, an abort cannot tell whether the effect happened.
-    if(tool.python||tool.command||tool.http) dispatch();
-    if(tool.python) return callExternal({python:tool.python,interpreter:tool.interpreter},workspace,name,method,args,aborted);
-    if(tool.command) return callExternal({command:tool.command,args:tool.args},workspace,name,method,args,aborted);
+    if(tool.python) return callExternal({python:tool.python,interpreter:tool.interpreter},workspace,name,method,args,aborted,delivery);
+    if(tool.command) return callExternal({command:tool.command,args:tool.args},workspace,name,method,args,aborted,delivery);
     const callId=typeof ctx.callId==='string'?ctx.callId:undefined;
     if(tool.http) return callExternal({http:tool.http,headers:{...tool.headers,...(callId&&{'idempotency-key':callId})}},
-      workspace,name,method,args,aborted);
+      workspace,name,method,args,aborted,delivery);
     if(tool.mcp) {
       let pending:Promise<Client>|undefined;
       try {
         if(selection?.resource&&Reflect.ownKeys(args).length)throw new McpFailure('failed');
         const client=await (pending=connect(tool.mcp,tool.timeoutMs??60000));
         aborted.throwIfAborted();
+        if(ai||!selection?.resource)delivery.state='dispatched';
         if(selection?.resource){
           const uri=selection.resource;
           const {contents}=await client.readResource({uri},{signal:aborted,timeout:tool.timeoutMs});
@@ -244,11 +243,12 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
              Buffer.byteLength(item.text)>65536)throw new McpFailure('invalid_output');
           return item.text;
         }
-        aborted.throwIfAborted();
-        dispatch();
         const result=await client.callTool({name:method,arguments:args,...(callId&&{_meta:{'miniperf/callId':callId}})},
           undefined,{signal:aborted,timeout:tool.timeoutMs});
-        if(result.isError) throw new McpFailure('tool_error');
+        if(result.isError) {
+          delivery.state='refused';
+          throw new McpFailure('tool_error');
+        }
         if(result.structuredContent) return result.structuredContent;
         const content=result.content;
         if(!Array.isArray(content)) throw new McpFailure('invalid_output');
@@ -262,6 +262,9 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
         aborted.throwIfAborted();
         if(error instanceof VersionMismatch)throw error;
         if(pending)await expire(tool.mcp,pending,error);
+        // Other RPC errors can originate inside a tool or during result validation.
+        if(error instanceof StreamableHTTPError&&httpRefused(error.code)||
+           error instanceof McpError&&error.code===ErrorCode.MethodNotFound)delivery.state='refused';
         throw mcpFailure(error,name);
       }
     }
@@ -288,12 +291,12 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       if(params && (Object.keys(args).length!==params.length || params.some(key=>!Object.hasOwn(args,key)))) {
         throw Error('Arguments do not match '+name);
       }
-      dispatch();
+      delivery.state='dispatched';
       return localTool(name,()=>Reflect.apply(fn,instance,params?params.map(k=>args[k]):[args]));
     }
     const fn=own(mod,method)??own(mod.default,method);
     if(typeof fn!=='function') throw Error('Unknown function '+name);
-    dispatch();
+    delivery.state='dispatched';
     return localTool(name,()=>fn(args,{...ctx,signal:aborted}));
   }
 
@@ -307,12 +310,18 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     return {namespace,method,tool:parsed.data};
   }
 
-  async function execute({namespace,method,tool}:ReturnType<typeof lookup>,args:Fields,context:Fields,ai=false) {
+  async function execute<T>({namespace,method,tool}:ReturnType<typeof lookup>,args:Fields,context:Fields,
+    accept:(output:unknown)=>T,ai=false) {
     active.throwIfAborted();
     const deadline=AbortSignal.timeout(tool.timeoutMs??60000);
     const aborted=AbortSignal.any([active,deadline]);
-    let dispatched=false;
-    const work=()=>invoke(namespace,method,tool,args,context,aborted,ai,()=>{dispatched=true;});
+    const delivery:ToolDelivery={state:'pending'};
+    let received=false;
+    const work=async()=>{
+      const output=await invoke(namespace,method,tool,args,context,aborted,ai,delivery);
+      received=true;
+      return accept(output);
+    };
     try {
       // External tools own cancellation and wait for the real process to be reaped.
       if(tool.python||tool.command||tool.http) {
@@ -323,6 +332,16 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       }
       return await interruptible(aborted,work);
     } catch(error) {
+      const dispatched=delivery.state==='dispatched';
+      if(ai){
+        if(error instanceof VersionMismatch)throw error;
+        // Until the AI boundary accepts the result, only an explicit refusal resolves
+        // a dispatched call. A lost, unreadable or filtered reply may follow a write.
+        if(!dispatched)throw Error('AI tool failed. Verify the call outcome before retrying.');
+        const message=received?(error instanceof RangeError?'Oversized AI tool data':'Unsafe AI tool data')
+          :'AI tool failed. Outcome uncertain. Check effects before retrying.';
+        throw new DOMException(message,'UncertainError');
+      }
       if(!aborted.aborted||error instanceof Error&&error.name==='AssertionError')throw error;
       // From dispatch on, a stopped call may already have applied.
       if(error===deadline.reason||dispatched&&deadline.aborted){
@@ -341,7 +360,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     // One identifier per invocation. A tool can use it to discard duplicates.
     const callId=randomUUID(),started=performance.now();
     let outcome:ToolReceipt['outcome']='completed',code:string|undefined;
-    try {return await execute(grant,args,{...context,callId});}
+    try {return await execute(grant,args,{...context,callId},output=>output);}
     catch(error) {
       outcome=active.aborted?'interrupted':'failed';
       const value=own(error,'code');
@@ -372,6 +391,10 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       if(!phases.includes(phase)) throw Error('Use runtime AI for a tool that requires a live page.');
       const server=tool.mcp?own(own(project.mcp,'servers'),tool.mcp):undefined;
       collectCredentials(secrets,tool.headers,own(server,'headers'),own(server,'env'));
+      // Tunnel credentials travel separately from the project headers and environment.
+      const alias=own(server,'tunnel');
+      const token=typeof alias==='string'&&tunnelToken(tunnels,alias);
+      if(token)secrets.add(token);
       grants.set(name,grant);
     }
     for(const name of grants.keys()) {
@@ -391,16 +414,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       let attempt=attempts.get(key);
       if(!attempt) {
         if(attempts.size>=32) throw Error('AI tool call limit reached');
-        attempt=execute(grant,JSON.parse(input),context,true).then(
-          output=>aiJson(output,secrets,16384),
-          error=>{
-            if(error instanceof VersionMismatch)throw error;
-            // Keep the class so the step cannot be reported as safe to run again.
-            if(error instanceof Error&&(error.name==='UncertainError'||'uncertain' in error))
-              throw new DOMException('AI tool outcome uncertain. Check effects before retrying.','UncertainError');
-            throw Error('AI tool failed. Verify the call outcome before retrying.');
-          }
-        );
+        attempt=execute(grant,JSON.parse(input),context,output=>aiJson(output,secrets,16384),true);
         attempts.set(key,attempt);
       }
       const output=await attempt;

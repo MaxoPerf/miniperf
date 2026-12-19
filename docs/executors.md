@@ -129,7 +129,9 @@ Generated journeys and Python suites accept `concurrency`, `iterations`, `rampUp
 
 ### Branches, loops, frames and windows
 
-Generated Selenium runs in Chrome or Firefox. Set `browser: firefox` in the scenario. Point `modules.selenium.geckodriverPath` (or `geckodriver.path`) and `firefoxBinary` at local executables when they are not on the default path. Failed response capture and the proxy recorder require Chrome, and a Firefox run reports the missing capture. Edge is not generated.
+Generated Selenium uses Chrome by default. Set `browser: firefox` in the scenario for Firefox. Point `modules.selenium.geckodriverPath` (or `geckodriver.path`) and `firefoxBinary` at local executables when they are not on the default path. Failed response capture and the proxy recorder require Chrome. Firefox and Safari report when capture is unavailable. Edge is not generated.
+
+For **Safari on macOS** in a development build, enable Remote Automation for Safari and install pytest and Selenium. Run the [cart example](#capture-the-viewport-after-a-fallback-click) with `miniperf cart.yaml -o scenarios.cart.browser=safari -o modules.selenium.headless=false`. The generated Selenium test opens a visible window through `/usr/bin/safaridriver`. Use one user per Mac. Set `modules.local.capacity: 1` to run multiple Safari scenarios in sequence. Omit Chrome and Firefox paths, vendor capabilities and `noSandbox`. On other operating systems the run fails before launching a worker. Safari qualification on macOS is pending. Playwright’s `webkit` remains a separate browser choice.
 
 ```yaml
 scenarios:

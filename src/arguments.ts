@@ -52,6 +52,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf ai probe                          Preview a synthetic provider check
   miniperf record URL --output FILE          Record a browser journey
   miniperf browser list|install|serve        Manage local browser sessions
+  miniperf browser sessions PROVIDER ACTION  Discover or control remote sessions
   miniperf secret set|list|rm NAME            Store local secret values for NAME references
   miniperf project.yaml [run options]        Run a versioned scenario steps project
   miniperf plan|compile|run [project.yaml]   Prepare and execute native journeys

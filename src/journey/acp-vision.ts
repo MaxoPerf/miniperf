@@ -85,7 +85,14 @@ export async function acpVision(launch:{command:string;args:string[]}, command:s
         continue;
       }
       if(msg.id!==id) throw invalid();
-      if(msg.error) throw new InferenceFailure(msg.error.code===-32000?'unauthorized':'unavailable');
+      if('error' in msg){
+        // Some adapters forward the provider status. Never expose the diagnostic or its data.
+        if('result' in msg||!Number.isInteger(msg.error?.code)||typeof msg.error.message!=='string') throw invalid();
+        const {code}=msg.error;
+        if(code===-32000||code===401||code===403) throw new InferenceFailure('unauthorized');
+        if(code===429) throw new InferenceFailure('rate_limited');
+        throw unavailable();
+      }
       if(!msg.result || typeof msg.result!=='object' || Array.isArray(msg.result)) throw invalid();
       return msg.result;
     }

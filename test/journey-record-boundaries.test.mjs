@@ -102,6 +102,8 @@ for(const [name,options,skip] of browsers) {
     const top=await serve(t,(req,res)=>res.end(`<input id=query><iframe id=pay src="${child}"></iframe>
       <button onclick="this.textContent='Done'">Finish</button>`));
     child=await serve(t,(req,res)=>res.end(`<input id=query><input type=password>
+      <div id=receipt contenteditable oninput="this.dataset.edited='yes'">old</div>
+      <div id=rich contenteditable><b>keep</b></div>
       <button onclick="this.textContent='Paid'">Pay</button>`));
     rogue=await serve(t,(req,res)=>res.end('<input id=query><input type=password>'));
     const origin='http://localhost:'+child;
@@ -126,6 +128,9 @@ for(const [name,options,skip] of browsers) {
     await second.locator('#query').fill('outside');
     await pay.locator('#query').pressSequentially('inside');
     await pay.locator('input[type=password]').fill('do-not-save');
+    // Bug: the recorder saved editContent but pinned frames replayed only inputs and textareas.
+    // Fix: write plain text on the origin-checked node, never through page-wide keyboard input.
+    await pay.locator('#receipt').fill('pay <b>now</b>');
     await pay.locator('button').click();
     await second.locator('button').click();
     const file=join(dir,'bound.yaml');
@@ -140,6 +145,15 @@ for(const [name,options,skip] of browsers) {
     assert.equal(await replay.page.locator('#query').inputValue(),'outside');
     assert.equal(await framed.locator('#query').inputValue(),'inside');
     assert.equal(await framed.locator('input[type=password]').inputValue(),'replacement');
+    const receipt=framed.locator('#receipt');
+    assert.equal(await receipt.innerText(),'pay <b>now</b>');
+    assert.equal(await receipt.locator('b').count(),0);
+    assert.equal(await receipt.getAttribute('data-edited'),'yes');
+    await replay.execute({switchFrame:{css:'#pay'}});
+    await replay.execute({editContent:{css:'#receipt',value:'one\ntwo'}});
+    assert.equal(await receipt.innerText(),'one\ntwo');
+    await assert.rejects(replay.execute({editContent:{css:'#rich',value:'overwrite'}}),/editable text field/);
+    assert.equal(await framed.locator('#rich b').innerText(),'keep');
     assert.equal(await framed.locator('button').innerText(),'Paid');
     assert.equal(await replay.page.locator('button').innerText(),'Done');
 

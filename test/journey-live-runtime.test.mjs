@@ -235,21 +235,34 @@ test('required runtime lookups precede decisions and grant no additional model p
   await save([ai('assert',{tools:[lookup,'catalog.other']})],{tools});
   let calls=0;
   const runtimeProvider={async decide(_,e,signal,access){
+    calls++;
     assert.deepEqual(e.lookups,[{name:'catalog.count',result:{stock:'book-reference'}}]);
     assert.deepEqual(access.names,['catalog.other']);
     await assert.rejects(access.call('catalog.count',{}),/denied/);
-    if(++calls%2)return {schemaVersion:2,observationId:e.observationId,kind:'wait',ms:1};
+    if(calls%2)return {schemaVersion:2,observationId:e.observationId,kind:'wait',ms:1};
     return verdict(e);
   }};
   await compileJourney(file,{...options,runtimeProvider});
   await runJourney(file,{signal:options.signal,trustTools:true,runtimeProvider,frozen:true,directory:join(root,'out')});
   assert.equal(calls,4);
   assert.equal(await readFile(join(root,'attempts'),'utf8'),'xx');
-  assert.doesNotMatch(await readFile(lock,'utf8'),/book-reference/);
+  const before=await readFile(lock,'utf8');
+  assert.doesNotMatch(before,/book-reference/);
+  // A filtered result can hide a completed tool call. Never retry it or send it to the model.
   tools.catalog.module='unsafe.mjs';
-  await writeFile(join(root,'unsafe.mjs'),`export const count=()=>({password:'unsafe'});`);
+  await writeFile(join(root,'unsafe.mjs'),`import {appendFileSync} from 'node:fs';
+    export const count=()=>{
+      appendFileSync(new URL('unsafe-attempts',import.meta.url),'x');
+      return {password:'private-result'};
+    };`);
   await save([ai('assert',{tools:[lookup]})],{tools});
-  await assert.rejects(compileJourney(file,{...options,runtimeProvider}),/PROVIDER_UNAVAILABLE/);
+  const receipts=[];
+  await assert.rejects(compileJourney(file,{...options,runtimeProvider,onRuntimeReceipt:r=>receipts.push(r)}),
+    {message:'RUNTIME_AI_ACTION_UNCERTAIN'});
+  assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure','RUNTIME_AI_ACTION_UNCERTAIN']]);
+  assert.doesNotMatch(JSON.stringify(receipts),/password|private-result/);
+  assert.equal(await readFile(lock,'utf8'),before);
+  assert.equal(await readFile(join(root,'unsafe-attempts'),'utf8'),'x');
   assert.equal(calls,4);
   assert.equal(await readFile(join(root,'attempts'),'utf8'),'xx');
 });

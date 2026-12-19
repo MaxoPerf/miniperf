@@ -20,11 +20,16 @@ const browsers = [
     settings: {firefoxBinary: firefox, geckodriverPath: gecko}},
 ];
 
-for (const {browser, skip, settings} of browsers) test(`${browser}: unchanged generated journey waits for the server and submits values from the page`, {skip, timeout: 120_000}, async t => {
+// macOS hosts provide genuine Safari and must enable Remote Automation.
+const bookingBrowsers = [...browsers];
+if (process.platform === 'darwin') bookingBrowsers.push({browser: 'Safari', skip: !pytest, settings: {}});
+
+for (const {browser, skip, settings} of bookingBrowsers) test(`${browser}: unchanged generated journey waits for the server and submits values from the page`, {skip, timeout: 120_000}, async t => {
   const submitted = [];
   let checks = 0;
   let confirmations = 0;
   let release = true;
+  let browserAgent;
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -48,6 +53,7 @@ for (const {browser, skip, settings} of browsers) test(`${browser}: unchanged ge
       confirmations++;
       setTimeout(() => res.end('B-417'), 650);
     } else if (url.pathname === '/') {
+      browserAgent = req.headers['user-agent'];
       res.end(`<title>Trip</title><span id="traveller">O'Brien</span>
         <form action="/book"><input name="code" value="B-417">
         <input id="memo" name="memo"><select name="destination">
@@ -72,7 +78,7 @@ for (const {browser, skip, settings} of browsers) test(`${browser}: unchanged ge
     '-o', 'settings.env.JOURNEY_ORIGIN=http://127.0.0.1:' + server.address().port,
     '-o', 'settings.artifacts-dir=' + join(dir, name),
     '-o', 'modules.selenium.command=' + pytest,
-    '-o', 'scenarios.booking.browser=' + browser, '-o', 'modules.selenium.headless=true',
+    '-o', 'scenarios.booking.browser=' + browser, '-o', 'modules.selenium.headless=' + (browser !== 'Safari'),
     ...Object.entries(settings).flatMap(([key, value]) => ['-o', `modules.selenium.${key}=${value}`])],
     {cwd: dir, env: {...process.env, HOME: dir}, timeout: 55_000});
   async function checkKpi(name, passed) {
@@ -94,6 +100,7 @@ for (const {browser, skip, settings} of browsers) test(`${browser}: unchanged ge
   try { await run('released'); }
   catch (error) { assert.fail(await diagnostic('released', error)); }
   await checkKpi('released', true);
+  if (browser === 'Safari') assert.match(browserAgent, /Version\/[\d.]+ Safari\//);
   assert.equal(checks, 1);
   assert.equal(confirmations, 1);
   assert.deepEqual(submitted, [{code: 'B-417', memo: "Trip / O'Brien", destination: 'DUB'}]);
@@ -128,7 +135,25 @@ test('generated Selenium accepts only supported action fields and variable initi
   const base = scenario('assertTitle(title)');
   assert.throws(() => seleniumScenario({...base, variables: {x: '${unbound}'}}), /variables/);
   assert.equal(seleniumScenario({...base, browser: 'Firefox'}).browser, 'firefox');
-  assert.throws(() => seleniumScenario({...base, browser: 'safari'}), /Chrome and Firefox/);
+  assert.equal(seleniumScenario({...base, browser: 'Safari'}).browser, 'safari');
+  assert.throws(() => seleniumScenario({...base, browser: 'webkit'}), /Chrome, Firefox and Safari/);
+  for (const capabilities of [{browserName:'chrome'}, {'moz:firefoxOptions':{}}, {'goog:chromeOptions':{}}, {'safari:useTechnologyPreview':true}])
+    assert.throws(() => seleniumScenario({...base, browser: 'safari', capabilities}), /Safari/);
+});
+
+test('generated Safari refuses incompatible hosts and options before launching a worker', async t => {
+  const {functionalExecutors} = await import('../dist/executors/functional.js');
+  const create = (moduleSettings = {}, concurrency = 1) => functionalExecutors.selenium.create({
+    scenario: {browser:'Safari', requests:['http://localhost/']}, moduleSettings, settings: {concurrency}
+  }, {signal:t.signal});
+  for (const iterations of [1, 2]) {
+    const scenario={browser:'Safari', requests:['http://localhost/'], capabilities:{browserName:'chrome'}};
+    await assert.rejects(functionalExecutors.selenium.create({scenario,settings:{iterations}},{signal:t.signal}), /Safari capability/);
+  }
+  await assert.rejects(create({}, 2), /Safari.*one user/);
+  for (const moduleSettings of [{headless:true}, {noSandbox:true}, {driverPath:'/other'}, {chromeBinary:'other'}, {geckodriverPath:'other'}])
+    await assert.rejects(create(moduleSettings), /Safari.*(headless|noSandbox|driverPath|chromeBinary|geckodriverPath)/);
+  if (process.platform !== 'darwin') await assert.rejects(create(), /Safari.*macOS.*safaridriver/);
 });
 
 // feature: stepActions/contextClick stepActions/mouseDown stepActions/mouseUp stepActions/mouseOver
@@ -176,4 +201,22 @@ for (const {browser,skip,settings} of browsers) test(`${browser}: native pointer
   const transactions=rows.filter(row=>row.label==='Canvas input' && row.outcome==='all');
   assert.equal(transactions.reduce((sum,row)=>sum+row.succ,0),1);
   assert.equal(transactions.reduce((sum,row)=>sum+row.fail,0),0);
+});
+
+// Bug: separate Safari rows each passed the per-worker check and competed for the same Mac.
+// Fix: check the whole resolved local schedule before running any services.
+test('Safari plan enforces one WebDriver session while allowing serial rows', async () => {
+  const {compilePlan} = await import('../dist/plan.js');
+  const {resolveBuiltinPlan} = await import('../dist/session.js');
+  const plan = (local, concurrency = 1, provisioning = 'local') => {
+    const config = {provisioning, modules:{local, ui:{class:'vendor.modules.SeleniumExecutor'}},
+      execution:[{executor:'selenium', scenario:'booking'}, {executor:'ui', scenario:'booking', concurrency}],
+      scenarios:{booking:{browser:'Safari', requests:['http://localhost/']}}};
+    return resolveBuiltinPlan(compilePlan(config),config);
+  };
+  for (const local of [{},{capacity:2}]) assert.throws(() => plan(local), /Safari.*capacity/);
+  assert.throws(() => plan({capacity:1}, {local:2}), /Safari.*one user/);
+  assert.equal(plan({capacity:1}).executions.length,2);
+  assert.equal(plan({sequential:true}).capacity,1);
+  assert.equal(plan({},1,'cloud').executions.length,2);
 });

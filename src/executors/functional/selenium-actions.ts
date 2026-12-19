@@ -284,7 +284,16 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
 }
 
 // Every accepted vendor option reaches the browser, so anything the driver binding cannot carry is refused here.
-function checkBrowserOptions(browser: 'chrome' | 'firefox', capabilities: Record<string, unknown>) {
+export function checkSafariCapabilities(capabilities: unknown) {
+  if (!isObject(capabilities)) throw new Error('Selenium capabilities must be a mapping');
+  for (const [name, value] of Object.entries(capabilities)) {
+    if ((name === 'browserName' && value !== 'safari') || name.includes(':'))
+      throw new Error(`Unsupported Safari capability: ${name}`);
+  }
+}
+
+function checkBrowserOptions(browser: 'chrome' | 'firefox' | 'safari', capabilities: Record<string, unknown>) {
+  if (browser === 'safari') return checkSafariCapabilities(capabilities);
   const key = browser === 'firefox' ? 'moz:firefoxOptions' : 'goog:chromeOptions';
   const options = capabilities[key] ?? {};
   if (!isObject(options)) throw new Error(`Selenium ${key} must be a mapping`);
@@ -303,7 +312,7 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime','maxoperf-sensitive-variables','maxoperf-auto-wait','default-address','think-time','capabilities'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   const browser = String(scenario.browser ?? 'chrome').toLowerCase();
-  if (browser !== 'chrome' && browser !== 'firefox') throw new Error('Generated Selenium journeys support Chrome and Firefox');
+  if (browser !== 'chrome' && browser !== 'firefox' && browser !== 'safari') throw new Error('Generated Selenium journeys support Chrome, Firefox and Safari');
   const capabilities = scenario.capabilities ?? {};
   if (!isObject(capabilities)) throw new Error('Selenium capabilities must be a mapping');
   checkBrowserOptions(browser, capabilities);

@@ -58,3 +58,73 @@ test('author --describe previews the project format with the description and ref
   assert.equal(await runAssistantCommand(['author',...base,'--prompt','x'],dir,io),1);
   assert.match(err,/replaces --prompt/);
 });
+
+test('assistant checks for the selected credential before emitting a file diff or an agent preview', async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'assistant-private-diff-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const key='fixture-only-provider-key';
+  const base='scenarios:\n  main:\n    steps: [{pauseFor: 1s}]\n';
+  await writeFile(join(dir,'test.yml'),base);
+  const review=async(args,env)=>{
+    let output='',errors='';
+    const code=await runAssistantCommand(['author',...args],dir,{env,stdout:s=>{output+=s;},stderr:s=>{errors+=s;}});
+    assert.equal(code,1);
+    assert.ok(!output && !errors.includes(key));
+    assert.match(errors,/preview contains the selected credential/);
+  };
+  await review(['--file','test.yml','--content',base+'# '+key+'\n','--endpoint','http://127.0.0.1:1',
+    '--model','fixture','--prompt','hi','--context','copied '+key,'--api-key-env','FIXTURE_KEY'],{FIXTURE_KEY:key});
+  for(const [provider,name] of [['codex','CODEX_API_KEY'],['claude','ANTHROPIC_API_KEY'],['cursor','CURSOR_API_KEY']]){
+    await review(['--provider',provider,'--prompt','hi','--context','copied '+key],{[name]:key});
+  }
+});
+
+test('assistant errors cannot repeat a credential from an invalid input path', async ()=>{
+  const key='fixture-only-provider-key';
+  let errors='';
+  const code=await runAssistantCommand(['author','--file',key+'.missing.yml','--provider','codex','--prompt','hi'],
+    process.cwd(),{env:{CODEX_API_KEY:key},stderr:s=>{errors+=s;}});
+  assert.equal(code,1);
+  assert.ok(errors && !errors.includes(key));
+});
+
+test('unexpected arguments never appear in assistant diagnostics',async()=>{
+  // The parser used to print unknown arguments before resolving the selected or inherited key.
+  // Neither argument order may expose a positional value or a malformed option.
+  const key='fixture-only-provider-key';
+  for (const [options,env] of [
+    [['--api-key-env','FIXTURE_KEY'],{FIXTURE_KEY:key}],
+    [['-provider','codex'],{CODEX_API_KEY:key}],
+  ]) {
+    for (const arg of [key,'--'+key]) for (const args of [[arg,...options],[...options,arg]]) {
+      let output='',errors='';
+      const code=await runAssistantCommand(['author',...args],process.cwd(),{env,stdout:s=>{output+=s;},stderr:s=>{errors+=s;}});
+      assert.equal(code,1);
+      assert.ok(!output && !errors.includes(key));
+      assert.match(errors,/Unknown or repeated assistant option/);
+    }
+  }
+});
+
+test('offline BYO preview permits an unset named key while sending and plugin previews require it',async()=>{
+  // A premature credential check blocked the documented review-before-setup workflow.
+  // Setting the key must leave the digest intact and an unset key must still block dispatch.
+  const args=['author','--mode','byo','--endpoint','https://127.0.0.1:1/v1','--model','fixture',
+    '--prompt','Suggest a three-iteration checkout test','--api-key-env','MODEL_KEY'];
+  async function invoke(extra=[],env={}) {
+    let output='',errors='';
+    const code=await runAssistantCommand([...args,...extra],process.cwd(),{env,stdout:s=>{output+=s;},stderr:s=>{errors+=s;}});
+    return {code,output,errors};
+  }
+  const offline=await invoke();
+  assert.equal(offline.code,0,offline.errors);
+  const {digest}=JSON.parse(offline.output).preview;
+  assert.match(digest,/^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(await invoke([],{MODEL_KEY:'fixture-only-provider-key'}),offline);
+  for (const extra of [['--send','--approve-digest',digest],['--plugin','fixture','--provider','fixture:chat']]) {
+    const denied=await invoke(extra);
+    assert.equal(denied.code,1);
+    assert.equal(denied.output,'');
+    assert.match(denied.errors,/API key environment variable is not set/);
+  }
+});

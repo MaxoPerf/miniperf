@@ -1,4 +1,5 @@
 import {nativeApiExecutors,nativeApiExecutorList} from './portable-executors.js';
+import {configuredSessions,sessionId} from './journey/session-remote.js';
 import {BrowserSessionManager} from './journey/session-provider.js';
 import {downloadedSessionProvider,installedSessionProvider} from './journey/session-providers-local.js';
 import {longOption} from './cli-options.js';
@@ -149,10 +150,27 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     const closed=server.server.onclose;
     server.server.onclose=()=>{closed?.();void sessions.closeAll().catch(()=>undefined);};
     server.registerTool('browser_session',{
-      description:'Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Sessions close with this server.',
-      inputSchema:{action:z.enum(['list','open','inspect','pause','takeover','resume','close']),browser:z.enum(['chrome','edge','chromium','firefox','webkit']).optional(),
-        headed:z.boolean().optional(),cdp:z.boolean().optional().describe('Also return a cdpEndpoint for a Chromium-family session.'),webdriver:z.boolean().optional().describe('Also start chromedriver for a Chromium-family session and return how a WebDriver client attaches.'),leaseMs:z.number().int().positive().max(86400000).optional(),session:z.string().uuid().optional()}
-    },async ({action,browser,headed,cdp,webdriver,leaseMs,session},extra)=>wrap(async()=>{
+      description:'Open, inspect, pause, take over, resume and close a local browser session on loopback. A journey connects to the returned endpoint with browser.wsEndpoint. Pause holds everything clients send until resume. Takeover does the same for a headed session so a person can use its window. Local sessions close with this server. Set provider for an explicitly enabled remote run. Remote sessions support list, inspect and approved lifecycle changes, never open.',
+      inputSchema:{provider:z.enum(['fleet','third-party']).optional(),action:z.enum(['list','open','inspect','pause','takeover','resume','close']),browser:z.enum(['chrome','edge','chromium','firefox','webkit']).optional(),
+        headed:z.boolean().optional(),cdp:z.boolean().optional().describe('Also return a cdpEndpoint for a Chromium-family session.'),webdriver:z.boolean().optional().describe('Also start chromedriver for a Chromium-family session and return how a WebDriver client attaches.'),leaseMs:z.number().int().positive().max(86400000).optional(),session:sessionId.optional()}
+    },async ({provider,action,browser,headed,cdp,webdriver,leaseMs,session},extra)=>wrap(async()=>{
+      if(provider){
+        const remote=configuredSessions(provider,true);
+        if(action==='open'||[browser,headed,cdp,webdriver,leaseMs].some(v=>v!==undefined))throw Error('Remote sessions cannot be launched here.');
+        if(action==='list'){
+          if(session)throw Error('List does not take a session.');
+          return remote.discover(extra.signal);
+        }
+        if(!session)throw Error(action+' needs a session');
+        if(action==='inspect')return remote.inspect(session,extra.signal);
+        if(!options.allowWrites)throw Error('Changing remote sessions requires --allow-writes.');
+        return remote.control(session,action,extra.signal,async runId=>{
+          const reply=await server.server.elicitInput({mode:'form',message:'Approve '+action+' on '+provider+' session '+session+' for run '+runId+'?',
+            requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Change remote browser session'}},required:['confirm']}},{signal:extra.signal});
+          return reply.action==='accept'&&reply.content?.confirm===true;
+        });
+      }
+      if(session&&!z.string().uuid().safeParse(session).success)throw Error('Local session ID must be a UUID.');
       if(action==='list') return {browsers:(await Promise.all(sessions.report().map(async({id})=>(await sessions.discover(id,extra.signal)).map(row=>({provider:id,...row}))))).flat()};
       if(action==='open'){
         if(!browser) throw Error('open needs a browser');

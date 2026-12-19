@@ -42,8 +42,28 @@ function prepare(options:ProviderOptions) {
   const endpoint = `${url!.href.replace(/\/$/,'')}/chat/completions`;
   return {mode:options.mode,endpoint,model,messages,stream:true};
 }
-export function previewProviderRequest(options:ProviderOptions) {
+export function agentCredentialName(adapter?:string) {
+  return adapter==='codex'?'CODEX_API_KEY':adapter==='claude'?'ANTHROPIC_API_KEY':adapter==='cursor'?'CURSOR_API_KEY':undefined;
+}
+
+// Fetch normalizes header whitespace. Reject ambiguous credentials instead of
+// filtering a different string from the one the provider actually receives.
+export function validProviderKey(key?:string) {
+  return key===undefined || (key.length>0 && key===key.trim() && !/\p{Cc}/u.test(key));
+}
+
+export function providerKey(adapter:string|undefined, key?:string, env=process.env) {
+  const inherited=agentCredentialName(adapter);
+  const apiKey=key ?? (inherited ? env[inherited] : undefined);
+  if (!validProviderKey(apiKey)) throw new Error('Invalid provider credential');
+  return apiKey;
+}
+
+export function previewProviderRequest(options:ProviderOptions, key?:string, env=process.env) {
+  const apiKey=providerKey(options.adapter,key,env);
   const request = prepare(options);
+  if (apiKey && [request.messages[0].content, request.model, 'endpoint' in request ? request.endpoint : undefined]
+    .some(field=>field?.includes(apiKey))) throw new Error('Provider preview contains the selected credential');
   return {request, digest:`sha256:${createHash('sha256').update(JSON.stringify(request)).digest('hex')}`};
 }
 async function adapterReply(adapter:typeof assistantAdapters[number], request:ReturnType<typeof prepare>, approval:ProviderApproval, signal:AbortSignal) {
@@ -54,15 +74,16 @@ async function adapterReply(adapter:typeof assistantAdapters[number], request:Re
   if (adapter === 'anthropic') {
     if (!apiKey) throw new Error('Provider anthropic requires --api-key-env');
     text = await messagesText(new URL((request as {endpoint:string}).endpoint),{model,apiKey},signal,undefined,content);
-  } else text = await askAgentText(adapter,{model,apiKey,signal},content);
+  } else text = await askAgentText(adapter,{model,apiKey,inheritAgentKey:false,signal},content);
   if (!text.trim()) throw new Error('Provider returned no answer');
   if (text.length > MAX_INPUT) throw new Error('Provider response exceeds limit');
   if (apiKey && text.includes(apiKey)) throw new Error('Provider response contains the credential');
   approval.onText?.(text);
   return {text};
 }
-export async function sendProviderRequest(options:ProviderOptions, approval:ProviderApproval): Promise<{text:string}> {
-  const preview = previewProviderRequest(options);
+export async function sendProviderRequest(options:ProviderOptions, approval:ProviderApproval, env=process.env): Promise<{text:string}> {
+  approval={...approval,apiKey:providerKey(options.adapter,approval.apiKey,env)};
+  const preview = previewProviderRequest(options,approval.apiKey,env);
   if (!approval.approved) throw new Error('Provider request requires explicit approval');
   if (approval.previewDigest !== preview.digest) throw new Error('Provider request differs from approved preview');
   // Agent CLIs start slowly, so adapters get the compiler's deadline.
@@ -71,9 +92,25 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
   if (options.adapter) return adapterReply(options.adapter,preview.request,approval,signal);
   const {endpoint,mode:_mode,...body} = preview.request as {mode:string;endpoint:string};
   const response = await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json',...(approval.apiKey ? {authorization:`Bearer ${approval.apiKey}`} : {})},body:JSON.stringify(body),signal,redirect:'error'});
-  if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
-  if (!response.body || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) throw new Error('Provider did not return an event stream');
+  if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel();
+    if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
+    throw new Error('Provider did not return an event stream');
+  }
   const decoder = new TextDecoder(); let buffer = '', result = '';
+  const credential = approval.apiKey;
+  // A credential can span multiple event deltas. Only publish text that cannot
+  // be part of a future match, then release the remainder at the protocol end.
+  let sent = 0;
+  function publish(done = false) {
+    if (credential && result.includes(credential, sent)) throw new Error('Provider response contains the credential');
+    let end = credential && !done ? result.length - credential.length + 1 : result.length;
+    if (!done && /[\uD800-\uDBFF]/.test(result.charAt(end - 1))) end--;
+    if (end > sent) {
+      approval.onText?.(result.slice(sent, end));
+      sent = end;
+    }
+  }
   for await (const chunk of response.body) {
     buffer += decoder.decode(chunk,{stream:true});
     if (buffer.length > MAX_INPUT) throw new Error('Provider event exceeds limit');
@@ -82,14 +119,14 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
       const data = event.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
       if (!data) continue;
       // End the stream at the protocol boundary, even if the server keeps writing.
-      if (data === '[DONE]') return {text:result};
+      if (data === '[DONE]') { publish(true); return {text:result}; }
       let parsed: {choices?:{delta?:{content?:unknown}}[]};
       try { parsed = JSON.parse(data); } catch { throw new Error('Invalid provider event'); }
       const content = parsed.choices?.[0]?.delta?.content;
       if (typeof content === 'string') {
         result += content;
         if (result.length > MAX_INPUT) throw new Error('Provider response exceeds limit');
-        approval.onText?.(content);
+        publish();
       }
     }
   }

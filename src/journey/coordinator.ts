@@ -115,6 +115,8 @@ function sharedRun({runId,runnerIds:ids,authorize}:Roster){
   function accept(socket:Socket,certIndex?:number){
     if(stop.signal.aborted||sockets.size>=runnerIds.length+16){socket.destroy();return;}
     sockets.add(socket);
+    // A worker can retire only its own pending reads. Never replay a completed handoff.
+    const waits=new Map<number,AbortController>();
     let slot=-1,digest='';
     let joined=false,finished=false,last=0,inflight=0,seen=-1;
     const timer=setTimeout(()=>socket.destroy(),30000);
@@ -154,7 +156,7 @@ function sharedRun({runId,runnerIds:ids,authorize}:Roster){
         }
         return;
       }
-      if(!ready||finished||!state||frame.id!==++last||inflight>=10000)throw failure();
+      if(!ready||finished||!state||frame.id!==++last||(inflight>=10000&&frame.cancelWait===undefined))throw failure();
       const id=last;
       if(frame.done===true&&inflight)throw failure();
       if(authorize)return check(slot,digest,'dispatch').then(()=>dispatch(frame,id));
@@ -162,6 +164,12 @@ function sharedRun({runId,runnerIds:ids,authorize}:Roster){
     });
     function dispatch(frame:Frame,id:number){
       if(!state||socket.destroyed||stop.signal.aborted)throw failure();
+      if(frame.cancelWait!==undefined){
+        const target=frame.cancelWait;
+        if(typeof target!=='number'||!Number.isSafeInteger(target)||target<1||target>=id||Object.keys(frame).length!==2)throw failure();
+        waits.get(target)?.abort();
+        return; // The original request carries the result or cancellation.
+      }
       if(frame.done===true){
         send(socket,{id,result:null});
         finished=true;
@@ -173,7 +181,8 @@ function sharedRun({runId,runnerIds:ids,authorize}:Roster){
       // apply returns. Each socket receives each revision at most once.
       if(object(frame.operation)&&frame.operation.action==='snapshot'&&Object.keys(frame.operation).length===1){
         const marks=seen===state.revision?[]:state.snapshotMarks();
-        send(socket,{id,result:seen===state.revision?null:state.snapshot(),...(marks.length&&{sensitive:marks})});
+        send(socket,{id,result:seen===state.revision?null:state.snapshot(),...(marks.length&&{sensitive:marks}),
+          ...(frame.waitCancellation===true&&{waitCancellation:true})});
         seen=state.revision;
         return;
       }
@@ -183,10 +192,13 @@ function sharedRun({runId,runnerIds:ids,authorize}:Roster){
         send(socket,response);
       }
       const marks:string[]=[];
-      state.apply(frame.operation,stop.signal,values=>marks.push(...values)).then(
+      const wait=object(frame.operation)&&frame.operation.timeoutMs!==undefined?new AbortController():undefined;
+      if(wait)waits.set(id,wait);
+      const signal=wait?AbortSignal.any([stop.signal,wait.signal]):stop.signal;
+      state.apply(frame.operation,signal,values=>marks.push(...values)).then(
         result=>reply({id,result,...(marks.length&&{sensitive:marks})}),
-        ()=>reply({id,error:true}),
-      ).catch(()=>socket.destroy()).finally(()=>inflight--);
+        ()=>reply({id,error:true,...(wait?.signal.aborted&&{cancelled:true})}),
+      ).catch(()=>socket.destroy()).finally(()=>{waits.delete(id);inflight--;});
     }
   }
   return {tokens:[...tokens],accept,abort};
@@ -252,6 +264,7 @@ export async function connectShared(binding:SharedBinding,identity:Identity,dige
   const pending=new Map<number,{snapshot:boolean;resolve:(value:unknown)=>void;reject:(reason:Error)=>void}>();
   let seq=0,done=false;
   let snapshot:Frame|undefined;
+  let waitCancellation=false;
   const cancel=addAbortListener(signal,()=>socket.destroy());
   function disconnect(){
     cancel[Symbol.dispose]();
@@ -272,21 +285,35 @@ export async function connectShared(binding:SharedBinding,identity:Identity,dige
     if(!Array.isArray(marks)||marks.some(mark=>typeof mark!=='string'))throw failure();
     if(marks.length)onSensitive?.(marks as string[]);
     pending.delete(id);
-    if(frame.error===true)waiter.reject(Error('Shared operation rejected or timed out'));
+    if(frame.error===true)waiter.reject(frame.cancelled===true
+      ?new DOMException('Shared wait exceeded drain grace','TimeoutError'):Error('Shared operation rejected or timed out'));
     else if(waiter.snapshot){
+      if(!snapshot)waitCancellation=frame.waitCancellation===true;
       if(object(frame.result))snapshot=frame.result;
       waiter.resolve(snapshot);
     }else waiter.resolve(frame.result);
   });
-  async function request(frame:Frame,timeout:number){
+  async function request(frame:Frame,timeout:number,retire?:AbortSignal){
     const id=seq++;
     const timer=setTimeout(()=>socket.destroy(),timeout);
+    let ackTimer:ReturnType<typeof setTimeout>|undefined;
+    const cancelWait=retire&&waitCancellation&&addAbortListener(retire,()=>{
+      if(signal.aborted||!pending.has(id))return;
+      // A stalled coordinator must not extend retirement to the original wait timeout.
+      ackTimer=setTimeout(()=>socket.destroy(),10000);
+      try{send(socket,{id:seq++,cancelWait:id});}
+      catch{socket.destroy();}
+    });
     try{
       return await new Promise<unknown>((resolve,reject)=>{
         send(socket,{...frame,id});
         pending.set(id,{resolve,reject,snapshot:object(frame.operation)&&frame.operation.action==='snapshot'});
       });
-    }finally{clearTimeout(timer);}
+    }finally{
+      clearTimeout(timer);
+      clearTimeout(ackTimer);
+      if(cancelWait)cancelWait[Symbol.dispose]();
+    }
   }
   try{
     // Do not queue a grant or shared defaults for an unverified endpoint.
@@ -299,9 +326,13 @@ export async function connectShared(binding:SharedBinding,identity:Identity,dige
   }catch(error){disconnect();throw error;}
   return {
     signal:lost.signal,
-    async apply(operation:Frame){
+    async apply(operation:Frame,retire?:AbortSignal){
+      // Check every admission. Only a pending wait can be cancelled after dispatch.
+      retire?.throwIfAborted();
       const timeout=Math.min(2147483647,Number(operation.timeoutMs??0)+10000);
-      return request({operation},timeout);
+      // Negotiate during the initial snapshot so older relays can keep their exact join schema.
+      const offer=!snapshot&&operation.action==='snapshot';
+      return request({operation,...(offer&&{waitCancellation:true})},timeout,operation.timeoutMs===undefined?undefined:retire);
     },
     async finish(){
       await request({done:true},10000);
