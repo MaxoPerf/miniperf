@@ -8,7 +8,7 @@ From the directory containing `examples`, start the synthetic shop in one termin
 node examples/ai/flow-control/shop.mjs
 ```
 
-In another terminal, review the addresses, both POSTs and the one-decision bound. Compilation writes the lock. Running writes results and sends the masked response to the fixture. The shop records the chosen POST in memory.
+Open [branch.yaml](branch.yaml) and check that all three URLs start with `http://127.0.0.1:41421/`. The plan shows only the request paths. In another terminal, review both POSTs and the one-decision limit. Compilation writes the lock. Running writes results and sends the masked response to the fixture. The shop records the chosen POST in memory.
 
 ```sh
 cd examples/ai/flow-control

@@ -20,7 +20,7 @@ scenarios:
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```
 
-Start the shop with `node examples/ai/flow-control/shop.mjs` from the directory containing `examples`. Leave it running. In another terminal, review the one-decision plan and both POSTs before writing the lock and sending the response to the loopback evaluator.
+Start the shop with `node examples/ai/flow-control/shop.mjs` from the directory containing `examples`. Leave it running. Open `branch.yaml` and check that all three URLs start with `http://127.0.0.1:41421/`. The plan shows only the request paths. In another terminal, review both POSTs and the one-decision limit before compiling and running the test.
 
 ```sh
 cd examples/ai/flow-control
