@@ -8,7 +8,7 @@ test('provider request requires approved preview, redacts secrets and streams lo
   const server = createServer(async (req,res) => {
     let body = ''; for await (const chunk of req) body += chunk;
     requests.push({url:req.url,headers:req.headers,body:JSON.parse(body)});
-    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.writeHead(200,{'content-type':'Text/Event-Stream; charset=utf-8'});
     res.write('data: {"choices":[{"delta":{"content":"hello "}}]}\n\n');
     res.end('data: {"choices":[{"delta":{"content":"world"}}]}\n\ndata: [DONE]\n\n');
   });
@@ -65,6 +65,35 @@ test('provider deadline releases a stalled stream and DONE stops delivery even o
   assert.equal(closed.length,2);
   assert.deepEqual(chunks,['approved','approved']);
 });
+
+// Bug: rejecting a response before iterating its body left the socket open until timeout.
+// Fix: cancel rejected bodies even when the server keeps writing.
+for (const [status,type,message] of [
+  [503,'text/event-stream','Provider returned HTTP 503'],
+  [200,'application/json','Provider did not return an event stream'],
+  [200,'text/event-stream-extra','Provider did not return an event stream'],
+]) {
+  test(`provider releases a held ${status} ${type} response before the deadline`,{timeout:5000},async t=>{
+    let response,closed;
+    // Keep the response reachable so garbage collection cannot release the socket for us.
+    const request=globalThis.fetch;
+    t.mock.method(globalThis,'fetch',async (...args)=>response=await request(...args));
+    const server=createServer((_req,res)=>{
+      closed=new Promise(resolve=>res.once('close',resolve));
+      res.writeHead(status,{'content-type':type});
+      res.write('data: {"choices":[{"delta":{"content":"unexpected"}}]}\n\ndata: [DONE]\n\n');
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>{server.closeAllConnections();server.close();});
+    const options={mode:'local',endpoint:'http://127.0.0.1:'+server.address().port,model:'fixture',prompt:'hi'};
+    const chunks=[];
+    await assert.rejects(sendProviderRequest(options,{approved:true,previewDigest:previewProviderRequest(options).digest,
+      timeoutMs:30000,onText:text=>chunks.push(text)}),{message});
+    assert.ok(response.bodyUsed,'the rejected body must be cancelled before returning');
+    await closed;
+    assert.deepEqual(chunks,[]);
+  });
+}
 
 test('redacts inline secret assignments, not only header-style lines', async () => {
   const { redactProviderText } = await import('../dist/assistant/provider.js');

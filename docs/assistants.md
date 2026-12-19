@@ -283,7 +283,9 @@ miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
 
 Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
-If you specify `--api-key-env`, set the variable before requesting a preview. Remove any surrounding whitespace and control characters from the key. MiniPerf checks for the selected key or the key inherited by an installed agent before printing previews, including file diffs. It checks streamed text across chunk boundaries, too. If the provider echoes the key, the request fails. Remove the credential from the prompt or context before starting a new preview.
+You can preview the request above before setting `MODEL_KEY`. If you name a key with `--api-key-env`, set it before sending. [Inference plugins](inference-providers.md) and installed agents also require a named key to be set before previewing when you use that option.
+
+Remove any surrounding whitespace and control characters from the key. MiniPerf checks for a configured key or the key inherited by an installed agent before printing previews, including file diffs. It checks streamed text across chunk boundaries, too. If the provider echoes the key, the request fails. Remove the credential from the prompt or context before starting a new preview.
 
 ### Draft a project from a description
 
@@ -329,6 +331,8 @@ miniperf assistant explain --results artifacts/maxoperf-kpis.ldjson --filter pas
 ### MaxoPerf hosted authoring and diagnosis
 
 Use `miniperf assistant hosted` to call a specific MaxoPerf v1 API. Each command first prints the HTTPS origin, operation, scoped resource, redacted request and SHA-256 digest. Review it, then repeat the command with `--send --approve-digest DIGEST`. The client sends one request and returns JSON. It reads the bearer token from `MAXOPERF_API_KEY` or the environment variable named by `--token-env`. A changed request requires another review.
+
+Keep the bearer token out of prompts and URLs. If the configured token contains whitespace or appears in the request, MiniPerf stops before printing the preview. Check the environment variable and remove any copied credentials from the request before trying again.
 
 For authoring, choose a UUID for the editing session and keep it across both commands. The service uses the account and a test or project to authorize the operation and supply server-side context. Conversion uses the account’s AI allowance. The response includes the proposed object, source text, warnings, token usage and latency. Review the object before applying it through your usual workflow.
 

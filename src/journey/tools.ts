@@ -396,7 +396,13 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       if(!attempt) {
         if(attempts.size>=32) throw Error('AI tool call limit reached');
         attempt=execute(grant,JSON.parse(input),context,true).then(
-          output=>aiJson(output,secrets,16384),
+          output=>{
+            // A filtered result can follow a completed write. Cache the uncertainty with the attempt.
+            try {return aiJson(output,secrets,16384);}
+            catch(error) {
+              throw new DOMException(error instanceof RangeError?'Oversized AI tool data':'Unsafe AI tool data','UncertainError');
+            }
+          },
           error=>{
             if(error instanceof VersionMismatch)throw error;
             // Keep the class so the step cannot be reported as safe to run again.

@@ -92,8 +92,11 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
   if (options.adapter) return adapterReply(options.adapter,preview.request,approval,signal);
   const {endpoint,mode:_mode,...body} = preview.request as {mode:string;endpoint:string};
   const response = await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json',...(approval.apiKey ? {authorization:`Bearer ${approval.apiKey}`} : {})},body:JSON.stringify(body),signal,redirect:'error'});
-  if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
-  if (!response.body || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) throw new Error('Provider did not return an event stream');
+  if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel();
+    if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
+    throw new Error('Provider did not return an event stream');
+  }
   const decoder = new TextDecoder(); let buffer = '', result = '';
   const credential = approval.apiKey;
   // A credential can span multiple event deltas. Only publish text that cannot

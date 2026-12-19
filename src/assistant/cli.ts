@@ -67,7 +67,8 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       const arg=longOption(args[i]!);
       const eq=arg.indexOf('=');
       const key=eq < 0 ? arg : arg.slice(0,eq);
-      if (!allowed.has(key) || key in values) throw new Error(`Unknown or repeated assistant option ${key}`);
+      // Unknown arguments may be credentials, even before --api-key-env is parsed.
+      if (!allowed.has(key) || key in values) throw new Error('Unknown or repeated assistant option. See assistant --help.');
       if (flags.has(key)) {
         if (eq >= 0) throw Error(key+' takes no value');
         values[key]='true';
@@ -85,8 +86,12 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     const env=io.env ?? process.env;
     const name=values['--api-key-env'];
     if (name!==undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
-    if (name && !env[name]) throw new Error('API key environment variable is not set');
-    apiKey=providerKey(adapter,name ? env[name] : undefined,env);
+    const agent=adapter !== undefined && adapter !== 'anthropic';
+    const endpointPreview=!agent && !values['--plugin'] && !values['--send'] && !values['--apply'] &&
+      (values['--endpoint'] || adapter === 'anthropic');
+    const selectedKey=name && Object.hasOwn(env,name) ? env[name] : undefined;
+    if (name && !selectedKey && !endpointPreview) throw new Error('API key environment variable is not set');
+    apiKey=providerKey(adapter,selectedKey,env);
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
     if(operation==='freeze'){
       const path=values['--file'],output=values['--output'],revision=values['--revision'];
@@ -134,7 +139,6 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       } else out(`${JSON.stringify({operation,preview})}\n`);
     } else if (values['--apply'] || values['--confirm'] || values['--base-digest']) throw new Error('Apply requires a file and proposed content');
     if (values['--endpoint'] || values['--model'] || values['--prompt'] || values['--send'] || values['--plugin'] || values['--provider']) {
-      const agent=adapter !== undefined && adapter !== 'anthropic';
       if (agent) {
         if (values['--endpoint'] || values['--mode']) throw new Error(`Provider ${adapter} uses its installed CLI and takes no --endpoint or --mode`);
         if (!values['--prompt']) throw new Error('Provider requires --prompt');

@@ -101,12 +101,81 @@ test('an MCP tunnel credential stays out of AI tool arguments, descriptions and 
     for(const phase of ['compile','runtime']){
       const access=registry.aiAccess(['remote.echo'],{phase});
       assert.equal(await access.call('remote.echo',{word:'public'}),'public');
-      await assert.rejects(access.call('remote.echo',{word:'private'}),/^Error: Unsafe AI tool data$/);
+      await assert.rejects(access.call('remote.echo',{word:'private'}),{name:'UncertainError',message:'Unsafe AI tool data'});
       await assert.rejects(access.call('remote.echo',{word:token}),/^Error: Unsafe AI tool data$/);
       assert.deepEqual(await access.describe(),[{name:'remote.echo'}]);
     }
   } finally { await registry.close(); }
   assert.deepEqual(seen,['public','private','public','private']);
+});
+
+// Bug: Fetch removed header padding that the AI credential check still expected.
+// Fix: protect the configured value, the value on the wire and the bare token in both phases.
+test('padded MCP and HTTP credentials stay out of AI descriptions, arguments and results',async t=>{
+  const token='synthetic-mcp-value',key='synthetic-http-value',basic='c3ludGhldGlj';
+  const seen=[];
+  const listener=await mcpServer(t,token,word=>{seen.push(word);return word==='private'?token:word;});
+  const project=remote(listener,' \tBearer '+token+' \t');
+  project.tools.remote.description='Check '+token;
+  const server=createServer((req,res)=>{
+    seen.push([req.headers['x-api-key'],req.headers.authorization]);
+    res.end(JSON.stringify({schemaVersion:1,result:req.headers['x-api-key']}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections();});
+  project.tools.shop={http:'http://127.0.0.1:'+server.address().port,functions:{lookup:{ai:true,description:'Check '+basic}},
+    headers:{'X-Api-Key':' \t'+key+' ',Authorization:' Basic '+basic+'\t'}};
+  const registry=createTools(project,process.cwd(),t.signal);
+  try {
+    for(const phase of ['compile','runtime']){
+      const access=registry.aiAccess(['remote.echo','shop.lookup'],{phase});
+      assert.deepEqual(await access.describe(),[{name:'remote.echo'},{name:'shop.lookup'}]);
+      for(const word of [token,key,basic])await assert.rejects(access.call('remote.echo',{word}),{name:'Error',message:'Unsafe AI tool data'});
+      assert.equal(await access.call('remote.echo',{word:'public'}),'public');
+      for(let repeat=0;repeat<2;repeat++){
+        await assert.rejects(access.call('remote.echo',{word:'private'}),{name:'UncertainError',message:'Unsafe AI tool data'});
+        await assert.rejects(access.call('shop.lookup',{}),{name:'UncertainError',message:'Unsafe AI tool data'});
+      }
+    }
+  } finally {await registry.close();}
+  const expected=['public','private',[key,'Basic '+basic]];
+  assert.deepEqual(seen,[...expected,...expected]);
+});
+
+// Bug: a rejected lookup result hid a completed effect behind a provider failure.
+// Fix: only a dispatched call can leave the step uncertain, even when inference never starts.
+for(const [kind,result] of [['private',{token:'synthetic-value'}],['oversized','x'.repeat(16384)]])
+test('a filtered required tool result leaves an uncertain runtime receipt before inference ('+kind+')',async t=>{
+  const {runJourney}=await import('../dist/index.js');
+  const root=await workspace(t),file=join(root,'shop.yaml');
+  let calls=0,inferences=0;
+  const server=createServer((req,res)=>{
+    res.setHeader('content-type','application/json');
+    if(req.url==='/stock')return res.end('{"stock":3}');
+    calls++;
+    res.end(JSON.stringify({schemaVersion:1,result}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const lookup={call:'shop.reserve'};
+  const project={version:1,execution:[{executor:'http',scenario:'shop',iterations:1}],
+    tools:{shop:{http:base+'/reserve',headers:{'X-Api-Key':'synthetic-value'},functions:{reserve:{ai:true}}}},
+    scenarios:{shop:{steps:[{request:{url:base+'/stock'}},
+      {ai:{mode:'runtime',action:'assert',instruction:'Check stock',tools:[lookup]}}]}}};
+  for(const [args,reason,count] of [[{word:'synthetic-value'},'RUNTIME_AI_PROVIDER_UNAVAILABLE',0],[{},'RUNTIME_AI_ACTION_UNCERTAIN',1]]){
+    lookup.with=args;
+    await writeFile(file,JSON.stringify(project));
+    const receipts=[];
+    await assert.rejects(runJourney(file,{directory:join(root,'out'),trustTools:true,signal:t.signal,
+      runtimeProvider:{async decideApi(){inferences++;}},onRuntimeReceipt:r=>receipts.push(r)}),{message:reason});
+    assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure',reason]]);
+    assert.equal(calls,count);
+    assert.equal(inferences,0);
+    assert.doesNotMatch(JSON.stringify(receipts),/synthetic-value/);
+  }
 });
 
 // Bug: a session token with trailing whitespace could change value on the HTTP wire.
