@@ -585,10 +585,11 @@ async function verify(browser,reduced){
     await delayedDownload(page);
     await filters(page,visit);
     await discovery(page,visit);
-    await unavailableVideo(page,visit);
-    if(width===400||width===1440)await labCommands(page);
+    // Load the bookmarked legacy URL from an article, before returning to docs home.
     await page.goto(new URL('/docs.html#start',base).href);
     await page.waitForURL(/guide-start.html$/);
+    await unavailableVideo(page,visit);
+    if(width===400||width===1440)await labCommands(page);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Library verified at '+width+'px, reduced motion '+reduced);

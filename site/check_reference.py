@@ -92,9 +92,13 @@ def verify_reference(site, search, api, schema):
     options = {(r['topic'],r['title']):r for r in search if 'parent' in r and r['format']=='CLI'}
     # These defaults are applied after parseArgs. Read the actual fallback operands.
     defaults = {}
-    for command, flag, file in [('init','url','starter'), ('record','browser','record')]:
-        source = Path('src/journey', file+'.ts').read_text()
-        match = re.search(rf"""values\.{flag}\s*\?\?\s*['"]([^'"]+)['"]""", source)
+    for command, flag, file in [
+        ('init', 'url', 'journey/starter'), ('record', 'browser', 'journey/record'),
+        ('project import-mcp', 'from', 'journey/import-mcp'), ('project tools try', 'args', 'journey/tool-workbench'),
+        ('cloud', 'mode', 'journey/cloud-run'), ('cloud', 'expiry', 'services/maxoperf-reports')
+    ]:
+        source = Path('src', file+'.ts').read_text()
+        match = re.search(rf"""(?:values|v|request)\.{flag}\s*\?\?\s*['"]([^'"]+)['"]""", source)
         assert match, (command, flag)
         defaults[command,flag] = {'default':match[1]}
     for command, flags in api['registry'].items():
@@ -116,13 +120,21 @@ def verify_reference(site, search, api, schema):
         check_action(action, alias, entry['aliases'], row(entry), timeout)
 
     browser = next(node for node in schema['$defs']['browser']['anyOf'] if 'properties' in node)
+    headless = re.search(r'config\.headless\s*\?\?\s*(true|false)', Path('src/journey/browser.ts').read_text())
+    assert headless, 'Check the local browser launch default'
+    expected = {'object':'mapping','boolean':'boolean','array':'string list','string':'strings?'}
     for field, definition in browser['properties'].items():
         if '-' in field:
             continue
-        cells = row(fields['reference/browser','browser.'+field])
-        assert field in re.findall(r'[\w-]+', cells[0]), cells
+        entry = fields['reference/browser','browser.'+field]
+        cells = row(entry)
+        for key in browser['properties']:
+            if key.replace('-', '').lower() == field.lower():
+                assert 'browser.'+key in [entry['title'], *entry['aliases']], (key, entry)
+                assert key in re.findall(r'[\w-]+', cells[0]), (key, cells)
         kind = definition.get('type')
-        expected = {'object':'mapping','boolean':'boolean','array':'string list','string':'strings?'}
+        if field == 'headless':
+            assert cells[2].startswith(f'Defaults to {headless[1]} for local launches.'), cells
         if field == 'name':
             assert cells[1] == 'string' and cells[2].startswith(name+' by default.'), cells
         elif field == 'timeout':
