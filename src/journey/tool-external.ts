@@ -34,20 +34,26 @@ with contextlib.redirect_stdout(sys.stderr):
     result=fn(**req["arguments"])
     if inspect.isawaitable(result):
         result=asyncio.run(result)
-sys.stdout.buffer.write(json.dumps({"schemaVersion":1,"result":result},allow_nan=False).encode("utf-8"))
+try:
+    output=json.dumps({"schemaVersion":1,"result":result},allow_nan=False).encode("utf-8")
+except Exception:
+    # The function already returned. Let the host reject the missing result as invalid_output.
+    output=b'{"schemaVersion":1}'
+sys.stdout.buffer.write(output)
 `;
 
 class ToolError extends Error {
   constructor(message:string,readonly code:'tool_error'|'invalid_output'|'failed'='failed'){super(message);}
 }
 
-async function execute(command:string,args:string[],input:string,cwd:string,signal:AbortSignal) {
+async function execute(command:string,args:string[],input:string,cwd:string,signal:AbortSignal,dispatch:()=>void) {
   const env:NodeJS.ProcessEnv={};
   for(const key of ['PATH','HOME','USER','SystemRoot','USERPROFILE','LANG','TMPDIR','TMP','TEMP']) {
     if(process.env[key]) env[key]=process.env[key];
   }
   const group=process.platform!=='win32';
   const child=spawn(command,args,{cwd,env,detached:group,windowsHide:true,stdio:['pipe','pipe','ignore']});
+  if(child.pid)dispatch();
   let failure:ToolError|undefined;
   let timer:NodeJS.Timeout|undefined;
   const kill=(sig:NodeJS.Signals)=>{
@@ -85,7 +91,8 @@ async function execute(command:string,args:string[],input:string,cwd:string,sign
     const code=await closed;
     signal.throwIfAborted();
     if(failure) throw failure;
-    if(code!==0) throw new ToolError(code===null?'terminated by signal':'exited with code '+code,'tool_error');
+    if(code===null) throw new ToolError('terminated by signal');
+    if(code!==0) throw new ToolError('exited with code '+code,'tool_error');
     return Buffer.concat(chunks);
   } finally {
     signal.removeEventListener('abort',cancel);
@@ -96,12 +103,13 @@ async function execute(command:string,args:string[],input:string,cwd:string,sign
   }
 }
 
-async function post(tool:Extract<External,{http:string}>,input:string,signal:AbortSignal) {
+async function post(tool:Extract<External,{http:string}>,input:string,signal:AbortSignal,dispatch:()=>void) {
   const url=new URL(tool.http);
   if(url.username||url.password||url.hash) throw new ToolError('invalid endpoint');
   const headers=new Headers(tool.headers);
   headers.set('content-type','application/json');
   headers.set('accept','application/json');
+  dispatch();
   const response=await fetch(url,{method:'POST',headers,body:input,signal,redirect:'manual'});
   if(!response.ok) {
     await response.body?.cancel();
@@ -122,7 +130,7 @@ const request=z.strictObject({schemaVersion:z.literal(1),method:z.string().regex
 const reply=z.strictObject({schemaVersion:z.literal(1),result:z.json()});
 
 /** One dispatch per call. No automatic replay, including after an ambiguous transport failure. */
-export async function callExternal(tool:External,workspace:string,name:string,method:string,args:Fields,signal:AbortSignal) {
+export async function callExternal(tool:External,workspace:string,name:string,method:string,args:Fields,signal:AbortSignal,dispatch:()=>void) {
   try {
     const parsed=request.safeParse({schemaVersion:1,method,arguments:args});
     if(!parsed.success) throw new ToolError('invalid input');
@@ -130,12 +138,12 @@ export async function callExternal(tool:External,workspace:string,name:string,me
     if(Buffer.byteLength(input)>maxBytes) throw new ToolError('input exceeds 1 MiB');
     signal.throwIfAborted();
     let output:Buffer;
-    if('http' in tool) output=await post(tool,input,signal);
+    if('http' in tool) output=await post(tool,input,signal,dispatch);
     else if('python' in tool) {
       const file=toolFile(workspace,tool.python);
       const exe=tool.interpreter??(process.platform==='win32'?'python':'python3');
-      output=await execute(exe,['-I','-B','-c',pythonBridge,file],input,workspace,signal);
-    } else output=await execute(tool.command,tool.args??[],input,workspace,signal);
+      output=await execute(exe,['-I','-B','-c',pythonBridge,file],input,workspace,signal,dispatch);
+    } else output=await execute(tool.command,tool.args??[],input,workspace,signal,dispatch);
     signal.throwIfAborted();
     try {
       return reply.parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(output))).result;

@@ -90,3 +90,30 @@ test('bounded recursion: a tool gets no registry handle, and its output is data,
   for(let n=0;n<32;n++)await access.call('loop.seen',{n});
   await assert.rejects(access.call('loop.seen',{n:32}),/AI tool call limit reached/);
 });
+
+// Bug: a subprocess could finish the operation and lose its result while encoding or buffering it.
+// Fix: classify rejected output after dispatch separately from launch errors and explicit failures.
+test('external AI tools distinguish missing results from failures before or during execution',async t=>{
+  const root=await workspace(t);
+  await writeFile(join(root,'shop.py'),`
+def reserve():
+    return b"synthetic-private-output"
+`);
+  const functions={reserve:{ai:true}};
+  const command=source=>({command:process.execPath,args:['-e','require("node:fs").readFileSync(0);'+source],functions});
+  const registry=open(t,root,{tools:{
+    large:command('process.stdout.write("x".repeat(1048577))'),
+    malformed:command('process.stdout.write("synthetic-private-output")'),
+    python:{python:'shop.py',functions},
+    denied:command('process.exit(17)'),
+    missing:{command:'./no-such-command',functions},
+    invalid:{http:'http://127.0.0.1:1/#invalid',functions},
+  }});
+  for(const [names,expected] of [[['large','malformed','python'],'UncertainError'],[['denied','missing','invalid'],'Error']]){
+    for(const name of names){
+      const method=name+'.reserve';
+      const access=registry.aiAccess([method],{});
+      await assert.rejects(access.call(method,{}),error=>error.name===expected&&!error.message.includes('synthetic-private-output'),name);
+    }
+  }
+});

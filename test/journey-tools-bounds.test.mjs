@@ -44,7 +44,10 @@ test('a step cannot be granted more than 64 methods',async t=>{
 
 async function mcpServer(t,token,reply=word=>word) {
   const server=new McpServer({name:'auth',version:'1'});
-  server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>({content:[{type:'text',text:reply(word)}]}));
+  server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>{
+    const result=reply(word);
+    return typeof result==='string'?{content:[{type:'text',text:result}]}:result;
+  });
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>crypto.randomUUID()});
   await server.connect(transport);
   const listener=createServer((req,res)=>{
@@ -143,40 +146,72 @@ test('padded MCP and HTTP credentials stay out of AI descriptions, arguments and
   assert.deepEqual(seen,[...expected,...expected]);
 });
 
-// Bug: a rejected lookup result hid a completed effect behind a provider failure.
-// Fix: only a dispatched call can leave the step uncertain, even when inference never starts.
-for(const [kind,result] of [['private',{token:'synthetic-value'}],['oversized','x'.repeat(16384)]])
-test('a filtered required tool result leaves an uncertain runtime receipt before inference ('+kind+')',async t=>{
-  const {runJourney}=await import('../dist/index.js');
-  const root=await workspace(t),file=join(root,'shop.yaml');
-  let calls=0,inferences=0;
+// Bug: filtering at transport, protocol and AI boundaries gave different retry advice.
+// Fix: every lost reply after dispatch is uncertain. A refusal or a blocked input is distinct.
+const replies=[
+  {kind:'private',http:res=>res.end(JSON.stringify({schemaVersion:1,result:{token:'synthetic-value'}}))},
+  {kind:'oversized',http:res=>res.end(JSON.stringify({schemaVersion:1,result:'x'.repeat(16384)}))},
+  {kind:'HTTP transport limit',http:res=>res.end(JSON.stringify({schemaVersion:1,result:'x'.repeat(1048576)}))},
+  {kind:'HTTP invalid envelope',http:res=>res.end('{"schemaVersion":2,"result":"synthetic-value"}')},
+  {kind:'HTTP missing body',http:res=>res.writeHead(204).end()},
+  {kind:'HTTP lost reply',http:res=>res.destroy()},
+  {kind:'HTTP refusal',http:res=>res.writeHead(403).end('synthetic-value'),refused:true},
+  {kind:'MCP non-text',mcp:{content:[{type:'image',data:'U0VDUkVU',mimeType:'image/png'}]}},
+  {kind:'MCP refusal',mcp:{isError:true,content:[{type:'text',text:'synthetic-value'}]},refused:true},
+];
+
+async function lookupFixture(t,{http,mcp}){
+  let calls=0;
   const server=createServer((req,res)=>{
     res.setHeader('content-type','application/json');
     if(req.url==='/stock')return res.end('{"stock":3}');
     calls++;
-    res.end(JSON.stringify({schemaVersion:1,result}));
+    http(res);
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections();});
   const base='http://127.0.0.1:'+server.address().port;
-  const lookup={call:'shop.reserve'};
-  const project={version:1,execution:[{executor:'http',scenario:'shop',iterations:1}],
-    tools:{shop:{http:base+'/reserve',headers:{'X-Api-Key':'synthetic-value'},functions:{reserve:{ai:true}}}},
-    scenarios:{shop:{steps:[{request:{url:base+'/stock'}},
-      {ai:{mode:'runtime',action:'assert',instruction:'Check stock',tools:[lookup]}}]}}};
-  for(const [args,reason,count] of [[{word:'synthetic-value'},'RUNTIME_AI_PROVIDER_UNAVAILABLE',0],[{},'RUNTIME_AI_ACTION_UNCERTAIN',1]]){
-    lookup.with=args;
-    await writeFile(file,JSON.stringify(project));
-    const receipts=[];
-    await assert.rejects(runJourney(file,{directory:join(root,'out'),trustTools:true,signal:t.signal,
-      runtimeProvider:{async decideApi(){inferences++;}},onRuntimeReceipt:r=>receipts.push(r)}),{message:reason});
-    assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure',reason]]);
-    assert.equal(calls,count);
-    assert.equal(inferences,0);
-    assert.doesNotMatch(JSON.stringify(receipts),/synthetic-value/);
-  }
-});
+  const tool=mcp?remote(await mcpServer(t,'synthetic-value',()=>{calls++;return mcp;}),'Bearer synthetic-value')
+    :{tools:{shop:{http:base+'/reserve',headers:{'X-Api-Key':'synthetic-value'},functions:{reserve:{ai:true}}}}};
+  return {tool,base,name:mcp?'remote.echo':'shop.reserve',calls:()=>calls};
+}
+
+for(const reply of replies){
+  test('a filtered required tool result leaves the correct runtime receipt before inference ('+reply.kind+')',async t=>{
+    const {runJourney}=await import('../dist/index.js');
+    const root=await workspace(t),file=join(root,'shop.yaml');
+    const {tool,base,name,calls}=await lookupFixture(t,reply);
+    const lookup={call:name};
+    const project={version:1,execution:[{executor:'http',scenario:'shop',iterations:1}],...tool,
+      scenarios:{shop:{steps:[{request:{url:base+'/stock'}},
+        {ai:{mode:'runtime',action:'assert',instruction:'Check stock',tools:[lookup]}}]}}};
+    let inferences=0;
+    for(const count of [0,1]){
+      lookup.with={word:count?'book':'synthetic-value'};
+      const reason=count&&!reply.refused?'RUNTIME_AI_ACTION_UNCERTAIN':'RUNTIME_AI_PROVIDER_UNAVAILABLE';
+      await writeFile(file,JSON.stringify(project));
+      const receipts=[];
+      await assert.rejects(runJourney(file,{directory:join(root,'out'),trustTools:true,signal:t.signal,
+        runtimeProvider:{async decideApi(){inferences++;}},onRuntimeReceipt:r=>receipts.push(r)}),{message:reason});
+      assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure',reason]]);
+      assert.equal(calls(),count);
+      assert.equal(inferences,0);
+      assert.doesNotMatch(JSON.stringify(receipts),/synthetic-value|U0VDUkVU/);
+    }
+  });
+
+  test('the step caches a rejected tool reply without repeating the call ('+reply.kind+')',async t=>{
+    const {tool,name,calls}=await lookupFixture(t,reply);
+    const registry=createTools(tool,process.cwd(),t.signal);
+    try {
+      const access=registry.aiAccess([name],{});
+      for(let repeat=0;repeat<2;repeat++)
+        await assert.rejects(access.call(name,{word:'book'}),{name:reply.refused?'Error':'UncertainError'});
+      assert.equal(calls(),1);
+    } finally {await registry.close();}
+  });
+}
 
 // Bug: a session token with trailing whitespace could change value on the HTTP wire.
 // Fix: both SDK entry points check the original token before a client can send it.
