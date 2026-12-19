@@ -33,7 +33,7 @@ test('the qualification example passes only a certified check and keeps the gate
   await mkdir(join(consumer,'node_modules/@maxoperf'),{recursive:true});
   await symlink(process.cwd(),join(consumer,'node_modules/@maxoperf/miniperf'),'junction');
   const script=join(consumer,'qualify.mjs');
-  await copyFile('examples/inference-provider/qualify.mjs',script);
+  await copyFile('examples/ai/inference-provider/qualify.mjs',script);
   const env={MODEL:'m',ENDPOINT:'http://127.0.0.1:'+server.address().port,KEY_HEADER:'api-key',API_KEY:'synthetic-key'};
   const good=await run(script,env,'local','compile');
   assert.equal(good.code,0,JSON.stringify(good.rows));

@@ -9,7 +9,8 @@ const manifest = {
 /** @type {import('@maxoperf/miniperf/sdk').Provider} */
 export const vault = {
   create(config) {
-    const { env } = config;
+    // Workload hosts pass {plan, config}. A direct SDK caller can supply the options alone.
+    const { env } = config.config ? config.config.modules['example-secret:vault'] : config;
     let value;
     return {
       async prepare({ signal }) {

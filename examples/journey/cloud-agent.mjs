@@ -24,7 +24,7 @@ client.setRequestHandler(ElicitRequestSchema,async ({params})=>{
 });
 const transport=new StdioClientTransport({
   command:process.execPath,
-  args:[fileURLToPath(new URL('../../dist/cli.js',import.meta.url)),'mcp','--workspace',process.cwd(),
+  args:[fileURLToPath(new URL('./cli.js',import.meta.resolve('@maxoperf/miniperf'))),'mcp','--workspace',process.cwd(),
     '--allow-cloud','--origin',process.env.MAXOPERF_ORIGIN,'--account',process.env.ACCOUNT_ID,
     '--project',process.env.PROJECT_ID,'--name',name,'--token-env','MAXOPERF_TOKEN',
     ...(apply?['--allow-writes']:[])],

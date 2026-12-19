@@ -32,20 +32,20 @@ A `command` runs as your user. Read the preview before allowing a file that some
 Start the two fixtures in separate terminals, from a source checkout.
 
 ```sh
-node examples/journey/server.mjs
-node examples/journey/warehouse-http.mjs
+node examples/api/journey/server.mjs
+node examples/api/journey/warehouse-http.mjs
 ```
 
 Preview the file. This starts nothing and contacts nothing. Add `--project` to see which journey resources need a live connection and which are bundled with the project or remote. A loopback address written in a step, `config`, variable, profile, inline dataset row, header, hook, inline monitor or browser setting is listed as a live connection. Addresses supplied at run time through `${env.NAME}` are not known to the preview.
 
 ```sh
-miniperf connect examples/connect/connect.yaml --project examples/connect/journey.yaml
+miniperf connect examples/integrations/connect/connect.yaml --project examples/integrations/connect/journey.yaml
 ```
 
 Allow each capability and keep the command running.
 
 ```sh
-miniperf connect examples/connect/connect.yaml --allow library --allow stock --ttl 10m
+miniperf connect examples/integrations/connect/connect.yaml --allow library --allow stock --ttl 10m
 ```
 
 Each allowed capability gets its own loopback listener, origin and random session credential. The output names a credential file for each one. Files are readable only by you and are removed when the session ends.
@@ -57,12 +57,12 @@ In a third terminal, bind the printed origins and read the printed credential fi
 ```sh
 export LIBRARY=http://127.0.0.1:PORT STOCK=http://127.0.0.1:PORT
 export LIBRARY_TOKEN="$(cat PATH/library.token)" STOCK_TOKEN="$(cat PATH/stock.token)"
-miniperf run examples/connect/journey.yaml --trust-tools \
+miniperf run examples/integrations/connect/journey.yaml --trust-tools \
   --tunnel library=LIBRARY --tunnel stock=STOCK \
   --tunnel-token stock=STOCK_TOKEN --secret LIBRARY_TOKEN
 ```
 
-`--tunnel-token` sends the credential to the MCP server declared on that tunnel. An MCP capability is served at `/mcp`. For an app, send a `Miniperf-Session` header, as [the example journey](../examples/connect/journey.yaml) does with a secret. A browser step can instead set the cookie `miniperf_session_NAME` on the app origin. The listener also accepts `Authorization: Bearer`. It removes session credentials before forwarding.
+`--tunnel-token` sends the credential to the MCP server declared on that tunnel. An MCP capability is served at `/mcp`. For an app, send a `Miniperf-Session` header, as [the example journey](../examples/integrations/connect/journey.yaml) does with a secret. A browser step can instead set the cookie `miniperf_session_NAME` on the app origin. The listener also accepts `Authorization: Bearer`. It removes session credentials before forwarding.
 
 A journey header is sent with every request in its scope. Scope it to the steps that call the app when the journey also visits other sites.
 
@@ -158,7 +158,7 @@ A write or tool call that was cut off is reported as `uncertain`. It may have ta
 - Without `--register`, a session is not tied to a MaxoPerf workspace or run.
 - WebSocket upgrades are refused unless the app sets `websocket: true`. An upgrade must be a `GET`. MiniPerf passes bytes through only after the target accepts the WebSocket, and answers 502 otherwise. A model server on loopback HTTP can be declared as an `app`.
 - Managed cloud journeys cannot use a `browser` endpoint.
-- Managed cloud workers can send an app credential from a workspace secret to a published named tunnel, and can read MCP resources from a published capability with a token secret. Save the capability's token as a workspace secret and name it as `tokenSecretId` on that alias in [the tunnel references](journeys.md#send-a-token-to-a-local-mcp-server). Workers call no MCP tools and cannot use a local browser or agent. A session bound to a run with `--run` refuses to start when you allow a browser, agent or tool-only MCP capability, and names the capability. You can also bind a session to its run after the run exists.
+- Managed cloud workers can send an app credential from a workspace secret to a published named tunnel, and can read MCP resources from a published capability with a token secret. Save the capability's token as a workspace secret and name it as `tokenSecretId` on that alias in [the tunnel references](../site/guides/bind-project.md#send-a-token-to-a-local-mcp-server). Workers call no MCP tools and cannot use a local browser or agent. A session bound to a run with `--run` refuses to start when you allow a browser, agent or tool-only MCP capability, and names the capability. You can also bind a session to its run after the run exists.
 - Request bodies are limited to 10 MiB for apps and 1 MiB for MCP, with 32 concurrent requests per capability.
 
 ## Manifest schema and crash cleanup

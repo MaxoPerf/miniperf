@@ -2,7 +2,7 @@
 
 Two performance runs are hard to compare if the input catalog changed. Use a command tool to fingerprint the catalog you reviewed, then let a service verify it before the executor starts. For a functional check, call the same package from a journey hook and assert the quantity for each book.
 
-Start with the [extension setup](#extension). Run the commands below from `stock-lab` with its local MiniPerf command on your path. All three integrations use the [same package](../../examples/extension/plugin/index.mjs).
+Start with the [extension setup](extension.md). Run the commands below from `stock-lab` with its local MiniPerf command on your path. All three integrations use the [same package](../../examples/extensions/extension/plugin/index.mjs).
 
 | Where you need the logic | Entry point | Result |
 | --- | --- | --- |
@@ -12,11 +12,11 @@ Start with the [extension setup](#extension). Run the commands below from `stock
 
 ## Review the installed input
 
-The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
+Use MiniPerf 0.1.1 or later. Each `--allow-unsigned-plugin` grants permission for that invocation. Only use it with the reviewed example in this directory. The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
 
 ```sh
 cat node_modules/local-stock-probe/stock.json
-miniperf tool --offline --plugin local-stock-probe stock:fingerprint
+miniperf tool --offline --allow-unsigned-plugin --plugin local-stock-probe stock:fingerprint
 ```
 
 The example catalog contains seven copies of `atlas` and two of `primer`. The command prints the following SHA-256 digest.
@@ -29,7 +29,7 @@ The tool parses JSON and hashes `JSON.stringify(data)`. Whitespace changes leave
 
 ## Add a startup check
 
-The [guard.yaml overlay](../../examples/extension/guard.yaml) contains one service. Its expected digest comes from the reviewed fixture.
+The [guard.yaml overlay](../../examples/extensions/extension/guard.yaml) contains one service. Its expected digest comes from the reviewed fixture.
 
 ```yaml
 # Check the expected catalog digest before allowing the test to start.
@@ -39,10 +39,10 @@ services:
       digest: fedc6ac6220f61dcb1a1f36fe609c5f519593247f42954f39fedf5d43df1f4c4
 ```
 
-Load [run.yaml](../../examples/extension/run.yaml) first so the same session has the plugin and its workload. The service receives its own `params` from the overlay.
+Load [run.yaml](../../examples/extensions/extension/run.yaml) first so the same session has the plugin and its workload. The service receives its own `params` from the overlay.
 
 ```sh
-miniperf -n run.yaml guard.yaml
+miniperf -n --allow-unsigned-plugin run.yaml guard.yaml
 ```
 
 Look for `Catalog verified` before `Reading atlas`, then three completed reads. A service can end a session by returning `true` from `check`. This one leaves completion to the executor.
@@ -65,14 +65,14 @@ Test the refusal with a separate overlay. Keep the approved file intact.
 
 ```sh
 sed 's/fedc6ac6/00000000/' guard.yaml > stale.yaml
-miniperf -n run.yaml stale.yaml
+miniperf -n --allow-unsigned-plugin run.yaml stale.yaml
 ```
 
 Expect `Catalog changed` and exit code 1 before the executor prints `Reading atlas`. Compare the installed data with the approved version before updating a digest. The service checks once at startup. Use a read-only fixture if other processes could edit the file during the test.
 
 ## Pass each SKU to a journey hook
 
-The [journey](../../examples/extension/journey.yaml) runs independently of the load files. It exposes the named JavaScript export `quantity` under a YAML alias, `catalog`. Only the listed function is available through that alias.
+The [journey](../../examples/extensions/extension/journey.yaml) runs independently of the load files. It exposes the named JavaScript export `quantity` under a YAML alias, `catalog`. Only the listed function is available through that alias.
 
 ```yaml
 # Bind the extension function and save its result on each iteration.
@@ -118,4 +118,4 @@ miniperf run journey.yaml --frozen --trust-tools --json
 node --test verify.test.mjs
 ```
 
-One iteration checks both books. Expect `completed: 1` and `failed: 0` in the run summary. The [tests](../../examples/extension/verify.test.mjs) also cover a missing SKU, cancellation and a stale service digest. The journey does not load `guard.yaml`. Review the catalog separately before replaying it.
+One iteration checks both books. Expect `completed: 1` and `failed: 0` in the run summary. The [tests](../../examples/extensions/extension/verify.test.mjs) also cover a missing SKU, cancellation and a stale service digest. The journey does not load `guard.yaml`. Review the catalog separately before replaying it.

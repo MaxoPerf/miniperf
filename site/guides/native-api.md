@@ -217,7 +217,7 @@ The CLI and `runNativeApi` select protocol 2 automatically. Each engine sends a 
 
 The bridge matches the scenario and step to a reviewed instruction, then records the user, iteration and outcome. The 5-second provider deadline leaves time for the 10-second plugin deadline. A busy bridge rejects excess work. Use a separate budget per worker and keep the total within your approved limit. Exclude k6 samples tagged `miniperf_internal` when measuring application latency.
 
-Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, HEAD, POST, PUT, PATCH or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For public response headers, JSON extraction and same-origin query reuse, see [automatic correlation](#correlation). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
+Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, HEAD, POST, PUT, PATCH or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For public response headers, JSON extraction and same-origin query reuse, see [automatic correlation](correlation.md). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
 
 To pace a user, set `think-time` on a request, for example `think-time: 500ms`. A scenario value is the default for its requests, and `think-time: 0` turns it off for one request. The user waits after a request passes, including after the last request of an iteration. A failed request ends the iteration without the wait. Use whole milliseconds up to one hour. Waits count against the run deadline. Portable projects reject think time.
 
@@ -262,13 +262,13 @@ Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. 
 
 ## Read a public ID from a response header
 
-For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](#correlation) for an example that discovers `header:x-order-id` from two visits.
+For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](correlation.md) for an example that discovers `header:x-order-id` from two visits.
 
-For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](#correlation) shows how to compare and approve `location:orderId` before native or portable export.
+For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](correlation.md) shows how to compare and approve `location:orderId` before native or portable export.
 
 ## Reuse form and plain text fields
 
-Use `order: {form: orderId}` under `request.extract` for an `application/x-www-form-urlencoded` response or `book: {text: sku}` for a `text/plain` response. Both require the matching `Content-Type`. Send the captured strings in a later same-origin `request.query`. The [correlation guide](#correlation) includes a loopback recorder and approval example for both formats.
+Use `order: {form: orderId}` under `request.extract` for an `application/x-www-form-urlencoded` response or `book: {text: sku}` for a `text/plain` response. Both require the matching `Content-Type`. Send the captured strings in a later same-origin `request.query`. The [correlation guide](correlation.md) includes a loopback recorder and approval example for both formats.
 
 ## Package a deterministic JMeter test
 
@@ -307,7 +307,7 @@ cat load-jmeter/load.yaml
 miniperf project pack load-jmeter/load.yaml --json
 ```
 
-Review the schedule, destinations and extraction rule. For existing `extract-jsonpath`, `extractJsonpath` or `params` mappings, see the [correlation rules](#correlation). Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
+Review the schedule, destinations and extraction rule. For existing `extract-jsonpath`, `extractJsonpath` or `params` mappings, see the [correlation rules](correlation.md). Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
 
 ```sh
 node --input-type=module <<'JS'
@@ -323,9 +323,9 @@ console.log(summary.requests, 'planned requests');
 JS
 ```
 
-For a local run with JMeter and Java installed, start the modified store from the [array correlation exercise](#correlation). Confirm that `/reserve` returns an `orders` array before running `miniperf -n load-jmeter/load.yaml`.
+For a local run with JMeter and Java installed, start the modified store from the [array correlation exercise](correlation.md). Confirm that `/reserve` returns an `orders` array before running `miniperf -n load-jmeter/load.yaml`.
 
-For MaxoPerf, replace the loopback URLs in the source with an authorized service reachable by every worker. Recompile to a fresh directory and check the new revision. Follow the [managed project handoff](#cloud-scale) with the new `load.yaml` as the entry point. Push the reviewed revision, register it, then preview and authorize the run separately. Confirm that your deployment and worker release support portable JMeter API plans before launch. Local packaging alone cannot establish that support.
+For MaxoPerf, replace the loopback URLs in the source with an authorized service reachable by every worker. Recompile to a fresh directory and check the new revision. Follow the [managed project handoff](cloud-scale.md) with the new `load.yaml` as the entry point. Push the reviewed revision, register it, then preview and authorize the run separately. Confirm that your deployment and worker release support portable JMeter API plans before launch. Local packaging alone cannot establish that support.
 
 ## Package the same test for Locust
 
@@ -385,7 +385,7 @@ console.log(summary.requests, 'planned requests');
 JS
 ```
 
-For local execution, start the modified store from the [array correlation exercise](#correlation). Use a trusted JDK with `javac` and an already bootstrapped Maven wrapper with its populated offline repository. For example, set `GATLING_HOME` to an absolute path to the Gatling 3.13.5 Maven bundle and `JAVA_HOME` to a JDK 21 installation.
+For local execution, start the modified store from the [array correlation exercise](correlation.md). Use a trusted JDK with `javac` and an already bootstrapped Maven wrapper with its populated offline repository. For example, set `GATLING_HOME` to an absolute path to the Gatling 3.13.5 Maven bundle and `JAVA_HOME` to a JDK 21 installation.
 
 ```sh
 export MINIPERF_GATLING_PATH="${GATLING_HOME:?Set GATLING_HOME}/mvnw"

@@ -174,7 +174,7 @@ test('recorded checkout JTL projects its HTTP 200 assertion failure exactly once
   t.after(()=>rm(root,{recursive:true,force:true}));
   const directory=join(root,'results');
   const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
-  const project=fileURLToPath(new URL('../examples/checkout/run.yml',import.meta.url));
+  const project=fileURLToPath(new URL('../examples/performance/checkout/run.yml',import.meta.url));
   const exec=promisify(execFile);
   await assert.rejects(exec(process.execPath,[cli,'-n','-o','settings.artifacts-dir='+directory,project],{cwd:root}),
     error=>error.code===3&&/Failed: fail>0/.test(error.stdout+error.stderr));

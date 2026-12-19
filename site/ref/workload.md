@@ -2,6 +2,8 @@
 
 Use a classic workload to run a native test script, generate HTTP requests or replay saved results. Each entry in `execution` selects an engine, a scenario and a load profile. The engine determines what an iteration counts. For a versioned journey with `scenarios.<name>.steps`, use the journey format in a separate file.
 
+Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). For a [load test](guide-performance.html), start with [a runnable JMeter project](examples-load-lab-jmeter-yaml.html). Keep scenario names, headers, payloads, engine IDs and third-party options literal. Choose one spelling per MiniPerf key. A conflicting pair fails even if the two values match.
+
 ## Smallest useful workload
 
 Save this as `catalog.yaml`. Start an HTTP server you control on port 8080 that serves `/items` and `/stock`. With both endpoints responding directly, expect 12 requests across two users.
@@ -34,11 +36,39 @@ miniperf -o execution.0.concurrency=1 -o execution.0.iterations=1 catalog.yaml
 
 The first command lints the composed configuration. The second runs the test. The third sends one user through the list once. Linting checks structure and common spelling mistakes. Executor preparation also checks engine options, native dependencies and input files.
 
+## Run a live HTTP test
+
+Run an existing local HTTP service with the following `example.yml`. Set the URL to a service you control. The k6 adapter resolves its native executable from the configured tool path or the tool cache.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: checkout
+    concurrency: 1
+    iterations: 3
+scenarios:
+  checkout:
+    requests:
+      - label: health
+        url: http://127.0.0.1:8080/health
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
+```sh
+miniperf -lint example.yml
+miniperf example.yml
+```
+
+On an interactive terminal, press `f` to change the displayed outcome population and `e` to inspect available failure evidence. In CI, a triggered failure criterion returns exit code 3. See the [result format and worked example](../../docs/results.md).
+
 ## Top-level keys
 
 | Key | Shape | Purpose and default |
 | --- | --- | --- |
-| `execution` | List of mappings | Define one entry per workload. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
+| `execution` | List of mappings | Define one entry per workload. [Choose an executor](executors.html) and set [execution fields](#execution-fields). With bundled defaults, omitting `executor` selects JMeter. Use an explicit executor when skipping defaults. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
 | `scenarios` | Name to mapping | Reuse the same script or request list across executions. Names are literal and case sensitive. |
 | `settings` | Mapping | Set run-wide defaults, output, environment and result processing. |
 | `modules` | Module ID to mapping | Configure tools, providers, services and reporters. Use `modules.jmeter.path` for a binary or `modules.local.capacity` to cap active executions. |
@@ -48,7 +78,7 @@ The first command lints the composed configuration. The second runs the test. Th
 | `reporting` | List | Same entry shape as services. Bundled reporters are `final-stats` and `console`. Add `passfail` with `criteria` to enforce thresholds. |
 | `includedConfigs` | List of paths or URLs | Load additional documents after the positional inputs. |
 | `cliAliases` | Name to mapping | Define reusable configuration patches selected with the workload file, such as `-smoke` or `--smoke`. |
-| `cli.linter` | Mapping | Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
+| `cli.linter` | Mapping | Place `linter` under `cli`. Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
 | `version`, `installId` | Metadata | Recognized by the classic linter. A root `version` together with scenario `steps` selects journey handling. |
 
 ## Run settings
@@ -63,7 +93,7 @@ These are the bundled defaults for a normal CLI invocation. Machine, package and
 | `env` | Name to scalar. The bundled mapping sets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY` to `YES` as text. Use `null` to remove a variable. |
 | `aggregator` | `consolidator` for performance metrics. `functional-consolidator` selects functional mode where supported. |
 | `rampUpExclude` | Off by default. With the consolidator, use the longest configured ramp as the exclusion window. A positive local window requires JMeter or the external results loader throughout the run. |
-| `captureErrorBodies` | Boolean. Defaults on unless `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` is set to a value other than `"1"`. Explicit boolean wins. Capture depends on engine support. Treat the results as sensitive. |
+| `captureErrorBodies` or `capture-error-bodies` | Boolean. Defaults on unless `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` is set to a value other than `"1"`. Explicit boolean wins. Capture depends on engine support. Treat the results as sensitive. |
 | `plugins` | List of installed plugin package names. Empty by default. Load only trusted code. |
 | `sampleListeners` | List of module IDs to receive samples. Empty by default. |
 | `bridgeUrl` | Fallback bridge URL for remote executors. An execution can supply its own `bridgeUrl`. |
@@ -119,6 +149,21 @@ miniperf catalog.yaml profiles.yaml -smoke
 miniperf catalog.yaml profiles.yaml -smoke -o execution.0.iterations=2
 ```
 
+## Defaults from an installed package
+
+A package can contribute configuration files by shipping a JSON index at its package root. The host exports the machine filename for package authors. For example, a packaging step can write an index for a bundled YAML file.
+
+```js
+import {writeFileSync} from 'node:fs';
+import {packageDefaultsIndex} from '@maxoperf/miniperf';
+
+writeFileSync(packageDefaultsIndex, JSON.stringify(['defaults/30-team.yml']));
+```
+
+Include the index and its named documents in the published tarball. The CLI reads these files as base configuration without importing the package entrypoint. It searches visible npm installation directories from the current project and the runner, including scoped packages and workspace links. The nearest installation of each package name wins. Members must be regular files within the package. A malformed index is ignored, while a named missing file fails configuration loading.
+
+System files live in `/etc/miniperf.d`, or `/usr/local/etc/miniperf.d` on macOS. The personal configuration is `~/.miniperf-rc`. Base documents merge in filename order. For the same filename, system files precede bundled defaults, followed by installed packages. The personal configuration, authored inputs and command-line overrides apply afterward. Use `--no-system-configs` to skip this discovery.
+
 ## Overrides and aliases
 
 Use `-o PATH=VALUE` or `--option PATH=VALUE`. The value is parsed as YAML. Quote the whole argument in the shell to preserve inner quotes, braces and dollar signs. A dotted path separates keys and list indexes. Use a file overlay for literal keys containing dots.
@@ -152,7 +197,7 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `env` | Per-execution child environment for supporting engines. Use identifier names and scalar strings, numbers or booleans. |
 | `loadSource` | For k6 select `yaml` or `script`. For a portable Gatling request list set `yaml`. Omit this key for local Gatling feeders and exported Gatling API steps. |
 | `steps` | Numeric legacy pacing option. Native k6 warns and ignores positive values. Use script stages for k6. |
-| `liveControl`, `cohortControl` | Opt into supported local resizing modes. Set `maxVus` at least as high as initial concurrency. |
+| `liveControl` or `live-control`, `cohortControl` or `cohort-control` | Opt into one supported local resizing mode. Set `maxVus` or `max-vus` at least as high as initial concurrency. |
 | `distributed` | JMeter server selection for a distributed plan. |
 | `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
 | `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
@@ -446,14 +491,41 @@ Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `execu
 | Location | Field | Usage |
 | --- | --- | --- |
 | Scenario | `rteServer` | Host and port, for example `127.0.0.1:2323`. |
-| Scenario | `rteProtocol`, `rteConfig.terminalType` | Both required. Local fixture pairs are `VT420` with `VT420-7`, `TN3270` with `IBM-3278-M2` and `TN5250` with `IBM-3179-2`. |
-| Scenario | `rteConfig.ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
-| Scenario | `rteConfig.connectionTimeout` | Connection deadline, for example `4s`. |
-| Request | `rteAction`, `label` | Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample label. |
-| Request | `attentionKey`, `fields` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
-| Request | `waitFor` | Example screen check `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
+| Scenario | `rteProtocol`, `rteConfig` | Required protocol name and connection settings. |
+| `rteConfig` | `terminalType` or `terminal-type` | Required model. Local fixture pairs are `VT420` with `VT420-7`, `TN3270` with `IBM-3278-M2` and `TN5250` with `IBM-3179-2`. |
+| `rteConfig` | `ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
+| `rteConfig` | `connectionTimeout` or `connection-timeout` | Optional connection deadline, for example `4s`. |
+| Request | `rteAction` or `rte-action` | Required. Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample `label`. |
+| Request | `label`, `url` | The sample name comes from `label`. Local JMX generation falls back to `url` and then `None`. Portable requests require a label. |
+| Request | `attentionKey` or `attention-key` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
+| Request | `fields` | Optional input list. Each entry supplies text and exactly one address using coordinates, a label or a tab count. |
+| Request | `waitFor` or `wait-for` | Optional screen check, for example `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
+| `waitFor` | `text` | Match a screen expression. |
+| `waitFor.text` | `regex`, `timeout` | Screen expression and maximum wait duration. Both are required for a portable text wait. |
 
-Use camelCase or kebab-case once per key. For example, `rteAction` and `rte-action` select the same action. Advanced JMX generation supports label and tab input, cursor, sync and silent waits, and the `extractCursorPosition` and `extractFieldPosition` extractors. The loopback sessions exercise ENTER and text waits.
+Use camelCase or kebab-case once per key. The loopback sessions exercise ENTER and text waits. Local JMX generation also accepts these options. Keep them out of the portable profile.
+
+| Location | Field | Usage |
+| --- | --- | --- |
+| `fields` | `text` | Enter a string or number at the chosen address. |
+| `fields` | `row`, `column` | Supply both coordinates as nonnegative integers. |
+| `fields` | `label` | Address the field by its label instead of coordinates. |
+| `fields` | `tabs` | Address the field by a nonnegative tab count. Zero is valid. |
+| `waitFor` | `sync` | Wait for synchronization up to a duration, for example `1m`. |
+| `waitFor` | `cursor` | Wait for the cursor to reach a row and column. Use `"4,5"` or `{position: "4,5", timeout: 3s}`. |
+| `waitFor.cursor` | `position`, `timeout` | In a mapping, give the required row and column as a comma-separated string and optionally limit the wait duration. |
+| `waitFor` | `silent` | Wait for a quiet interval. Use a duration or a mapping with `stableTime`. |
+| `waitFor.silent` | `stableTime` or `stable-time` | Duration without changes, for example `500ms`. |
+| `waitFor.silent` | `timeout` | Optional maximum wait duration, for example `2s`. |
+| `waitFor.text` | `searchArea` or `search-area` | Four coordinates in top, left, bottom, right order. |
+| Request | `extractCursorPosition` or `extract-cursor-position` | Supply a `varname` prefix for the cursor coordinates. |
+| Request | `extractFieldPosition` or `extract-field-position` | Supply a `varname` prefix and the following two fields. |
+| `extractCursorPosition` | `varname` | Required prefix for the cursor position variables. |
+| `extractFieldPosition` | `varname` | Required prefix for the field position variables. |
+| `extractFieldPosition` | `basePosition` or `base-position` | Starting row and column, for example `"4,5"`. |
+| `extractFieldPosition` | `fieldOffset` or `field-offset` | Offset from the starting position. |
+| `extractXpath` result | `validateXml`, `ignoreWhitespace` | Optional booleans. Validation defaults to false and ignoring whitespace defaults to true. |
+| `extractXpath` result | `useNamespaces`, `useTolerantParser` | Optional booleans, both false by default. |
 
 ### Portable terminal profile
 
@@ -468,7 +540,7 @@ Alongside `execution` and `scenarios` the root must contain exactly `modules: {j
 | `waitFor.text` | Optional on CONNECT and SEND_INPUT. Include both `regex` and `timeout`. The screen text must be 1–256 literal letters, numbers, spaces or characters from `_:/-`. |
 | Timeouts | A positive integer followed by `ms`, `s` or `m`, up to five minutes. Examples include `300ms` and `4s`. |
 
-Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](docs-journeys.html#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
+Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../site/guides/pack-requests.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
 
 ## CSV input for generated request lists
 
@@ -553,10 +625,11 @@ These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `rem
 | `python-path` | `locust`, `molotov` | Python executable used to build the run environment. |
 | `auto-install` | `locust`, `molotov` | Install the engine into a temporary environment. Default `true` for Locust only. |
 | `disable-native-api` | `k6` | `true` turns off the k6 control API that live reporting reads. |
+| `miniperf-read-body-files` | `gatling` | Boolean, default false. Enable only to [read request body files](../../docs/gatling-generated.md) from a trusted project. |
 | `java-home` | `gatling` | Java installation. `MINIPERF_GATLING_JAVA_HOME` is the fallback. |
 | `maven-repository` | `gatling` | Repository for Gatling libraries. Not accepted with Gatling 3.9.5. |
 | `additional-classpath` | `gatling`, `junit`, `testng` | Extra JARs and class directories. |
-| `bridge-token` | `remote-*` | Token for the remote worker bridge. Keep it in the environment. |
+| `bridgeToken` or `bridge-token` | `remote-*` | Token for the remote worker bridge. Keep it in the environment. |
 | `orphan-timeout` | `remote-*` | A worker that hears nothing from this CLI for this long stops and removes its run. Whole seconds, default `120s`. |
 | `remote-os` | `remote-*` | Only `linux` is accepted. `REMOTE_OS` is the fallback. |
 | `chromeBinary`, `driverPath` | `selenium` | Chrome executable and its driver. |

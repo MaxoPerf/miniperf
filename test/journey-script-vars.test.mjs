@@ -53,6 +53,6 @@ test('a page script cannot write outside its declared names',live,async t=>{
 
 test('frozen inspection requires browser action permission without running page scripts',async()=>{
   const {inspectFrozenPlan}=await import('../dist/journey/api.js');
-  const plan=await inspectFrozenPlan('examples/journey/page-script.yaml',AbortSignal.timeout(10000));
+  const plan=await inspectFrozenPlan('examples/api/journey/page-script.yaml',AbortSignal.timeout(10000));
   assert.deepEqual(plan.permissions,['browser-actions']);
 });

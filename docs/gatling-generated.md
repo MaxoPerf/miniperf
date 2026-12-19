@@ -50,7 +50,7 @@ Each generated run compiles under its own temporary directory, removed after fin
 
 Portable requests send a `Referer` only when you provide one. This keeps values such as CSV parameters from a previous URL out of the next request. To model navigation, set a specific public URL in the request headers.
 
-Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/load-lab/items.csv). Start `node examples/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
+Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/engines/load-lab/items.csv). Start `node examples/engines/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
 
 ```yaml
 execution:
@@ -72,7 +72,7 @@ Check the server for four GETs. Each book appears once under `q` and once under 
 
 To measure throughput, replace `iterations: 1` with `rampUp: 1s` and `holdFor: 3s`. Gatling starts both users over one second. They share a four-second deadline, so later users run for less time. Gatling waits for the last active requests to finish. A final iteration can stop between the two GETs.
 
-Review the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](journeys.md#package-generated-gatling-requests) before sharing.
+Review the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](../site/guides/pack-requests.md#package-generated-gatling-requests) before sharing.
 
 The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and throughput limits. The portable list uses a smaller set of request fields and disables failed-exchange capture.
 

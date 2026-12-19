@@ -93,7 +93,7 @@ test('preview exposes nothing and consent must name declared capabilities',async
   await assert.rejects(start({allow:['other']}),/Undeclared capability other/);
   await assert.rejects(start({publish:['hidden']}),/requires --allow hidden/);
   await assert.rejects(start({allow:['shop'],publishTokens:{shop:'x'}}),/requires --publish shop/);
-  assert.deepEqual(projectNeeds('examples/connect/journey.yaml'),[
+  assert.deepEqual(projectNeeds('examples/integrations/connect/journey.yaml'),[
     {resource:'mcp.servers.warehouse',requires:'live-connection'},
     {resource:'tunnel.library',requires:'live-connection'},
     {resource:'tunnel.stock',requires:'live-connection'},
@@ -287,14 +287,14 @@ test('a journey runs through connect with scoped credentials and fails closed wi
   // Fixtures on free ports stand in for the two documented local services.
   const library=lines(['--input-type=module','-e',`
     import {createServer} from 'node:http';
-    import {libraryRequest} from ${JSON.stringify(new URL('../examples/journey/server.mjs',import.meta.url).href)};
+    import {libraryRequest} from ${JSON.stringify(new URL('../examples/api/journey/server.mjs',import.meta.url).href)};
     const s=createServer(libraryRequest).listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+s.address().port));
   `]);
-  const warehouse=lines([resolve('examples/journey/warehouse-http.mjs')],{PORT:'0'});
-  const manifest=(await readFile('examples/connect/connect.yaml','utf8'))
+  const warehouse=lines([resolve('examples/api/journey/warehouse-http.mjs')],{PORT:'0'});
+  const manifest=(await readFile('examples/integrations/connect/connect.yaml','utf8'))
     .replace('http://127.0.0.1:41417',await library.next()).replace('http://127.0.0.1:41419',await warehouse.next());
   await writeFile(join(dir,'connect.yaml'),manifest);
-  await copyFile('examples/connect/journey.yaml',join(dir,'miniperf.yaml'));
+  await copyFile('examples/integrations/connect/journey.yaml',join(dir,'miniperf.yaml'));
   const connect=lines([cliFile,'connect','connect.yaml','--allow','library','--allow','stock','--ttl','1m','--json']);
   let ready;
   do ready=JSON.parse(await connect.next()); while(ready.event!=='ready');
@@ -818,7 +818,7 @@ test('a killed bridge leaves no listener and the next start sweeps its credentia
 test('the public manifest schema accepts exactly what the CLI accepts',async t=>{
   const {dir}=await setup(t);
   const examples=[
-    ['examples/connect/connect.yaml',true],
+    ['examples/integrations/connect/connect.yaml',true],
     ['app',{version:1,capabilities:{a:{app:'http://127.0.0.1:3000',paths:['/x/*']}}},true],
     ['remote app',{version:1,capabilities:{a:{app:'http://example.com',paths:['/x']}}},false],
     ['no paths',{version:1,capabilities:{a:{app:'http://127.0.0.1:3000',paths:[]}}},false],

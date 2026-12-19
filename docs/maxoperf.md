@@ -2,7 +2,9 @@
 
 For one sample carried through push, secret binding, launch, console edit, pull, conflict and rerun, see [From a local project to a MaxoPerf run](maxoperf-walkthrough.md).
 
-[Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
+[Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md). For setup outside MaxoPerf, [connect an assistant](../site/guides/mcp.md), [choose an AI provider](../site/guides/choose-provider.md), [configure your editor](editor.md), [read CI output](terminal.md#piped-and-ci-output) or [connect monitoring](../site/guides/monitoring.md).
+
+Check the [MaxoPerf upload workflow](https://maxoperf.com/docs/academy/by-engine/miniperf-fundamentals/) and [managed executor catalog](https://maxoperf.com/docs/academy/by-engine/miniperf-executors-catalog/) for your deployment. For versioned projects, [transfer the files](../site/guides/exchange.md), [bind settings](../site/guides/bind-project.md), then [register the revision and approve a launch](../site/guides/launch.md). Uploading results from a completed local test sends measurements without starting another run.
 
 Run your workload locally with `miniperf checkout.yml`. To use a saved MaxoPerf test, supply its test, project and workspace IDs on the command line. This keeps local runs independent of hosted credentials. Set `MAXOPERF_API_URL`, `MAXOPERF_ACCOUNT_ID` and `MAXOPERF_API_KEY` in your environment. Set `MAXOPERF_CONSOLE_URL` to your console origin to print a link when the API accepts a run.
 

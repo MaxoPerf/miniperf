@@ -23,9 +23,9 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     schema,
   );
   let count = 0;
-  for (const name of await readdir('examples/journey')) {
+  for (const name of await readdir('examples/api/journey')) {
     if (!name.endsWith('.yaml')) continue;
-    const project = parse(await readFile('examples/journey/' + name, 'utf8'));
+    const project = parse(await readFile('examples/api/journey/' + name, 'utf8'));
     if (!project.scenarios) continue;
     count++;
     assert.deepEqual(
@@ -389,7 +389,7 @@ test('required lookup objects need the new reader, including nested steps',()=>{
 
 test('resource declarations require the new reader and preserve existing method constraints',async()=>{
   const {checkCompatibility}=await import('../dist/schemas/index.js');
-  const input=parse(await readFile('examples/journey/resource.yaml','utf8'));
+  const input=parse(await readFile('examples/api/journey/resource.yaml','utf8'));
   assert.ok(validate(id,'1.11.0',input).length);
   assert.equal(inferVersion(id,input),'1.12.0');
   const version=v=>structuredClone(catalog.find(e=>e.id===id&&e.version===v).schema);

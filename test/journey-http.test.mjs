@@ -172,12 +172,12 @@ test('quoted JSONPath keys retain punctuation, escapes and array boundaries', as
 });
 
 test('catalog example runs quoted selectors through the CLI and reuses the result', async t=>{
-  const {libraryRequest}=await import('../examples/journey/server.mjs');
+  const {libraryRequest}=await import('../examples/api/journey/server.mjs');
   const calls=[];
   const origin=await fixture(t,(req,res)=>{calls.push(req.url);libraryRequest(req,res);});
   const cwd=await mkdtemp(join(tmpdir(),'mp-catalog-'));
   t.after(()=>rm(cwd,{force:true,recursive:true}));
-  const yaml=await readFile('examples/journey/quoted-fields.yaml','utf8');
+  const yaml=await readFile('examples/api/journey/quoted-fields.yaml','utf8');
   await writeFile(join(cwd,'catalog.yaml'),yaml.replace('http://127.0.0.1:41417',origin));
   await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','catalog.yaml','--output','results','--json'],{cwd,timeout:20000});
   assert.deepEqual(calls,['/api/catalog','/books/17']);

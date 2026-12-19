@@ -1,0 +1,12 @@
+# Check that the library returns the expected first book.
+version: 1
+headers:
+  X-Reader: guest
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          status: 200
+          assertJsonpath:
+            - {jsonpath: "$.books[0].id", expectedValue: 17}

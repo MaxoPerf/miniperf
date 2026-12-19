@@ -32,7 +32,7 @@ test('every required topic has a guide heading and a project that MiniPerf accep
 
 test('every browser family plans a guided browser project',()=>{
   for(const browser of map.browsers)
-    assert.equal(planJourney(path('examples/journey/browse.yaml'),{browsers:[browser]}).length>0,true,browser);
+    assert.equal(planJourney(path('examples/api/journey/browse.yaml'),{browsers:[browser]}).length>0,true,browser);
 });
 
 test('every executor has a guided project that loads and selects it',async t=>{

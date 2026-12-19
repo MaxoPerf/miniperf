@@ -1,10 +1,12 @@
 # miniperf SDK
 
+See [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) to choose between a project tool, a lifecycle hook and an SDK plugin.
+
 The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Starting with MiniPerf 0.1.1, run `npm install -g @maxoperf/miniperf` for the CLI and use `@maxoperf/miniperf` as the peer dependency of an extension. The generated project declares this dependency. The public SDK entry point is `@maxoperf/miniperf/sdk`. Only check trusted plugins because the checker loads and exercises their code. A plugin is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
 
 Extensions are JavaScript or TypeScript packages. Python and JVM extensions are not supported: a Python or Java tool can only be reached as a project tool (`--python`, `--command`) or through an HTTP or MCP endpoint, never as an in-process executor, reporter, service or provider.
 
-Examples that build and verify offline sit in the repository checkout: `examples/secret-binding`, `examples/shared-state`, `examples/browser-selection`, `examples/page-object` (a Playwright page object called from a journey) and `examples/extension`, plus the provider plugins `examples/secret-provider` (a provisioner that uses a secret without emitting it), `examples/shared-state-provider` (a namespaced shared counter released on shutdown) and `examples/browser-provider` (one page per check, closed on success, failure and cancellation). `examples/reader-plugin` reads a result format, `examples/mcp-result-tools` adds a read-only MCP tool, `examples/reporter-panel-hook` adds a reporter, panel and hook, `examples/inference-provider` adds a model provider, and `examples/pipeline-plugin` adds a monitor source, aggregator, listener and installer. Each example's `package.json` can be packed with `npm pack` and installed in another project.
+Examples that build and verify offline sit in the repository checkout: `examples/ai/secret-binding`, `examples/performance/shared-state`, `examples/browser/browser-selection`, `examples/browser/page-object` (a Playwright page object called from a journey) and `examples/extensions/extension`, plus the provider plugins `examples/extensions/secret-provider` (a provisioner that uses a secret without emitting it), `examples/extensions/shared-state-provider` (a namespaced shared counter released on shutdown) and `examples/extensions/browser-provider` (one page per check, closed on success, failure and cancellation). `examples/extensions/reader-plugin` reads a result format, `examples/integrations/mcp-result-tools` adds a read-only MCP tool, `examples/extensions/reporter-panel-hook` adds a reporter, panel and hook, `examples/ai/inference-provider` adds a model provider, and `examples/extensions/pipeline-plugin` adds a monitor source, aggregator, listener and installer. Each example's `package.json` can be packed with `npm pack` and installed in another project.
 
 Create a starting plugin in a new directory:
 
@@ -163,10 +165,10 @@ Declare `mcp:read` in the manifest's `capabilities` and export a named entry und
 
 Implement `evaluate(options, {data, signal})` and return a JSON object. With `source: 'results'`, `data` contains the host's redacted KPI summary for the requested file and cohort. With `source: 'diagnostics'`, it contains `valid` and `diagnostics`. The host owns the workspace-relative `path` and the optional result `filter`. Put developer parameters under `options`. Treat received strings as data. Use `signal` to cancel pending work.
 
-The [latency budget package](https://github.com/MaxoPerf/miniperf/blob/5f07aaeeb219a969adbc28f3a1f590697fbc5832/examples/mcp-result-tools/index.js) is a complete example. From a checkout, pack it, install the tarball in a project with `@maxoperf/miniperf` 0.1.1 or later installed locally, then start the server in that project.
+The [latency budget package](https://github.com/MaxoPerf/miniperf/blob/5f07aaeeb219a969adbc28f3a1f590697fbc5832/examples/integrations/mcp-result-tools/index.js) is a complete example. From a checkout, pack it, install the tarball in a project with `@maxoperf/miniperf` 0.1.1 or later installed locally, then start the server in that project.
 
 ```sh
-npm pack ./examples/mcp-result-tools --pack-destination /tmp
+npm pack ./examples/integrations/mcp-result-tools --pack-destination /tmp
 cd /path/to/project
 npm install /tmp/example-miniperf-latency-1.0.0.tgz
 miniperf sdk check node_modules/example-miniperf-latency/index.js --capabilities mcp:read
@@ -227,4 +229,4 @@ The example assumes one user and one iteration. Review local code before running
 
 ## Deploy and stay compatible
 
-The deployment example in `examples/deployment` of the repository installs a packed plugin offline, checks its `sdkVersion` range and restores the previous release when the host refuses the new one.
+The deployment example in `examples/extensions/deployment` of the repository installs a packed plugin offline, checks its `sdkVersion` range and restores the previous release when the host refuses the new one.

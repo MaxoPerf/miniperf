@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
-const project = fileURLToPath(new URL('../examples/checkout/run.yml', import.meta.url));
+const project = fileURLToPath(new URL('../examples/performance/checkout/run.yml', import.meta.url));
 
 test('bundled native checkout recording replays from another directory and keeps its failure criterion', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'miniperf-example-'));

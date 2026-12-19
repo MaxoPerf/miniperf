@@ -3,7 +3,7 @@
 // `lake` passes when at least 3% of the screenshot is lake blue. PORT overrides 41417.
 import {createServer} from 'node:http';
 import {PNG} from 'pngjs';
-import {libraryRequest} from '../examples/journey/server.mjs';
+import {libraryRequest} from '../examples/api/journey/server.mjs';
 
 createServer(async (req, res) => {
   if (req.url !== '/v1/chat/completions') return libraryRequest(req, res);

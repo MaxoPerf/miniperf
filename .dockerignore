@@ -33,5 +33,6 @@ packages/sdk/test/
 !scripts/locked-runtime.mjs
 !scripts/cli-archive.mjs
 !site/guides/*.md
+!site/assets/monitoring.svg
 !keys/
 !keys/**

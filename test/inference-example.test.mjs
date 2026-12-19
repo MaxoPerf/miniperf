@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateInferenceProvider } from '@maxoperf/miniperf/sdk';
-import plugin, { chat } from '../examples/inference-provider/index.mjs';
+import plugin, { chat } from '../examples/ai/inference-provider/index.mjs';
 
 const request = { version: '1.0', operation: 'author', mode: 'local', endpoint: 'http://127.0.0.1:1/', model: 'local', prompt: 'Suggest', context: 'Books' };
 async function run(reply) {

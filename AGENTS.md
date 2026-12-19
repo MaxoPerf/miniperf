@@ -2,6 +2,10 @@
 
 ## Always apply feature parity
 
+For **every change**, use the [MiniPerf docs maintainer skill](.cursor/skills/miniperf-docs/SKILL.md) and [documentation placement checklist](CONTRIBUTING.md#documentation-placement) during design, implementation and review. Require destination links and checks or evidence that the reader’s instructions still work.
+
+For any change to MiniPerf.io, including generated pages, assets or hosting, apply the [SEO and Google Search review](.cursor/skills/miniperf-docs/SKILL.md#seo-and-google-search) before editing and before approval. Record local checks separately from live verification.
+
 For every new feature, behavior change, bug fix or removal, follow [the delivery and verification rules](CONTRIBUTING.md). Start with a failing case and account for **every** row in the [PR template](.github/pull_request_template.md) in design, implementation and review. Cover YAML, schemas, shared engine, CLI and JSON, TUI, SDK, local MCP, assistant and AI providers, [operator skill](agent-skill/SKILL.md), documentation, runnable examples and managed integration. Extend shared implementations first. Demonstrate equivalent results and failures with the same fixture. Preserve permission boundaries. Explain any inapplicable path with evidence. Missing applicable coverage blocks completion.
 
 Update guides, internal design notes, examples and tests in the same change. Run the affected behavior tests, build, regenerate the tool reference with `npm run docs:tools` when discovery changes and run `npm run check:parity`. Review the generated diff and exercise the real client. Run `npm run test:mcp` with the native prerequisites for MCP changes. Never treat a refreshed snapshot as evidence of correct behavior.

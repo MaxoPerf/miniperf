@@ -1,0 +1,11 @@
+# Resolve two buttons with the same label
+# The /choose fixture renders two Reserve buttons. The choose-edition ID lets a
+# live compiler focus on that instruction. The final assertion requires Hardcover.
+version: 1
+scenarios:
+  editions:
+    steps:
+      - go: http://127.0.0.1:41417/choose
+      - id: choose-edition
+        ai: Click Reserve
+      - assertText: {locators: [{by: css, value: output}, {by: css, value: "body output"}], expected: Hardcover}

@@ -1,0 +1,15 @@
+# Run two Playwright cases in isolated processes
+# The books scenario references books.spec.cjs and a local Playwright Test command.
+# The spec reads two CSV rows and declares a separate test for each. The
+# caseIsolation setting gives each case its own process.
+execution:
+  - executor: playwright
+    scenario: books
+    concurrency: 1  # Start with one active browser case.
+scenarios:
+  books:
+    script: books.spec.cjs  # Two test declarations read the two CSV rows.
+modules:
+  playwright:
+    command: ./node_modules/.bin/playwright  # Use this directory's Playwright Test.
+    caseIsolation: true  # Run each case in a fresh process for live control.

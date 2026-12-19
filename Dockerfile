@@ -11,6 +11,7 @@ COPY LICENSE README.md ./
 COPY third-party-licenses third-party-licenses
 COPY docs docs
 COPY site/guides/*.md site/guides/
+COPY site/assets/monitoring.svg site/assets/
 COPY native/dotnet native/dotnet
 COPY schemas schemas
 COPY keys keys

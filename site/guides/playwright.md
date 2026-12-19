@@ -4,29 +4,29 @@ Use Playwright Test to check a local Books page with two CSV values. MiniPerf di
 
 ## Prepare the lab
 
-Install the [MiniPerf CLI](#install) and Node.js 22.12 or later. Use a POSIX shell on a system supported by Playwright Test 1.59.1. Unpack the [example projects](assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep these files together under `examples/load-lab/`.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and Node.js 22.12 or later. Use a POSIX shell on a system supported by Playwright Test 1.59.1. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep these files together under `examples/engines/load-lab/`.
 
-- [playwright.yaml](../../examples/load-lab/playwright.yaml) sets the initial concurrency and selects the local Playwright binary.
-- [books.spec.cjs](../../examples/load-lab/books.spec.cjs) reads two unquoted item names from [items.csv](../../examples/load-lab/items.csv).
-- [server.mjs](../../examples/load-lab/server.mjs) renders each query value into the page.
+- [playwright.yaml](../../examples/engines/load-lab/playwright.yaml) sets the initial concurrency and selects the local Playwright binary.
+- [books.spec.cjs](../../examples/engines/load-lab/books.spec.cjs) reads two unquoted item names from [items.csv](../../examples/engines/load-lab/items.csv).
+- [server.mjs](../../examples/engines/load-lab/server.mjs) renders each query value into the page.
 
 In the first terminal, start the server unless another lab already has it running.
 
 ```sh
-node examples/load-lab/server.mjs
+node examples/engines/load-lab/server.mjs
 ```
 
 In the second terminal, install Playwright Test in the lab directory. Skip the browser download if you already have the matching Chromium build.
 
 ```sh
-npm install --prefix examples/load-lab --no-save @playwright/test@1.59.1
-examples/load-lab/node_modules/.bin/playwright install chromium
+npm install --prefix examples/engines/load-lab --no-save @playwright/test@1.59.1
+examples/engines/load-lab/node_modules/.bin/playwright install chromium
 ```
 
 ## Run and verify
 
 ```sh
-miniperf -o settings.artifacts-dir=./artifacts/playwright examples/load-lab/playwright.yaml
+miniperf -o settings.artifacts-dir=./artifacts/playwright examples/engines/load-lab/playwright.yaml
 ```
 
 The server should log `GET /?item=atlas` and `GET /?item=novel`. Each case checks the level-one heading for `Books` and the text of `#item` for the item it requested. When both cases finish, inspect the saved results.

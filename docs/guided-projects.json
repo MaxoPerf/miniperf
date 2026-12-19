@@ -12,7 +12,7 @@
   "http": {
    "guide": "site/ref/journey.md#Smallest useful API journey",
    "projects": [
-    "examples/journey/lookup.yaml"
+    "examples/api/journey/lookup.yaml"
    ],
    "proof": [
     "test/journey-cli.test.mjs"
@@ -21,27 +21,27 @@
   "browser": {
    "guide": "site/ref/browser.md#A complete browser journey",
    "projects": [
-    "examples/journey/browse.yaml",
-    "examples/page-object/run.yaml"
+    "examples/api/journey/browse.yaml",
+    "examples/browser/page-object/run.yaml"
    ],
    "proof": [
-    "examples/page-object/verify.test.mjs"
+    "examples/browser/page-object/verify.test.mjs"
    ]
   },
   "mixed": {
    "guide": "site/guides/cloud-scale.md#Run the two executors together",
    "projects": [
-    "examples/journey/mixed.yaml",
-    "examples/mixed-load/load.yaml"
+    "examples/api/journey/mixed.yaml",
+    "examples/performance/mixed-load/load.yaml"
    ],
    "proof": [
     "test/api-intent-cli.test.mjs"
    ]
   },
   "scheduling": {
-   "guide": "docs/journeys.md#Schedule local load",
+   "guide": "site/guides/pace-users.md#Schedule local load",
    "projects": [
-    "examples/hero/checkout-ramp.yaml"
+    "examples/starter/hero/checkout-ramp.yaml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -50,7 +50,7 @@
   "scaling": {
    "guide": "site/guides/cloud-scale.md#Run the two executors together",
    "projects": [
-    "examples/journey/resize.yaml"
+    "examples/api/journey/resize.yaml"
    ],
    "proof": [
     "test/journey-resize.test.mjs"
@@ -59,7 +59,7 @@
   "headers": {
    "guide": "site/ref/journey.md#HTTP request keys",
    "projects": [
-    "examples/journey/quoted-fields.yaml"
+    "examples/api/journey/quoted-fields.yaml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -68,16 +68,16 @@
   "session-transfer": {
    "guide": "site/ref/browser.md#Read, save and share state",
    "projects": [
-    "examples/guided/session-transfer.yaml"
+    "examples/browser/guided/session-transfer.yaml"
    ],
    "proof": [
-    "examples/guided/verify.test.mjs"
+    "examples/browser/guided/verify.test.mjs"
    ]
   },
   "extraction": {
    "guide": "site/ref/journey.md#API assertions, extraction and saved responses",
    "projects": [
-    "examples/journey/lookup.yaml"
+    "examples/api/journey/lookup.yaml"
    ],
    "proof": [
     "test/journey-cli.test.mjs"
@@ -86,7 +86,7 @@
   "datasets": {
    "guide": "site/ref/journey.md#Datasets and allocation",
    "projects": [
-    "examples/journey/datasets.yaml"
+    "examples/api/journey/datasets.yaml"
    ],
    "proof": [
     "test/journey-managed.test.mjs"
@@ -95,7 +95,7 @@
   "user-isolation": {
    "guide": "docs/isolation-and-timing.md#Isolate independent cases",
    "projects": [
-    "examples/journey/state.yaml"
+    "examples/api/journey/state.yaml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -104,17 +104,17 @@
   "shared-state": {
    "guide": "site/ref/journey.md#Shared state and synchronization",
    "projects": [
-    "examples/journey/shared-workers.yaml"
+    "examples/api/journey/shared-workers.yaml"
    ],
    "proof": [
     "test/journey-shared-workers.test.mjs"
    ]
   },
   "secrets": {
-   "guide": "docs/journeys.md#Store local secrets",
+   "guide": "site/guides/bind-project.md#Store local secrets",
    "projects": [
-    "examples/guided/secrets.yaml",
-    "examples/journey/sign-in.yaml"
+    "examples/browser/guided/secrets.yaml",
+    "examples/api/journey/sign-in.yaml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -123,7 +123,7 @@
   "tunnels": {
    "guide": "site/guides/tunnels.md#Run locally with no public endpoint",
    "projects": [
-    "examples/journey/tunnel.yaml"
+    "examples/api/journey/tunnel.yaml"
    ],
    "proof": [
     "test/journey-freeze.test.mjs"
@@ -132,18 +132,18 @@
   "browser-families": {
    "guide": "site/ref/browser.md#Browser selection and options",
    "projects": [
-    "examples/journey/browsers.yaml",
-    "examples/browser-selection/firefox.yaml"
+    "examples/api/journey/browsers.yaml",
+    "examples/browser/browser-selection/firefox.yaml"
    ],
    "proof": [
-    "examples/browser-selection/verify.test.mjs",
+    "examples/browser/browser-selection/verify.test.mjs",
     "test/guided-projects-run.test.mjs"
    ]
   },
   "failure-criteria": {
    "guide": "site/ref/results.md#Pass/fail rules",
    "projects": [
-    "examples/checkout/run.yml"
+    "examples/performance/checkout/run.yml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -152,7 +152,7 @@
   "filtered-hdr": {
    "guide": "docs/result-diagnosis.md#Read a filtered percentile",
    "projects": [
-    "examples/checkout/run.yml"
+    "examples/performance/checkout/run.yml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"
@@ -161,7 +161,7 @@
   "ldjson": {
    "guide": "docs/result-diagnosis.md#Replay functional LDJSON",
    "projects": [
-    "examples/functional-replay/replay.yml"
+    "examples/performance/functional-replay/replay.yml"
    ],
    "proof": [
     "test/diagnosis-guides.test.mjs"
@@ -170,7 +170,7 @@
   "error-body-diagnosis": {
    "guide": "docs/result-diagnosis.md#Find out why a request failed",
    "projects": [
-    "examples/functional-replay/replay.yml"
+    "examples/performance/functional-replay/replay.yml"
    ],
    "proof": [
     "test/diagnosis-guides.test.mjs"
@@ -179,7 +179,7 @@
   "timing": {
    "guide": "docs/isolation-and-timing.md#Compare local and cloud timing",
    "projects": [
-    "examples/journey/quoted-fields.yaml"
+    "examples/api/journey/quoted-fields.yaml"
    ],
    "proof": [
     "test/guided-projects-run.test.mjs"

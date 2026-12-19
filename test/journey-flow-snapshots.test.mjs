@@ -365,7 +365,7 @@ test('review an older external snapshot offline and accept only verified path ch
   await rm(join(root,'flows'),{recursive:true});
   assert.throws(()=>sdk.planJourney(file),/Missing immutable pin/);
   const review=(before,after)=>promisify(execFile)(process.execPath,[
-    resolve('examples/journey/review-flow-migration.mjs'),file,'main',before,after
+    resolve('examples/api/journey/review-flow-migration.mjs'),file,'main',before,after
   ]);
   await assert.rejects(review(altered,fixed),/previous snapshot/);
   await assert.rejects(review(old,altered),/content/);

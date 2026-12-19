@@ -8,7 +8,7 @@ import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {PNG} from 'pngjs';
-import {libraryRequest} from '../examples/journey/server.mjs';
+import {libraryRequest} from '../examples/api/journey/server.mjs';
 
 test('forest lab sends the visible cover to the evaluator and keeps the compiled reservation frozen',
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
@@ -46,7 +46,7 @@ test('forest lab sends the visible cover to the evaluator and keeps the compiled
   t.after(()=>{server.closeAllConnections();server.close();});
   const base='http://127.0.0.1:'+server.address().port;
   for(const name of ['forest.yaml','forest-agent.yaml']){
-    const source=await readFile('examples/journey/'+name,'utf8');
+    const source=await readFile('examples/api/journey/'+name,'utf8');
     await writeFile(join(cwd,name),source.replace('http://127.0.0.1:41417',base).replace('name: chrome','executablePath: '+JSON.stringify(process.env.MINIPERF_TEST_CHROME)));
   }
   const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{cwd,timeout:20000});

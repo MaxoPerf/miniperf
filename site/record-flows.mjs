@@ -7,13 +7,14 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {parse,stringify} from 'yaml';
 
 const root=new URL('../',import.meta.url).pathname;
-const SECRETS=['--secret','SHOPPER_EMAIL','--secret','SHOPPER_PASSWORD'];
+const SIGN_IN_SECRETS=['SHOPPER_EMAIL','SHOPPER_PASSWORD'];
 // `after` is the index of the flattened action (the go step is 0) that ends the scene.
 const FLOWS={
-  'sign-in':{noun:'sign-in',intent:'Sign in and out of an existing account',steps:['Sign in','Details','Signed in','Signed out'],replayNote:'Set SHOPPER_EMAIL and SHOPPER_PASSWORD for an existing MaxoMart account first.',scenes:[
+  'sign-in':{noun:'sign-in',intent:'Sign in and out of an existing account',steps:['Sign in','Details','Signed in','Signed out'],replayNote:'Run one command at a time from the directory containing examples/. Confirm that both stored names list only the sign-in project.',scenes:[
     {after:0,title:'Open the sign-in page',detail:'Start on the empty sign-in form.'},
     {after:2,title:'Fill in the account',detail:'Both values come from named secrets and never reach the saved plan.'},
     {after:4,title:'Signed in',detail:'Submit the form and wait for the Logout button.'},
@@ -29,10 +30,26 @@ const flat=lock=>lock.flatMap(step=>step.actions);
 // Lines that start an action, as the Lab counts them.
 const actionLine=/^\s*- (?:go|storeText):|^            - (?!file:)\w+:|^\s*mode: runtime$/;
 
-for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS)){
+export function replayCommands(name){
+  const file=`examples/api/journey/${name}.yaml`;
+  const setup=name==='sign-in'?[
+    '# MiniPerf 0.1.1 or later. Run each command separately.',
+    '# Use a demo account. Stop if either name already exists.',
+    'miniperf secret list',
+    ...SIGN_IN_SECRETS.map(key=>`miniperf secret set ${key} --for ${file}`),
+    'miniperf secret list',
+  ]:[];
+  return [...setup,`miniperf compile ${file}`,'# Review the lock before replay.',`miniperf run ${file} --frozen`].join('\n');
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS))recordFlow(name);
+}
+
+function recordFlow(name){
   const flow=FLOWS[name],work=mkdtempSync(join(process.env.TMPDIR??tmpdir(),'flow-'));
   try{
-    const source=readFileSync(root+`examples/journey/${name}.yaml`,'utf8');
+    const source=readFileSync(root+`examples/api/journey/${name}.yaml`,'utf8');
     const lock=parse(readFileSync(root+`site/assets/flows/${name}.lock.yaml`,'utf8')).scenarios[name].steps;
     const project=parse(source),scenario=project.scenarios[name];
     // Pin each AI instruction to its recorded actions.
@@ -58,7 +75,7 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS)
     capture.scenarios[name].steps=actions.flatMap((action,i)=>[...action.runtime?[]:[action],
       ...flow.scenes.flatMap((item,scene)=>item.after===i?[{pauseFor:'2s'},{screenshot:`${name}-${scene+1}.png`}]:[])]);
     writeFileSync(join(work,'capture.yaml'),stringify(capture));
-    execFileSync('node',[root+'dist/cli.js','run',join(work,'capture.yaml'),'--plain','--trust-tools','--output',join(work,'out'),...SECRETS],
+    execFileSync('node',[root+'dist/cli.js','run',join(work,'capture.yaml'),'--plain','--trust-tools','--output',join(work,'out'),...(name==='sign-in'?SIGN_IN_SECRETS.flatMap(key=>['--secret',key]):[])],
       {stdio:['ignore','ignore','inherit'],env:{...process.env,MAXOPERF_API_KEY:undefined}});
     const shots=new Map();
     const walk=dir=>{for(const entry of readdirSync(dir,{withFileTypes:true})){
@@ -71,8 +88,7 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(FLOWS)
       execFileSync('python3',['-c','import sys;from PIL import Image;Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2],quality=82,optimize=True)',png,root+`site/assets/shop/${name}-${i+1}.jpg`]);
       return {title:scene.title,image:`../assets/shop/${name}-${i+1}.jpg`,line:starts[scene.after],detail:scene.detail,ai:!!actions[scene.after].runtime};
     });
-    const commands=(name==='sign-in'?'# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\n':'')+
-      `miniperf compile examples/journey/${name}.yaml\n# Review the lock before replay.\nminiperf run examples/journey/${name}.yaml --frozen`;
+    const commands=replayCommands(name);
     mkdirSync(root+'site/assets/flows',{recursive:true});
     writeFileSync(root+`site/assets/flows/${name}.json`,JSON.stringify({source,compiled,scenes,commands,steps:flow.steps,noun:flow.noun,replayNote:flow.replayNote,intent:flow.intent},null,2)+'\n');
     console.log(name,scenes.length,'scenes',actions.length,'actions');

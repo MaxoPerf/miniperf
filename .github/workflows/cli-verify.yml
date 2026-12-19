@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p 'require("./package.json").version')
-          example="$PWD/examples/journey/miniperf.yaml"
+          example="$PWD/examples/api/journey/miniperf.yaml"
           spec=@maxoperf/miniperf
           if [ "$TAG" = candidate ]; then spec="$spec@candidate"; fi
           cd "$(mktemp -d)"

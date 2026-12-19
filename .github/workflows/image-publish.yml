@@ -228,7 +228,7 @@ jobs:
           test "$(docker "${options[@]}" "$IMAGE@$DIGEST" --version)" = "miniperf $VERSION"
           # The shipped checkout recording breaches its failure criterion on purpose, which is exit code 3.
           code=0
-          docker "${options[@]}" "$IMAGE@$DIGEST" -n -o settings.artifacts-dir=/tmp/results /opt/miniperf/examples/checkout/run.yml || code=$?
+          docker "${options[@]}" "$IMAGE@$DIGEST" -n -o settings.artifacts-dir=/tmp/results /opt/miniperf/examples/performance/checkout/run.yml || code=$?
           if [ "$code" != 3 ]; then
             echo "The pulled image exited $code on the checkout example, expected 3" >&2; exit 1
           fi

@@ -25,10 +25,10 @@ The optional platform CLI installs with `npm install -g @maxoperf/cli`. Check `m
 
 ## Verify the CLI without generating traffic
 
-From the checkout root, replay the [recorded checkout](../../examples/checkout/run.yml) into a fresh output directory. The recording contains an intentional failed assertion.
+From the checkout root, replay the [recorded checkout](../../examples/performance/checkout/run.yml) into a fresh output directory. The recording contains an intentional failed assertion.
 
 ```bash
-miniperf -n -o settings.artifactsDir=./offline-results examples/checkout/run.yml
+miniperf -n -o settings.artifactsDir=./offline-results examples/performance/checkout/run.yml
 ```
 
 Expect **exit 3**. Inspect the result in a separate command. One transaction failed its content check in 186 ms even though the HTTP response was successful.
@@ -48,7 +48,7 @@ MiniPerf checks an explicit tool path first, then searches `PATH`. Where a manag
 | Locust | CPython 3.11 with venv and ensurepip on supported Linux systems | Locust 2.47.0 and verified dependencies in a temporary environment |
 | Molotov | An installed runner, or enable `modules.molotov.autoInstall` with the Python prerequisites | Molotov 2.6 when enabled |
 | Mocha, Newman, pytest, Robot Framework | Node and npm for JavaScript, or Python 3.8+ for Python runners, plus project dependencies | On Linux x64 and arm64, pinned Mocha 11.1.0, Newman 6.2.1, pytest 8.3.4 or Robot Framework 7.2.2 |
-| Browser journey | Install the selected browser and its system dependencies | Run `miniperf doctor examples/journey/tunnel.yaml --json` to check prerequisites offline |
+| Browser journey | Install the selected browser and its system dependencies | Run `miniperf doctor examples/api/journey/tunnel.yaml --json` to check prerequisites offline |
 
 The managed k6 and JMeter archives cover Linux and macOS on x64 and arm64, plus Windows x64. For managed Locust on Linux x64 or arm64, use glibc 2.26 or later. Molotov needs glibc 2.17 or later. The Playwright and Selenium lab scripts have their own project dependencies. Follow their setup instructions before running the YAML.
 
@@ -90,6 +90,6 @@ Replace the example paths with your installations. For Locust, `MINIPERF_LOCUST_
 - **Wrong CLI or missing option.** In Bash, run `type -a miniperf` and `miniperf --version`. Put your pinned project's `node_modules/.bin` first on `PATH`.
 - **Missing or corrupt offline cache.** Check the cache root, OS and CPU. Warm a fresh directory on a connected machine using the same build. Keep checksum verification enabled.
 - **Java or JMeter probe failed.** Check `"$JAVA_HOME/bin/java" -version` and the selected JMeter path. An invalid configured executable stops discovery.
-- **Unknown alias or missing executor.** The `-n` option drops defaults. Use an explicit `executor` or supply `-o settings.defaultExecutor=jmeter` for the [mixed example](../../examples/mixed-load/group.yaml).
+- **Unknown alias or missing executor.** The `-n` option drops defaults. Use an explicit `executor` or supply `-o settings.defaultExecutor=jmeter` for the [mixed example](../../examples/performance/mixed-load/group.yaml).
 
 See [native tool discovery](../../docs/native-tools.md) for archive verification, mirrors and the full prerequisite matrix.

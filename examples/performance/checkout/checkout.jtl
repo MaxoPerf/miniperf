@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testResults version="1.2">
+<httpSample t="44" it="0" lt="38" ct="22" ts="1796960462771" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462830" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="10" ct="1" ts="1796960462842" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462858" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="12" it="0" lt="12" ct="1" ts="1796960462871" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462884" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462896" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="10" ct="1" ts="1796960462908" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="10" ct="1" ts="1796960462919" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462930" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="10" ct="1" ts="1796960462942" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="13" it="0" lt="13" ct="0" ts="1796960462954" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="10" ct="1" ts="1796960462968" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="11" it="0" lt="11" ct="1" ts="1796960462982" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="9" ct="0" ts="1796960462995" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="10" ct="1" ts="1796960463006" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="10" ct="0" ts="1796960463018" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="12" it="0" lt="12" ct="1" ts="1796960463029" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="10" it="0" lt="10" ct="1" ts="1796960463043" s="true" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="142" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>false</failure>
+    <error>false</error>
+  </assertionResult>
+</httpSample>
+<httpSample t="186" it="0" lt="185" ct="1" ts="1796960463055" s="false" lb="Checkout" rc="200" rm="OK" tn="Shopper 1-1" dt="text" by="144" sby="123" ng="1" na="1">
+  <assertionResult>
+    <name>Checkout must be ready</name>
+    <failure>true</failure>
+    <error>false</error>
+    <failureMessage>Test failed: text expected to contain /ready/</failureMessage>
+  </assertionResult>
+</httpSample>
+
+</testResults>

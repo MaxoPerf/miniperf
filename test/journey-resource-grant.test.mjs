@@ -22,7 +22,7 @@ async function fixture(t){
   await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
     {executor:'journey',executionIndex:0,scenarioRef:'policy',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
   ]}));
-  await writeFile(file,await readFile('examples/journey/mcp-tunnel.yaml'));
+  await writeFile(file,await readFile('examples/api/journey/mcp-tunnel.yaml'));
   await compileJourney(file,{signal:t.signal});
   const {revision}=previewJourneyBundle(file);
   const {mcpResources:{sha256}}=await inspectFrozenPlan(file,t.signal);

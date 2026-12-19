@@ -1,4 +1,4 @@
-# Local generated HTTP checks. Start node examples/load-lab/server.mjs first.
+# Local generated HTTP checks. Start node examples/engines/load-lab/server.mjs first.
 execution:
   - executor: jmeter
     scenario: books

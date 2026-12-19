@@ -84,7 +84,7 @@ For whole-run failures, the expanded pane also shows a captured exchange when en
 
 Press `p` during a live run to open an installed panel. The panel receives a snapshot of the current selection. Press Escape to dismiss it or `p` to move to the next panel. If the panel times out, the workload continues. Check the saved count with `miniperf inspect DIR --plain` after the run.
 
-For a new plugin, define `contributions.panels` with a `renderView` function. MiniPerf runs each view in a worker with a five-second deadline and a 16 KiB text limit. Check the abort signal before starting expensive work. A worker exit or oversized response appears inside the panel. Install only trusted plugins. Legacy `render(context)` runs in the workload process and can block collection. [`examples/reporter-panel-hook`](../examples/reporter-panel-hook/index.mjs) shows a panel next to a reporter and a cleanup hook, with a test for abort and for an unmeasured figure.
+For a new plugin, define `contributions.panels` with a `renderView` function. MiniPerf runs each view in a worker with a five-second deadline and a 16 KiB text limit. Check the abort signal before starting expensive work. A worker exit or oversized response appears inside the panel. Install only trusted plugins. Legacy `render(context)` runs in the workload process and can block collection. [`examples/extensions/reporter-panel-hook`](../examples/extensions/reporter-panel-hook/index.mjs) shows a panel next to a reporter and a cleanup hook, with a test for abort and for an unmeasured figure.
 
 ```js
 const panels = {
@@ -108,7 +108,7 @@ Press `a` to select **All runners** in the chosen runner’s scenario, run and s
 
 In an SDK host, call `exactRunnerTarget(total, count, index)` from `@maxoperf/miniperf` with a zero-based index in the same actor order. The existing `runnerTarget` helper still returns a uniform rounded-up share for hosts that depend on that policy. Only the receipts and observations establish what actually ran.
 
-For [native journeys](journeys.md#pause-one-scenario-locally), use the advertised pause, resume and stop keys. These affect next-iteration admission. For a [resizable timed journey](journeys.md#resize-a-timed-journey), enter a total from zero to the displayed maximum. Refresh the active and draining counts after a timeout.
+For [native journeys](../site/guides/pace-users.md#pause-one-scenario-locally), use the advertised pause, resume and stop keys. These affect next-iteration admission. For a [resizable timed journey](../site/guides/pace-users.md#resize-a-timed-journey), enter a total from zero to the displayed maximum. Refresh the active and draining counts after a timeout.
 
 Confirmation refreshes the selected targets before issuing commands. Duplicate runner identities, incompatible concurrency units or directions, an unavailable observation, or a changed membership, registration, capacity or revision require a new review. The receipt list shows each runner’s status, observed state and reason when available. A missing or mismatched reply is shown as an unknown outcome. Review current state before issuing another command.
 

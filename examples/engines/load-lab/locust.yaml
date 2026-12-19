@@ -1,0 +1,14 @@
+# Give each Locust reader a book list
+# The YAML points to book_reader.py. Each Reader starts its own cycle over items.csv
+# and waits one second between tasks. The task marks an HTTP 200 response as failed
+# if the requested book is missing.
+execution:
+  - executor: locust
+    scenario: books
+    concurrency: 1  # Start with one reader.
+    holdFor: 30s  # Resize while the clock is running.
+    liveControl:
+      maxVus: 4  # Accept targets from zero through four readers.
+scenarios:
+  books:
+    script: book_reader.py  # The HttpUser reads items.csv beside this file.

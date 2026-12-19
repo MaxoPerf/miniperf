@@ -1,0 +1,14 @@
+# Check the artwork on a book cover
+# Chrome opens the local /forest page. The folded YAML text forms a single runtime
+# instruction. With no action specified, the evaluator checks the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover

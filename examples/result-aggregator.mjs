@@ -1,4 +1,4 @@
-// Run from the built repository with: node examples/result-aggregator.mjs
+// Run from the built repository with: node examples/extensions/result-aggregator/result-aggregator.mjs
 import assert from 'node:assert/strict';
 import { CriteriaEvaluator, ResultAggregator } from '@maxoperf/miniperf';
 

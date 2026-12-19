@@ -115,8 +115,8 @@ const lanes = [
   {file:'test/dotnet-load.test.mjs',pattern:'^native scheduled',min:2},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
   // The published examples skip in `npm test` without these runtimes. This lane runs them without skips.
-  {file:'examples/jvm-junit/verify.test.mjs',min:1,supportedJdk:true},
-  {file:'examples/python-pytest/verify.test.mjs',min:2},
+  {file:'examples/engines/jvm-junit/verify.test.mjs',min:1,supportedJdk:true},
+  {file:'examples/engines/python-pytest/verify.test.mjs',min:2},
 ];
 if (process.arch === 'x64') lanes.push(
   {file:'test/mixed-worker-drain.test.mjs',min:1},

@@ -117,7 +117,7 @@ This mode accepts generated requests, up to 100,000 iterations and up to 64 work
 
 ## Send a body from a native targets file
 
-Create a project with these three files. Start the example server from the repository with `node examples/load-lab/server.mjs`. In a second terminal, run `miniperf -n orders.yaml` from your project. The server should log two POSTs.
+Create a project with these three files. Start the example server from the repository with `node examples/engines/load-lab/server.mjs`. In a second terminal, run `miniperf -n orders.yaml` from your project. The server should log two POSTs.
 
 Save the execution as `orders.yaml`.
 

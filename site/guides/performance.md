@@ -2,20 +2,20 @@
 
 Start with one question. Can the catalog serve five correct lookups per second while a reader reserves a book? Measure the API alone, check the browser alone, then run them together. Keep the results in separate directories so you can tell which experience changed.
 
-Use Node.js 22.12 or later and the MiniPerf CLI. Unpack the examples and work in the directory containing `examples`. These commands target a [local library fixture](../../examples/journey/server.mjs). Only generate load against a system you have permission to test. Agree on a traffic ceiling, a stop condition and a recovery window before moving beyond the fixture.
+Use Node.js 22.12 or later and the MiniPerf CLI. Unpack the examples and work in the directory containing `examples`. These commands target a [local library fixture](../../examples/api/journey/server.mjs). Only generate load against a system you have permission to test. Agree on a traffic ceiling, a stop condition and a recovery window before moving beyond the fixture.
 
 ## Establish a baseline
 
 In one terminal, start the server and leave it running.
 
 ```sh
-node examples/journey/server.mjs
+node examples/api/journey/server.mjs
 ```
 
-In a second terminal, check the path and sample data with [datasets.yaml](../../examples/journey/datasets.yaml).
+In a second terminal, check the path and sample data with [datasets.yaml](../../examples/api/journey/datasets.yaml).
 
 ```sh
-miniperf run examples/journey/datasets.yaml --json
+miniperf run examples/api/journey/datasets.yaml --json
 ```
 
 Look for three users, six completed visits and zero failures. If you see HTTP 401 on a custom request, check the `X-Reader` header. The library requires it on `/api/books`.
@@ -98,11 +98,11 @@ Use `rampWorkers` or `ramp-workers` with a positive ramp on the built-in HTTP ex
 
 ## Resize without restarting
 
-The [resize example](../../examples/journey/resize.yaml) reserves four users, starts two and shares eight starts per second for one minute. Use an interactive terminal.
+The [resize example](../../examples/api/journey/resize.yaml) reserves four users, starts two and shares eight starts per second for one minute. Use an interactive terminal.
 
 ```sh
-miniperf plan examples/journey/resize.yaml --explain
-miniperf run examples/journey/resize.yaml --output resize-results
+miniperf plan examples/api/journey/resize.yaml --explain
+miniperf run examples/api/journey/resize.yaml --output resize-results
 ```
 
 1. Press **c**, enter **4**, press **Enter** and confirm with **y**. Watch target, active and draining counts separately.
@@ -113,7 +113,7 @@ The rate limit remains eight starts per second. Adding users may leave throughpu
 
 ## Feed identities from CSV
 
-Copy [datasets.yaml](../../examples/journey/datasets.yaml) to `examples/journey/csv-readers.yaml` beside [cities.csv](../../examples/journey/cities.csv). Replace only the `datasets` section.
+Copy [datasets.yaml](../../examples/api/journey/datasets.yaml) to `examples/api/journey/csv-readers.yaml` beside [cities.csv](../../examples/api/journey/cities.csv). Replace only the `datasets` section.
 
 ```yaml
 # Read named columns from the CSV using the declared dataset binding.
@@ -127,8 +127,8 @@ datasets:
 ```
 
 ```sh
-miniperf compile examples/journey/csv-readers.yaml
-miniperf run examples/journey/csv-readers.yaml --frozen --json
+miniperf compile examples/api/journey/csv-readers.yaml
+miniperf run examples/api/journey/csv-readers.yaml --frozen --json
 ```
 
 The header row provides the field name for `${data.readers.name}`. Users 1, 2 and 3 keep Oslo, Rome and Paris across two visits. The separate ticket generator produces six distinct tickets. Recompile after changing the CSV.
@@ -137,11 +137,11 @@ For fixed workloads, supply one row per user by default or one per visit with `u
 
 ## Measure browser capacity separately
 
-With Chrome installed, run the [reservation journey](../../examples/journey/browsers.yaml). Then plan a second browser matrix.
+With Chrome installed, run the [reservation journey](../../examples/api/journey/browsers.yaml). Then plan a second browser matrix.
 
 ```sh
-miniperf run examples/journey/browsers.yaml --browsers chrome --output browser-alone --json
-miniperf plan examples/journey/browsers.yaml --browsers chromium,firefox
+miniperf run examples/api/journey/browsers.yaml --browsers chrome --output browser-alone --json
+miniperf plan examples/api/journey/browsers.yaml --browsers chromium,firefox
 ```
 
 Install compatible Chromium and Firefox builds before executing that matrix. Three users per browser would mean six sessions. Check the load generator’s CPU and memory before adding sessions. Browser startup, rendering and waits contribute to user-visible time.
@@ -153,23 +153,23 @@ For the combined experiment, repeat the catalog baseline with `--output combined
 Preview the dataset project and review the manifest before packaging it.
 
 ```sh
-miniperf compile examples/journey/datasets.yaml
-miniperf project pack examples/journey/datasets.yaml --json
+miniperf compile examples/api/journey/datasets.yaml
+miniperf project pack examples/api/journey/datasets.yaml --json
 ```
 
 Replace `REVISION` with the full reviewed `revision` from that output.
 
 ```sh
-miniperf project pack examples/journey/datasets.yaml --revision REVISION --output readers.json
+miniperf project pack examples/api/journey/datasets.yaml --revision REVISION --output readers.json
 miniperf project inspect readers.json --revision REVISION --frozen --json
 ```
 
 Expect `plan.users` and `plan.maxWorkers` to equal 3. This is an offline capacity check. Two workers split three users and six visits between them. Running two complete local commands independently would double the workload. Timed managed partitions need a shared start time to divide the rate, ramp and deadline. Replace loopback destinations with an authorized reachable target or approved tunnel before cloud execution, then compile and review the new revision.
 
-For shared state, try [the handoff journey](../../examples/journey/shared-workers.yaml) and [its SDK supervisor](../../examples/journey/shared-workers.mjs) on Unix with the matching package installed locally.
+For shared state, try [the handoff journey](../../examples/api/journey/shared-workers.yaml) and [its SDK supervisor](../../examples/api/journey/shared-workers.mjs) on Unix with the matching package installed locally.
 
 ```sh
-node examples/journey/shared-workers.mjs
+node examples/api/journey/shared-workers.mjs
 ```
 
 The supervisor compares one local worker with two coordinated partitions in the same process. Expect `localCompleted: 2` and `completedByWorker: [1, 1]`. The queue and barrier need a common coordinator. Keep shared journeys on one worker unless both the inspected plan and the deployment support coordinated workers.

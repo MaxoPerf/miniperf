@@ -73,7 +73,8 @@ test('the documented guard overlay loads through the CLI', async (t) => {
   const { join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const here = fileURLToPath(new URL('.', import.meta.url));
-  const root = join(here, '..', '..');
+  // Resolve the package in this project, including after copying the example into stock-lab.
+  const root = fileURLToPath(new URL('../', import.meta.resolve('@maxoperf/miniperf')));
   const work = await mkdtemp(join(tmpdir(), 'miniperf-guard-'));
   t.after(() => rm(work, { recursive: true, force: true }));
   for (const name of ['run.yaml', 'guard.yaml']) await cp(join(here, name), join(work, name));

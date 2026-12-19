@@ -20,7 +20,7 @@ test('both package archives include their license and locally linked developer g
       for(const match of source.matchAll(/\[[^\]]+\]\(([^ )#]+)(?:#[^ )]+)?\)/g)){
         const url=match[1];
         if(/^[a-z]+:/i.test(url))continue;
-        const target=posix.normalize(posix.join(posix.dirname(file),url));
+        const target=posix.normalize(posix.join(posix.dirname(file),decodeURIComponent(url)));
         assert.ok(contents.has(target),file+' links to an unpackaged file '+target);
       }
     }

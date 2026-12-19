@@ -31,7 +31,7 @@
       "ai": false
     }
   ],
-  "commands": "miniperf compile examples/journey/browse.yaml\n# Review the lock before replay.\nminiperf run examples/journey/browse.yaml --frozen",
+  "commands": "miniperf compile examples/api/journey/browse.yaml\n# Review the lock before replay.\nminiperf run examples/api/journey/browse.yaml --frozen",
   "steps": [
     "Catalog",
     "Books",

@@ -1,149 +1,479 @@
 {
-  "examples/extension/guard.yaml": {
+  "examples/extensions/extension/guard.yaml": {
     "title": "Check a catalog fingerprint before measuring stock",
     "why": "A changed input file can invalidate a comparison between two runs. Add a startup check so an unexpected catalog stops the workload before any measurements.",
     "read": "Load run.yaml first and guard.yaml second. The stock:guard service compares the configured digest with a SHA-256 hash of the parsed catalog serialized by the plugin.",
-    "verify": "This runs the installed plugin. Use the reviewed stock-lab directory from the extension guide. Look for Catalog verified before the first read. A stale digest should produce Catalog changed.",
-    "command": "miniperf -n run.yaml guard.yaml"
+    "verify": "This runs the installed plugin. Use the reviewed stock-lab directory from the extension guide. Look for Catalog verified before the first read. A stale digest should produce Catalog changed. Allow this unsigned plugin only after reviewing its code in a disposable project.",
+    "command": "miniperf -n --allow-unsigned-plugin run.yaml guard.yaml",
+    "project": "examples/extensions/extension",
+    "entrypoint": "examples/extensions/extension/run.yaml",
+    "testType": "Extension",
+    "executor": [
+      "stock:lookup"
+    ],
+    "difficulty": "Advanced",
+    "requires": [
+      "Node.js",
+      "Plugin"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/extension/journey.yaml": {
+  "examples/extensions/extension/journey.yaml": {
     "title": "Check inventory from a journey hook",
     "why": "Use a named export from a local extension to prepare a value for each pass through a test.",
     "read": "The catalog namespace exposes quantity from local-stock-probe. The loop binds atlas and primer to sku. Its beforeEach hook saves units and the body checks for a positive value.",
     "verify": "This grants local code execution. Review and install the plugin in stock-lab and run miniperf compile journey.yaml there first. Expect one completed iteration with zero failures for atlas and primer.",
-    "command": "miniperf run journey.yaml --frozen --trust-tools --json"
+    "command": "miniperf run journey.yaml --frozen --trust-tools --json",
+    "project": "examples/extensions/extension",
+    "entrypoint": "examples/extensions/extension/journey.yaml",
+    "testType": "Extension",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Advanced",
+    "requires": [
+      "Node.js",
+      "Plugin"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/extension/run.yaml": {
+  "examples/extensions/extension/run.yaml": {
     "title": "Measure local file reads with a custom executor",
     "why": "A performance sample can represent work that never touches a network. Here the executor measures catalog reads and reports each one as a transaction.",
     "read": "The plugins list names the installed npm package. The executor name combines the manifest ID stock with the contribution lookup. The params select atlas and request three reads.",
-    "verify": "This executes local plugin code and writes results. Follow the extension guide to review and install local-stock-probe in stock-lab, then run there. Expect three Read catalog transactions.",
-    "command": "miniperf -n run.yaml"
+    "verify": "This executes local plugin code and writes results. Follow the extension guide to review and install local-stock-probe in stock-lab, then run there. Expect three Read catalog transactions. Allow this unsigned plugin only after reviewing its code in a disposable project.",
+    "command": "miniperf -n --allow-unsigned-plugin run.yaml",
+    "project": "examples/extensions/extension",
+    "entrypoint": "examples/extensions/extension/run.yaml",
+    "testType": "Extension",
+    "executor": [
+      "stock:lookup"
+    ],
+    "difficulty": "Advanced",
+    "requires": [
+      "Node.js",
+      "Plugin"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/gatling.yaml": {
+  "examples/engines/load-lab/gatling.yaml": {
     "title": "Feed a generated Gatling test from a CSV file",
     "why": "A successful HTTP response can still contain the wrong item. Compare each response with the book ID that generated its request.",
     "read": "Two users make three passes each. The feeder cycles through items.csv and Gatling substitutes the item column in both the URL and the literal HTML assertion. The scenario disables caching.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use a JDK and the populated offline Gatling 3.13.5 Maven bundle from the guide. Expect six lookups. Each must return 200 and show the selected item.",
-    "command": "miniperf -n -o settings.artifactsDir=gatling-out examples/load-lab/gatling.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Use a JDK and the populated offline Gatling 3.13.5 Maven bundle from the guide. Expect six lookups. Each must return 200 and show the selected item.",
+    "command": "miniperf -n -o settings.artifactsDir=gatling-out examples/engines/load-lab/gatling.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/gatling.yaml",
+    "testType": "Load",
+    "executor": [
+      "gatling"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "JDK",
+      "Gatling"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/jmeter-assertions.yaml": {
+  "examples/engines/load-lab/jmeter-assertions.yaml": {
     "title": "Check a book and an expected 404 with JMeter",
     "why": "A missing book is a valid result when you expect it. Check the response before deciding whether the run succeeded.",
     "read": "Find atlas checks the HTTP status, content type and body. Missing book uses assumeSuccess to replace the default HTTP failure with an explicit 404 check. The passfail rule fails the run if either sample fails.",
-    "verify": "Start node examples/load-lab/server.mjs in another terminal. With Java and JMeter available, expect two transactions and zero failures. Change 404 to 410 and repeat to see one failure and exit code 3.",
-    "command": "miniperf examples/load-lab/jmeter-assertions.yaml"
+    "verify": "Start node examples/engines/load-lab/server.mjs in another terminal. With Java and JMeter available, expect two transactions and zero failures. Change 404 to 410 and repeat to see one failure and exit code 3.",
+    "command": "miniperf examples/engines/load-lab/jmeter-assertions.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/jmeter-assertions.yaml",
+    "testType": "Load",
+    "executor": [
+      "jmeter"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "JDK",
+      "JMeter"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/jmeter-live.yaml": {
+  "examples/engines/load-lab/jmeter-live.yaml": {
     "title": "Resize a JMeter test while recycling its data",
     "why": "Keep a small catalog busy long enough to observe changes in active readers without running out of input rows.",
     "read": "The books execution starts one reader, sets a 30-second hold and allows up to four virtual users. The CSV source loops so new requests can keep using atlas and novel.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use Java and a Linux terminal. MiniPerf can download JMeter and the concurrency plugins on first use. Change the target while the timer is active and watch the Find book samples continue.",
-    "command": "miniperf examples/load-lab/jmeter-live.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Use Java and a Linux terminal. MiniPerf can download JMeter and the concurrency plugins on first use. Change the target while the timer is active and watch the Find book samples continue.",
+    "command": "miniperf examples/engines/load-lab/jmeter-live.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/jmeter-live.yaml",
+    "testType": "Load",
+    "executor": [
+      "jmeter"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "JDK",
+      "JMeter"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/jmeter-script.yaml": {
+  "examples/engines/load-lab/jmeter-script.yaml": {
     "title": "Keep the workload definition in a JMX file",
     "why": "Reuse a JMeter plan that already specifies how many threads to run and where each request gets its input.",
     "read": "The YAML selects JMeter and points the books scenario at books.jmx. That file defines one Reader thread, two loops and a CSV Data Set that stops the thread at the end of items.csv.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use Java and keep items.csv beside books.jmx. MiniPerf can download JMeter on first use. Expect one atlas lookup and one novel lookup.",
-    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter-script examples/load-lab/jmeter-script.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Use Java and keep items.csv beside books.jmx. MiniPerf can download JMeter on first use. Expect one atlas lookup and one novel lookup.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter-script examples/engines/load-lab/jmeter-script.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/jmeter-script.yaml",
+    "testType": "Load",
+    "executor": [
+      "jmeter"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "JDK",
+      "JMeter"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/jmeter.yaml": {
+  "examples/engines/load-lab/jmeter.yaml": {
     "title": "Generate a two-request JMeter workload",
     "why": "Use a short YAML request list to send each book ID once and make the input order easy to inspect.",
     "read": "One thread runs two iterations. The header in items.csv defines item and the request inserts it into the query string. The data source stops at the end of the file.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Install Java and keep items.csv beside the YAML. MiniPerf can download JMeter on first use. Check the server log for atlas followed by novel.",
-    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter examples/load-lab/jmeter.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Install Java and keep items.csv beside the YAML. MiniPerf can download JMeter on first use. Check the server log for atlas followed by novel.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter examples/engines/load-lab/jmeter.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/jmeter.yaml",
+    "testType": "Load",
+    "executor": [
+      "jmeter"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "JDK",
+      "JMeter"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/k6-live.yaml": {
+  "examples/engines/load-lab/k6-live.yaml": {
     "title": "Change the size of a generated k6 test",
     "why": "Use a single fixed lookup to observe the effect of resizing without introducing a second request or a changing data source.",
     "read": "The books scenario lists one request for atlas. MiniPerf generates the controlled k6 scenario. The execution starts at one user, caps the target at four and holds for 30 seconds.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use a Linux terminal. MiniPerf can download k6 on first use. Raise the target and compare the active user count with the rate of Find book samples.",
-    "command": "miniperf examples/load-lab/k6-live.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Use a Linux terminal. MiniPerf can download k6 on first use. Raise the target and compare the active user count with the rate of Find book samples.",
+    "command": "miniperf examples/engines/load-lab/k6-live.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/k6-live.yaml",
+    "testType": "Load",
+    "executor": [
+      "k6"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "k6"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/k6.yaml": {
+  "examples/engines/load-lab/k6.yaml": {
     "title": "Drive a k6 script with YAML load settings",
     "why": "Keep assertions and data selection in JavaScript while changing the workload size from the project file.",
     "read": "The loadSource field gives YAML control of concurrency and iterations. One user makes two passes through k6.js. The script indexes items.csv with the current iteration number and checks the response body. The commented alternative replaces the iteration count with a six-second run including a two-second ramp.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Review k6.js and keep items.csv beside it. MiniPerf can download k6 on first use. Look for two passing transactions, one for atlas and one for novel. The script requires every check to pass.",
-    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/k6 examples/load-lab/k6.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Review k6.js and keep items.csv beside it. MiniPerf can download k6 on first use. Look for two passing transactions, one for atlas and one for novel. The script requires every check to pass.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/k6 examples/engines/load-lab/k6.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/k6.yaml",
+    "testType": "Load",
+    "executor": [
+      "k6"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "k6"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/locust.yaml": {
+  "examples/engines/load-lab/locust.yaml": {
     "title": "Give each Locust reader a book list",
     "why": "See how a Python user class can control data selection and request pacing while MiniPerf sets the user limit.",
     "read": "The YAML points to book_reader.py. Each Reader starts its own cycle over items.csv and waits one second between tasks. The task marks an HTTP 200 response as failed if the requested book is missing.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Review book_reader.py and set up Locust 2.47.0 or the Python prerequisites for automatic installation. Inspect Look up book failures for mismatched content.",
-    "command": "miniperf -n -o settings.artifactsDir=locust-out examples/load-lab/locust.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Review book_reader.py and set up Locust 2.47.0 or the Python prerequisites for automatic installation. Inspect Look up book failures for mismatched content.",
+    "command": "miniperf -n -o settings.artifactsDir=locust-out examples/engines/load-lab/locust.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/locust.yaml",
+    "testType": "Load",
+    "executor": [
+      "locust"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "Python",
+      "Locust"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/playwright.yaml": {
+  "examples/engines/load-lab/playwright.yaml": {
     "title": "Run two Playwright cases in isolated processes",
     "why": "Give each browser case a distinct place in the test file so the runner can schedule it independently.",
     "read": "The books scenario references books.spec.cjs and a local Playwright Test command. The spec reads two CSV rows and declares a separate test for each. The caseIsolation setting gives each case its own process.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Install Playwright Test and Chromium as shown in the guide. Review books.spec.cjs before launching the browsers. Both cases should find the Books heading and their respective item names.",
-    "command": "miniperf -o settings.artifacts-dir=./artifacts/playwright examples/load-lab/playwright.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Install Playwright Test and Chromium as shown in the guide. Review books.spec.cjs before launching the browsers. Both cases should find the Books heading and their respective item names.",
+    "command": "miniperf -o settings.artifacts-dir=./artifacts/playwright examples/engines/load-lab/playwright.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/playwright.yaml",
+    "testType": "Browser",
+    "executor": [
+      "playwright"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "Playwright",
+      "Chromium"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/load-lab/selenium.yaml": {
+  "examples/engines/load-lab/selenium.yaml": {
     "title": "Turn CSV rows into isolated Selenium cases",
     "why": "Use pytest parameters to give each book an independent browser session and a separate test outcome.",
     "read": "The YAML selects test_books.py and the pytest command in the local virtual environment. The script reads items.csv, starts headless Chrome for each item and checks the heading and item ID.",
-    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Prepare the local pytest environment, Chrome and matching ChromeDriver. Review test_books.py before launching the browsers. Look for separate passing cases for atlas and novel.",
-    "command": "miniperf -o settings.artifacts-dir=./artifacts/selenium examples/load-lab/selenium.yaml"
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Prepare the local pytest environment, Chrome and matching ChromeDriver. Review test_books.py before launching the browsers. Look for separate passing cases for atlas and novel.",
+    "command": "miniperf -o settings.artifacts-dir=./artifacts/selenium examples/engines/load-lab/selenium.yaml",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/selenium.yaml",
+    "testType": "Browser",
+    "executor": [
+      "selenium"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "Python",
+      "Selenium",
+      "Chrome"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
   },
-  "examples/connect/connect.yaml": {
+  "examples/integrations/connect/connect.yaml": {
     "title": "Expose one local app path and one MCP resource",
     "why": "A journey that runs elsewhere may need to reach a service on your machine. List exactly which paths, methods and resources it may use.",
     "read": "The library capability allows GET /record on the local app. The stock capability allows one MCP resource. Nothing is exposed until you name the capability with --allow.",
-    "verify": "Start node examples/journey/server.mjs and node examples/journey/warehouse-http.mjs first. The command without --allow previews the capabilities. Consent to each one by name to open it.",
-    "command": "miniperf connect examples/connect/connect.yaml"
+    "verify": "Start node examples/api/journey/server.mjs and node examples/api/journey/warehouse-http.mjs first. The command without --allow previews the capabilities. Consent to each one by name to open it.",
+    "command": "miniperf connect examples/integrations/connect/connect.yaml",
+    "project": "examples/integrations/connect",
+    "entrypoint": "examples/integrations/connect/connect.yaml",
+    "testType": "Integration",
+    "executor": [
+      "MiniPerf Connect"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "MCP",
+      "MaxoPerf"
+    ],
+    "location": [
+      "Local",
+      "Cloud"
+    ],
+    "format": "Connect YAML"
   },
-  "examples/connect/journey.yaml": {
+  "examples/integrations/connect/journey.yaml": {
     "title": "Use a connected app and MCP resource from a journey",
     "why": "Read a record and a policy through the capabilities that miniperf connect exposes, without opening anything else.",
     "read": "tunnel.library resolves to the connected app origin. The inventory tool reads one MCP resource through the stock tunnel. The session credential comes from a secret.",
     "verify": "Keep connect.yaml running with both capabilities allowed and follow docs/connect.md to bind the tunnels and the credential. Plan is offline and starts no traffic.",
-    "command": "miniperf plan examples/connect/journey.yaml"
+    "command": "miniperf plan examples/integrations/connect/journey.yaml",
+    "project": "examples/integrations/connect",
+    "entrypoint": "examples/integrations/connect/journey.yaml",
+    "testType": "API",
+    "executor": [
+      "Native HTTP"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "MaxoPerf",
+      "Secret",
+      "MCP"
+    ],
+    "location": [
+      "Local",
+      "Cloud"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/http-runtime/shop.yaml": {
+  "examples/ai/http-runtime/shop.yaml": {
     "title": "Run HTTP steps with runtime AI decisions",
     "why": "Check and follow a response with a model while the request stays inside an allowed origin and method.",
     "read": "The first instruction compiles to a literal request. Runtime steps open the newest order, read its ID and assert that it is paid. allow bounds origins, methods and follow-up calls.",
-    "verify": "Start node examples/http-runtime/server.mjs first. Compile once, then run frozen with a runtime provider and budget. Runtime steps send response evidence to that provider.",
-    "command": "miniperf compile examples/http-runtime/shop.yaml"
+    "verify": "Start node examples/ai/http-runtime/server.mjs first. Compile once, then run frozen with a runtime provider and budget. Runtime steps send response evidence to that provider.",
+    "command": "miniperf compile examples/ai/http-runtime/shop.yaml",
+    "project": "examples/ai/http-runtime",
+    "entrypoint": "examples/ai/http-runtime/shop.yaml",
+    "testType": "API",
+    "executor": [
+      "Native HTTP"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "AI provider"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/browser-selection/firefox.yaml": {
+  "examples/browser/browser-selection/firefox.yaml": {
     "title": "Choose the browser per project and per scenario",
     "why": "Keep the browser choice in one place and still give one scenario its own viewport.",
     "read": "The project selects Firefox. The library scenario overrides the viewport to 720 by 800, opens /record and clicks #reserve.",
-    "verify": "Run it against a local page that serves /record with a #reserve control. The result lists a Firefox transaction.",
-    "command": "miniperf -n firefox.yaml"
+    "verify": "The offline plan lists Firefox and two steps. To try it locally, install Playwright Firefox and start node examples/api/journey/server.mjs in another terminal. Then replace plan with run. The browser opens /record and clicks Reserve.",
+    "command": "miniperf plan examples/browser/browser-selection/firefox.yaml",
+    "project": "examples/browser/browser-selection",
+    "entrypoint": "examples/browser/browser-selection/firefox.yaml",
+    "testType": "Browser",
+    "executor": [
+      "Firefox"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "Firefox"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/shared-state/handoff.yaml": {
+  "examples/performance/shared-state/handoff.yaml": {
     "title": "Hand an order from one virtual user to another",
     "why": "Some flows need one user to produce a value that another user consumes.",
     "read": "User 1 pushes order 17. The other user waits up to five seconds to pop it. Both increment the shared finished counter before joining the delivered barrier.",
     "verify": "Both virtual users finish with no timeout and the shared counter reaches 2.",
-    "command": "miniperf -n handoff.yaml"
+    "command": "miniperf run examples/performance/shared-state/handoff.yaml --frozen --json",
+    "project": "examples/performance/shared-state",
+    "entrypoint": "examples/performance/shared-state/handoff.yaml",
+    "testType": "Load",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/secret-binding/catalog.yaml": {
+  "examples/ai/secret-binding/catalog.yaml": {
     "title": "Send a bearer token that never enters the project, the lock or the results",
     "why": "A token in a project file ends up in version control and in saved results.",
     "read": "The token is read from the environment of the process. Run with --env SITE --secret CATALOG_TOKEN and the request carries it as a bearer header.",
     "verify": "The request passes and the token appears nowhere in the project, the lock or the saved results.",
-    "command": "miniperf run catalog.yaml --env SITE --secret CATALOG_TOKEN"
+    "command": "cd examples/ai/secret-binding\nminiperf run catalog.yaml --env SITE --secret CATALOG_TOKEN",
+    "project": "examples/ai/secret-binding",
+    "entrypoint": "examples/ai/secret-binding/catalog.yaml",
+    "testType": "API",
+    "executor": [
+      "Native HTTP"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "Secret"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/maxoperf-walkthrough/miniperf.yaml": {
+  "examples/integrations/maxoperf-walkthrough/miniperf.yaml": {
     "title": "Run one project locally and in the cloud",
     "why": "The same project file runs on your machine and on MaxoPerf managed workers.",
     "read": "One request scenario sends a secret-bound API key header. Upload and run it with the cloud commands, or run it locally first.",
-    "verify": "The local run and the cloud run report the same transaction and status.",
-    "command": "miniperf -n miniperf.yaml"
+    "verify": "Preview the GET offline. Before any run replace example.com with an approved test host. Never send a real key to the placeholder. A managed launch needs authorization and may incur costs.",
+    "command": "miniperf plan examples/integrations/maxoperf-walkthrough/miniperf.yaml",
+    "project": "examples/integrations/maxoperf-walkthrough",
+    "entrypoint": "examples/integrations/maxoperf-walkthrough/miniperf.yaml",
+    "testType": "API",
+    "executor": [
+      "Native HTTP"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "MaxoPerf",
+      "Secret"
+    ],
+    "location": [
+      "Local",
+      "Cloud"
+    ],
+    "format": "Journey YAML"
   },
-  "examples/api-load/shop.yaml": {
+  "examples/performance/api-load/shop.yaml": {
     "title": "Load test an order API and find the order ID automatically",
-    "why": "Send 100 users through create-then-check without writing the order ID by hand.",
+    "why": "Preview a 100-user plan that links an order ID across requests.",
     "read": "Two plain sentences name the requests. Compile turns them into requests, runs them twice against the target, sees the order ID change and links it from the first response to the second request. The runtime step asks an AI whether the order is paid.",
-    "verify": "Start node examples/api-load/server.mjs, run miniperf compile on the file, then run it with --frozen. Expect 0% failed requests.",
-    "command": "miniperf compile examples/api-load/shop.yaml"
+    "verify": "The offline plan warns that 100 users each need a runtime decision. The run limit is 30. For a live trial, set concurrency to 1 and remove rampUp. Use disposable data and approve provider charges and sharing of URLs and response excerpts first. Compilation probes the target and writes a local lock. Frozen runs still call AI and save local results.",
+    "command": "miniperf plan examples/performance/api-load/shop.yaml",
+    "project": "examples/performance/api-load",
+    "entrypoint": "examples/performance/api-load/shop.yaml",
+    "testType": "Load",
+    "executor": [
+      "Native HTTP"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "AI provider"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   }
 }

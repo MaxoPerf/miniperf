@@ -2,39 +2,39 @@
 
 Look up a book once and reuse the extracted ID. Then compare a value that survives the next visit with a queue shared across workers. All HTTP requests in this lesson stay on loopback.
 
-Install the [MiniPerf CLI](#install) and unpack the [projects](assets/miniperf-examples.zip) in a fresh directory. In one terminal run the library server. Use the same starting directory for the commands in your other terminal.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip) in a fresh directory. In one terminal run the library server. Use the same starting directory for the commands in your other terminal.
 
 ```sh
-node examples/journey/server.mjs
+node examples/api/journey/server.mjs
 ```
 
 ## Set headers and extract the ID
 
-Read [state.yaml](../../examples/journey/state.yaml) alongside [lookup.yaml](../../examples/journey/lookup.yaml). The caller sets one base URL and a different X-Reader header for each virtual user. The flow requests the book list and saves the first ID from the JSON response.
+Read [state.yaml](../../examples/api/journey/state.yaml) alongside [lookup.yaml](../../examples/api/journey/lookup.yaml). The caller sets one base URL and a different X-Reader header for each virtual user. The flow requests the book list and saves the first ID from the JSON response.
 
 ```sh
-miniperf plan examples/journey/state.yaml --explain
-miniperf run examples/journey/state.yaml --json
+miniperf plan examples/api/journey/state.yaml --explain
+miniperf run examples/api/journey/state.yaml --json
 ```
 
 Two users make two visits each. Each visitor starts with bookId equal to zero. The first lookup saves 17. On the second visit that same visitor sees 17, resets it and repeats the lookup. The assertions check all three points. Remove the header in a disposable copy to see a 401 and confirm that the lookup no longer succeeds.
 
 ## Collect IDs with a JSONPath projection
 
-Run [quoted-fields.yaml](../../examples/journey/quoted-fields.yaml) against the same server.
+Run [quoted-fields.yaml](../../examples/api/journey/quoted-fields.yaml) against the same server.
 
 ```sh
-miniperf run examples/journey/quoted-fields.yaml --json
+miniperf run examples/api/journey/quoted-fields.yaml --json
 ```
 
 The first request reads the literal key `book.list`. The selector `[*]` collects all catalog numbers in order. Even one match gives a list, here `[17]`. The second request uses `${bookIds.0}` to open `/books/17`. Try a missing field in the extractor on a disposable copy. The first request should fail before the detail lookup. See [empty results and defaults](../../docs/journeys.md#read-response-keys-containing-dots-or-spaces).
 
 ## Reuse a flow without sharing its local names
 
-Run [outputs.yaml](../../examples/journey/outputs.yaml). Its nested flow returns a book and a media type. The caller maps those names to selected and responseType, then uses them in the path and the X-Catalog-Format request header. A response must contain Available as well as returning HTTP 200.
+Run [outputs.yaml](../../examples/api/journey/outputs.yaml). Its nested flow returns a book and a media type. The caller maps those names to selected and responseType, then uses them in the path and the X-Catalog-Format request header. A response must contain Available as well as returning HTTP 200.
 
 ```sh
-miniperf run examples/journey/outputs.yaml --json
+miniperf run examples/api/journey/outputs.yaml --json
 ```
 
 ## Preserve repeated query parameters
@@ -80,10 +80,10 @@ The assertion checks that the original language stays first, both tags arrive an
 
 | Need | Use | Inspect |
 | --- | --- | --- |
-| A reader identity for each user | A dataset with three rows | [datasets.yaml](../../examples/journey/datasets.yaml) |
-| A new ticket for each visit | Allocation set to unique-per-iteration | [datasets.yaml](../../examples/journey/datasets.yaml) |
-| The same range of CSV rows for each user | A file loop with explicit row bounds | [cities.yaml](../../examples/journey/cities.yaml) |
-| A value across visits by the same reader | virtualUser lifetime and resetVariables | [state.yaml](../../examples/journey/state.yaml) |
-| An order handed between users | A queue, a counter and a barrier | [shared-workers.yaml](../../examples/journey/shared-workers.yaml) |
+| A reader identity for each user | A dataset with three rows | [datasets.yaml](../../examples/api/journey/datasets.yaml) |
+| A new ticket for each visit | Allocation set to unique-per-iteration | [datasets.yaml](../../examples/api/journey/datasets.yaml) |
+| The same range of CSV rows for each user | A file loop with explicit row bounds | [cities.yaml](../../examples/api/journey/cities.yaml) |
+| A value across visits by the same reader | virtualUser lifetime and resetVariables | [state.yaml](../../examples/api/journey/state.yaml) |
+| An order handed between users | A queue, a counter and a barrier | [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) |
 
 Use synthetic rows. Keep secrets in the runtime bindings supported by your destination. Inspect shared state separately from per-user variables and give every wait a timeout. See [flow composition](flows.md) and [distributed checks](performance.md) for the next steps.

@@ -8,7 +8,7 @@ import {createServer} from 'node:net';
 import {join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import {promisify} from 'node:util';
-import {libraryRequest} from '../examples/journey/server.mjs';
+import {libraryRequest} from '../examples/api/journey/server.mjs';
 
 const exec=promisify(execFile);
 
@@ -55,7 +55,7 @@ test('managed tunnel routing never expands the frozen runtime broker origin gran
   await writeFile(manifest,JSON.stringify({version:1,scenarios:[{
     executor:'journey',scenarioRef:'reserve',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001',
   }]}));
-  const yaml=await readFile('examples/journey/managed-reservation.yaml','utf8');
+  const yaml=await readFile('examples/api/journey/managed-reservation.yaml','utf8');
   await writeFile(join(root,'shop.yaml'),yaml.replaceAll('${env.SITE}','${tunnel.shop-api}'));
   const cli=resolve('dist/cli.js');
   await exec(process.execPath,[cli,'compile','shop.yaml'],{cwd:root,env,timeout:10000});

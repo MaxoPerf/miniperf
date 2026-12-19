@@ -1,0 +1,16 @@
+# Use different models for compilation and evaluation
+# The button instruction uses automatic routing. A native text check verifies
+# Reserved. The last AI step explicitly requests a runtime assertion. The companion
+# providers.mjs connects separate writer and reader endpoints.
+version: 1
+browser: {name: chrome}
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - ai: Find and press the button named "Reserve book"
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the reservation status reads Reserved

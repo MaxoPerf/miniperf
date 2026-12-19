@@ -14,7 +14,7 @@ The script prints one JSON document. Redirect stdout to a fresh file to keep it.
 
 The first request expects HTTP 200 and receives 503. Check that `control` reports one admission, one request, one error and zero completed iterations. The script exits with an error if the control unexpectedly succeeds, a measured journey fails or request counts disagree. Check the build and local socket permissions before rerunning.
 
-Each point has a two-second admission window and a target of 50 starts per second per configured user. The [arrival rate](journeys.md#schedule-local-load) applies to the whole execution. The four targets are 50, 200, 800 and 3,200 starts per second for 1, 4, 16 and 64 users. Each iteration sends one GET. The server waits 5 ms before replying.
+Each point has a two-second admission window and a target of 50 starts per second per configured user. The [arrival rate](../site/guides/pace-users.md#schedule-local-load) applies to the whole execution. The four targets are 50, 200, 800 and 3,200 starts per second for 1, 4, 16 and 64 users. Each iteration sends one GET. The server waits 5 ms before replying.
 
 | Field | Interpretation |
 | --- | --- |

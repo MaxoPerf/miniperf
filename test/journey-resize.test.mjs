@@ -187,7 +187,7 @@ test('queued arrivals retire promptly without consuming another session’s budg
 });
 
 test('the library example uses real reader headers across zero and restart',{timeout:15000},async t=>{
-  const {libraryRequest}=await import('../examples/journey/server.mjs');
+  const {libraryRequest}=await import('../examples/api/journey/server.mjs');
   const {readFile}=await import('node:fs/promises');
   const hits=[];
   const server=createServer((req,res)=>{
@@ -206,7 +206,7 @@ test('the library example uses real reader headers across zero and restart',{tim
     await rm(root,{recursive:true,force:true});
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
-  const project=await readFile('examples/journey/resize.yaml','utf8');
+  const project=await readFile('examples/api/journey/resize.yaml','utf8');
   const file=join(root,'local.yaml');
   await writeFile(file,project.replace(':41417/',':'+server.address().port+'/'));
   run=runJourney(file,{controls,directory:join(root,'results'),signal:signal.signal});

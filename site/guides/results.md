@@ -4,20 +4,20 @@ Replay a saved checkout, find a failure behind an HTTP 200 response and see why 
 
 ## Replay the failing assertion
 
-Install the [MiniPerf CLI](#install) and unpack the [example projects](assets/miniperf-examples.zip) in a fresh directory. Review [the replay rule](../../examples/checkout/run.yml) and [the saved JMeter samples](../../examples/checkout/checkout.jtl).
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) in a fresh directory. Review [the replay rule](../../examples/performance/checkout/run.yml) and [the saved JMeter samples](../../examples/performance/checkout/checkout.jtl).
 
 ```sh
-miniperf -n examples/checkout/run.yml
+miniperf -n examples/performance/checkout/run.yml
 ```
 
 Expect exit code 3. The last checkout is missing the expected text. The criterion marks the run failed, while allowing processing to finish. Check the assertion message as well as the response code. The run did not contact the original application.
 
 ## Combine workers correctly
 
-The [aggregation example](../../examples/result-aggregator.mjs) uses the package API. Run it from a built source checkout with the dependencies installed.
+The [aggregation example](../../examples/extensions/result-aggregator/result-aggregator.mjs) uses the package API. Run it from a built source checkout with the dependencies installed.
 
 ```sh
-node examples/result-aggregator.mjs
+node examples/extensions/result-aggregator/result-aggregator.mjs
 ```
 
 One worker contributes 19 successful transactions of 10 ms each. A second worker contributes one 503 at 1,000 ms. Sort all 20 samples by latency. The 19th sample already covers 95 percent. The last sample determines p99.

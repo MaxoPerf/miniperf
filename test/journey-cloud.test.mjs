@@ -621,7 +621,7 @@ test('MCP rejects denied, superseded and changed transfers including a restore d
 
 test('the packaged MCP client previews without permission to publish',async t=>{
   const {root,origin,state}=await fixture(t);
-  const {stdout}=await promisify(execFile)(process.execPath,[resolve('examples/journey/cloud-agent.mjs'),'push','miniperf.yaml','e2e'],{
+  const {stdout}=await promisify(execFile)(process.execPath,[resolve('examples/api/journey/cloud-agent.mjs'),'push','miniperf.yaml','e2e'],{
     cwd:root,env:{PATH:process.env.PATH,MAXOPERF_ORIGIN:origin,ACCOUNT_ID:'account-1',PROJECT_ID:'proj-1',MAXOPERF_TOKEN:token}
   });
   const result=JSON.parse(stdout);

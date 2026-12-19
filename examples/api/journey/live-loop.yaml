@@ -1,0 +1,20 @@
+# Reuse a reservation instruction across two visits
+# The loop binds first and second to copy in turn. Both visits open /record. The
+# branch checks the loop position before the reserve instruction and status
+# assertion.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - forEach: [first, second]
+        as: copy
+        steps:
+          - go: http://127.0.0.1:41417/record
+          - if: 'loop.first'
+            then:
+              - assert: '${copy} === "first"'
+            else:
+              - assert: '${copy} === "second"'
+          - id: reserve
+            ai: Click Reserve book
+          - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}

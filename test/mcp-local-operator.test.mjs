@@ -468,7 +468,7 @@ test('scripted browser example reads cached data and fails without its reviewed 
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-interactive-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const fixture=spawn(process.execPath,[resolve('examples/journey/debug-fixture.mjs'),'0'],
+  const fixture=spawn(process.execPath,[resolve('examples/api/journey/debug-fixture.mjs'),'0'],
     {stdio:['ignore','pipe','inherit']});
   const exit=once(fixture,'exit');
   t.after(async()=>{fixture.kill();await exit;});
@@ -476,7 +476,7 @@ test('scripted browser example reads cached data and fails without its reviewed 
   fixture.stdout.on('data',data=>{log+=data;});
   const origin=await until(()=>log.match(/Listening on (http:\/\/127\.0\.0\.1:\d+)\n/)?.[1],Boolean);
   const path='debug-interactive.yaml';
-  const example=await readFile(join('examples/journey',path),'utf8');
+  const example=await readFile(join('examples/api/journey',path),'utf8');
   await writeFile(join(dir,path),example.replace('http://127.0.0.1:8080',origin));
   for(const includeData of [true,false]){
     const flags=['--allow-browser-debug',origin,'--allow-browser-scripts','--debug-asset','/profile.js'];
@@ -534,7 +534,7 @@ test('AI browser debug binds approval to the local vision model, isolates contro
     t.after(()=>{server.closeAllConnections();server.close();});
     return 'http://127.0.0.1:'+server.address().port;
   }
-  const fixture=spawn(process.execPath,[resolve('examples/journey/debug-fixture.mjs'),'0'],
+  const fixture=spawn(process.execPath,[resolve('examples/api/journey/debug-fixture.mjs'),'0'],
     {stdio:['ignore','pipe','inherit']});
   const exit=once(fixture,'exit');
   t.after(async()=>{fixture.kill();await exit;});
@@ -562,7 +562,7 @@ test('AI browser debug binds approval to the local vision model, isolates contro
   for(const endpoint of [origin,'https://remote.invalid',provider+'/path'])
     await assert.rejects(createMcpServer(parseMcpOptions([...scope,'--allow-browser-ai',endpoint,'vision'])),/loopback|separate/);
   const path='debug.yaml',file=join(dir,path);
-  const example=await readFile('examples/journey/debug-ai.yaml','utf8');
+  const example=await readFile('examples/api/journey/debug-ai.yaml','utf8');
   const source=example.replace('http://127.0.0.1:8080',origin);
   await writeFile(file,source);
   const flags=['--allow-browser-debug',origin,'--allow-browser-scripts'];

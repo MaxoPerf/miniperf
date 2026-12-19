@@ -10,7 +10,7 @@ Your YAML is the source. `miniperf compile` writes `NAME.lock.yaml` beside it wi
 
 ```sh
 mkdir /tmp/stale-demo
-cp examples/journey/guidance.yaml examples/journey/reserve.yaml examples/journey/style.md /tmp/stale-demo/
+cp examples/api/journey/guidance.yaml examples/api/journey/reserve.yaml examples/api/journey/style.md /tmp/stale-demo/
 cd /tmp/stale-demo
 miniperf compile guidance.yaml
 echo '# changed' >> style.md
@@ -33,7 +33,7 @@ Tests: `RUNTIME_AI_TARGET_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `R
 
 ## Missing capability
 
-Check a provider before you rely on it: `miniperf ai probe --provider NAME --check compile --json` previews the capability check without calling the provider, and [provider setup](journeys.md#set-your-ai-provider-once) shows how to choose another one.
+Check a provider before you rely on it: `miniperf ai probe --provider NAME --check compile --json` previews the capability check without calling the provider, and [provider setup](../site/guides/choose-provider.md#set-your-ai-provider-once) shows how to choose another one.
 
 A provider plugin without the needed operation fails with `unsupported_operation` before any request. Test: `test/journey-provider-plugin.test.mjs`.
 
@@ -41,4 +41,4 @@ A provider plugin without the needed operation fails with `unsupported_operation
 
 Runtime AI sees a masked screenshot and element names; text that holds a masked value is blacked out. Visible private content can survive masking, so use a target you control. A guest tunnel shows visitors a warning page and the tunnel service can see requests; use a named tunnel token for anything sensitive ([tunnels](connect.md)). Details: [runtime AI evidence](journeys.md).
 
-The free runtime AI allowance is daily and shared by browser and API decisions. A run needs a budget that covers every planned runtime call, and both the budget and the call count are at most 30 ([free allowance](journeys.md#check-http-responses-with-the-same-free-allowance)).
+The free runtime AI allowance is daily and shared by browser and API decisions. A run needs a budget that covers every planned runtime call, and both the budget and the call count are at most 30 ([free allowance](../site/guides/choose-provider.md#check-http-responses-with-the-same-free-allowance)).

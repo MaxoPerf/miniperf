@@ -1,0 +1,19 @@
+# Walk a range of CSV rows per user
+# The cities.csv header names the fields. Bounds 2 and 3 include Rome and Paris.
+# The first branch checks Rome and the other checks Paris.
+version: 1
+execution:
+  - scenario: tour
+    concurrency: 2
+scenarios:
+  tour:
+    steps:
+      - forEach: {file: cities.csv, from: 2, to: 3}
+        as: city
+        steps:
+          - if: 'loop.first'
+            then:
+              - assert: '${city.name} === "Rome"'
+            else:
+              - assert: '${city.name} === "Paris"'
+      - assert: '${city.country} === "Peru"'
