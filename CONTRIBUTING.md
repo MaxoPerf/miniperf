@@ -156,13 +156,29 @@ For changes to managed execution, include version compatibility, migration order
 
 ## Release the CLI
 
-Check the [runtime inventory and notices](docs/distribution.md#inspect-the-release-inventory) for every candidate.
+Every green push to `main` automatically publishes `@maxoperf/miniperf` with its bundled SDK. Consumers import `@maxoperf/miniperf/sdk`. The SDK workspace remains available for internal builds, offline distribution and compatibility checks.
 
-Deploy MaxoPerf first. The CLI sends `engineKind: miniperf` and `ingest_kind: miniperf_ldjson`, which a MaxoPerf control plane accepts only from the release that added them; an older server refuses cloud test creation and live result batches. Before publishing, run a cloud test creation and a live upload from the candidate CLI against the deployed service and record both results with the release.
+Before release, verify the existing [plugin public key](keys/README.md) is committed. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions, repository `MaxoPerf/miniperf`, workflow `cli-publish.yml`, with the environment field empty. Grant direct publish permission and allow staging for manual candidates. A missing key or stage-only access blocks automatic publication.
 
-Publish `@maxoperf/miniperf` with its bundled SDK. Keep the SDK workspace for internal builds, offline distribution and compatibility checks. Consumers use the `@maxoperf/miniperf/sdk` export.
+1. **Publish MiniPerf to npm** waits up to 180 minutes for all six main push workflows and their retries. All 26 required jobs must succeed on the same commit in the latest attempts. Re-run the entire affected suite if it fails.
+2. Two independent clean builds use Node 22.22.0 and npm 10.9.4. Each computes the version from the full first-parent history. The first commit after the anchor uses the checked-in version. Each further commit adds one patch. The second archive must match the first by SHA-256.
+3. The publish job checks the release attempt, archive and latest suite results before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/distribution.md#inspect-the-release-inventory).
 
-Use Node 22.22.0 and npm 10.9.4 for both independent clean builds. Compare the archive digest and CLI and SDK content hashes. Stop if either build differs.
+Record the commit, run ID, attempt, version, digest and tag. Inspect the matching run and [verify the signatures](docs/distribution.md#verify-release-signatures).
+
+```sh
+gh run list --workflow cli-publish.yml --branch main --event push --commit "$RELEASE_SHA"
+gh run view "$RUN_ID" --json headSha,attempt,conclusion,jobs
+npm view "@maxoperf/miniperf@$VERSION" dist.integrity dist-tags
+```
+
+If the wait expires or a retry invalidates the release, re-run **all jobs** of the original push workflow after CI is green. Do the same if signing fails after publication. An identical registry integrity value allows signing to resume without a duplicate write. Different bytes under the same version stop the release. Investigate and fix forward on a new commit.
+
+Package verification alone cannot establish managed support. Before claiming cloud compatibility, deploy a MaxoPerf version that accepts `engineKind: miniperf` and `ingest_kind: miniperf_ldjson`. Record cloud test creation and live upload from the released CLI against that deployment.
+
+### Reproduce a release locally
+
+Use a fresh full checkout of the exact reviewed commit and the build versions above. For an automatic release, run `GITHUB_SHA="$RELEASE_SHA" node scripts/ci/main-version.mjs` once before the commands below. It updates the local manifest and lock. Leave both files unchanged for a manual candidate.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -179,9 +195,9 @@ The check uses an isolated npm cache and global prefix. It verifies the executab
 
 The scoped check also builds the offline worker installation from the checkout lock. It compares all first-party files in the installed CLI and SDK, including schemas, native helpers and runtime manifest fields. It accounts for the bundled SDK location and packaging metadata. Record the archive integrity and both content hashes printed by the check. Third-party dependencies and image identities need separate verification against the managed lock and image receipts.
 
-For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version and independent SHA-256. The build job has no publishing token. Both jobs compare the archive with that digest before staging through GitHub OIDC.
+### Stage an optional manual candidate
 
-Open **Staged Packages** on npmjs.com. Check the package, version, checksum and `candidate` tag against the reviewed artifact before approving with 2FA. The staging workflow never promotes a default release.
+For an unused checked-in version, dispatch **Publish MiniPerf to npm** on the reviewed main commit with its version and independent SHA-256. Qualification and staging both check the archive against this digest. The dispatch uses `npm stage publish` with `candidate`. Check the package, version, checksum and tag under **Staged Packages** on npmjs.com before approving with 2FA. This path leaves `latest` unchanged.
 
 ### Compare the standalone image with the npm package
 
@@ -198,13 +214,13 @@ Compare the successful receipt's `identity.archiveSha256` and `identity.firstPar
 
 ### Publish the standalone image
 
-After the npm review, dispatch **Publish the standalone MiniPerf image** on main with the same version and SHA-256. The first job builds and qualifies the image without write access and stops if it carries another archive. The second job pushes `ghcr.io/maxoperf/miniperf:candidate-VERSION`, refuses to replace an existing tag, and signs the registry digest and its receipt. It never moves `latest`. Keep `image-receipt.json` with the release records and follow [signature verification](docs/distribution.md#verify-release-signatures).
+Dispatch **Publish the standalone MiniPerf image** while main still points to the reviewed commit. Supply the actual npm version and SHA-256. Qualification accepts the checked-in candidate version or reproduces the automatic version before building. It rejects a different version or archive. The publish job pushes `ghcr.io/maxoperf/miniperf:candidate-VERSION`, refuses to replace an existing tag, and signs the registry digest and its receipt. It never moves `latest`. Keep `image-receipt.json` with the release records and follow [signature verification](docs/distribution.md#verify-release-signatures).
 
 ### Verify each public installation
 
-After approval, dispatch **Verify public MiniPerf installation** on main with `candidate` and the same SHA-256. Preserve the workflow artifact and its run ID. After the Linux check, macOS and Windows runners download the same registry archive, compare its digest, install it and replay one loopback request. Every platform also runs an explicit cloud handoff against a loopback API stand-in. The installed CLI must review the saved test, decline piped approval and send no write; the confirmed start needs a terminal and is covered by `test/provider-handoff-cli.test.mjs`. This read-only check rejects a missing or incorrect tag, an early default promotion, a different tarball and a mismatch between the installed CLI and the worker. Complete the other release checks before authorizing any promotion.
+Dispatch **Verify public MiniPerf installation** while main still points to the reviewed commit. Supply the reviewed SHA-256 and `latest` for an automatic default release. For an approved manual candidate choose `candidate`. After manual promotion choose `latest` and enable `manual_version`. Keep the verification artifact and run ID.
 
-Once the approved promotion has made the same bytes the default, repeat with `latest`. This phase uses bare package names for both npx and global installation. Both phases check registry metadata and bytes before and after the consumer run. They exercise an external TypeScript plugin and a native HTTP journey.
+Linux verifies the archive signature and digest, registry tag, installed CLI and worker contents. The other Linux, macOS and Windows runners install the same archive and replay a loopback request. Every platform checks the cloud handoff against a loopback stand-in. See `test/provider-handoff-cli.test.mjs` for the terminal test of a confirmed start.
 
 To reproduce locally, use the same clean build as above. Set `REVIEWED_SHA256` to the independently reviewed digest. Run each command only in its corresponding phase.
 
@@ -215,23 +231,23 @@ node scripts/ci/qualify-npm.mjs --scoped --public-tag=latest --sha256="$REVIEWED
 
 ### Promote a release and roll it back
 
-Promotion is a manual step for a maintainer with publish rights, after both candidate checks and signature verification passed. First record what `latest` points to now. You need both values to roll back.
+Only a manual npm candidate or the standalone image needs manual promotion. Verify each candidate and its signature first. Keep the previous known-good npm version and image digest for rollback.
 
 ```sh
 npm dist-tag ls @maxoperf/miniperf
 docker buildx imagetools inspect ghcr.io/maxoperf/miniperf:latest
 ```
 
-Move the npm tag to the reviewed version and the image tag to the reviewed digest from `image-receipt.json`. npm asks for 2FA. Keep `--prefer-index=false` so the tag names the signed image manifest itself.
+Run only the command for the tag you intend to move. Use the reviewed npm version or image digest from `image-receipt.json`. Keep `--prefer-index=false` so the tag names the signed image manifest itself.
 
 ```sh
 npm dist-tag add @maxoperf/miniperf@VERSION latest
 docker buildx imagetools create --prefer-index=false --tag ghcr.io/maxoperf/miniperf:latest ghcr.io/maxoperf/miniperf@sha256:DIGEST
 ```
 
-Inspect both again. The image digest must equal `DIGEST`. Then run the public verification with `latest` and keep the before and after values with the release records.
+Inspect the changed tag again. Verify the resulting installation or image digest and record both before and after values.
 
-To roll back, run the same two commands with the recorded previous version and digest, inspect both, and record why. Rollback only moves tags. Published versions, image digests and signatures stay, so never unpublish or push different bytes under an existing version. Fix forward with a new version. If there was no earlier image, remove nothing and publish the fix.
+To roll back, rerun the corresponding command with the previous version or digest, inspect the tag and record why. A subsequent green main push can move npm `latest` again. Rollback only moves tags. Published versions, image digests and signatures stay, so never unpublish or push different bytes under an existing version. Fix forward with a new version. If there was no earlier image, remove nothing and publish the fix.
 
 ## Publish code and recordings
 

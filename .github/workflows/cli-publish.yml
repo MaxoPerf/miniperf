@@ -124,6 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
       attestations: write
     steps:
@@ -145,6 +146,21 @@ jobs:
             echo "Missing or stale authorization. Re-run all jobs before staging." >&2
             exit 1
           }
+      - &confirm
+        name: Recheck the latest main suites before writing to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          dir=$(mktemp -d "$RUNNER_TEMP/confirm.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          gh api "repos/MaxoPerf/miniperf/contents/scripts/ci/qualification-gates.mjs?ref=$GITHUB_SHA" > source.json
+          jq -er 'select(.type=="file" and .encoding=="base64") | .content' source.json | base64 --decode > qualification-gates.mjs
+          [[ -s qualification-gates.mjs && "$(git hash-object qualification-gates.mjs)" == "$(jq -er .sha source.json)" ]]
+          node qualification-gates.mjs confirm
       - name: Stage the verified CLI and embedded SDK through npm trusted publishing
         env:
           VERSION: ${{ inputs.version }}
@@ -206,6 +222,7 @@ jobs:
       queue: max
     permissions:
       contents: read
+      actions: read
       id-token: write
       attestations: write
     env:
@@ -223,7 +240,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: reviewed-cli-${{ github.run_attempt }}
-      - name: Publish the qualified package exactly once
+      - name: Verify the qualified package and select the npm tag
+        id: registry
         shell: bash
         run: |
           set -euo pipefail
@@ -260,10 +278,20 @@ jobs:
           }
           NODE
           )
-          if [[ "$tag" == identical ]]; then
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - *confirm
+      - name: Publish the qualified package exactly once
+        shell: bash
+        env:
+          TAG: ${{ steps.registry.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"
+          [[ "$TAG" == latest || "$TAG" == historical || "$TAG" == identical ]]
+          if [[ "$TAG" == identical ]]; then
             echo "Already published with identical integrity. Resuming signing."
           else
-            npm publish "./$archive" --access public --tag "$tag" --provenance --ignore-scripts
+            npm publish "./$archive" --access public --tag "$TAG" --provenance --ignore-scripts
           fi
       - name: Sign the published CLI and inventory
         uses: actions/attest-build-provenance@v2

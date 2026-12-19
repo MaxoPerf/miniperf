@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -35,6 +35,23 @@ test('only qualified main pushes can publish the scoped archive with OIDC', () =
   assert.ok(publish.steps.some(s=>s.uses?.startsWith('actions/attest-build-provenance@')));
 });
 
+test('the independent rebuild must match the digest recorded by qualification', t => {
+  const check = reproduce.steps.find(s=>s.run?.includes('sha256sum --check'));
+  assert.equal(check.env.SHA, '${{ needs.qualify.outputs.sha256 }}');
+  assert.ok(!check.if && !check['continue-on-error'] && !reproduce['continue-on-error']);
+  assert.ok(reproduce.steps.indexOf(check)>reproduce.steps.findIndex(s=>s.run==='npm run pack:cli'));
+  const cwd=mkdtempSync(join(tmpdir(),'rebuild-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  mkdirSync(join(cwd,'release'));
+  writeFileSync(join(cwd,'package.json'),JSON.stringify({version:'0.1.2'}));
+  const SHA=createHash('sha256').update('qualified').digest('hex');
+  for(const [bytes,expected] of [['qualified',0],['changed',1]]){
+    writeFileSync(join(cwd,'release/maxoperf-miniperf-0.1.2.tgz'),bytes);
+    const result=spawnSync('bash',['-c',check.run],{cwd,encoding:'utf8',env:{PATH:process.env.PATH,SHA}});
+    assert.equal(result.status,expected,result.stderr);
+  }
+});
+
 test('release versions advance once per first-parent main commit and repeat on retries',async()=>{
   const {mainVersion}=await import('../scripts/ci/main-version.mjs');
   assert.equal(mainVersion('0.1.1',1),'0.1.1');
@@ -58,10 +75,18 @@ test('actual publish step checks attempts, bytes, duplicates and out-of-order co
   const metadata=(latest,existing)=>JSON.stringify({name:pkg,'dist-tags':{latest},versions:{
     [latest]:{name:pkg,version:latest},...(existing?{[version]:{name:pkg,version,dist:{integrity:existing}}}:{})
   }});
+  const registry=publish.steps.find(s=>s.id==='registry');
+  const writer=publish.steps.find(s=>s.run?.includes("npm publish "));
+  assert.equal(writer.env.TAG,'${{ steps.registry.outputs.tag }}');
+  assert.equal(publish.steps.indexOf(writer),publish.steps.indexOf(registry)+2);
   const run=(overrides={})=>spawnSync('bash',['-c',`
     npm() { echo "$*" >> calls; if [[ "$1" == publish ]]; then return "\${FAIL:-0}"; fi; return 100; }
     curl() { printf '%s' "$METADATA"; }
-    ${publish.steps.find(s=>s.run?.includes("npm publish ")).run}
+    GITHUB_OUTPUT=outputs
+    : > "$GITHUB_OUTPUT"
+    ${registry.run}
+    TAG=$(sed -n 's/^tag=//p' "$GITHUB_OUTPUT")
+    ${writer.run}
   `],{cwd:dir,encoding:'utf8',env:{PATH:process.env.PATH,GITHUB_REPOSITORY:'MaxoPerf/miniperf',APPROVED_REPOSITORY:'MaxoPerf/miniperf',
     GITHUB_SHA:sha,APPROVED_SHA:sha,GITHUB_RUN_ATTEMPT:'2',APPROVED_RUN_ATTEMPT:'2',GITHUB_RUN_ID:'123',APPROVED_RUN_ID:'123',
     APPROVED_VERSION:version,APPROVED_SHA256:digest('sha256'),METADATA:metadata('0.1.1'),...overrides}});

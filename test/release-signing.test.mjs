@@ -28,7 +28,7 @@ test('the standalone image is qualified without write access and pushed, bound a
   const {qualify,publish}=workflow.jobs;
   for(const job of [qualify,publish])assert.equal(job.if,main);
   assert.equal(qualify.permissions,undefined);
-  assert.deepEqual(publish.permissions,{contents:'read',packages:'write','id-token':'write',attestations:'write'});
+  assert.deepEqual(publish.permissions,{contents:'read',actions:'read',packages:'write','id-token':'write',attestations:'write'});
   assert.equal(publish.needs,'qualify');
   const scripts=job=>job.steps.map(s=>s.run??'').join('\n');
   assert.match(scripts(qualify),/qualify-standalone\.py/);
@@ -36,7 +36,7 @@ test('the standalone image is qualified without write access and pushed, bound a
   assert.ok(!publish.steps.some(s=>s.uses?.startsWith('actions/checkout')));
   const [image,receipt]=attests(publish);
   assert.equal(image.with['subject-digest'],'${{ steps.push.outputs.digest }}');
-  assert.equal(image.with['push-to-registry'],"${{ steps.push.outputs.authorized == 'true' }}");
+  assert.equal(image.with['push-to-registry'],"${{ steps.prepare.outputs.authorized == 'true' }}");
   assert.equal(image.if,undefined);
   assert.equal(receipt.if,undefined);
   assert.ok(publish.steps.some(step=>step.with?.path==='image-receipt.json'&&!step.if));
@@ -47,11 +47,69 @@ const active={GITHUB_REPOSITORY:'MaxoPerf/miniperf',GITHUB_SHA:'a'.repeat(40),GI
 const approved=Object.fromEntries(Object.entries(active).map(([field,value])=>[field.replace('GITHUB','APPROVED'),value]));
 const stale={APPROVED_RUN_ATTEMPT:'1'};
 
+// Bug: a push suite could restart during packaging or while the writer waited in the queue.
+// Fix: check the latest attempts inside each writer before it can modify the registry.
+test('every registry writer confirms the latest push checks from the exact main revision',t=>{
+  const {stage,publish}=load('cli-publish.yml').jobs;
+  const image=load('image-publish.yml').jobs.publish;
+  const cwd=mkdtempSync(join(tmpdir(),'writer-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const archive='maxoperf-miniperf-1.2.3.tgz';
+  const checksum=createHash('sha256').update('reviewed').digest('hex');
+  writeFileSync(join(cwd,archive),'reviewed');
+  writeFileSync(join(cwd,'SHA256SUMS'),checksum+'  '+archive+'\n');
+  writeFileSync(join(cwd,'standalone.json'),JSON.stringify({identity:{imageId}}));
+  // Return a small gate program from the expected GitHub Contents URL only.
+  const source=Buffer.from(`if(process.argv[2]!=='confirm'||process.env.GH_TOKEN!=='test')process.exit(9);
+    process.exit(Number(process.env.DENIED));`);
+  const sha=createHash('sha1').update('blob '+source.length+'\0').update(source).digest('hex');
+  writeFileSync(join(cwd,'gh'),`#!/bin/sh
+test "$*" = "api repos/MaxoPerf/miniperf/contents/scripts/ci/qualification-gates.mjs?ref=$GITHUB_SHA" || exit 7
+printf '%s' "$RESPONSE"
+`,{mode:0o755});
+  for(const [job,command] of [[stage,'npm stage publish '],[publish,'npm publish '],[image,'docker push ']]){
+    assert.equal(job.permissions.actions,'read');
+    assert.ok(!job.steps.some(s=>s.uses?.includes('checkout')));
+    const index=job.steps.findIndex(s=>s.run?.includes(command));
+    const gate=job.steps[index-1];
+    assert.equal(gate.if,job===image?"steps.prepare.outputs.authorized == 'true'":undefined);
+    if(job===image)assert.deepEqual(job.steps[index+1],gate);
+    assert.equal(gate.env.GH_TOKEN,'${{ github.token }}');
+    assert.ok(!gate['continue-on-error'] && !job.steps[index].if && !job.steps[index].env?.GH_TOKEN);
+    const run=(DENIED,blob=sha)=>spawnSync('bash',['-c',`
+      set -e
+      ( ${gate.run} )
+      unset GH_TOKEN
+      npm() { echo "$*" >> calls; }
+      docker() {
+        case "$1" in
+          manifest) echo "manifest unknown" >&2; return 1;;
+          tag) return 0;;
+          push) echo "$*" >> calls; exit 0;;
+          *) exit 7;;
+        esac
+      }
+      ${job.steps[index].run}
+    `],{cwd,encoding:'utf8',env:{
+      ...active, ...approved, GITHUB_WORKFLOW_SHA:active.GITHUB_SHA, PATH:cwd+':'+process.env.PATH,RUNNER_TEMP:cwd,GH_TOKEN:'test',DENIED,
+      VERSION:'1.2.3',APPROVED_VERSION:'1.2.3',EXPECTED_SHA256:checksum,TAG:'latest',IMAGE:'local',AUTHORIZED:'true',
+      RESPONSE:JSON.stringify({sha:blob,content:source.toString('base64'),encoding:'base64',type:'file'}),
+    }});
+    writeFileSync(join(cwd,'calls'),'');
+    assert.equal(run('1').status,1);
+    assert.notEqual(run('0','0'.repeat(40)).status,0);
+    assert.equal(readFileSync(join(cwd,'calls'),'utf8'),'');
+    const success=run('0');
+    assert.equal(success.status,0,success.stderr);
+    assert.ok(readFileSync(join(cwd,'calls'),'utf8').startsWith(command.split(' ').slice(1).join(' ')));
+  }
+});
+
 // Run both workflow shell steps, including their failure behavior, against an inert npm.
 function stage(t,authorization={},fail=false) {
   const {steps}=load('cli-publish.yml').jobs.stage;
   const index=steps.findIndex(s=>s.run?.includes('npm stage publish'));
-  const check=steps[index-1];
+  const check=steps[index-2];
   assert.ok(check.run&&!check.if&&!check['continue-on-error']);
   const cwd=mkdtempSync(join(tmpdir(),'npm-stage-'));t.after(()=>rmSync(cwd,{recursive:true,force:true}));
   const archive='maxoperf-miniperf-1.2.3.tgz';
@@ -76,7 +134,10 @@ const digestOf=manifest=>'sha256:'+createHash('sha256').update(JSON.stringify(ma
 
 // A stand-in docker keeps this offline. It records every push.
 function push(t,{existing='',registryError='',qualified=imageId,loaded=qualified,authorization={},manifest=single}={}) {
-  const step=load('image-publish.yml').jobs.publish.steps.find(s=>s.id==='push');
+  const {steps}=load('image-publish.yml').jobs.publish;
+  const prepare=steps.find(s=>s.id==='prepare');
+  const step=steps.find(s=>s.id==='push');
+  assert.equal(step.env.AUTHORIZED,'${{ steps.prepare.outputs.authorized }}');
   const dir=mkdtempSync(join(tmpdir(),'image-push-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   writeFileSync(join(dir,'standalone.json'),JSON.stringify({identity:{imageId:qualified,archiveSha256:'a'.repeat(64),firstPartySha256:{}}}));
   writeFileSync(join(dir,'docker'),`#!/bin/sh
@@ -93,7 +154,9 @@ esac
   const env={...active,...approved,...authorization,PATH:dir+':'+process.env.PATH,IMAGE:'ghcr.io/maxoperf/miniperf',
     VERSION:'1.2.3',EXPECTED_SHA256:'a'.repeat(64),GITHUB_OUTPUT:join(dir,'out')};
   try {
-    execFileSync('bash',['-c',step.run],{cwd:dir,env,stdio:'pipe',timeout:10000});
+    execFileSync('bash',['-c',prepare.run],{cwd:dir,env,stdio:'pipe',timeout:10000});
+    const outputs=Object.fromEntries(readFileSync(env.GITHUB_OUTPUT,'utf8').trim().split('\n').map(line=>line.split('=')));
+    execFileSync('bash',['-c',step.run],{cwd:dir,env:{...env,AUTHORIZED:outputs.authorized},stdio:'pipe',timeout:10000});
   } catch(error) {
     assert.equal(existsSync(join(dir,'pushed')),false,'unexpected registry write');
     throw error;

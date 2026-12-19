@@ -92,8 +92,8 @@ Create a new bundle from the new version and verify its manifest checksum indepe
 
 A published version is never replaced. Promotion only moves a tag, so it is reversible. Before moving any tag, confirm the reviewed archive digest: `sha256sum maxoperf-miniperf-<version>.tgz` must equal the independently reviewed value, and `npm view @maxoperf/miniperf@<version> dist.integrity` must match the archive. Record the old tag target, the new target and the digest in the release receipt.
 
-Promote the package: `npm dist-tag add @maxoperf/miniperf@<version> latest`.
-Revert it: `npm dist-tag add @maxoperf/miniperf@<previous-version> latest`. Remove a tag that should not exist with `npm dist-tag rm @maxoperf/miniperf <tag>`.
+Green main pushes publish automatically. For an approved manual candidate, move the package tag with `npm dist-tag add @maxoperf/miniperf@<version> latest`.
+Restore the previous npm version with `npm dist-tag add @maxoperf/miniperf@<previous-version> latest`. Remove a tag that should not exist with `npm dist-tag rm @maxoperf/miniperf <tag>`.
 
 Promote the image by digest, never by a mutable tag: `docker buildx imagetools create --tag <image>:latest <image>@sha256:<digest>`. Revert by running the same command with the previous digest from the previous receipt. Verify afterwards with `docker buildx imagetools inspect <image>:latest`, which must print the intended digest.
 
@@ -154,14 +154,21 @@ Starting with 0.1.1, `miniperf -install-tools prewarm.yaml` and `miniperf --inst
 
 ## Inspect the release inventory
 
-The `reviewed-cli` workflow artifact includes the scoped archive, a CycloneDX dependency graph, license notices and `SHA256SUMS`. After downloading and extracting it, run `sha256sum --check SHA256SUMS` in the extracted directory. Compare the archive digest with the independently approved value. The checksum list alone cannot authenticate a download.
+The `reviewed-cli-ATTEMPT` workflow artifact includes the scoped archive, a CycloneDX dependency graph, license notices and `SHA256SUMS`. After downloading and extracting it, run `sha256sum --check SHA256SUMS` in the extracted directory. Compare the archive digest with the independently approved value. The checksum list alone cannot authenticate a download.
 
-To inspect a candidate from source, use Node.js 22.22.0 and npm 10.9.4 at the reviewed revision.
+To reproduce an automatic release, use Node.js 22.22.0 and npm 10.9.4 in a fresh checkout with full history. Set `RELEASE_SHA` to the exact main push commit from the publishing run. Run the following command once. It writes the computed patch version to the local manifest and lockfile using first-parent history.
+
+```sh
+GITHUB_SHA="$RELEASE_SHA" node scripts/ci/main-version.mjs
+```
+
+For a manually staged candidate, keep the checked-in version and skip that command. In either case build and compare the resulting SHA-256 with the reviewed artifact before using the package or building an image.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm run pack:cli
 node scripts/ci/release-inventory.mjs
+sha256sum release/maxoperf-miniperf-*.tgz
 ```
 
 The inventory step uses the local npm cache and the source lockfile. In `release/runtime.cdx.json`, the root component identifies the exact CLI archive by SHA-256. The graph includes the embedded SDK. Repeated copies share a component with one path per installation. This covers the locked production install. Other npm resolutions, system packages, browser downloads, native executors and container layers need separate inventories.
@@ -178,7 +185,7 @@ The image workflow's last job pulls the pushed digest on a fresh runner and laun
 
 The release workflows sign with GitHub artifact attestations. The signature names the repository, workflow and commit that produced the bytes. You need the [GitHub CLI](https://cli.github.com/) 2.49 or newer, signed in to any GitHub account.
 
-The npm staging workflow signs the archive, `runtime.cdx.json`, `runtime-notices.txt` and `SHA256SUMS`. Download the published archive and check it. The archive contains the compiler, engine, SDK, CLI and schemas.
+Both automatic publication and manual candidate staging in `cli-publish.yml` sign the archive, `runtime.cdx.json`, `runtime-notices.txt` and `SHA256SUMS`. Download the published archive and check it. The archive contains the compiler, engine, SDK, CLI and schemas.
 
 ```sh
 npm pack @maxoperf/miniperf@VERSION
