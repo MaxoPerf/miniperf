@@ -34,6 +34,20 @@ For example, MiniPerf proves that a CSV drives the expected iterations. MaxoPerf
 3. For THE BIG 6, publish the seven targets by seven capabilities from observed results. Keep input and export distinct within their shared cell. Compare supported managed results to the same pinned fixture, revision and expected outcome. Record failures, missing coverage and unsupported combinations explicitly.
 4. Enforce each new check as soon as its positive and negative controls are verified. Block regressions, missing evidence for enforced checks and attempts to remove a requirement silently. Keep uncovered cells visible without blocking unrelated work during rollout. Block a claim of full parity while any required evidence is missing. Require passing mandatory checks on the exact candidate before release.
 
+### Check test ownership locally
+
+From a built checkout, run the following checks before submitting changes.
+
+```sh
+node scripts/ci/test-ownership.mjs --base "$(git merge-base HEAD origin/main)"
+node --test test/feature-matrix.test.mjs test/agent-parity.test.mjs
+node scripts/ci/executor-matrix.mjs
+```
+
+Add each test entry point to `scripts/ci/test-ownership.json`. The first tier in its row is the default for marked features. List all tiers exercised in a mixed file. Use an override for each marked feature that belongs to a different tier. A test with a mock browser can prove logic but cannot qualify a browser. Keep the existing feature markers and discovery checks. The inventory validates assignments. It does not run the assigned tests. Use `npm test` and the relevant native suites to exercise them.
+
+The local executor report keeps every cell open until trusted version and platform evidence is available. The mandatory CI checks and the count of verified cells are separate. `node scripts/ci/executor-matrix.mjs --complete` must fail while coverage is incomplete. Offline examples and files supplied on the command line cannot authorize a release or change the report to verified. A managed claim additionally needs the corresponding MaxoPerf consumer test and observed result on the deployed stack.
+
 ## Native executor parity
 
 For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.
