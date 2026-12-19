@@ -578,6 +578,7 @@
     ["test/locust-runtime-plugin.test.mjs", "unit", "integration", "qualification"],
     ["test/locust-schedule.test.mjs", "integration", "local-e2e", "qualification"],
     ["test/locust-worker-validation.test.mjs", "unit"],
+    ["test/main-promotion.test.mjs", "unit", "integration"],
     ["test/manifest-stream-readers.test.mjs", "integration"],
     ["test/maxoperf-provider.test.mjs", "unit", "integration"],
     ["test/maxoperf-reports.test.mjs", "integration"],

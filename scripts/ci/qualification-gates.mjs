@@ -29,6 +29,7 @@ const repository = 'MaxoPerf/miniperf';
 const {GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt,
   GITHUB_REPOSITORY, GITHUB_OUTPUT, GH_TOKEN, PR_BASE, PR_HEAD, BEFORE} = process.env;
 class Denied extends Error {}
+class Pending extends Denied {}
 function requireCheck(ok, message) {
   if (!ok) throw new Denied(message);
 }
@@ -77,14 +78,16 @@ async function pages(path, key, signal) {
 }
 
 function success(result, name) {
-  requireCheck(result.status === 'completed', name + ' pending. Wait for the push checks to finish.');
+  if (['queued','in_progress','pending','requested','waiting'].includes(result.status))
+    throw new Pending(name + ' pending. Wait for the push checks to finish.');
+  requireCheck(result.status === 'completed', name + ' has an unknown state.');
   requireCheck(result.conclusion === 'success', name + ' failed or skipped. Fix and re-run all push jobs.');
 }
 
 async function latestPush([id, file], signal) {
   const path = 'workflows/' + id + '/runs?event=push&branch=main&head_sha=' + sha;
   const runs = await pages(path, 'workflow_runs', signal);
-  requireCheck(runs.length, file + '.yml has no main push for this commit. Publish only tested revisions.');
+  if (!runs.length) throw new Pending(file + '.yml has no main push for this commit. Publish only tested revisions.');
   requireCheck(runs.every(r => r.workflow_id === id && r.path === '.github/workflows/' + file + '.yml' &&
     r.repository?.full_name === repository && r.head_repository?.full_name === repository &&
     r.head_branch === 'main' && r.event === 'push' && r.head_sha === sha && positive(r.run_number) && positive(r.run_attempt)) &&
@@ -113,10 +116,26 @@ async function checkWorkflow(workflow, signal) {
 }
 
 async function release() {
-  requireCheck(GITHUB_REPOSITORY === repository && event === 'workflow_dispatch' && ref === 'refs/heads/main' &&
-    /^[1-9]\d*$/.test(run) && /^[1-9]\d*$/.test(attempt) && GH_TOKEN, 'Use a manual main release with actions: read.');
+  const auto = event === 'push' && process.env.GITHUB_WORKFLOW_REF === repository + '/.github/workflows/cli-publish.yml@refs/heads/main';
+  requireCheck(GITHUB_REPOSITORY === repository && (auto || event === 'workflow_dispatch') && ref === 'refs/heads/main' &&
+    /^[1-9]\d*$/.test(run) && /^[1-9]\d*$/.test(attempt) && GH_TOKEN, 'Use a main release with actions: read.');
+  // A push starts this workflow alongside the six suites. Wait only for active or not-yet-created runs.
+  if (auto && mode === 'release') {
+    for (let poll = 0; poll < 180; poll++) {
+      const signal = AbortSignal.timeout(45000);
+      const results = await Promise.allSettled(workflows.map(w => latestPush(w, signal)));
+      const errors = results.filter(r => r.status === 'rejected').map(r => r.reason);
+      const fatal = errors.find(error => !(error instanceof Pending));
+      if (fatal) throw fatal;
+      if (!errors.length) break;
+      if (poll === 179) throw new Denied('Timed out waiting for main CI. Re-run all release jobs after qualification.');
+      if (poll % 5 === 0) console.log(errors.map(error => error.message).join(' '));
+      await new Promise(resolve => setTimeout(resolve, 60000));
+    }
+  }
   const signal = AbortSignal.timeout(60000);
   await Promise.all(workflows.map(workflow => checkWorkflow(workflow, signal)));
+  if (mode === 'confirm') return;
   appendFileSync(GITHUB_OUTPUT, 'repository=' + repository + '\nsha=' + sha + '\nrun_id=' + run + '\nrun_attempt=' + attempt + '\n');
 }
 
@@ -124,7 +143,7 @@ const mode = process.argv[2];
 try {
   requireCheck(commit(sha) && git('rev-parse', 'HEAD') === sha, 'Checkout differs from the event revision.');
   if (mode === 'base') baseline();
-  else if (mode === 'release') await release();
+  else if (mode === 'release' || mode === 'confirm') await release();
   else throw new Denied('Expected base or release.');
 } catch (error) {
   const fallback = mode === 'base' ? 'Cannot verify the event base. Fetch the complete history and check ancestry.'

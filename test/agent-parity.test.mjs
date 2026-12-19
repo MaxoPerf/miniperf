@@ -307,7 +307,7 @@ test('trusted publishing stages only the reviewed scoped tarball and keeps the S
   assert.equal(stage.needs,'qualify');
   assert.equal(stage.environment,undefined);
   assert.equal(stage.permissions['id-token'],'write');
-  assert.equal(stage.if,"github.ref == 'refs/heads/main'");
+  assert.equal(stage.if,"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
   const commands=stage.steps.map(step=>step.run).join('\n');
   assert.match(commands,/sha256sum --check SHA256SUMS/);
   assert.ok(commands.includes('npm stage publish "./maxoperf-miniperf-$VERSION.tgz" --access public'));
