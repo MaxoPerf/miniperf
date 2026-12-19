@@ -8,6 +8,8 @@ Update guides, internal design notes, examples and tests in the same change. Run
 
 Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) before changing commands, cloud exchange, SDKs, MCP tools, schemas or execution behavior.
 
+Apply [test ownership](CONTRIBUTING.md#miniperf-and-maxoperf-test-ownership). Prove every supported capability here. MaxoPerf separately verifies every integration and use point it supports. Record both sets of evidence for shared behavior.
+
 ## THE BIG 6
 
 Apply [the executor and documentation rule](CONTRIBUTING.md#the-big-6) to every change, including documentation alone. Account for JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright separately in the pull request. Never count an HTTP result as browser evidence.

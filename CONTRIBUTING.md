@@ -12,6 +12,28 @@ For **every documentation change**, including examples, generated references, he
 
 Complete each target row in the pull request. Link to success and failure evidence and the relevant documentation for affected features. Cite existing proof for unchanged behavior. Explain why unrelated edits have no effect. A missing implementation is a gap and cannot be marked out of scope to pass review. Block omissions and unsupported claims.
 
+## MiniPerf and MaxoPerf test ownership
+
+**Decide by the behavior under test.** Every supported MiniPerf capability needs proof in MiniPerf, including features MaxoPerf does not expose. Every place MaxoPerf uses or exposes MiniPerf needs separate proof in MaxoPerf. This includes implicit uses in services and runners. Shared features need both proofs. Reuse fixtures and expected outcomes across repositories.
+
+| Owner | Required proof | Test boundary |
+| --- | --- | --- |
+| MiniPerf | Unit tests for parsing, validation, compilation, transformations, aggregation and individual adapters | Isolate one behavior. No deployed platform. |
+| MiniPerf | Integration tests for module interactions, plugins, credentials, data, CLI, SDK, TUI, agents, MCP, AI, tunnels, cloud clients and result readers | Exercise real components against controlled peers. Test rejection, cleanup and compatibility. Label any simulated service. |
+| MiniPerf | Local end-to-end runs for each supported workflow, including installation, offline use, native plans, browser journeys, mixed workloads, live controls and exports | Start the actual packaged entry point. Observe effects, failures, results and artifacts. Use actual engines for native claims. |
+| MiniPerf | Qualification of supported versions, host platforms, dependency pins, plugins, package and container installs, examples and documentation | Exercise every advertised combination. Include separate k6 HTTP and k6 browser runs. Require an actual browser action in the latter. |
+| MaxoPerf | Unit and integration tests of platform-owned code at each use point | Cover editor serialization, conversions, API and CLI mappings, agent entry points, authorization, quotas, protected data, scheduling, worker selection, packaging, version compatibility and result ingestion where supported. |
+| MaxoPerf | Deployed end-to-end tests for every supported path, including hosted CLI, Connect, tunnels, storage, lifecycle, reporting and failures | Use public API tests plus browser tests for UI. Trace the reviewed revision through the actual runner and verify observed results, isolation, redaction and recovery. Reject unsupported peers before work. |
+
+For example, MiniPerf proves that a CSV drives the expected iterations. MaxoPerf proves the upload, permissions, binding to the correct revision, delivery to a managed runner and resulting report. A simulated cloud response proves only the client contract. A successful cloud run cannot replace the local suite. Keep internal engine permutations in MiniPerf. In MaxoPerf test each supported integration, including adverse paths and interactions that can change the outcome.
+
+### Evidence and rollout
+
+1. List the changed capabilities and every consuming surface. For each, record the owning repo, test tier, case ID, revision, version, environment, command, expected and actual effects, and sanitized evidence. State why an absent platform surface is inapplicable. It stays a gap if the feature is promised.
+2. Keep the existing required checks green. Track each mandatory skip by stable case ID, target, version and host. Require a matching successful qualification on the same revision. A different engine or version, a mock, a missing report or an empty selection cannot close it.
+3. For THE BIG 6, publish the seven targets by seven capabilities from observed results. Keep input and export distinct within their shared cell. Compare supported managed results to the same pinned fixture, revision and expected outcome. Record failures, missing coverage and unsupported combinations explicitly.
+4. Enforce each new check as soon as its positive and negative controls are verified. Block regressions, missing evidence for enforced checks and attempts to remove a requirement silently. Keep uncovered cells visible without blocking unrelated work during rollout. Block a claim of full parity while any required evidence is missing. Require passing mandatory checks on the exact candidate before release.
+
 ## Native executor parity
 
 For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.

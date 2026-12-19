@@ -24,6 +24,18 @@
 | Regression and integration tests | | |
 | Managed workers and MaxoPerf integration | | |
 
+## Test ownership
+
+<!-- Use changed, verified unchanged or out of scope, with proof or a specific reason. Cover every MiniPerf capability touched here. For shared behavior link the MaxoPerf consumer tests or tracked gaps. Identify qualified skips by case, revision, target, version and host. -->
+
+| Test boundary | Status | Cases and evidence or reason |
+| --- | --- | --- |
+| MiniPerf unit tests | | |
+| MiniPerf integration tests | | |
+| MiniPerf local end-to-end tests | | |
+| MiniPerf native and package qualification, including skips | | |
+| MaxoPerf use points and managed proof | | |
+
 ## THE BIG 6
 
 <!-- Required for all changes, including docs. See CONTRIBUTING.md. Use changed, verified unchanged or out of scope. Link local and managed evidence, examples and limitations or give a reason for unrelated changes. Shared evidence can be referenced by name. -->
