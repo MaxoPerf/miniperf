@@ -105,3 +105,38 @@ test('the worker consumes the native driver once and rejects partial or invalid 
   assert.equal(process.env.MAXOPERF_NATIVE_API_ENGINE,undefined);
   assert.equal(assignmentFromEnv().nativeApiEngine,undefined);
 });
+
+test('the worker consumes one browser driver and requires the reviewed plan, broker and partition release',async t=>{
+  const before=process.env;
+  t.after(()=>{process.env=before;});
+  const dir=await mkdtemp(join(tmpdir(),'mp-assignment-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const manifestPath=join(dir,'manifest.json');
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
+    {scenarioRef:'catalog',scenarioId:'scn-0000000001',executionIndex:0,executor:'browser',artifactStem:'00-scn-0000000001'},
+  ]}));
+  const env={MAXOPERF_SCENARIO_MANIFEST:manifestPath,MAXOPERF_RUN_ID:'run',MAXOPERF_RUNNER_ID:'worker'};
+  for(const extra of [{MAXOPERF_NATIVE_BROWSER_DRIVER:'playwright',MAXOPERF_NATIVE_API_ENGINE:'k6'},
+      {MAXOPERF_NATIVE_BROWSER_DRIVER:'k6'},{MAXOPERF_NATIVE_BROWSER_DRIVER:''}]){
+    process.env={...env,...extra};
+    assert.throws(()=>assignmentFromEnv());
+    assert.equal(process.env.MAXOPERF_NATIVE_BROWSER_DRIVER,undefined);
+    assert.equal(process.env.MAXOPERF_NATIVE_API_ENGINE,undefined);
+  }
+  for(const driver of ['playwright','selenium','k6-browser']){
+    process.env={...env,MAXOPERF_NATIVE_BROWSER_DRIVER:driver};
+    const input=assignmentFromEnv();
+    assert.equal(input.browserDriver,driver);
+    assert.equal(assignmentFromEnv().browserDriver,undefined);
+    const project=parse({version:1,execution:[{scenario:'catalog',executor:'browser',driver,concurrency:3}],
+      scenarios:{catalog:{steps:[{go:'https://example.test/catalog'},{decide:{ai:'Ready?'},save:'ready'}]}}});
+    await assert.rejects(bindAssignment(project,input),/broker/);
+    const broker={path:join(dir,'broker'),handshake:'a'.repeat(64)};
+    await assert.rejects(bindAssignment(project,{...assignmentFromEnv(),broker}),/matching driver/);
+    const grant={...input,broker,partition:{index:1,count:2}};
+    await assert.rejects(bindAssignment(project,grant),/shared release/);
+    const assigned=await bindAssignment(project,{...grant,releasedAtUnixMs:Date.now()});
+    assert.equal(assigned.browserDriver,driver);
+    assert.deepEqual(assigned.partition,{index:1,count:2});
+  }
+});

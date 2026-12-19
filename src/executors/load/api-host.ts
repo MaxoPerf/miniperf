@@ -9,6 +9,7 @@ export interface NativeApiSample {
 }
 
 export interface NativeApiHost {
+  gatlingVersion?:import('./gatling-api-pom.js').GatlingVersion;
   requestIds?:readonly string[];
   sample?:(row:NativeApiSample)=>void;
   cwd:string;

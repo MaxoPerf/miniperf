@@ -26,19 +26,28 @@ export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
   return compileNativeShard(yaml,executor,timeoutMs);
 }
 
+export function controlLocation(scenario:string,{id,kind,path}:{id:string;kind:string;path:string}){
+  const yaml=['scenarios',scenario,...path.split(/[.[\]]/).filter(Boolean).map(key=>/^\d+$/.test(key)?Number(key):key)];
+  return {id,kind,yaml};
+}
+
 /** Native samples and errors carry these labels. Each maps back to its YAML step. Written beside an exported project, never part of a run. */
 export function apiSourceMap(executor:string,plan:ReturnType<typeof apiNativePlan>){
+  return JSON.stringify(apiSourceLocations(executor,plan),null,2)+'\n';
+}
+
+export function apiSourceLocations(executor:string,plan:ReturnType<typeof apiNativePlan>){
   const {scenario}=plan;
   const requests=plan.steps.flatMap((step,i)=>{
     const yaml=step.path??['scenarios',scenario,'steps',i];
     return [{label:step.id,yaml},...step.assertions.filter(check=>check.allow).map(check=>({label:check.id,yaml,followUpOf:step.id}))];
   });
   const controls=Array.from(apiNativeControls(plan.control),node=>{
-    const yaml=['scenarios',scenario,...node.path.split(/[.[\]]/).filter(Boolean).map(key=>/^\d+$/.test(key)?Number(key):key)];
-    if(node.refresh)requests.push({label:node.id,yaml:[...yaml,...(node.kind==='waitFor'?['waitFor']:[]),'refresh']});
-    return {id:node.id,kind:node.kind,yaml};
+    const location=controlLocation(scenario,node);
+    if(node.refresh)requests.push({label:node.id,yaml:[...location.yaml,...(node.kind==='waitFor'?['waitFor']:[]),'refresh']});
+    return location;
   });
-  return JSON.stringify({version:1,executor,scenario,requests,...(controls.length&&{controls})},null,2)+'\n';
+  return {version:1,executor,scenario,requests,...(controls.length&&{controls})};
 }
 
 // Partition only a validated plan. Never accept generated files or rewrite

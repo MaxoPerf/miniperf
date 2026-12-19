@@ -1,3 +1,4 @@
+import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -36,7 +37,7 @@ async function runK6(t,verifier,actions){
   return code;
 }
 
-test('k6 drives the only Chrome target, while the host independently masks pixels and checks live node identities',{timeout:45000},async t=>{
+test('k6 drives the only Chrome target, while the host independently masks pixels and checks live node identities',{skip:missingBrowserDriver('k6-browser'),timeout:45000},async t=>{
   const {signal}=t,events=[];
   let failure;
   const server=createServer(async(req,res)=>{
@@ -122,7 +123,7 @@ test('aborting the verifier closes the private Chrome endpoint',{timeout:20000},
   await assert.rejects(fetch(endpoint(verifier)));
 });
 
-test('k6 never dispatches a cross-origin document redirect',{timeout:30000},async t=>{
+test('k6 never dispatches a cross-origin document redirect',{skip:missingBrowserDriver('k6-browser'),timeout:30000},async t=>{
   let outside=0;
   const external=createServer((_req,res)=>{outside++;res.end('outside');}).listen(0,'127.0.0.1');
   await once(external,'listening');

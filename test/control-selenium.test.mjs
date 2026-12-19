@@ -1,3 +1,4 @@
+import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -57,7 +58,7 @@ async function run(t,steps,answers,options={}) {
     acks:frames('acknowledgement'),ends:frames('terminal')};
 }
 
-test('Selenium keeps typed results and checks each nested visit with fresh evidence',{timeout:60000},async t=>{
+test('Selenium keeps typed results and checks each nested visit with fresh evidence',{skip:missingBrowserDriver('selenium'),timeout:60000},async t=>{
   const result=await run(t,[
     {decide:{ai:'Ready?'},save:'ready'},
     {if:'${ready}',then:[click('stop')],else:[click('next')]},
@@ -87,7 +88,7 @@ test('Selenium keeps typed results and checks each nested visit with fresh evide
   assert.ok(result.ends.every(row=>row.outcome==='passed'));
 });
 
-test('Selenium waits immediately, executes the last allowed while body and reports exhaustion',{timeout:30000},async t=>{
+test('Selenium waits immediately, executes the last allowed while body and reports exhaustion',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const result=await run(t,[wait,{while:{ai:'Next?'},...bounds,steps:[click('next')]},click('stop')],[true,true,true]);
   assert.notEqual(result.exit,0);
   assert.match(result.error,/ATTEMPTS_EXHAUSTED/);
@@ -96,7 +97,7 @@ test('Selenium waits immediately, executes the last allowed while body and repor
   assert.deepEqual(result.ends.map(row=>[row.outcome,row.bodyCount]),[['passed',0],['operational_failure',2]]);
 });
 
-test('Selenium refuses malformed decisions and failed acknowledgements before any click',{timeout:30000},async t=>{
+test('Selenium refuses malformed decisions and failed acknowledgements before any click',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   for(const kind of ['observation','acknowledgement']){
     const result=await run(t,[{if:{ai:'Ready?'},then:[click('save')],else:[click('stop')]}],[true],{
       reply:(frame,response)=>frame.kind===kind?{...response,value:'false'}:response,
@@ -108,7 +109,7 @@ test('Selenium refuses malformed decisions and failed acknowledgements before an
   }
 });
 
-test('Selenium stops polling on cancellation and timeout',{timeout:30000},async t=>{
+test('Selenium stops polling on cancellation and timeout',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   for(const cancel of [true,false]){
     const result=await run(t,[{waitFor:{...wait.waitFor,interval:'5s',timeout:'2s'}},click('stop')],[false,true],{cancel});
     assert.notEqual(result.exit,0);
@@ -118,7 +119,7 @@ test('Selenium stops polling on cancellation and timeout',{timeout:30000},async 
   }
 });
 
-test('Selenium keeps the reviewed tab, frame and authored script scope',{timeout:30000},async t=>{
+test('Selenium keeps the reviewed tab, frame and authored script scope',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const result=await run(t,origin=>[
     {openWindow:origin+'/other'},wait,{switchWindow:0},
     {if:{ai:'Proceed?'},then:[{switchFrame:'index=0'},click('next'),{switchFrame:'default'}]},
@@ -137,7 +138,7 @@ test('Selenium validates dormant scripts and origins at export',()=>{
   }
 });
 
-test('Selenium refuses child-frame observations and downgraded handshakes',{timeout:30000},async t=>{
+test('Selenium refuses child-frame observations and downgraded handshakes',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const child=await run(t,[{switchFrame:'index=0'},wait,click('stop')],[true],{frame:true});
   assert.notEqual(child.exit,0);
   assert.deepEqual(child.effects,[]);
@@ -149,7 +150,7 @@ test('Selenium refuses child-frame observations and downgraded handshakes',{time
   assert.deepEqual(old.navigations,[]);
 });
 
-test('Selenium detects a changed URL or replaced node even with identical pixels',{timeout:30000},async t=>{
+test('Selenium detects a changed URL or replaced node even with identical pixels',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const {startSeleniumDriver}=await import(runtimeModule);
   const page=createServer((req,res)=>{
     res.setHeader('content-type','text/html');
@@ -178,7 +179,7 @@ test('Selenium detects a changed URL or replaced node even with identical pixels
   }finally{await driver.close();}
 });
 
-test('Selenium blocks a document redirect before loading the unreviewed destination',{timeout:30000},async t=>{
+test('Selenium blocks a document redirect before loading the unreviewed destination',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const result=await run(t,[wait,click('stop')],[true],{redirect:true});
   assert.notEqual(result.exit,0);
   assert.deepEqual(result.navigations,['/']);

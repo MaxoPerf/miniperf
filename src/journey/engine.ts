@@ -252,8 +252,11 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
 }
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
-  datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition)) {
+  datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
+  verifiedFiles?:Readonly<Record<string,string>>) {
   const {project,plans,root}=bundle;
+  if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
+    throw Error('A verified export requires one local native control journey');
   const {provider,drainGraceMs=30000}=options;
   if(!Number.isSafeInteger(drainGraceMs)||drainGraceMs<0||drainGraceMs>2147483647)
     throw Error('drainGraceMs must be an integer from 0 to 2147483647 milliseconds');
@@ -959,12 +962,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     await options.onOutput?.(writer);
     if(plans[0].browserDriver){
       options.onExecutionStart?.();
-      return await executeBrowserControls(plans[0],{...options,signal},assignment,run.id,writer,receipts);
+      return await executeBrowserControls(plans[0],{...options,signal},assignment,run.id,writer,receipts,verifiedFiles);
     }
     if(native){
       options.onExecutionStart?.();
       return await executeNativeJourney(plans[0],native,assignment,
-        {...options,runId:run.id,drainGraceMs,trustTools:options.trustTools?{root}:undefined},writer,receipts);
+        {...options,runId:run.id,drainGraceMs,trustTools:options.trustTools?{root}:undefined},writer,receipts,verifiedFiles);
     }
     if(assignment?.shared){
       if(!assignment.partition)throw Error('Missing shared worker partition');

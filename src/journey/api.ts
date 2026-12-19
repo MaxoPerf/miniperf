@@ -153,6 +153,37 @@ export async function inspectJourneyCoordinationDigest(file:string,manifestPath:
   return coordinationDigest(bundle);
 }
 
+export function requireControlDriver(bundle:Project,expected?:string){
+  const [plan]=bundle.plans;
+  const driver=plan.browserDriver??plan.driver;
+  if(bundle.plans.length!==1||!plan.controls?.length||!driver||expected!==undefined&&expected!==driver)
+    throw Error('Use --executor with one journey declaring a matching driver and AI controls');
+  // The host needs at least one authorized check per user and iteration.
+  // A zero-repeat can erase all demand despite containing a control.
+  if(!estimateRuntime(plan).peakDemand)throw Error('Native control demand must be positive');
+}
+
+/** Shared by export and the standalone host. Check the reviewed lock and
+ * project bindings without creating providers, granting tools or starting load. */
+export async function frozenControlProject(file:string,signal:AbortSignal,expected?:string){
+  signal.throwIfAborted();
+  const path=resolve(file);
+  const {revision,bindings}=previewJourneyBundle(path);
+  const bundle=readProject(path);
+  const [plan]=bundle.plans;
+  requireControlDriver(bundle,expected);
+  if(bundle.project.tools||bundle.project.mcp||bundle.project.hooks||bundle.monitors||
+      bindings.secret.length||bindings.env.length||tunnelNames(bundle,plan).length)
+    throw Error('Native control exports require literal steps without tools, hooks, monitors or external bindings');
+  await prepare(bundle,{signal,frozen:true});
+  const {permissions}=checkProject(bundle,{workers:1,evaluator:true});
+  if(permissions.length)throw Error('Native control exports cannot grant additional permissions');
+  prepareDatasets(bundle.project,bundle.root,bundle.plans);
+  signal.throwIfAborted();
+  if(previewJourneyBundle(path).revision!==revision)throw Error('Project changed during native export');
+  return {...bundle,revision};
+}
+
 export type BrokerNode={control?:PlannedControl;scenario?:string;id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
 export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
   const bundle=readProject(file);
@@ -280,6 +311,8 @@ export async function compileJourney(path:string,options:CompileSettings) {
 export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {
   /** Require frozen execution without live inference, including dormant arms. */
   strictReplay?:boolean;
+  /** Require the loaded journey to declare this exact native driver. */
+  expectedDriver?:string;
   pluginHooks?:PluginHookRunner;projectRevision?:string;freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment;
   /** Explicit grants for command, ssh, credential bindings and plugin monitors. */
   monitorPermissions?:readonly string[];monitorSources?:MonitorRunOptions['sources'];onMonitorWarning?:(message:string)=>void;onWarning?:(message:string)=>void;
@@ -305,6 +338,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  if(options.expectedDriver!==undefined)requireControlDriver(bundle,options.expectedDriver);
   const hasControls=bundle.plans.some(plan=>plan.controls?.length);
   const runtime=hasControls||bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
   if(options.strictReplay)for(const plan of bundle.plans){
@@ -445,7 +479,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     for(const plan of bundle.plans){
       const origin=plan.browserDriver?browserControlProgram(plan).origin:undefined;
       for(const node of plan.controls??[])
-        await checkControlGrant(broker,assignment.runId,assignment.runnerId,plan.name,node,demand,signal,origin);
+        await checkControlGrant(broker,assignment.runId,assignment.runnerId,plan.name,node,demand,signal,origin??plan.evidenceOrigins?.get(node.path));
     }
     assignment.broker=broker;
   }
@@ -454,16 +488,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     const used=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)));
     replayBindings=Object.fromEntries(Object.entries(tunnels).filter(([name])=>!sourceTools.has(name)||used.has(name)));
   }
-  // Local results keep their verdict for later inspection, as configuration runs do.
-  let saved:{streams:()=>StreamHashes;publish:Awaited<ReturnType<typeof beginSavedVerdict>>}|undefined;
-  const onOutput=assignment?undefined:async(writer:LdjsonWriter)=>{
-    saved={streams:()=>writer.streamHashes(),publish:await beginSavedVerdict(writer.kpiPath,writer.errorPath)};
-  };
-  async function retain(verdict:RunVerdict){
-    try {await saved?.publish?.(verdict,saved.streams());}
-    catch {process.stderr.write('Could not retain the original run verdict.\n');}
-  }
-  const run=()=>withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
+  const run=(onOutput?:Runtime['onOutput'])=>withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
@@ -484,14 +509,27 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
     }
   });
+  return assignment?run():withJourneyVerdict(signal,run);
+}
+
+export async function withJourneyVerdict<T>(signal:AbortSignal,run:(onOutput:NonNullable<Runtime['onOutput']>)=>Promise<T>){
+  // Local results keep their verdict for later inspection, as configuration runs do.
+  let saved:{streams:()=>StreamHashes;publish:Awaited<ReturnType<typeof beginSavedVerdict>>}|undefined;
+  const onOutput=async(writer:LdjsonWriter)=>{
+    saved={streams:()=>writer.streamHashes(),publish:await beginSavedVerdict(writer.kpiPath,writer.errorPath)};
+  };
+  async function retain(verdict:RunVerdict){
+    try {await saved?.publish?.(verdict,saved.streams());}
+    catch {process.stderr.write('Could not retain the original run verdict.\n');}
+  }
   try {
-    const report=await run();
+    const report=await run(onOutput);
     await retain({status:'completed',exit_code:0,reason:'completed'});
     return report;
   } catch(error) {
     await retain(error instanceof CriteriaExit&&error.exitCode===3?
       {status:'failed',exit_code:3,reason:'criterion_failed',criterion:error.position}:
-      options.signal.aborted?{status:'interrupted',exit_code:1,reason:'interrupt'}:
+      signal.aborted?{status:'interrupted',exit_code:1,reason:'interrupt'}:
       {status:'failed',exit_code:1,reason:'run_error'});
     throw error;
   }

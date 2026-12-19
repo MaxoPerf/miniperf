@@ -1,3 +1,4 @@
+import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -9,7 +10,7 @@ import {runJourney} from '@maxoperf/miniperf';
 
 for(const driver of ['playwright','selenium','k6-browser']){
   test(driver+' only navigates after explicit approval and records one decision for a false branch',
-    {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+    {skip:!process.env.MINIPERF_TEST_CHROME||missingBrowserDriver(driver),timeout:60000},async t=>{
     const dir=await mkdtemp(join(tmpdir(),'browser-host-'));
     t.after(()=>rm(dir,{recursive:true,force:true}));
     const traffic=[],receipts=[],calls=[],samples=[];
@@ -124,7 +125,7 @@ test('changing a frozen browser driver invalidates the lock before starting the 
 });
 
 for(const driver of ['playwright','selenium','k6-browser'])test(driver+' cancels one pending observation and never performs a subsequent click',
-  {skip:!process.env.MINIPERF_TEST_CHROME||(driver==='k6-browser'&&!process.env.MINIPERF_K6_PATH),timeout:40000},async t=>{
+  {skip:!process.env.MINIPERF_TEST_CHROME||missingBrowserDriver(driver),timeout:40000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'browser-stop-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const traffic=[],receipts=[];

@@ -49,6 +49,7 @@ export function isBrowserDriver(value:unknown):value is NativeBrowserDriver{
 export interface Journey {
   browserDriver?:NativeBrowserDriver;
   controls?:PlannedControl[];
+  evidenceOrigins?:Map<string,string>;
   driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
   sources?:ReturnType<typeof resolveFlows>['sources'];
@@ -225,10 +226,11 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       pages:project.pages as Record<string,string>|undefined
     });
     const executor=String(row.executor??'journey');
+    const evidenceOrigins=new Map<string,string>();
     const controls=controlTree(steps,executor,sources,(path,message)=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
       throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
-    });
+    },evidenceOrigins);
     countSteps(steps,(row,kind)=>{
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
@@ -263,7 +265,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       only(scenario,['steps','flowSnapshot'],'native browser scenario');
       only(project,['version','name','execution','scenarios'],'native browser project');
     }
-    plans.push({...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+    plans.push({...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
   const estimates=plans.map(estimateRuntime);

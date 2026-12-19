@@ -67,6 +67,10 @@ export function browserControlProgram(plan:Journey,trustTools=false){
   return {origin,driver,generate,nodes,control:walk(plan.steps,'steps')};
 }
 
+export function browserControlFile(driver:string,user:number,iteration:number){
+  return 'main-'+user+'-'+iteration+(driver==='k6-browser'?'.js':'.mjs');
+}
+
 type Timing={label:string;timestampMs:number;elapsedMs:number;passed:boolean};
 async function launch(program:ReturnType<typeof browserControlProgram>,user:number,iteration:number,
     environment:Record<string,string>,signal:AbortSignal,sample:(data:Timing)=>void){
@@ -125,9 +129,14 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
 }
 
 export async function executeBrowserControls(plan:Journey,options:Options,assignment:Assignment,
-    runId:string,writer:LdjsonWriter,receipts:string[]){
+    runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:Readonly<Record<string,string>>){
   const program=browserControlProgram(plan,options.trustTools);
-  const {driver,origin,nodes,control}=program;
+  const {driver,origin,nodes,control,generate}=program;
+  if(verifiedFiles)program.generate=(user,iteration)=>{
+    const text=verifiedFiles[browserControlFile(driver,user,iteration)];
+    if(text!==generate(user,iteration))throw Error('Native browser script differs from the frozen journey');
+    return text;
+  };
   const shard=assignment?.partition??{index:0,count:1};
   const users=Math.ceil((plan.concurrency-shard.index)/shard.count),iterations=plan.pacing.iterations!;
   const broker=assignment?.broker;
@@ -159,7 +168,9 @@ export async function executeBrowserControls(plan:Journey,options:Options,assign
       publish({...runtimeNode(scenario,path,'decide'),scenario,browser,userId:user,iteration,runId,visitId,
         loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:attempt?'unknown':'unbilled',
         outcome:ok?'passed':'operational_failure',decisions:0,aiMs:0,actionMs:0,observationId:receipt?.observationId,
-        reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':outcome==='cancelled'&&options.signal.aborted?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_CONTROL_FAILED'});
+        reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':
+          outcome==='cancelled'&&options.signal.aborted?'RUNTIME_AI_CANCELLED':
+          receipt?.outcome==='operational_failure'?receipt.reasonCode:'RUNTIME_AI_CONTROL_FAILED'});
     }});
   let written=Promise.resolve(),failure:unknown;
   function sample({label,timestampMs,elapsedMs,passed}:Timing){

@@ -98,7 +98,8 @@ export type PlannedControl = ControlNode & {
 
 /** Flatten the expanded tree in authored order. IDs do not depend on execution visits. */
 export function controlTree(steps:unknown[],executor:string,
-  sources?:Record<string,import('./flows.js').FlowSource>,onError?:(path:string,message:string)=>never):PlannedControl[] {
+  sources?:Record<string,import('./flows.js').FlowSource>,onError?:(path:string,message:string)=>never,
+  evidenceOrigins?:Map<string,string>):PlannedControl[] {
   const nodes:PlannedControl[]=[];
   const ids=new Set<string>();
   function visit(items:unknown[],base:string){
@@ -122,9 +123,14 @@ export function controlTree(steps:unknown[],executor:string,
               throw Error(path+': HTTP decisions need a preceding request in the same step list');
             // Runtime checks resolved bindings and redirects against the actual response.
             const origin=request?.url;
-            if(refresh&&typeof origin==='string'&&!origin.includes('${')&&URL.canParse(origin)&&
-              new URL(origin).origin!==new URL(refresh.url).origin)
-              throw Error(path+': HTTP refresh must use the same origin as the preceding request');
+            if(typeof origin==='string'&&!origin.includes('${')&&URL.canParse(origin)){
+              const expected=new URL(origin).origin;
+              if(refresh&&expected!==new URL(refresh.url).origin)
+                throw Error(path+': HTTP refresh must use the same origin as the preceding request');
+              // Keep literal evidence origins private to the worker. The broker still
+              // checks the actual response origin at each visit after redirects.
+              if(!refresh)evidenceOrigins?.set(path,expected);
+            }
           }else if(refresh)throw Error(path+': refresh requires an HTTP executor');
           nodes.push({...node,controlVersion:1,evidence:executor==='http'?'http':'page',children:children.map(slot=>slot.key),...(refresh&&{refresh})});
         }

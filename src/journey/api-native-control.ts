@@ -47,6 +47,8 @@ interface Options {
   openVisit?:(start:Start,node:Node,signal:AbortSignal)=>Promise<ManagedVisit>;
   scope?:Parameters<typeof scopedDecision>[0];
   control:HostControlItem[];
+  // JMeter negotiates once at setup, Gatling once per user, the others once per iteration.
+  handshakeScope?:'setup'|'user';
   users:number;iterations:number;shard?:{index:number;count:number};
   maxCalls:number;signal:AbortSignal;allowRuntime:boolean;
   provider:Partial<ApiRuntimeProvider>;
@@ -180,7 +182,8 @@ export async function startNativeControlBridge(options:Options){
     options.onTerminal?.(row,visit.attempt,visit.receipt,unconfirmed);
     if(unconfirmed&&!settlement)throw conflict();
   }
-  let ready=false,failed=false;
+  const limit=options.handshakeScope==='setup'?1:options.handshakeScope==='user'?users:users*iterations;
+  let handshakes=0,failed=false,sealed=false;
   const ok={schemaVersion:3,kind:'acknowledgement'};
   function begin({user,iteration}:Pick<Start,'user'|'iteration'>){
     const index=(user-1-shard.index)/shard.count;
@@ -194,7 +197,7 @@ export async function startNativeControlBridge(options:Options){
     return session;
   }
   async function assertion(input:unknown,nonce:string,active:AbortSignal){
-    if(failed||!ready||!/^([a-f0-9]{32})$/.test(nonce)||nonces.has(nonce))throw conflict();
+    if(failed||!handshakes||!/^([a-f0-9]{32})$/.test(nonce)||nonces.has(nonce))throw conflict();
     const {body,status,...identity}=requestSchema.parse(input);
     if(identity.scenario!==options.scenario)throw conflict();
     const user=1+shard.index+(identity.vu-1)*shard.count,iteration=identity.iteration+1;
@@ -222,8 +225,11 @@ export async function startNativeControlBridge(options:Options){
   async function handle(f:Frame,active:AbortSignal){
     active.throwIfAborted();
     if(failed)throw conflict();
-    if(f.kind==='handshake'){ready=true;return ok;}
-    if(!ready)throw conflict();
+    if(f.kind==='handshake'){
+      if(++handshakes>limit)throw conflict();
+      return ok;
+    }
+    if(!handshakes)throw conflict();
     if(f.kind==='visit-start'){
       const current=sessions.get(f.user);
       const session=current?.iteration===f.iteration?current:begin(f);
@@ -323,7 +329,7 @@ export async function startNativeControlBridge(options:Options){
   const server=createServer({requestTimeout:5000,headersTimeout:3000,maxHeaderSize:4096},(req,res)=>{
     const auth=Buffer.from(req.headers.authorization??'');
     const legacy=req.url==='/v2/evaluate';
-    if(req.headers.origin!==undefined||(!legacy&&req.url!=='/v3/control')||req.method!=='POST'||auth.length!==expected.length||!timingSafeEqual(auth,expected)){
+    if(sealed||lifetime.aborted||req.headersDistinct.authorization?.length!==1||req.headers.origin!==undefined||(!legacy&&req.url!=='/v3/control')||req.method!=='POST'||auth.length!==expected.length||!timingSafeEqual(auth,expected)){
       res.writeHead(403).end();return;
     }
     const disconnect=new AbortController();
@@ -395,13 +401,15 @@ export async function startNativeControlBridge(options:Options){
   // turn a partial trace, a missing terminal or a failed visit into success.
   function completed(drained:boolean){
     const incomplete=()=>Error('Incomplete native control receipts');
-    if(failed||!ready||visits.size||pending.size)throw incomplete();
+    if(failed||!handshakes||visits.size||pending.size||!drained&&handshakes!==limit)throw incomplete();
     let total=0;
     for(let index=0;index<users;index++){
       const row=sessions.get(1+shard.index+index*shard.count);
       if((!drained&&row?.iteration!==iterations)||(row&&(!row.next.done||row.busy||row.stack.length)))throw incomplete();
       total+=row?.iteration??0;
     }
+    // A drain probe can inspect a partial prefix while other users finish.
+    if(!drained)sealed=true;
     return total;
   }
 }

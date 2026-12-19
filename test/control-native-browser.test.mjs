@@ -1,3 +1,4 @@
+import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -14,7 +15,7 @@ import { k6BrowserControlExport } from '../dist/executors/load/k6-browser-contro
 import { K6Results, k6BrowserRequest } from '../dist/executors/load/k6-results.js';
 
 const require=createRequire(import.meta.url);
-test('native browser exports use masked evidence and execute only the selected branch', {timeout:120000}, async t=>{
+test('native browser exports use masked evidence and execute only the selected branch', {skip:missingBrowserDriver('selenium')||missingBrowserDriver('k6-browser'),timeout:120000}, async t=>{
   const children=[];
   const start=(command,args,options)=>{const child=spawn(command,args,{...options,detached:process.platform!=='win32'});child.stdout?.resume();child.stdio[3]?.on('error',()=>{});children.push(child);return child;};
   const stopChildren=()=>{for(const child of children)if(child.exitCode===null&&child.signalCode===null&&child.pid){try{if(process.platform==='win32')child.kill('SIGKILL');else process.kill(-child.pid,'SIGKILL');}catch{}}};

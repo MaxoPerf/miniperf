@@ -1,7 +1,7 @@
 import {lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {basename,delimiter,dirname,isAbsolute,join} from 'node:path';
 import {validNativeLabel} from '../../journey/api-native-plan.js';
-import {gatlingPom} from '../classic/gatling-generated.js';
+import {gatlingApiPom} from './gatling-api-pom.js';
 import {gatlingBinaryReader,parseGatlingBinary} from '../classic/gatling-log.js';
 import {NativeResultsLost,type NativeApiHost,type NativeApiCounts} from './api-host.js';
 import {completeRequests,labelLimit,mostRequests} from './api-host.js';
@@ -114,7 +114,7 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
     await mkdir(classes,{mode:0o700});
     await mkdir(results,{mode:0o700});
     const pom=join(cwd,'pom.xml'),file=join(cwd,'classpath.txt');
-    await writeFile(pom,gatlingPom,{signal,flag:'wx',mode:0o600});
+    await writeFile(pom,gatlingApiPom(host.gatlingVersion),{signal,flag:'wx',mode:0o600});
     phase='offline Maven dependency resolution';
     const prepared=await host.run(maven,['-o','-B','-q','-f',pom,'-Dmaven.repo.local='+repo,
       'dependency:build-classpath','-Dmdep.outputFile='+file],{

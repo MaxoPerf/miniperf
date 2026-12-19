@@ -12,7 +12,7 @@ import {previewJourneyBundle} from '../dist/journey/exchange.js';
 import {startNativeControlBridge} from '../dist/journey/api-native-control.js';
 
 for(const driver of [undefined,...(process.env.MINIPERF_K6_PATH?['k6']:[]),...(process.env.MINIPERF_LOCUST_PATH?['locust']:[])])
-for(const fault of ['none','permission','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh']){
+for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh']){
   test('managed HTTP controls reconcile receipts before routing, '+(driver??'built-in')+' '+fault,async t=>{
     const dir=await mkdtemp(join(tmpdir(),'managed-'));
     t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -54,7 +54,7 @@ for(const fault of ['none','permission','confirmation','mixed','wrongAssertion',
             f.operation==='evaluate'?{decision:{schemaVersion:2,kind:'assertion',observationId:f.body.observation.observationId,outcome:'pass'}}:
             f.operation==='complete'?{accepted:fault!=='unconfirmedAssertion'}:
             !f.kind?{schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision,node:nodes.find(n=>n.control).control,
-            grant:{modes:mixed?['decide','assert']:[fault==='permission'?'assert':'decide'],origins:[origin],
+            grant:{modes:mixed?['decide','assert']:[fault==='permission'?'assert':'decide'],origins:[fault==='origin'?'https://other.invalid':origin],
               maxDecisions:decisionBudget.maxDecisions,shareEvidence:true}}:
             f.kind==='observation'?{schemaVersion:3,kind:'decision',observationId:f.observationId,value:mixed?'pending':f.attempt===2}:
             {schemaVersion:3,kind:'acknowledgement',visitId:f.visitId,observationId:f.kind==='complete'?f.observationId:null,
@@ -85,7 +85,7 @@ for(const fault of ['none','permission','confirmation','mixed','wrongAssertion',
     }else if(fault==='refresh'){
       await run();
       assert.deepEqual(events,['hello','hello','visit-start','/status','observation','complete','/status','observation','complete','terminal']);
-    }else if(fault==='permission'){
+    }else if(fault==='permission'||fault==='origin'){
       await assert.rejects(run(),/NOT_AUTHORIZED/);
       assert.deepEqual(events,['hello']);
     }else if(fault==='confirmation'){

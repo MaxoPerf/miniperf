@@ -18,6 +18,7 @@ import {jmeterApiLaunch} from '../executors/load/jmeter-api-launch.js';
 import {gatlingApiLaunch} from '../executors/load/gatling-api-launch.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compileNativeShard,apiRequestIds} from './api-native-export.js';
+import {gatlingApiVersion} from '../executors/load/gatling-api-pom.js';
 import {requireDriverVersion} from './api-driver-pin.js';
 import {createTools} from './tools.js';
 import {runtimeTools} from './runtime-tools.js';
@@ -125,6 +126,12 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
   return launchNativeApi(yaml,executor,options);
 }
 
+// Keep the verified export snapshot internal to the frozen journey path.
+export async function runLocalNativeJourney(yaml:string,executor:string,options:NativeApiRunOptions,
+  verifiedFiles?:Readonly<Record<string,string>>){
+  return launchNativeApi(yaml,executor,options,undefined,verifiedFiles);
+}
+
 // Internal worker entry. No CLI flags, local provider or unauthenticated
 // runtime session can override a supervisor decision.
 export async function runBrokeredNativeApi(yaml:string,executor:string,options:NativeBrokerRun){
@@ -132,7 +139,8 @@ export async function runBrokeredNativeApi(yaml:string,executor:string,options:N
   return launchNativeApi(yaml,executor,{allowGenerated:true,signal,drainSignal,admissionSignal,timeoutMs,sample},options);
 }
 
-async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunOptions,managed?:NativeBrokerRun){
+async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunOptions,managed?:NativeBrokerRun,
+  verifiedFiles?:Readonly<Record<string,string>>){
   if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
   if(process.platform==='win32')throw Error('Native API launch requires a POSIX host');
   const {signal,drainSignal}=options;
@@ -158,7 +166,8 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       throw Error('Native AI controls cannot be sampled or deduplicated');
     if(!managed&&typeof runtime?.provider?.decideControl!=='function')throw Error('Native AI controls require decideControl');
   }
-  if(plan.driverVersion)await requireDriverVersion(executor,plan.driverVersion,signal);
+  const gatlingVersion=executor==='gatling'?await gatlingApiVersion(process.env.MINIPERF_GATLING_PROJECT,signal):undefined;
+  if(plan.driverVersion)await requireDriverVersion(executor,plan.driverVersion,signal,gatlingVersion);
   if(!managed){const warning=runtimeAiMessage(summary.users,steps.length);if(warning)options.onWarning?.(warning);}
   const timeout=runDeadline(plan,bridgeTimeout,options.timeoutMs);
   const openVisit=managed&&plan.control?nativeControlScope(plan,managed):undefined;
@@ -218,8 +227,11 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     // Refuse an unknown or unlisted tool before any traffic.
     for(const check of checksPlanned)
       if(check.tools)toolAccess({vu:1},runtimeTools(check.tools).names,[]);
-    for(const [name,text] of Object.entries(files))
+    for(const [name,generated] of Object.entries(files)){
+      const text=verifiedFiles?verifiedFiles[name]:generated;
+      if(text!==generated)throw Error('Native HTTP script differs from the frozen journey');
       await writeFile(join(cwd,name),text,{mode:0o600,flag:'wx',signal});
+    }
     const deadline=AbortSignal.timeout(timeout);
     const stopping=drainSignal?AbortSignal.any([drainSignal,deadline]):deadline;
     if(freeRuntime){
@@ -238,6 +250,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     if(summary.runtimeCalls&&!provider&&!scope&&!openVisit)throw Error('Missing API runtime provider');
     if(plan.control){
       controls=await startNativeControlBridge({control:plan.control,users:summary.users,iterations:summary.iterations,
+        handshakeScope:executor==='jmeter'?'setup':executor==='gatling'?'user':undefined,
         openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,
         onAssertion:r=>{
           if(r.outcome==='passed')passed++;
@@ -252,7 +265,8 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
             invocationId:visitId,visitId,runId:run.id,loop,bodyCount,skippedSlots,attempt,event:'terminal',
             outcome:passed?'passed':'operational_failure',chargeStatus:attempt?'unknown':'unbilled',
             reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':passed?'RUNTIME_AI_CONTROL_PASSED':
-              outcome==='cancelled'?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_CONTROL_FAILED',
+              outcome==='cancelled'?'RUNTIME_AI_CANCELLED':
+              receipt?.outcome==='operational_failure'?receipt.reasonCode:'RUNTIME_AI_CONTROL_FAILED',
             aiMs:0,actionMs:0,decisions:0,...(receipt&&{observationId:receipt.observationId})
           });
         },
@@ -321,7 +335,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     signal.throwIfAborted();
     const unstarted=closed.aborted;
     const counts=unstarted?{requests:0,failed:0}:await launch[executor as keyof typeof launch]({
-      cwd,summary,variable,signal,stopping,runtimeThreshold,...(sample?{requestIds,sample}:{}),
+      cwd,summary,variable,signal,stopping,runtimeThreshold,...(gatlingVersion?{gatlingVersion}:{}),...(sample?{requestIds,sample}:{}),
       // k6 and Gatling record a request before they ask for its decision.
       run:processRunner(cwd,signal,stopping,bridge?.environment,
         executor==='jmeter'||executor==='locust'?bridge?.release:undefined)
