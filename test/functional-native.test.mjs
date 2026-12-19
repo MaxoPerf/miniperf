@@ -170,9 +170,53 @@ test('native Robot directory honors variable file and tag selection', {skip:!pro
 
 // feature: stepActions/assertTitle
 test('generated Selenium executes authored type, click and assertion actions', {skip:(!process.env.MINIPERF_TEST_SELENIUM_PYTEST || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set Selenium native test variables'}, async()=>{
- let done=false;const server=createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html'});if(req.url.startsWith('/done')){done=req.url.includes('name=Alice');res.end('<title>Done</title>')}else res.end('<title>Form</title><form action="/done"><input id="name" name="name"><button id="submit">Submit</button></form>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const dir=await mkdtemp(join(tmpdir(),'generated-selenium-actions-'));
- try{const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.selenium.create({scenario:{requests:[{url:`http://127.0.0.1:${server.address().port}/`,actions:[{'typeByID(name)':'Alice'},'clickByID(submit)','assertTitle(Incorrect)']}]},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_SELENIUM_PYTEST,chromeBinary:process.env.MINIPERF_TEST_CHROME,driverPath:process.env.MINIPERF_TEST_CHROMEDRIVER,headless:true,noSandbox:true}},ctx);let error;try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}catch(e){error=e}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.ok(error);assert.equal(done,true);assert.equal(events.find(x=>x.kind==='observation').outcome,'failed_assertion');assert.equal(events.filter(x=>x.kind==='failed-exchange').length,0);
- }finally{await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+  const submissions = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    res.setHeader('content-type', 'text/html');
+    if (url.pathname === '/done') {
+      submissions.push(url.searchParams.getAll('name'));
+      res.end('<title>Done</title><p id="received">Saved</p>');
+    } else if (url.pathname === '/') {
+      res.end('<title>Form</title><form action="/done"><input id="name" name="name"><button id="submit">Submit</button></form>');
+    } else {
+      res.writeHead(204).end();
+    }
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'generated-selenium-actions-'));
+  try {
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    const events = [];
+    const ctx = {signal: new AbortController().signal, emit: async e => events.push(e), reportFailure: () => {}};
+    const instance = await functionalExecutors.selenium.create({
+      scenario: {requests: [{
+        url: `http://127.0.0.1:${server.address().port}/`,
+        // A title that is wrong on both pages can fail before the form is submitted.
+        actions: [{'typeByID(name)': 'Alice'}, 'clickByID(submit)', 'waitForByID(received, visible)', 'assertTitle(Form)'],
+      }]},
+      projectDir: dir,
+      moduleSettings: {command: process.env.MINIPERF_TEST_SELENIUM_PYTEST,
+        chromeBinary: process.env.MINIPERF_TEST_CHROME, driverPath: process.env.MINIPERF_TEST_CHROMEDRIVER,
+        headless: true, noSandbox: true},
+    }, ctx);
+    try {
+      await instance.prepare(ctx);
+      await instance.startup(ctx);
+      await assert.rejects(async () => {
+        while (!await instance.check(ctx)) await new Promise(resolve => setTimeout(resolve, 20));
+      }, /selenium exited 1:/);
+    } finally {
+      await instance.shutdown(ctx);
+      await instance.postProcess(ctx);
+    }
+    const observation = events.find(e => e.kind === 'observation');
+    assert.equal(observation?.outcome, 'failed_assertion', observation?.error?.message);
+    assert.deepEqual(submissions, [['Alice']]);
+    assert.equal(events.filter(e => e.kind === 'failed-exchange').length, 0);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await rm(dir, {recursive: true, force: true});
+  }
 });
 
 test('generated Selenium captures observed failed HTTP response on Chrome', {skip:(!process.env.MINIPERF_TEST_SELENIUM_PYTEST || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set Selenium native test variables'}, async()=>{
