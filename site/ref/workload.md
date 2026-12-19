@@ -496,18 +496,32 @@ Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `execu
 | `rteConfig` | `ssl` | Required. The sampler accepts `NONE`, `TLS` and legacy `SSLV3`. These local fixtures use `NONE` for plaintext. They do not exercise TLS. |
 | `rteConfig` | `connectionTimeout` or `connection-timeout` | Optional connection deadline, for example `4s`. |
 | Request | `rteAction` or `rte-action` | Required. Use `CONNECT`, `SEND_INPUT` and `DISCONNECT` in order. Give each action a distinct sample `label`. |
+| Request | `label`, `url` | The sample name comes from `label`. Local JMX generation falls back to `url` and then `None`. Portable requests require a label. |
 | Request | `attentionKey` or `attention-key` | For ENTER alone use `attentionKey: ENTER`. Omit `fields` or pass `[]`. For text input use a list such as `[{row: 4, column: 5, text: demo}]`. |
+| Request | `fields` | Optional input list. Each entry supplies text and exactly one address using coordinates, a label or a tab count. |
 | Request | `waitFor` or `wait-for` | Optional screen check, for example `{text: {regex: READY, timeout: 2s}}`. A timeout fails that sample. |
+| `waitFor` | `text` | Match a screen expression. |
+| `waitFor.text` | `regex`, `timeout` | Screen expression and maximum wait duration. Both are required for a portable text wait. |
 
 Use camelCase or kebab-case once per key. The loopback sessions exercise ENTER and text waits. Local JMX generation also accepts these options. Keep them out of the portable profile.
 
 | Location | Field | Usage |
 | --- | --- | --- |
-| `waitFor` | `silent`, `text` | Wait for a quiet interval or match a screen expression. |
+| `fields` | `text` | Enter a string or number at the chosen address. |
+| `fields` | `row`, `column` | Supply both coordinates as nonnegative integers. |
+| `fields` | `label` | Address the field by its label instead of coordinates. |
+| `fields` | `tabs` | Address the field by a nonnegative tab count. Zero is valid. |
+| `waitFor` | `sync` | Wait for synchronization up to a duration, for example `1m`. |
+| `waitFor` | `cursor` | Wait for the cursor to reach a row and column. Use `"4,5"` or `{position: "4,5", timeout: 3s}`. |
+| `waitFor.cursor` | `position`, `timeout` | In a mapping, give the required row and column as a comma-separated string and optionally limit the wait duration. |
+| `waitFor` | `silent` | Wait for a quiet interval. Use a duration or a mapping with `stableTime`. |
 | `waitFor.silent` | `stableTime` or `stable-time` | Duration without changes, for example `500ms`. |
+| `waitFor.silent` | `timeout` | Optional maximum wait duration, for example `2s`. |
 | `waitFor.text` | `searchArea` or `search-area` | Four coordinates in top, left, bottom, right order. |
 | Request | `extractCursorPosition` or `extract-cursor-position` | Supply a `varname` prefix for the cursor coordinates. |
 | Request | `extractFieldPosition` or `extract-field-position` | Supply a `varname` prefix and the following two fields. |
+| `extractCursorPosition` | `varname` | Required prefix for the cursor position variables. |
+| `extractFieldPosition` | `varname` | Required prefix for the field position variables. |
 | `extractFieldPosition` | `basePosition` or `base-position` | Starting row and column, for example `"4,5"`. |
 | `extractFieldPosition` | `fieldOffset` or `field-offset` | Offset from the starting position. |
 | `extractXpath` result | `validateXml`, `ignoreWhitespace` | Optional booleans. Validation defaults to false and ignoring whitespace defaults to true. |

@@ -17,7 +17,7 @@ miniperf plan recorded.yaml
 Recording captures the initial URL, clicks, right clicks, text, Enter, selections, sliders, drag and drop, pointer drags, file picks, `confirm` and `prompt` answers, new tabs and downloads, including open shadow roots and nested same-origin frames. Shadow targets are saved as `host >> target` selectors. Manual address changes in a tab the page opened are outside the recording. A double click, or two quick clicks on one element, is saved as `doubleClick`. A right click is saved as `contextClick`, a drop as `drag`, plain text typed into editable content as `editContent`, and a slider or color value as `type`.
 
 - A pointer drag, as on a sortable list, custom slider or canvas, is saved as `drag` with `sourcePosition` and `targetPosition`. Replay moves in a straight line between the two points. A curved stroke on a canvas or SVG is saved with `points`, each relative to that surface, and replayed through every one. A list that reorders while you drag can replay differently. Check the result.
-- A picked file is saved as `upload` with a `${secret.UPLOAD_FILE_1}` reference, because the browser hides local paths. Store the path with `miniperf secret set UPLOAD_FILE_1` before replay.
+- A picked file is saved as `upload` with a `${secret.UPLOAD_FILE_1}` reference, because the browser hides local paths. On MiniPerf 0.1.1 or later, store the path with `miniperf secret set UPLOAD_FILE_1 --for recorded.yaml` before replay.
 - Several options picked in a list are saved as `select` with a list `value`.
 - Answer `confirm` and `prompt` in the browser window. The answer is saved as a `dialog` step ahead of the action that raised it.
 - A new tab is saved as `switchWindow`, a tab you close as `closeWindow`.

@@ -1,5 +1,7 @@
 """Keep operational warnings ahead of copyable live commands."""
 from pathlib import Path
+import json
+import subprocess
 import unittest
 
 root = Path(__file__).resolve().parents[1]
@@ -32,3 +34,34 @@ class CorrelationGuide(unittest.TestCase):
             self.assertIn(term, before)
         index = (root / 'docs/journeys.md').read_text()
         self.assertIn('retain full URLs', index.split('#write-sentences-and-let-compile-link-the-responses')[0])
+
+
+class LabSecrets(unittest.TestCase):
+    def test_sign_in_commands_limit_both_secrets_to_the_reviewed_file(self):
+        flow = json.loads((root / 'site/assets/flows/sign-in.json').read_text())
+        commands = flow['commands'].splitlines()
+        project = 'examples/api/journey/sign-in.yaml'
+        self.assertEqual([line for line in commands if line.startswith('miniperf secret set ')],
+                         [f'miniperf secret set {key} --for {project}'
+                          for key in ('SHOPPER_EMAIL', 'SHOPPER_PASSWORD')])
+        self.assertIn(f'miniperf run {project} --frozen', commands)
+        # Rebuild the command text without driving the store or using credentials.
+        generated = subprocess.check_output([
+            'node', '--input-type=module', '-e',
+            "import {replayCommands} from './site/record-flows.mjs'; process.stdout.write(replayCommands('sign-in'));"
+        ], cwd=root, text=True, timeout=10)
+        self.assertEqual(generated, flow['commands'])
+
+    def test_reference_warns_about_the_fallback_outside_a_project(self):
+        row = next(line for line in (root / 'site/ref/cli.md').read_text().splitlines()
+                   if line.startswith('| `secret set NAME`'))
+        self.assertIn('`--for FILE`', row)
+        self.assertIn('`miniperf.yaml`', row)
+        self.assertIn('If that file is missing, every project gets access', row)
+
+    def test_guide_commands_name_the_project_file(self):
+        for guide in (root / 'site/guides').glob('*.md'):
+            for line in guide.read_text().splitlines():
+                for usage in line.split('miniperf secret set ')[1:]:
+                    with self.subTest(guide=guide.name):
+                        self.assertIn(' --for ', usage.split('`')[0])

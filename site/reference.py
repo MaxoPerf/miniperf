@@ -49,22 +49,48 @@ def signatures(command,usage,items):
     return blocks
 
 
+def journey_descriptions(usage):
+    """Keep each spelling and its wrapped notes together, in CLI help order."""
+    forms={}
+    # Two spaces start a new help row. More deeply indented lines continue it.
+    for block in re.split(r'\n(?!   )',usage):
+        if not block.startswith('  --'):continue
+        line=re.sub(r'\n +(?=[A-Z])','. ',block)
+        line=re.sub(r'\n +',' ',line)
+        match=re.fullmatch(r'  (--([\w-]+)(?: \S+)?) +(\S.*)',line)
+        if not match:raise ValueError('Unrecognized Journey option: '+line)
+        signature,name,description=match.groups()
+        forms.setdefault(name,[]).append((signature,description))
+    result={}
+    for name,variants in forms.items():
+        result[name]=' '.join(
+            (f'`{signature}` ' if ' ' in signature or len(variants)>1 else '')+description.rstrip('.')+'.'
+            for signature,description in variants)
+    return result
+
+
 def flags(command,options,glossary,items):
     scope,example=launch[command]
     invocation='run' if command=='plan compile run' else command
     usage=subprocess.check_output(['node','../dist/cli.js',*invocation.split(),'--help'],text=True,timeout=30).strip()
     title='miniperf '+command.replace('plan compile run','plan, compile and run')
-    body=[f'# {title}',scope+'. Long options accept one or two dashes.',
+    body=[f'# {title}',scope+'. Long options accept one or two dashes unless noted.',
           '## Usage','```sh\n'+example+'\n```']
     if command=='ai probe':
         choices=re.search(r'--check ([a-z|-]+)',usage)[1].split('|')
         glossary=glossary|{'check':'Required. Choose '+', '.join('`'+value+'`' for value in choices)+'.'}
     if command=='plan compile run':
-        journey=dict(re.findall(r'^  --([a-z-]+)(?: [A-Z0-9/=]+)?  +(.+)$',usage,re.M))
+        journey=journey_descriptions(usage)
         for phase in ('compile','runtime'):
             for name in ('api-key-env','api-key-header','endpoint','model'):
                 journey[phase+'-'+name]=glossary[name]+' Applies to '+phase+' only.'
-        journey['frozen']+='. Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'
+        journey['frozen']+=' Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'
+        journey['secret']+=' In MiniPerf 0.1.1 or later, scope stored values with `miniperf secret set NAME --for PROJECT.yaml`. If `miniperf.yaml` is missing from the current directory, omitting `--for` grants access to every project.'
+        saving=' To save new probes, use bare `--correlate` with `--save-recordings FILE`. Saving is incompatible with `--correlate FILE` and `--no-correlate`.'
+        journey['correlate']+=(' On compile, the bare form takes no value and requires two dashes. It forces linking even for an existing lock. '
+                               'Probes send real GET and POST requests. Review the target, provider data sharing and costs first.'+saving)
+        journey['save-recordings']+=saving+' Choose a new path. URLs and response data can remain in the file. [Review recording privacy](guide-correlation.html#review-traffic-and-data-sharing-before-compiling).'
+        journey['no-correlate']=glossary['no-correlate']+' Omit both `--correlate` forms and `--save-recordings`. Compilation may still use a provider.'
         glossary=glossary|journey
         usage=usage.splitlines()[0]
         body.append('## Native HTTP export\n\nUse `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. Use `run --executor` with explicit generated-code permission and a budget for live decisions. See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
@@ -346,6 +372,15 @@ def schema_fields(node,definitions,scopes,prefix='',visited=()):
 def schema_entries(key,text,schema,items,actions):
     """Attach the schema contract at the existing explanation, in its actual scope."""
     definitions=schema['$defs']
+    # Editor descriptions can combine same-named browser and API actions.
+    # Keep the native plan's restrictions scoped to the request.
+    descriptions={
+        'request.upload':'Send one multipart file part in a native API plan. Use POST, PUT or PATCH without `body`, `json` or a Content-Type header.',
+        'request.upload.field':'Use a public form field name of up to 64 characters.',
+        'request.upload.filename':'Use a filename of up to 128 characters without a directory.',
+        'request.upload.contentType':'Defaults to `application/octet-stream`.',
+        'request.upload.content':'Provide 1 to 32,768 bytes of literal public text.'
+    }
     scopes={
         'journey':[
             ('project',schema,'Project and scenario keys'),
@@ -397,7 +432,8 @@ def schema_entries(key,text,schema,items,actions):
                 requirement='Required in this form' if required else 'Optional'
                 if scope=='step' and not nested:requirement='Depends on the action'
                 if path.startswith('ai.compiled.') and path.count('.')==2:requirement='Depends on the compiled action'
-                details.append(f'| {marker(anchor)}`{path}`{spelling} | {schema_type(field)} | {requirement}. {field.get("description","")} |')
+                description=descriptions.get(path,field.get('description',''))
+                details.append(f'| {marker(anchor)}`{path}`{spelling} | {schema_type(field)} | {requirement}. {description} |')
         if hook_keys:
             label={'projectHooks':'Project','localHooks':'Local scope','loopHooks':'Loop'}[scope]
             section+='\n**'+label+' event keys** · '+', '.join(hook_keys)+'\n'
@@ -435,11 +471,16 @@ def workload_entries(texts,data,items):
                 field=match[1]
                 priority=0 if line.startswith('| ') and line[:match.start()].count('|')==column else 1
                 positions.setdefault(field,[]).append((priority,key,i,match.start()))
+                if column==2 and priority==0:
+                    owner=line.split('|')[1].strip().strip('`')
+                    if owner=='Request':owner='requests'
+                    positions.setdefault(owner+'.'+field,[]).append((priority,key,i,match.start()))
     inserts={}
     for name,info in grammars.items():
         alternate=info['alternate']
         title=alternate if '-' in name else name
         aliases=[] if name==alternate else [name if title!=name else alternate]
+        if '.' in name:aliases.append(name.split('.')[-1])
         if info['paths']==['modules.'+name] and name in data['registered']:continue
         matches=[pos for k in (name,alternate) for pos in positions.get(k,[])]
         if not matches:raise ValueError('Missing workload field: '+name)
@@ -453,9 +494,9 @@ def workload_entries(texts,data,items):
                     suffix=path.removeprefix('scenarios.<name>.').removeprefix('requests.')
                     if '.' in suffix:aliases.append(suffix)
         if name=='execution':aliases.append('Workload execution')
-        anchor=title if alternate not in grammars or name==alternate or '-' in name else 'module-'+title
+        anchor=title.replace('.','-') if alternate not in grammars or name==alternate or '-' in name else 'module-'+title
         inserts.setdefault((key,line),[]).append((at,marker(anchor)))
-        items[key].append(entry('workload',anchor,title,'Workload YAML','Workload fields',dict.fromkeys(aliases),['guide.performance']))
+        items[key].append(entry('workload',anchor,title,'Workload YAML','Workload fields',dict.fromkeys(a for a in aliases if a!=title),['guide.performance']))
     for key in ('workload','modules'):
         lines=texts[key].splitlines()
         for (page,index),markers in inserts.items():

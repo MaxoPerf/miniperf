@@ -17,6 +17,7 @@ CASES = {
         ('expectedVersion', 'expected-version', 'server.expectedVersion', 'mcp.servers.<name>.expected-version'),
         ('delayMs', 'delay-ms', 'request.retry.delayMs', 'request.retry.delay-ms'),
         ('request.upload.contentType', 'request.upload.content-type'),
+        ('request.upload',), ('upload', 'step.upload'), ('upload.chooser',),
         ('browser.viewport.width',), ('browser.proxy.bypass',),
         ('ai.compiled.wait.locators.by',), ('tool.functions.<name>.resource',),
         ('request.assertJsonpath.expectedValue', 'request.assert-jsonpath.expected-value'),
@@ -28,6 +29,14 @@ CASES = {
         ('rteAction', 'rte-action', 'scenarios.<name>.requests.rteAction'),
         ('attentionKey', 'attention-key', 'execution.scenario.requests.attention-key'),
         ('terminalType', 'terminal-type', 'scenarios.<name>.rteConfig.terminal-type'),
+        ('rteConfig.ssl', 'rte-config.ssl', 'scenarios.<name>.rteConfig.ssl', 'execution.scenario.rte-config.ssl'),
+        ('waitFor.cursor', 'wait-for.cursor', 'scenarios.<name>.requests.waitFor.cursor'),
+        ('waitFor.sync', 'wait-for.sync', 'execution.scenario.requests.wait-for.sync'),
+        ('waitFor.cursor.timeout', 'wait-for.cursor.timeout'),
+        ('waitFor.text.timeout', 'wait-for.text.timeout'),
+        ('waitFor.silent.timeout', 'wait-for.silent.timeout'),
+        ('fields.text', 'execution.scenario.requests.fields.text'),
+        ('extractFieldPosition.varname', 'extract-field-position.varname'),
         ('connectionTimeout', 'connection-timeout', 'execution.scenario.rte-config.connectionTimeout'),
         ('waitFor.silent.stableTime', 'scenarios.<name>.requests.wait-for.silent.stable-time'),
         ('settings.captureErrorBodies', 'settings.capture-error-bodies'),
@@ -61,6 +70,14 @@ def verify_rows(rows, read):
                     assert 'integer, min 1, max 60000' in line and 'Required' in line, line
                 if terms[0] == 'expectedVersion':
                     assert 'string' in line and 'Optional' in line, line
+                # The editor's upload description combines both namespaces.
+                # Only a browser action can use the file picker.
+                if terms[0] == 'request.upload':
+                    assert 'multipart' in line and 'chooser' not in line and 'picker' not in line, line
+                if terms[0] == 'upload':
+                    assert 'chooser' in line and 'multipart' not in line, line
+                if terms[0] == 'rteConfig.ssl':
+                    assert all(value in line for value in ('Required', 'NONE', 'TLS', 'SSLV3')), line
         if fmt == 'Workload YAML':
             assert not {'modules.remoteJmeter.bridgeToken', 'settings.env.capture-error-bodies'} & by_term.keys()
         else:
@@ -97,6 +114,39 @@ class YamlReference(unittest.TestCase):
                 rows.extend(dict(item, parent=key, href=key + '#' + item['anchor']) for item in meta['entries'])
         self.assertEqual(len(rows), len({row['id'] for row in rows}))
         verify_rows(rows, lambda key, ext: pages[key, ext])
+
+    def test_terminal_fixture_fields_reach_their_own_scope(self):
+        # The spelling snapshot only lists aliases. Check single-word fields
+        # independently with the complete runtime JMX fixture.
+        fixture = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', """
+            import assert from 'node:assert/strict';
+            import {rteProjectionScenario} from './test/fixtures/jmeter-rte.mjs';
+            import {jmeterRequestTree} from './dist/executors/jmeter-dsl.js';
+            const scenario = rteProjectionScenario();
+            const request = scenario.requests[0];
+            request.fields = [{row:4,column:5,text:'x'},{label:'login',text:'demo'},{tabs:0,text:'tabs'}];
+            Object.assign(request['wait-for'],{silent:{'stable-time':'65ms',timeout:'2s'}});
+            request['wait-for'].text.timeout='3s';
+            const generate = () => jmeterRequestTree(scenario,{},{protocolHandlers:['rte']});
+            const xml = generate();
+            for(const prop of ['waitSyncTimeout','waitCursorColumn','waitSilentTime','waitTextTimeout'])
+                assert(xml.includes('RTESampler.'+prop));
+            console.log(JSON.stringify(scenario));
+            delete scenario['rte-config'].ssl;
+            assert.throws(generate,/ssl/);
+        """], cwd=HERE.parent, text=True))
+        inventory = json.loads(subprocess.check_output(['node', 'options.mjs'], cwd=HERE, text=True))['workload']
+        paths = {path for field in inventory.values() for path in field['paths']}
+        def verify(node, prefix):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    self.assertIn(prefix + key, paths, prefix + key)
+                    verify(value, prefix + key + '.')
+            elif isinstance(node, list):
+                for value in node:
+                    verify(value, prefix)
+        for prefix in ('scenarios.<name>.', 'execution.scenario.'):
+            verify(fixture, prefix)
 
     def test_parser_scopes(self):
         # The public workload snapshot excludes protocol-specific paths. Check the

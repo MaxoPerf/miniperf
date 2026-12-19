@@ -98,9 +98,9 @@ miniperf --install-tools -o modules.install-checker.include=k6
 | `watch check FILE` | `--json` | Repeat validation on save. This is the default watch action. The file defaults to `miniperf.yaml`. |
 | `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |
 | `monitor sources` | `--plugin PACKAGE` | List sources. Repeat for additional trusted plugins. |
-| `secret list` | | List locally stored secret names. |
-| `secret rm NAME` | | Remove a stored secret. Verify its name with `secret list` first. |
-| `secret set NAME` | `--for FILE`, `--any-project` | Default scope is miniperf.yaml. Repeat `--for` to allow named files. Only grant every project access after review. Use double dashes. |
+| `secret list` | | List locally stored secret names in MiniPerf 0.1.1 or later. |
+| `secret rm NAME` | | Remove a stored secret in MiniPerf 0.1.1 or later. Verify its name with `secret list` first. |
+| `secret set NAME` | `--for FILE`, `--any-project` | Requires MiniPerf 0.1.1 or later. Use `--for FILE` for each trusted project file. Setting a name replaces its value and access list. Without either flag, MiniPerf allows `miniperf.yaml` in the current directory if present. If that file is missing, every project gets access. `--any-project` grants access to all projects even with `--for`. Use double dashes. |
 | `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
 | `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |

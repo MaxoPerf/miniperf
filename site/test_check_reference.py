@@ -45,3 +45,41 @@ class ReferenceChecks(unittest.TestCase):
                                      ('--output or -o', 'String · repeatable', ['-output'])]:
             with self.subTest(name=name, takes=takes, aliases=aliases), self.assertRaises(AssertionError):
                 check_option('copy', 'output', definition, aliases, (name, takes, 'Choose a destination.'))
+
+
+class SchemaChecks(unittest.TestCase):
+    def setUp(self):
+        field = {'type':'string', 'minLength':1}
+        self.schema = {'properties':{'request':{'properties':{'upload':{
+            'properties':{'contentType':field, 'content-type':field},
+        }}}}, '$defs':{'browser':{'anyOf':[{'type':'string'}, {'properties':{'viewport':{
+            'properties':{'width':{'type':'integer', 'exclusiveMinimum':0}}, 'required':['width'],
+        }}}]}}}
+        self.entries = [
+            dict(title=title, aliases=[], href='page#'+title)
+            for title in ('request', 'request.upload', 'request.upload.contentType', 'browser.viewport', 'browser.viewport.width')
+        ]
+        self.entries[2]['aliases'] = ['request.upload.content-type']
+        self.source = ('| Field | Type | Requirement |\n| --- | --- | --- |\n'
+                       '| <a id="request.upload.contentType"></a>`request.upload.contentType` or `content-type` | string, min length 1 | Optional. Defaults to `application/octet-stream`. |\n'
+                       '| <a id="browser.viewport.width"></a>`browser.viewport.width` | integer, greater than 0 | Required in this form. |')
+
+    def check(self, source):
+        from check_reference import check_schema_rows
+        rows = paired_rows('page', source, markdown.markdown(source, extensions=['tables']))
+        check_schema_rows(self.schema, self.entries, {'page#'+key:value for key,value in rows.items()},
+                          {'request.upload.contentType':'application/octet-stream'})
+
+    def test_matched_html_and_markdown_drift(self):
+        self.check(self.source)
+        for before, after in [('string, min length 1','boolean'), ('min length 1','min length 2'),
+                              ('content-type','other-type'), ('application/octet-stream','text/plain'),
+                              ('integer','string'), ('greater than 0','min 0'), ('Required in this form','Optional')]:
+            with self.subTest(before=before), self.assertRaises(AssertionError):
+                self.check(self.source.replace(before, after))
+
+    def test_nested_alias_must_resolve_to_the_same_definition(self):
+        self.entries[2]['aliases'] = []
+        self.entries[1]['aliases'] = ['request.upload.content-type']
+        with self.assertRaises(AssertionError):
+            self.check(self.source)

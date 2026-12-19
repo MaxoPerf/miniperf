@@ -1,4 +1,16 @@
-if(location.pathname.endsWith("/docs.html")&&/^#[a-z-]+$/.test(location.hash)){const key=location.hash.slice(1);const alias={preview:"install","local-agent":"local-agents",internals:"topic-data",examples:"examples"};const page=alias[key]||key;if(["examples","topic-data","start","install","installation","ai","runtime","checkout","forest","selectors","performance","local-agents","agents","sdk","cloud","extension","services","monitoring"].includes(page))location.replace("library/"+(page==="examples"||page==="topic-data"?"":"guide-")+page+".html")}
+function redirectBookmark(){
+  if(!location.pathname.endsWith('/docs.html')||!/^#[a-z-]+$/.test(location.hash))return;
+  const key=location.hash.slice(1);
+  const alias={preview:'install','local-agent':'local-agents',internals:'topic-data'};
+  const page=alias[key]||key;
+  if(['examples','topic-data'].includes(page))location.replace('library/'+page+'.html');
+  else if(['start','install','installation','ai','runtime','checkout','forest','selectors','performance',
+    'local-agents','agents','sdk','cloud','extension','services','monitoring'].includes(page)){
+    location.replace('library/guide-'+page+'.html');
+  }
+}
+redirectBookmark();
+window.addEventListener('hashchange',redirectBookmark);
 const root=document.body.dataset.root;
 const select=s=>document.querySelector(s);
 const rail=select('#rail'),menu=select('.mobile-menu');
@@ -118,6 +130,11 @@ async function loadSearch(){
     if(!Array.isArray(rows)||!rows.length||!rows.every(row=>row&&/^library\/[\w.-]+\.html(?:#[^\s]+)?$/.test(row.href)
       &&['title','kind','destination','topic','source','terms'].every(key=>typeof row[key]==='string')
       &&Array.isArray(row.aliases)&&row.aliases.every(alias=>typeof alias==='string')))throw Error();
+    // A project may open on a README. Search by its runnable formats.
+    for(const row of rows)if(row.projectFormats){
+      if(!Array.isArray(row.projectFormats)||!row.projectFormats.every(format=>typeof format==='string'))throw Error();
+      row.format=row.projectFormats.join(', ');
+    }
     index=rows;
     search();
   }catch{
@@ -172,7 +189,11 @@ matches.addEventListener('click',event=>{
   if(link.href===location.href){
     event.preventDefault();
     if(link.hash)focusAnchor();
-    else select('#content').focus();
+    else{
+      const article=select('#content');
+      article.focus({preventScroll:true});
+      article.scrollIntoView({block:'start',behavior:'instant'});
+    }
   }
 });
 document.addEventListener('keydown',event=>{
@@ -231,10 +252,11 @@ if(filter){
   }
   const groups=[...document.querySelectorAll('.facets details')];
   const names=new Set([filter.name,...facets.map(box=>box.name)]);
-  function readFilters(){
+  function readFilters(initial=false){
     const params=new URLSearchParams(location.search);
-    filter.value=params.get(filter.name)||'';
-    for(const box of facets)box.checked=params.getAll(box.name).includes(box.value);
+    // Native defaults initialize only controls the reader hasn't already edited.
+    filter[initial?'defaultValue':'value']=params.get(filter.name)||'';
+    for(const box of facets)box[initial?'defaultChecked':'checked']=params.getAll(box.name).includes(box.value);
   }
   function saveFilters(project){
     const url=new URL(location.href);
@@ -276,9 +298,8 @@ if(filter){
   window.addEventListener('pageshow',restoreFilters);
   // An outline jump creates a same-document history entry without a pageshow.
   window.addEventListener('popstate',restoreFilters);
-  // A deferred script can arrive after the reader has started filtering.
-  if(!history.state?.open&&(filter.value||facets.some(box=>box.checked)))saveFilters();
-  else readFilters();
+  readFilters(true);
+  if(filter.value!==filter.defaultValue||facets.some(box=>box.checked!==box.defaultChecked))saveFilters();
   filterLibrary();
 }
 
@@ -288,26 +309,6 @@ for(const el of document.querySelectorAll('pre>code')){
   btn.dataset.copy='';btn.textContent='Copy';frame.className='code';
   const pre=el.parentElement;pre.replaceWith(frame);frame.append(btn,pre);
 }
-for(const button of document.querySelectorAll('[data-md]')){
-  button.hidden=false;
-  button.onclick=async()=>{
-    if(button.hasAttribute('aria-disabled'))return;
-    const message=select('.actions [role=status]');
-    message.textContent='Copying…';
-    button.setAttribute('aria-disabled','true');
-    try{
-      const data=await fetch(button.dataset.md,{signal:AbortSignal.timeout(12000)});
-      const type=data.headers.get('content-type')?.split(';')[0].trim();
-      if(!data.ok||!/^text\/(?:plain|(?:x-)?markdown)$/i.test(type))throw Error();
-      const text=await data.text();
-      if(!text.trim()||text.trimStart().startsWith('<'))throw Error();
-      await navigator.clipboard.writeText(text);
-      message.textContent='Copied';
-    }catch{message.textContent='Copy unavailable. Open Markdown to copy the text.'}
-    finally{button.removeAttribute('aria-disabled')}
-  };
-}
-
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 let stop;
 function stopAll(){

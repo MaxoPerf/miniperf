@@ -203,7 +203,7 @@ miniperf cloud push transfer/miniperf.yaml "${dest[@]}" --apply --revision REVIS
 miniperf cloud diff transfer/miniperf.yaml "${dest[@]}" --json
 ```
 
-Expect empty `added`, `changed` and `removed` arrays. Inspect `missingLocalBindings` on the machine that will run the test. For a reference such as `${secret.READER}`, set READER through the destination’s secret manager and run `miniperf secret set READER` where it executes. The transfer never copies your environment. A project that uses a reviewed local tool also needs `--trust-tools` to execute. The destination has its own update sequence. To share an external report there, explicitly upload it to that project.
+Expect empty `added`, `changed` and `removed` arrays. Inspect `missingLocalBindings` on the machine that will run the test. For a reference such as `${secret.READER}`, use the destination’s secret manager for managed runs. For local replay on MiniPerf 0.1.1 or later, use `miniperf secret set READER --for transfer/miniperf.yaml` with the actual entry file. The transfer never copies your environment. A project that uses a reviewed local tool also needs `--trust-tools` to execute. The destination has its own update sequence. To share an external report there, explicitly upload it to that project.
 
 ## Make an older revision current again
 

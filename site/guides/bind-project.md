@@ -82,23 +82,26 @@ Show the approver `review.test.publicEnv` alongside the resolved target and `pre
 
 ## Store local secrets
 
+The local secret store requires MiniPerf 0.1.1 or later. On 0.1.0, use your secret manager to supply an environment variable to the run process and pass `--secret NAME` for each approved name. Keep the values out of the command line.
+
 MiniPerf finds every `${secret.NAME}` in the project and its frozen lock, so a local run never needs `--secret` to name them. For each name it uses the first value found, in this order:
 
 1. `--secret NAME`, which reads the environment variable of that name.
 2. `.miniperf/secrets.env` beside the project, one `NAME=value` per line.
-3. The user store managed with `miniperf secret set NAME`, only for a project it allows (see below).
+3. The user store managed with `miniperf secret set NAME --for FILE`, only for a project it allows (see below).
 4. A hidden prompt on a terminal, which offers to save the value. If an environment variable `NAME` exists and does not look like another system's credential, the prompt first asks `Use $NAME from the environment? [y/N]`. Without a terminal the run stops with `Missing secret NAME. Run: miniperf secret set NAME --for FILE`.
 
 A project file is untrusted input, so MiniPerf never reads the environment for a name the project mentions unless you pass `--secret NAME` or answer yes at the prompt. The prompt offer skips names that usually hold other credentials: `AWS_*`, `GITHUB_*`, `GH_*`, `NPM_*`, `SSH_*`, `GOOGLE_*`, `AZURE_*`, `ANTHROPIC_*`, `OPENAI_*`, `MAXOPERF_*`, `MINIPERF_*` and common vendor token names. `miniperf doctor` also reads only the stores, never the environment.
 
+Use an unused name and an existing project file. Setting a name replaces its value and access list. Run the following commands separately from the directory containing `examples/`. Enter a disposable value at the hidden prompt. Check that the name lists only the sign-in file, then remove the test value.
+
 ```bash
-miniperf secret set SHOPPER_PASSWORD          # hidden prompt, or pipe the value on standard input
-miniperf secret set SHOPPER_PASSWORD --for ../other/miniperf.yaml   # also allow another project
-miniperf secret list                          # names, with any project limits
+miniperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml
+miniperf secret list
 miniperf secret rm SHOPPER_PASSWORD
 ```
 
-A cloned project can name any secret, so the user store records which projects may use each name, by the real path of the project file, in `secret-projects.json` beside `secrets.json`. `secret set NAME` allows the project in the current directory (`miniperf.yaml`) by default. Use `--for FILE` (repeatable) to allow another project, or `--any-project` for every project. Outside a project, `secret set` allows any project. A stored value reaches another project only after you agree: on a terminal MiniPerf asks `Project PATH wants NAME. Allow? [y/N]` and remembers a yes; without a terminal the run fails with `Missing secret NAME for this project. Run: miniperf secret set NAME --for PROJECT`. `.miniperf/secrets.env` is implicitly allowed for the project beside it only, and `--secret` is unchanged. Entries stored before project lists existed stay usable by any project, and `secret list` says so once. An invalid `secrets.json` stops with `Secret store PATH is not valid JSON. Fix or delete it.`, and `miniperf doctor` reports it as a check error. A relative or empty `XDG_CONFIG_HOME` is ignored.
+A cloned project can name any secret, so the user store records which projects may use each name, by the real path of the project file, in `secret-projects.json` beside `secrets.json`. `secret set NAME` allows the project in the current directory (`miniperf.yaml`) by default. If that file is missing, omitting `--for` allows every project. Repeat `--for FILE` in the same command to allow several trusted files. The `--any-project` flag overrides those limits. For a project outside the allowed list, MiniPerf asks `Project PATH wants NAME. Allow? [y/N]` on a terminal and remembers a yes. Without a terminal the run fails with `Missing secret NAME for this project. Run: miniperf secret set NAME --for PROJECT`. `.miniperf/secrets.env` is implicitly allowed for the project beside it only, and `--secret` is unchanged. Entries stored before project lists existed stay usable by any project, and `secret list` says so once. An invalid `secrets.json` stops with `Secret store PATH is not valid JSON. Fix or delete it.`, and `miniperf doctor` reports it as a check error. A relative or empty `XDG_CONFIG_HOME` is ignored.
 
 `secret set` writes `$XDG_CONFIG_HOME/miniperf/secrets.json` (default `~/.config/miniperf`) with mode 0600. Values never appear in output, locks or results. Managed assignments, public bindings and tunnels ignore all of this and use only their reviewed bindings.
 
@@ -126,7 +129,7 @@ scenarios:
           status: 200
 ```
 
-For local replay, store `CATALOG_TOKEN` with `miniperf secret set CATALOG_TOKEN`. Set `SITE` to an authorized HTTPS origin without a trailing slash. The CLI flags take the variable names.
+For local replay, store `CATALOG_TOKEN` with `miniperf secret set CATALOG_TOKEN --for catalog.yaml`. Set `SITE` to an authorized HTTPS origin without a trailing slash. The CLI flags take the variable names.
 
 ```bash
 miniperf compile catalog.yaml

@@ -1,5 +1,6 @@
 """Generate static, linked guides and their plain-text counterparts."""
 import json,re,html,os
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
@@ -162,6 +163,12 @@ def project_card(members):
             values.extend(value if isinstance(value,list) else [value])
         card[field]=list(dict.fromkeys(values))
     return landing,card
+
+def write_markdown(path,text):
+    """The copy button verifies the final download, including generated project links."""
+    data=text.encode('utf-8')
+    path.write_bytes(data)
+    return sha256(data).hexdigest()
 
 def reference_terms(source,entries):
     words=re.findall(r'`([a-zA-Z][.a-zA-Z0-9_-]+)`',source)
@@ -421,8 +428,6 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             listing=f'\n\n## {heading}\n'+links_md+'\n'
             article['plain']+=listing
             article['body']+=markdown.markdown(listing)
-    for article in content.values():
-        (library/article['markdown']).write_text(article['plain'])
     menus={d['title']:[r for r in catalog if r['destination']==d['title'] and not r.get('supporting') and r['kind']!='Source'] for d in destinations}
     menus['Examples']=projects
     menus['Library']=[]
@@ -438,6 +443,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
         row=by_path.get(path,{})
         download=Path(row.get('source','')).name
+        markdown_hash=write_markdown(library/markdown,plain) if markdown else ''
         active=row.get('destination') or next((d['title'] for d in destinations if d['href']==path),'Reference' if path in reference_pages else 'Library')
         chain=menus[active]
         position=next((i for i,r in enumerate(chain) if r['href']==path),-1)
@@ -457,7 +463,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             versions=version_targets(version,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
             reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
             title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
-            markdown=markdown,raw=raw,entries=entries)
+            markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
     for row in catalog:
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
@@ -520,11 +526,11 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         lead=f'{len(projects)} projects. Keep the scripts, fixtures and data files together. Read the setup instructions before running each project.',entries=projects)
     (out/'sitemap.xml').write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{esc(url)}</loc></url>\n' for url in sitemap)+'</urlset>\n')
     search=[]
-    project_aliases={card['href']:card['aliases'] for card in projects}
+    project_search={card['href']:dict(aliases=card['aliases'],projectFormats=card['format']) for card in projects}
     for row in catalog+subentries:
         body=content[Path(row['href'].partition('#')[0]).name]['body']
         labels=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
-        search.append({**row,'aliases':project_aliases.get(row['href'],row['aliases']),
+        search.append({**row,**project_search.get(row['href'],{}),
                        'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',

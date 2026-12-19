@@ -24,6 +24,13 @@ async function locations(page){
     assert.equal(await page.locator('.destinations [aria-current]').count(),0);
     assert.equal(await page.locator('#topics [aria-current=page]').evaluate(a=>a.pathname),path);
   }
+  // The examples index has a topic but no parent project. Expand the breadcrumb
+  // topic without marking any of its projects as the current article.
+  await page.goto(new URL('/library/examples-README.html',base).href);
+  await openMenu(page);
+  const topic=await page.locator('.crumb a[href$="topic-data.html"]').textContent();
+  assert.ok(await page.locator('#topics details[open] summary').filter({hasText:topic}).isVisible());
+  assert.equal(await page.locator('#topics nav [aria-current]').count(),0);
   await page.goto(new URL('/library/examples-journey-browse-yaml.html',base).href);
   await openMenu(page);
   const parent=page.locator('#topics details[open] [aria-current=location]');
@@ -162,6 +169,20 @@ async function discovery(page,visit){
   assert.ok(await page.locator('.crumb').getByText('Get started').isVisible());
   assert.equal(await page.locator('.version').count(),1);
   assert.match(await page.locator('.version').textContent(),/Docs build \d+\.\d+\.\d+/);
+  // Choosing the current article used to leave its heading offscreen.
+  await page.keyboard.press('End');
+  await page.waitForFunction(()=>scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-1);
+  assert.ok(await page.locator('h1').evaluate(h=>h.getBoundingClientRect().bottom<0));
+  await page.keyboard.press('Control+k');
+  await find.fill('Run your first API test');
+  await results.first().waitFor();
+  assert.equal(await results.first().evaluate(a=>a.href),page.url());
+  await find.press('Enter');
+  await page.waitForSelector('#content:focus');
+  assert.ok(await page.locator('h1').evaluate(h=>{
+    const rect=h.getBoundingClientRect();
+    return rect.top>=0&&rect.bottom<=innerHeight;
+  }));
   const copy=page.locator('[data-md]'),message=page.locator('.actions [role=status]');
   const markdown=await page.locator('.actions a[href$=".md"]').evaluate(a=>a.href);
   const expected=await (await fetch(markdown)).text();
@@ -170,7 +191,9 @@ async function discovery(page,visit){
   await page.evaluate(()=>navigator.clipboard.writeText('unchanged'));
   for(const response of [
     {status:404},{status:403},{contentType:'text/html',body:'Access denied'},
-    {contentType:'text/plain',body:'<!doctype html><title>Login</title>'},null
+    {contentType:'text/plain',body:'<!doctype html><title>Login</title>'},
+    {contentType:'text/plain',body:'Access denied'},
+    {contentType:'text/markdown',body:expected+'\nUnrelated text'},null
   ]){
     const pending=Promise.withResolvers();
     await page.route(markdown,async route=>{
@@ -194,6 +217,26 @@ async function discovery(page,visit){
   await copy.click();
   await message.filter({hasText:'Copied'}).waitFor();
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),expected);
+  // A slow article copy used to overwrite a newer code copy. Hold the request
+  // until the code is copied, then verify the cancellation and clipboard.
+  const held=Promise.withResolvers();
+  await page.route(markdown,async route=>{
+    await held.promise;
+    await route.fallback();
+  },{times:1});
+  const code=page.locator('article .code').first();
+  const snippet=await code.locator('code').textContent();
+  const [request]=await Promise.all([page.waitForRequest(markdown),copy.press('Enter')]);
+  try{
+    await Promise.all([
+      page.waitForEvent('requestfailed',event=>event===request),
+      code.locator('[data-copy]').click()
+    ]);
+    await page.getByText('Copied to clipboard',{exact:true}).waitFor();
+  }finally{held.resolve()}
+  assert.equal(await message.textContent(),'');
+  assert.equal(await copy.getAttribute('aria-disabled'),null);
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),snippet);
   await page.route('**/tours/*.gif',route=>route.abort());
   await page.reload();
   const figure=page.locator('figure').filter({has:page.locator('[data-motion]')}).first();
@@ -242,6 +285,19 @@ async function labCommands(page){
       assert.match(before,/POST/);
       assert.match(before,/miniperf plan .*shop\.yaml --explain/);
       assert.doesNotMatch(copied,/^miniperf (compile|run)/m);
+      // The final step showed a success checkmark alongside the AI limit warning.
+      const last=page.locator('.step').last();
+      await last.click();
+      assert.match(await page.locator('.state').textContent(),/Over AI limit/);
+      assert.equal(await last.locator('span').textContent(),'!');
+      assert.ok(!await last.evaluate(el=>el.classList.contains('done')));
+    }
+    if(name==='sign-in'){
+      // Running from the ZIP root used to store both secrets without a project scope.
+      assert.deepEqual(before.split('\n').filter(line=>line.includes('secret set')),[
+        'miniperf secret set SHOPPER_EMAIL --for examples/api/journey/sign-in.yaml',
+        'miniperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml'
+      ]);
     }
   }
 }
@@ -271,9 +327,45 @@ async function fileSearch(page,input,items){
     await matches.first().waitFor();
     const expected=projects.map(project=>'/'+rows.find(row=>row.project===project&&!row.supporting).href);
     assert.deepEqual((await matches.evaluateAll(nodes=>nodes.map(a=>a.pathname))).sort(),expected.sort(),term);
+    if(term==='jmeter.yaml'){
+      // The README's format used to hide the runnable format in the result.
+      const hint=await matches.locator('small').textContent();
+      assert.match(hint,/Workload YAML/);
+      assert.doesNotMatch(hint,/Reference/);
+    }
   }
   await find.press('Escape');
   await page.waitForSelector('.searchOpen:focus');
+}
+
+// An edit made before docs.js arrived used to discard unrelated URL filters.
+// Check both directions using the same final selection and project list.
+async function delayedFilters(page){
+  const input=page.getByLabel('Search library');
+  const box=page.locator('input[name=executor][value=jmeter]');
+  for(const initial of ['executor=jmeter','query=examples']){
+    const script=Promise.withResolvers();
+    await page.route('**/assets/docs.js',async route=>{
+      await script.promise;
+      await route.fallback();
+    },{times:1});
+    try{
+      await page.goto(new URL('/library/examples.html?'+initial,base).href,{waitUntil:'commit'});
+      if(initial.startsWith('executor'))await input.fill('examples');
+      else{
+        await page.locator('.facets summary').filter({hasText:'Executor'}).click();
+        await box.check();
+      }
+    }finally{script.resolve()}
+    await page.waitForLoadState('load');
+    assert.equal(await input.inputValue(),'examples');
+    assert.ok(await box.isChecked());
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams),{query:'examples',executor:'jmeter'});
+    const items=page.locator('.listing [data-project]');
+    const expected=await items.evaluateAll(nodes=>nodes.filter(el=>JSON.parse(el.dataset.facets).executor.includes('jmeter')).map(el=>el.dataset.project));
+    assert.ok(expected.length>0&&expected.length<await items.count());
+    assert.deepEqual(await items.filter({visible:true}).evaluateAll(nodes=>nodes.map(el=>el.dataset.project)),expected);
+  }
 }
 
 async function filterKeyboard(page,input,output){
@@ -583,13 +675,19 @@ async function verify(browser,reduced){
     await page.waitForURL(/guide-checkout.html$/);
     await locations(page);
     await delayedDownload(page);
+    if(width===400||width===1440)await delayedFilters(page);
     await filters(page,visit);
     await discovery(page,visit);
     // Load the bookmarked legacy URL from an article, before returning to docs home.
     await page.goto(new URL('/docs.html#start',base).href);
     await page.waitForURL(/guide-start.html$/);
     await unavailableVideo(page,visit);
-    if(width===400||width===1440)await labCommands(page);
+    if(width===400||width===1440){
+      // A legacy link should work from docs home as well as a fresh navigation.
+      await page.goto(new URL('/docs.html#start',base).href);
+      await page.waitForURL(/guide-start.html$/);
+      await labCommands(page);
+    }
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Library verified at '+width+'px, reduced motion '+reduced);

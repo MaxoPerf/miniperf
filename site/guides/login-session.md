@@ -28,7 +28,7 @@ scenarios:
           status: 200
 ```
 
-After adapting the example, store `PASSWORD` with `miniperf secret set PASSWORD`. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers. Move those with explicit steps. To call the API with a token the page stored, save it and send it on the request. To open a page with a token the API returned, extract it and set it on the `go` step:
+Save your adapted example as `login.yaml`, then store `PASSWORD` on MiniPerf 0.1.1 or later with `miniperf secret set PASSWORD --for login.yaml`. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers. Move those with explicit steps. To call the API with a token the page stored, save it and send it on the request. To open a page with a token the API returned, extract it and set it on the `go` step:
 
 ```yaml
 version: 1

@@ -7,6 +7,7 @@ import subprocess
 import unittest
 
 import markdown
+from check_reference import TableRows
 from reference import commands, manual_flags
 
 SITE = Path(__file__).resolve().parent
@@ -86,6 +87,31 @@ class CliReference(unittest.TestCase):
         matches = [row for _, row in self.rows if row['title'] == name]
         self.assertEqual(len(matches), 1, name)
         self.assertIn('miniperf '+name, matches[0]['aliases'])
+
+    # Bug: the last signature for a flag replaced earlier ones and lost wrapped lines.
+    # Fix: all forms and continuations must reach the same anchored option row.
+    def test_journey_help(self):
+        source = self.docs['cli-plan-compile-run']
+        rows = TableRows(markdown.markdown(source, extensions=['tables','fenced_code'])).rows
+        for line in help_text('compile').splitlines():
+            if line.startswith('  --'):
+                flag = line.split()[0][2:]
+            elif not line.startswith('   '):
+                continue
+            with self.subTest(line=line):
+                name, _, purpose = rows[flag]
+                self.assertIn(' '.join(line.split()), name+' '+purpose)
+        for flag in ('correlate', 'save-recordings'):
+            purpose = rows[flag][2]
+            self.assertIn('bare --correlate', purpose)
+            self.assertIn('--save-recordings', purpose)
+            self.assertIn('--correlate FILE', purpose)
+            self.assertIn('--no-correlate', purpose)
+            self.assertIn('incompatible', purpose)
+        self.assertIn('real GET and POST', rows['correlate'][2])
+        self.assertIn('by default', rows['correlate'][2])
+        self.assertIn('--for PROJECT.yaml', rows['secret'][2])
+        self.assertIn('miniperf.yaml', rows['secret'][2])
 
     def test_option_meaning(self):
         for command in ('ai probe','record','init'):

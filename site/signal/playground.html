@@ -325,7 +325,7 @@ async function loadFlow(){
   const notice=[
    '# Live commands contact the public demo store and write a local lock and results.',
    '# Approve provider charges before compiling. An installed agent may send instructions.',
-   live?'# Even a frozen run sends a screenshot to the runtime provider. Use only demo data.':'# Use a dedicated demo account. Store its credentials locally.',
+   live?'# Even a frozen run sends a screenshot to the runtime provider. Use only demo data.':'# Enter demo credentials only at the prompts. Check the listed project paths.',
   ].join('\n');
   Object.assign(sample,{yaml:data.source,compiled:data.compiled,replay:notice+'\n'+data.commands,intents,actions,scenes:data.scenes});
   if(data.steps)Object.assign(sample,{intentTitle:intents.length+' plain instructions',intentNote:'The compiler turns each line into browser actions.',compiledTitle:actions.length+' deterministic actions',compiledNote:live?'Replay runs the saved actions and asks AI to check the visible products.':'Replay runs the saved actions. No AI call.',replayNote:data.replayNote||'Download the examples for the store guide. Compile with your agent, review the lock, then replay.'});
@@ -388,9 +388,9 @@ function paintLoad(){
  $('#run use').setAttribute('href',running?'#pause':'#go');
  $('.state').textContent=end?'Over AI limit':active<0?(compiled?'Compiled':'Source YAML'):(running?'Step ':'Paused ')+(active+1)+' / '+sample.steps.length;
  $$('.step').forEach((el,i)=>{
- const passed=i<active||end;
+ const passed=i<active;
  el.classList.toggle('done',passed);el.setAttribute('aria-current',i===active?'step':'false');
- el.firstChild.textContent=passed?'✓':i+1;
+ el.firstChild.textContent=passed?'✓':end&&i===last?'!':i+1;
  });
  const views=[
   ['POST /orders','100 virtual users\nramp: 1 minute\n\nExpected status   201'],

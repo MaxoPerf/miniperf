@@ -2,7 +2,11 @@
 
 <!-- navigation {"aliases":["k6 HTTP","k6 browser"]} -->
 
-Use the same two book IDs to check HTTP responses or the page a browser displays. With Node.js 22.12 or later and the MiniPerf CLI installed, start two terminals in the directory containing `examples/`. In the first, start the [Books server](server.mjs) and wait for `Books ready`.
+Use the same two book IDs to check HTTP responses or the page a browser displays.
+
+## Start the Books server
+
+With Node.js 22.12 or later and the MiniPerf CLI installed, start two terminals in the directory containing `examples/`. In the first, start the [Books server](server.mjs) and wait for `Books ready`.
 
 ```sh
 node examples/engines/load-lab/server.mjs
@@ -10,7 +14,7 @@ node examples/engines/load-lab/server.mjs
 
 ## k6 HTTP
 
-In the second terminal, review [k6.js](k6.js) and run the following commands. MiniPerf can download k6 on first use. The script makes two local requests and MiniPerf saves results in `artifacts/k6`.
+[Start the Books server](#start-the-books-server) if needed. In the second terminal, review [k6.js](k6.js) and run the following commands. MiniPerf can download k6 on first use. The script makes two local requests and MiniPerf saves results in `artifacts/k6`.
 
 ```sh
 miniperf -n -o settings.artifactsDir=./artifacts/k6 examples/engines/load-lab/k6.yaml
@@ -23,7 +27,7 @@ Look for `atlas` and `novel` in the server log and two transactions with zero kn
 
 ## Compare the seven targets
 
-Select a setup guide in the first column. For the linked YAML files, replace `k6.yaml` in the command above with the chosen filename and use a fresh results directory. The table lists the versions used for local testing and the expected results. Each example uses the loopback server. A managed worker needs an authorized target it can reach and a compatible deployment. [Check packaging and worker limits](https://miniperf.io/library/guide-cloud-scale.html#which-other-examples-can-i-upload) before transferring any files.
+Select a setup guide in the first column. For the linked YAML files, replace `k6.yaml` in the [k6 HTTP command](#k6-http) with the chosen filename and use a fresh results directory. The table lists the versions used for local testing and the expected results. Each example uses the loopback server. A managed worker needs an authorized target it can reach and a compatible deployment. [Check packaging and worker limits](https://miniperf.io/library/guide-cloud-scale.html#which-other-examples-can-i-upload) before transferring any files.
 
 | Setup | Local example and expected result | Managed limit for this example |
 | --- | --- | --- |
@@ -37,7 +41,9 @@ Select a setup guide in the first column. For the linked YAML files, replace `k6
 
 ## k6 browser
 
-Use k6 0.54.0 with Chrome installed. If k6 cannot locate Chrome, set `K6_BROWSER_EXECUTABLE_PATH` to its absolute executable path. In a disposable copy of `examples/engines/load-lab/`, save this as `ui.js` beside the original [items.csv](items.csv).
+Use k6 0.54.0 with Chrome installed. [Start the Books server](#start-the-books-server) if needed. From the directory containing `examples/`, run `node examples/engines/load-lab/server.mjs` in another terminal and wait for `Books ready`.
+
+If k6 cannot locate Chrome, set `K6_BROWSER_EXECUTABLE_PATH` to its absolute executable path. In a disposable copy of `examples/engines/load-lab/`, save this as `ui.js` beside the original [items.csv](items.csv).
 
 ```js
 import { browser } from 'k6/browser';

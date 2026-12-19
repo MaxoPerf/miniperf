@@ -199,7 +199,7 @@ The [browser recorder](../../site/guides/record-browser.md#start-from-a-browser)
 | `screenshot: receipt.png` | Capture the page in a new PNG or JPEG file. Requires trust. |
 | `scriptEval: {code: "return document.title"}`, `storeEval: {expression: document.title}` | Run trusted JavaScript. See [script permissions](#scripts-and-recording). |
 | `download: {css: "#receipt", file: receipt.pdf}` | Click the target and save the download. Requires journey-project 1.20.0, `--trust-tools` and a new filename without directories. |
-| `upload: {css: "#file", file: "fixtures/book.txt"}` | Set a file input. Use `files: [a.txt, b.txt]` for multiple files. Requires trust and literal paths inside the project. Recompile after editing files. |
+| `upload: {css: "#file", file: "fixtures/book.txt"}` | Set a file input. If a button opens a file picker, target that button and set `chooser: true`. Use `files: [a.txt, b.txt]` for multiple files. Requires trust and literal paths inside the project. Recompile after editing files. |
 
 For a fill with a `by` selector, write `type: {target: {by: name, value: email}, value: Ada}`. This keeps the selector value separate from the string to fill.
 
@@ -299,6 +299,7 @@ These keys belong inside the action or selector mapping. Dots show nesting. You 
 | `assertPageContains.ignoreCase` | Optional boolean, false by default. Also accepts `ignore-case`. |
 | `storeUrl.queryParam` | Name of the query parameter to read. Omit for the full URL. Also accepts `query-param`. |
 | `screenshot.fullPage` | Optional boolean, false by default. Set to true for the entire scrollable page. Also accepts `full-page`. |
+| `upload.chooser` | Optional boolean, false by default. With `true`, click the selected element and supply files to the picker it opens. |
 
 ## Limits inside compiled AI steps
 

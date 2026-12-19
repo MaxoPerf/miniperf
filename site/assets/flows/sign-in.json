@@ -31,7 +31,7 @@
       "ai": false
     }
   ],
-  "commands": "# Use an existing demo account. Store both values once.\nminiperf secret set SHOPPER_EMAIL\nminiperf secret set SHOPPER_PASSWORD\nminiperf compile examples/api/journey/sign-in.yaml\n# Review the lock before replay.\nminiperf run examples/api/journey/sign-in.yaml --frozen",
+  "commands": "# MiniPerf 0.1.1 or later. Run each command separately.\n# Use a demo account. Stop if either name already exists.\nminiperf secret list\nminiperf secret set SHOPPER_EMAIL --for examples/api/journey/sign-in.yaml\nminiperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml\nminiperf secret list\nminiperf compile examples/api/journey/sign-in.yaml\n# Review the lock before replay.\nminiperf run examples/api/journey/sign-in.yaml --frozen",
   "steps": [
     "Sign in",
     "Details",
@@ -39,6 +39,6 @@
     "Signed out"
   ],
   "noun": "sign-in",
-  "replayNote": "Store the login of an existing MaxoMart account with miniperf secret set first.",
+  "replayNote": "Run one command at a time from the directory containing examples/. Confirm that both stored names list only the sign-in project.",
   "intent": "Sign in and out of an existing account"
 }

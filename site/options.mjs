@@ -52,6 +52,14 @@ const {builtinAliases}=await import('../dist/cli-aliases.js');
 // (headers, environment and request bodies) are never rewritten.
 const workload={};
 function visitGrammar(rule,paths=['']){
+  // The spelling grammar omits single-word settings. Keep the parent on
+  // controls such as waitFor.text.timeout so unrelated timeouts stay separate.
+  for(const [owner,names] of Object.entries(rule.controls??{})){
+    for(const name of names){
+      const title=owner?owner+'.'+name:name;
+      workload[title]={alternate:title,paths:paths.map(prefix=>prefix+name)};
+    }
+  }
   for(const name of new Set([...(rule.keys??[]),...Object.keys(rule.fields??{})])){
     const alternate=rule.keys?.includes(name)?aliasFor(name):name;
     const field=workload[name]??={alternate,paths:[]};
@@ -71,15 +79,26 @@ const extract=['match-no','from-variable'];
 const extractor={values:{keys:extract}};
 const terminal={
   keys:['rte-config'],
+  controls:{'':['protocol']},
   fields:{
-    'rte-config':{keys:['terminal-type','connection-timeout']},
+    'rte-config':{keys:['terminal-type','connection-timeout'],controls:{rteConfig:['ssl']}},
     requests:{items:{
+      controls:{requests:['label','url']},
       keys:['include-scenario','set-variables','rte-action','attention-key','wait-for',
         'extract-cursor-position','extract-field-position','think-time','follow-redirects',
         'extract-regexp','extract-jsonpath','extract-css-jquery','extract-xpath'],
       fields:{
-        'wait-for':{fields:{silent:{keys:['stable-time']},text:{keys:['search-area']}}},
-        'extract-field-position':{keys:['base-position','field-offset']},
+        fields:{items:{controls:{fields:['row','column','label','tabs','text']}}},
+        'wait-for':{
+          controls:{waitFor:['sync']},
+          fields:{
+            cursor:{controls:{'waitFor.cursor':['position','timeout']}},
+            silent:{keys:['stable-time'],controls:{'waitFor.silent':['timeout']}},
+            text:{keys:['search-area'],controls:{'waitFor.text':['regex','timeout']}},
+          }
+        },
+        'extract-cursor-position':{controls:{extractCursorPosition:['varname']}},
+        'extract-field-position':{keys:['base-position','field-offset'],controls:{extractFieldPosition:['varname']}},
         'extract-regexp':extractor,'extract-jsonpath':extractor,'extract-css-jquery':extractor,
         'extract-xpath':{values:{keys:[...extract,'validate-xml','ignore-whitespace','use-namespaces','use-tolerant-parser']}},
       }

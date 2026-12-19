@@ -1,5 +1,7 @@
 """Public documentation navigation works before the deferred script loads."""
 from contextlib import chdir
+from hashlib import sha256
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import json
 import re
@@ -9,7 +11,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 site = Path(__file__).parent
 with chdir(site):
-    from catalog import destinations, facets, groups, headings, project_card, reference_terms, version_targets
+    from catalog import destinations, facets, groups, headings, project_card, reference_terms, version_targets, write_markdown
 
 
 class Discovery(unittest.TestCase):
@@ -58,6 +60,18 @@ class Discovery(unittest.TestCase):
         self.assertEqual(rail.count('aria-current='), 1)
         self.assertIn('aria-current="location" href="../library/books.html"', rail)
 
+    def test_examples_index_opens_its_topic_without_selecting_a_project(self):
+        # Bug: the root README belongs to a topic but has no project.
+        # Fix: open its own group and leave all project links unselected.
+        projects = [dict(href='library/books.html', group='data', short='Books'),
+                    dict(href='library/agent.html', group='ai', short='Agent')]
+        page = self.page('library/examples-README.html', active='Examples', group='data',
+                         row=dict(source='examples/README.md'), menus={'Examples':projects})
+        rail = page.split('<nav aria-label="Examples">')[1].split('</nav>')[0]
+        self.assertIn('<details open>\n<summary>API, data and flows</summary>', rail)
+        self.assertEqual(rail.count('<details open>'), 1)
+        self.assertNotIn('aria-current=', rail)
+
     def test_library_and_topics_have_their_own_location(self):
         # Bug: both the library and topic hubs advertised Guides as their parent.
         # Fix: the current page lives in the library navigation, outside the five sections.
@@ -88,6 +102,8 @@ class Discovery(unittest.TestCase):
         page = self.page('library/examples.html', projects=[card], entries=[card])
         self.assertEqual(page.count('data-project='), 1)
         terms = re.search(r'data-terms="([^"]*)"', page)[1].split()
+        self.assertIn('Journey YAML', ' '.join(terms))
+        self.assertNotIn('Reference', terms)
         for term in (example['source'], example['aliases'][0], 'browse.yaml', fragment['source']):
             self.assertIn(term, card['aliases'])
             self.assertIn(term, terms)
@@ -128,7 +144,16 @@ class Discovery(unittest.TestCase):
     def test_published_versions_and_markdown_fallback(self):
         path = 'library/guide-start.html'
         archives = [dict(version='0.9',root='0.9/',paths=[path]),dict(version='0.8',root='0.8/',paths=[])]
-        page = self.page(path, archives, markdown='guide-start.md')
+        # Bug: a substituted text response could be copied as the article.
+        # Fix: bind the copy button to the exact final Markdown bytes, including generated links.
+        text = '# Café\n\n## Project files\n\n- [Books](books.html)\n'
+        with TemporaryDirectory() as folder:
+            output = Path(folder)/'guide-start.md'
+            digest = write_markdown(output, text)
+            self.assertEqual(output.read_bytes(), text.encode('utf-8'))
+            self.assertEqual(digest, sha256(output.read_bytes()).hexdigest())
+        page = self.page(path, archives, markdown='guide-start.md', markdown_hash=digest)
+        self.assertIn(f'data-md-sha256="{digest}"', page)
         self.assertIn('<details class="version"', page)
         self.assertIn('href="../0.9/library/guide-start.html"', page)
         self.assertIn('href="../0.8/docs.html"', page)
