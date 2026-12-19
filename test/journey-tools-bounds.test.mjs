@@ -237,23 +237,36 @@ for(const reply of replies){
   });
 }
 
-// Bug: signal termination after an effect could be confused with a deliberate tool exit.
-// Fix: retain uncertainty in the receipt and cache even if no result bytes arrive.
-test('a command that terminates itself after dispatch leaves one effect per step',async t=>{
-  const {runJourney}=await import('../dist/index.js');
-  const root=await workspace(t),file=join(root,'shop.yaml'),mark=join(root,'calls');
-  await writeFile(join(root,'reserve.cjs'),`
+// Bug: a bridge failure after a Python function returned looked like a command refusal.
+// Fix: retain uncertainty after a lost subprocess result, including interrupted writes and flushes.
+const command={command:process.execPath,args:['reserve.cjs']};
+const python={python:'reserve.py'};
+for(const [kind,tool,source] of [
+  ['a command that terminates itself',command,`
     const fs=require('node:fs');
     fs.readFileSync(0);
     fs.appendFileSync('calls','x');
     process.kill(process.pid,'SIGTERM');
-  `);
+  `],
+  ...[['write','sys.__stdout__.close()'],['flush','os.close(1)'],['exit','sys.exit(17)']].map(([stage,stop])=>
+    ['a Python '+stage+' failure',python,`
+import os, sys
+def reserve():
+    with open('calls','a') as calls:
+        calls.write('x')
+    ${stop}
+    return 17
+`]),
+])test(kind+' after dispatch leaves one effect per step',async t=>{
+  const {runJourney}=await import('../dist/index.js');
+  const root=await workspace(t),file=join(root,'shop.yaml'),mark=join(root,'calls');
+  await writeFile(join(root,tool.python??tool.args[0]),source);
   const server=createServer((req,res)=>res.writeHead(200,{'content-type':'application/json'}).end('{"stock":3}'));
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections();});
   const project={version:1,execution:[{executor:'http',scenario:'shop',iterations:1}],
-    tools:{shop:{command:process.execPath,args:['reserve.cjs'],functions:{reserve:{ai:true}}}},
+    tools:{shop:{...tool,functions:{reserve:{ai:true}}}},
     scenarios:{shop:{steps:[{request:{url:'http://127.0.0.1:'+server.address().port+'/stock'}},
       {ai:{mode:'runtime',action:'assert',instruction:'Check stock',tools:[{call:'shop.reserve'}]}}]}}};
   await writeFile(file,JSON.stringify(project));

@@ -54,7 +54,10 @@ class ToolError extends Error {
   constructor(message:string,readonly code:'tool_error'|'invalid_output'|'failed'='failed'){super(message);}
 }
 
-async function execute(command:string,args:string[],input:string,cwd:string,signal:AbortSignal,delivery:ToolDelivery) {
+async function execute(tool:Exclude<External,{http:string}>,input:string,cwd:string,signal:AbortSignal,delivery:ToolDelivery) {
+  const python='python' in tool;
+  const command=python?tool.interpreter??(process.platform==='win32'?'python':'python3'):tool.command;
+  const args=python?['-I','-B','-c',pythonBridge,toolFile(cwd,tool.python)]:tool.args??[];
   const env:NodeJS.ProcessEnv={};
   for(const key of ['PATH','HOME','USER','SystemRoot','USERPROFILE','LANG','TMPDIR','TMP','TEMP']) {
     if(process.env[key]) env[key]=process.env[key];
@@ -101,8 +104,10 @@ async function execute(command:string,args:string[],input:string,cwd:string,sign
     if(failure) throw failure;
     if(code===null) throw new ToolError('terminated by signal');
     if(code!==0) {
+      // A Python exit belongs to the bridge. It can fail while writing or flushing
+      // the result after the function returned. Only a command owns its exit code.
       // Windows can report TerminateProcess as exit 1 without a signal.
-      if(process.platform!=='win32'||code!==1)delivery.state='refused';
+      if(!python&&(process.platform!=='win32'||code!==1))delivery.state='refused';
       throw new ToolError('exited with code '+code,'tool_error');
     }
     return Buffer.concat(chunks);
@@ -150,13 +155,8 @@ export async function callExternal(tool:External,workspace:string,name:string,me
     const input=JSON.stringify(parsed.data)+'\n';
     if(Buffer.byteLength(input)>maxBytes) throw new ToolError('input exceeds 1 MiB');
     signal.throwIfAborted();
-    let output:Buffer;
-    if('http' in tool) output=await post(tool,input,signal,delivery);
-    else if('python' in tool) {
-      const file=toolFile(workspace,tool.python);
-      const exe=tool.interpreter??(process.platform==='win32'?'python':'python3');
-      output=await execute(exe,['-I','-B','-c',pythonBridge,file],input,workspace,signal,delivery);
-    } else output=await execute(tool.command,tool.args??[],input,workspace,signal,delivery);
+    const output='http' in tool?await post(tool,input,signal,delivery)
+      :await execute(tool,input,workspace,signal,delivery);
     signal.throwIfAborted();
     try {
       return reply.parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(output))).result;

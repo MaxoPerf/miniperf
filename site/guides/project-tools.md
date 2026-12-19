@@ -372,7 +372,9 @@ The model receives each granted tool's `description` and argument names. For a m
 
 MiniPerf rejects unsafe arguments before calling the tool. Once it sends the call, a lost or unreadable reply leaves the effect uncertain. This includes non-text MCP results, responses over the HTTP tool limit of 1 MiB and results rejected by the AI credential check or its 16 KiB limit. MiniPerf withholds the result from the model and reports `RUNTIME_AI_ACTION_UNCERTAIN` on the runtime step. Redirects, gateway failures and internal JSON-RPC errors also leave the effect uncertain. Check the effect at the destination before repeating the step.
 
-An HTTP 401 or 403, an MCP method lookup failure or an explicit MCP `isError` reply identifies a refusal. A command can report failure with a nonzero exit code. On Windows, MiniPerf treats exit code 1 as uncertain because the operating system can report the same code when it terminates a process.
+An HTTP 401 or 403, an MCP method lookup failure or an explicit MCP `isError` reply identifies a refusal. A `command` tool can report failure with a nonzero exit code. On Windows, MiniPerf treats exit code 1 as uncertain because the operating system can report the same code when it terminates a process.
+
+For a `python` tool, the interpreter can fail while writing a result after the function has returned. A nonzero interpreter exit therefore leaves the AI step uncertain. Check the function’s effects before retrying.
 
 Choose `--provider` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
 

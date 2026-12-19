@@ -98,17 +98,22 @@ test('external AI tools distinguish missing results from failures before or duri
   await writeFile(join(root,'shop.py'),`
 def reserve():
     return b"synthetic-private-output"
+
+def stop():
+    raise SystemExit(17)
 `);
   const functions={reserve:{ai:true}};
   const command=source=>({command:process.execPath,args:['-e','require("node:fs").readFileSync(0);'+source],functions});
   const registry=open(t,root,{tools:{
     large:command('process.stdout.write("x".repeat(1048577))'),
     malformed:command('process.stdout.write("synthetic-private-output")'),
-    python:{python:'shop.py',functions},
+    python:{python:'shop.py',functions:{...functions,stop:{ai:true}}},
     denied:command('process.exit(17)'),
     missing:{command:'./no-such-command',functions},
     invalid:{http:'http://127.0.0.1:1/#invalid',functions},
   }});
+  for(const method of ['denied.reserve','python.stop'])
+    await assert.rejects(registry.call(method,{},{}),{code:'tool_error',message:/exited with code 17/});
   for(const [names,expected] of [[['large','malformed','python'],'UncertainError'],[['denied','missing','invalid'],'Error']]){
     for(const name of names){
       const method=name+'.reserve';
