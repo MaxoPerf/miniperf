@@ -25,7 +25,10 @@ test('the repository classifies SDK, examples, mixed and qualification suites wi
   const rows = new Map(tests.map(([path, ...tiers]) => [path, tiers]));
   assert.deepEqual(rows.get('test/hdr.test.mjs'), ['unit']);
   assert.ok(rows.get('packages/sdk/test/conformance.test.mjs').includes('integration'));
+  assert.deepEqual(rows.get('examples/extensions/browser-provider/verify.test.mjs'), ['unit']);
   assert.deepEqual(rows.get('examples/browser-provider/verify.test.mjs'), ['unit']);
+  assert.deepEqual(rows.get('examples/ai/inference-provider/qualify.mjs'), ['qualification']);
+  assert.deepEqual(rows.get('site/check-docs-http.mjs'), ['local-e2e']);
   assert.ok(rows.get('test/journey-cli.test.mjs').includes('local-e2e'));
   for (const path of ['test/qualify-http-drivers.mjs', 'scripts/qualify-native.mjs', 'scripts/ci/qualify-standalone.py'])
     assert.ok(rows.get(path).includes('qualification'));

@@ -7,9 +7,11 @@ import {isTest} from '../test-affected.mjs';
 const inventory = 'scripts/ci/test-ownership.json';
 const matrix = 'docs/feature-matrix.json';
 const tiers = ['unit', 'integration', 'local-e2e', 'qualification'];
-const qualification = /^(?:scripts\/(?:ci\/)?qualify-[^/]+|examples\/[^/]+\/qualify|test\/qualify-[^/]+)\.(?:mjs|sh|py)$/;
-const additional = /^(?:scripts\/ci\/(?:agent-provider|codex-journey|docs-commands|handoff-check|desktop-(?:bundle|functional|workloads)|journey-peers|(?:tool|vision|wait)-journey)\.(?:mjs|py|sh)|site\/(?:test_\w+\.py|check-library\.mjs|check_library\.py|audit_clips\.py))$/;
-const entry = path => isTest(path) || qualification.test(path) || additional.test(path);
+const qualification = /^(?:scripts\/(?:ci\/)?qualify-[^/]+|examples\/(?:[^/]+\/)?[^/]+\/qualify|test\/qualify-[^/]+)\.(?:mjs|sh|py)$/;
+const additional = /^(?:scripts\/ci\/(?:agent-provider|codex-journey|docs-commands|handoff-check|desktop-(?:bundle|functional|workloads)|journey-peers|(?:tool|vision|wait)-journey)\.(?:mjs|py|sh)|site\/(?:test_\w+\.py|check-(?:library|docs-http|docs-pack)\.mjs|check_(?:library|seo)\.py|audit_clips\.py))$/;
+// Keep legacy entry points in the inventory. The affected runner executes only the canonical tests.
+const legacyExample = /^examples\/[^/]+\/verify\.test\.mjs$/;
+const entry = path => isTest(path) || legacyExample.test(path) || qualification.test(path) || additional.test(path);
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8', stdio: 'pipe', maxBuffer: 8 << 20});
 const fail = message => { throw new Error(message); };
 
