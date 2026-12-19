@@ -34,6 +34,9 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(method==='session/set_config_option' && params.configId==='id-model' && params.value==='vision')
     return send({id,result:{configOptions:config(mode==='stale-model'?'other':'vision')}});
   if(method!=='session/prompt')process.exit(2);
+  if(mode==='forbidden')return send({id,error:{code:403,message:'private'}});
+  if(mode==='bad-error')return send({id,error:{code:'429',message:'private'}});
+  if(mode==='ambiguous')return send({id,error:{code:401,message:'private'},result:{stopReason:'end_turn'}});
   if(mode==='hang')return;
   if(mode==='disconnect')process.exit(0);
   if(mode==='busy'){
@@ -65,6 +68,7 @@ test('ACP verifies the selected model and refuses unsafe or incomplete replies',
   for(const [mode,expected] of Object.entries({
     grouped:null,legacy:null,thoughts:null,unknown:'unsupported_operation','stale-model':'invalid_response',
     version:'incompatible_version','missing-id':'invalid_response',login:'unauthorized',
+    forbidden:'unauthorized','bad-error':'invalid_response',ambiguous:'invalid_response',
     permission:'refused',tool:'refused',foreign:'invalid_response',partial:'invalid_response',
     oversize:'limit_exceeded','long-line':'limit_exceeded',endless:'limit_exceeded',disconnect:'unavailable',hang:'timeout'
   })){

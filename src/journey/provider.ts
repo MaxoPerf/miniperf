@@ -13,7 +13,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {z} from 'zod';
-import {providerEndpoint} from '../assistant/provider.js';
+import {agentCredentialName,providerEndpoint} from '../assistant/provider.js';
 import {credentialHeaders,runInference} from '../assistant/inference-plugin.js';
 import {resolvePluginPackage} from '../plugins.js';
 import {decision} from './runtime.js';
@@ -345,7 +345,7 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
     for(const key of ['PATH','HOME','USER','LANG','SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA','TMPDIR','TMP','TEMP','XDG_CONFIG_HOME']) {
       if(process.env[key]) env[key]=process.env[key];
     }
-    const credential=command==='codex'?'CODEX_API_KEY':command==='claude'?'ANTHROPIC_API_KEY':command==='cursor-agent'?'CURSOR_API_KEY':undefined;
+    const credential=agentCredentialName(options.provider);
     const key=options.apiKey??(credential&&options.inheritAgentKey!==false?process.env[credential]:undefined);
     if(credential&&key) env[credential]=key;
     // Claude Code retries a refused, limited or unreachable service until the call deadline and hides the
@@ -427,7 +427,7 @@ export async function askAgent(name:string,settings:{model?:string;signal:AbortS
 }
 
 /** The same request with the answer as plain text, for the assistant. */
-export function askAgentText(name:string,settings:{model?:string;apiKey?:string;signal:AbortSignal},text:string,image?:string,prose=true){
+export function askAgentText(name:string,settings:{model?:string;apiKey?:string;inheritAgentKey?:boolean;signal:AbortSignal},text:string,image?:string,prose=true){
   const command=agentCommands.get(name);
   // agy has no credential variable. Accepting a key would send the request under the local login.
   if(!command || (command==='agy' && settings.apiKey)) throw new InferenceFailure('unsupported_operation');

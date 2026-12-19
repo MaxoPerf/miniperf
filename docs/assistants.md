@@ -283,6 +283,8 @@ miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
 
 Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
+If you specify `--api-key-env`, set the variable before requesting a preview. Remove any surrounding whitespace and control characters from the key. MiniPerf checks for the selected key or the key inherited by an installed agent before printing previews, including file diffs. It checks streamed text across chunk boundaries, too. If the provider echoes the key, the request fails. Remove the credential from the prompt or context before starting a new preview.
+
 ### Draft a project from a description
 
 `author --describe TEXT` sends your description with the MiniPerf project format, using the same preview, digest and `--send` approval. It takes the place of `--prompt`. Start a file, draft, then review the draft before you apply it.

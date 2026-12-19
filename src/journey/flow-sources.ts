@@ -54,20 +54,45 @@ function locate(root:string,key:string){
     identity=['npm',declared.npm,integrity];
   }else{
     if(!/^[1-9]\d{0,8}$/.test(revision))throw Error('Pin workspace flows by version number: '+key);
-    identity=['maxoperf',declared.maxoperf,declared.account,declared.workspace];
+    // Child URIs in the cached document include this project's source alias.
+    identity=['maxoperf',declared.maxoperf,declared.account,declared.workspace,name];
   }
   return {name,revision,path,declared,cache:join(cacheRoot(),'files',digest(JSON.stringify([...identity,revision,path])))};
 }
 
+// Keep server IDs in the acquisition cache, outside the portable snapshot format.
+// A deleted flow can be replaced by another with the same name and version number.
+const identity=z.object({flowId:z.string().min(1),flowVersionId:z.string().min(1).optional()});
+const workspaceEntry=identity.extend({children:z.record(z.string(),identity)});
+
 /** Synchronous offline read used while reviewing a snapshot. */
-export const cachedSources=(root:string)=>(key:string)=>{
-  if(!/^(git|package|maxoperf):\/\//.test(key))return;
-  let entry;
-  try {entry=JSON.parse(readFileSync(locate(root,key).cache,'utf8'));}
-  catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
-  if(typeof entry.content!=='string'||digest(entry.content)!==entry.sha256)throw Error('Damaged flow cache entry for '+key+'. Delete the cache and fetch again.');
-  return entry.content as string;
-};
+export function cachedSources(root:string){
+  // Undefined means a parent did not specify a version ID. Null means the
+  // child response omitted it and cannot satisfy an explicit parent pin.
+  const identities=new Map<string,{flowId:string;versionId?:string|null}>();
+  function bind(key:string,flowId:string,versionId?:string|null){
+    const previous=identities.get(key);
+    if(previous&&(previous.flowId!==flowId||
+      previous.versionId!==undefined&&versionId!==undefined&&previous.versionId!==versionId))
+      throw Error('Workspace flow identity changed for '+key+'. Check the parent pin and fetch into a fresh cache.');
+    if(previous?.versionId===undefined)identities.set(key,{flowId,versionId});
+  }
+  return (key:string,currentId?:string)=>{
+    if(!/^(git|package|maxoperf):\/\//.test(key))return;
+    let entry;
+    try {entry=JSON.parse(readFileSync(locate(root,key).cache,'utf8'));}
+    catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
+    if(typeof entry.content!=='string'||digest(entry.content)!==entry.sha256)throw Error('Damaged flow cache entry for '+key+'. Delete the cache and fetch again.');
+    if(key.startsWith('maxoperf://')){
+      const data=workspaceEntry.safeParse(entry.workspace);
+      if(!data.success)throw Error('Missing workspace flow identity for '+key+'. Fetch into a fresh cache before pinning.');
+      if(currentId)bind(key,currentId);
+      bind(key,data.data.flowId,data.data.flowVersionId??null);
+      for(const [child,pin] of Object.entries(data.data.children))bind(child,pin.flowId,pin.flowVersionId);
+    }
+    return entry.content as string;
+  };
+}
 
 function address(value:string,label:string){
   const url=URL.parse(value);
@@ -175,13 +200,54 @@ async function packageFile(declared:Extract<Source,{npm:string}>,version:string,
 const flowName=/^[\w -]+$/;
 // MaxoPerf's default for a Use line, as the mode of the generated flow.
 const flowModes={compiled:'compiled',onrun:'compile-on-run',runtime:'runtime'} as const;
-type Summary={id:string;name:string;compileMode?:string;latestVersion?:number};
+const summary=z.object({id:z.string().regex(/^[\w-]+$/),name:z.string(),compileMode:z.string().optional(),latestVersion:z.number().int().positive().optional()});
+const pageSize=200;
+const workspacePage=z.object({items:z.array(summary).max(pageSize),total:z.number().int().nonnegative().optional()});
+const workspacePin=identity.extend({name:z.string(),version:z.number().int().positive()});
+const marker=identity.extend({flowVersionId:z.string().min(1),version:z.number().int().positive(),depth:z.number().int().nonnegative()});
 const version=z.object({
+  id:z.string().min(1).optional(),flowId:z.string().optional(),version:z.number().int().positive().optional(),
   source:z.array(z.record(z.string(),z.unknown())).min(1),
   params:z.array(z.object({name:z.string(),kind:z.enum(['literal','secret']),
     default:z.object({kind:z.enum(['literal','secret']),text:z.string().optional(),secretName:z.string().regex(/^[^{}\s]+$/).optional()}).optional()})),
-  flowPins:z.array(z.object({flowId:z.string(),name:z.string(),version:z.number().int().positive()})),
+  flowPins:z.array(workspacePin),
+  steps:z.array(z.record(z.string(),z.unknown())).optional(),
 });
+
+// Compiled actions share their caller's source.lineId. The marker's own
+// lineId is inside the child. Descendants belong to that child's pin graph.
+function workspaceCalls(flow:z.infer<typeof version>){
+  const calls=new Map<string,z.infer<typeof marker>>();
+  const pending=flow.steps?.slice()??[];
+  for(const step of pending){
+    if(!step||typeof step!=='object'||Array.isArray(step))throw Error('Invalid workspace flow step');
+    for(const field of ['then','else','do']){
+      const nested=step[field];
+      if(Array.isArray(nested))for(const child of nested)pending.push(child);
+    }
+    const source=step.source as {lineId?:unknown;flow?:unknown}|undefined;
+    if(source?.flow==null||step.action==='drag')continue;
+    const parsed=marker.safeParse(source.flow);
+    if(!parsed.success||typeof source.lineId!=='string')throw Error('Invalid workspace flow pin marker');
+    const pin=parsed.data;
+    if(pin.depth!==0)continue;
+    const prior=calls.get(source.lineId);
+    if(prior&&(prior.flowId!==pin.flowId||prior.flowVersionId!==pin.flowVersionId||prior.version!==pin.version))
+      throw Error('Ambiguous workspace flow pin for a Use line');
+    calls.set(source.lineId,pin);
+  }
+  return (lineId:string,use:string)=>{
+    const call=calls.get(lineId);
+    // Older versions may only supply the pin list. Names alone must be unique.
+    const matches=flow.flowPins.filter(pin=>call?
+      pin.flowVersionId===call.flowVersionId&&pin.flowId===call.flowId&&pin.version===call.version:
+      pin.name.toLowerCase()===use.toLowerCase());
+    if(matches.length>1)throw Error('Ambiguous workspace flow pin for '+use);
+    if(call&&!matches.length)
+      throw Error('Invalid workspace flow pin for '+use);
+    return matches[0];
+  };
+}
 
 // A Runtime AI flow needs a line it can decide. Expansion picks each line's mode.
 function decidable(list:Record<string,unknown>[]):boolean {
@@ -195,10 +261,27 @@ function decidable(list:Record<string,unknown>[]):boolean {
 async function workspaceList(declared:Extract<Source,{maxoperf:string}>,wanted:string,grants:Grants,signal?:AbortSignal){
   const origin=address(declared.maxoperf,'MaxoPerf');
   const headers={Authorization:'Bearer '+token(declared.tokenEnv,origin.origin,grants),'X-Account-Id':declared.account,Accept:'application/json'};
-  const get=async(route:string)=>JSON.parse((await download(new URL('/v1/workspaces/'+declared.workspace+'/flows'+route,origin),2*limit,headers,signal)).toString('utf8'));
-  const list=await get('?q='+encodeURIComponent(wanted)+'&pageSize=200');
-  const found=(list?.items as Summary[]|undefined)?.find(item=>item.name.toLowerCase()===wanted.toLowerCase());
-  return {get,found};
+  const get=async(route:string,abort=signal)=>JSON.parse((await download(new URL('/v1/workspaces/'+declared.workspace+'/flows'+route,origin),2*limit,headers,abort)).toString('utf8'));
+  // The API searches by substring, so earlier names can fill entire pages.
+  const listSignal=AbortSignal.any([AbortSignal.timeout(30000),...(signal?[signal]:[])]);
+  const query='?q='+encodeURIComponent(wanted)+'&pageSize='+pageSize;
+  const seen=new Set<string>();
+  let total:number|undefined;
+  for(let page=1;;page++){
+    const result=workspacePage.safeParse(await get(query+(page===1?'':'&page='+page),listSignal));
+    if(!result.success)throw Error('Unexpected workspace flow list. Check the MaxoPerf API version.');
+    const {items}=result.data;
+    const count=result.data.total??items.length;
+    const remaining=count-(page-1)*pageSize;
+    for(const item of items)seen.add(item.id);
+    // A short legacy page is terminal. A full page without a total cannot prove deletion.
+    if((result.data.total===undefined&&items.length===pageSize)||(total!==undefined&&count!==total)||
+      items.length!==Math.min(pageSize,remaining)||seen.size!==(page-1)*pageSize+items.length)
+      throw Error('Incomplete workspace flow list. Fetch again after workspace changes finish.');
+    const found=items.find(item=>item.name.toLowerCase()===wanted.toLowerCase());
+    if(found||remaining<=pageSize)return {get,found};
+    total=count;
+  }
 }
 
 // A workspace version becomes an ordinary flow file built from its authored
@@ -207,7 +290,7 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
   const wanted=/^flows\/([\w -]+)\.yaml$/.exec(path)?.[1];
   if(!wanted)throw Error('Reference workspace flows as maxoperf://'+name+'@VERSION/flows/NAME.yaml');
   const {get,found}=await workspaceList(declared,wanted,grants,signal);
-  if(!found||!/^[\w-]+$/.test(found.id))throw Error('Workspace flow '+wanted+' was not found');
+  if(!found)throw Error('Workspace flow '+wanted+' was not found');
   // The default mode is not versioned on the server. It is fixed here, when the version is first fetched.
   const mode=found.compileMode===undefined?undefined:
     Object.hasOwn(flowModes,found.compileMode)?flowModes[found.compileMode as keyof typeof flowModes]:null;
@@ -215,6 +298,10 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
   const result=version.safeParse(await get('/'+found.id+'/versions/'+revision));
   if(!result.success)throw Error('Unexpected flow version response. Check the MaxoPerf API version.');
   const flow=result.data;
+  if((flow.flowId!==undefined&&flow.flowId!==found.id)||(flow.version!==undefined&&flow.version!==Number(revision)))
+    throw Error('Workspace flow identity does not match the requested version of '+wanted);
+  const childFor=workspaceCalls(flow);
+  const children:z.infer<typeof workspaceEntry>['children']={};
   // A "Check" line marked @runtime stays compiled, or ticking a box would become a text check.
   // MaxoPerf omits a line stored with skip: true, so a local copy must too.
   const active=flow.source.filter(line=>line.skip!==true);
@@ -227,9 +314,14 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
   const rewrite=(list:Record<string,unknown>[])=>{
     for(const step of list){
       if(typeof step.use==='string'){
-        const child=flow.flowPins.find(pin=>pin.name.toLowerCase()===(step.use as string).toLowerCase());
+        const child=childFor(String(step.id),step.use);
         if(!child||!flowName.test(child.name))throw Error('Workspace flow '+wanted+' has no pinned version for '+step.use);
-        step.use='maxoperf://'+name+'@'+child.version+'/flows/'+child.name+'.yaml';
+        const key='maxoperf://'+name+'@'+child.version+'/flows/'+child.name+'.yaml';
+        const previous=children[key];
+        if(previous&&(previous.flowId!==child.flowId||previous.flowVersionId!==child.flowVersionId))
+          throw Error('Ambiguous workspace flow pin for '+child.name);
+        children[key]={flowId:child.flowId,flowVersionId:child.flowVersionId};
+        step.use=key;
       }
       for(const field of ['steps','then','else'])if(Array.isArray(step[field]))rewrite(step[field] as Record<string,unknown>[]);
     }
@@ -241,7 +333,8 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
     const fallback=param.default?.kind==='secret'?'${secret.'+param.default.secretName+'}':param.default?.text;
     return [param.name,{type:param.kind==='secret'?'secret':'string',...(fallback===undefined?{}:{default:fallback})}];
   }));
-  return Buffer.from(stringify({parameters,...(mode&&{mode}),steps},{lineWidth:0}));
+  return {bytes:Buffer.from(stringify({parameters,...(mode&&{mode}),steps},{lineWidth:0})),
+    workspace:{flowId:found.id,flowVersionId:flow.id,children}};
 }
 
 async function store(path:string,content:string|Buffer){
@@ -255,12 +348,13 @@ async function acquire(root:string,key:string,offline:boolean,grants:Grants,sign
   const at=locate(root,key);
   const {declared}=at;
   if(offline&&'maxoperf' in declared)throw Error('Offline and '+key+' is not cached');
-  const bytes='git' in declared?await gitFile(declared.git,at.revision,at.path,offline,signal):
-    'npm' in declared?await packageFile(declared,at.revision,at.path,offline,grants,signal):
-    await workspaceFlow(declared,at.name,at.revision,at.path,grants,signal);
+  let bytes:Buffer,workspace:z.infer<typeof workspaceEntry>|undefined;
+  if('git' in declared)bytes=await gitFile(declared.git,at.revision,at.path,offline,signal);
+  else if('npm' in declared)bytes=await packageFile(declared,at.revision,at.path,offline,grants,signal);
+  else ({bytes,workspace}=await workspaceFlow(declared,at.name,at.revision,at.path,grants,signal));
   if(bytes.length>limit)throw Error('Oversized dependency '+key);
   const content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
-  await store(at.cache,JSON.stringify({sha256:digest(content),content}));
+  await store(at.cache,JSON.stringify({sha256:digest(content),content,workspace}));
 }
 
 /** Fill the local cache with every external file one scenario references. Writes nothing to the project. */
@@ -297,7 +391,7 @@ export async function fetchFlowSources(input:string,scenario:string,options:{off
 }
 
 // Compare pinned workspace flows with the workspace. Nothing is changed or cached.
-async function updates(root:string,keys:string[],cached:(key:string)=>string|undefined,grants:Grants,signal?:AbortSignal){
+async function updates(root:string,keys:string[],cached:ReturnType<typeof cachedSources>,grants:Grants,signal?:AbortSignal){
   const found=[];
   for(const key of keys){
     if(!key.startsWith('maxoperf://'))continue;
@@ -306,7 +400,7 @@ async function updates(root:string,keys:string[],cached:(key:string)=>string|und
     if(!('maxoperf' in declared)||!wanted)continue;
     const {found:current}=await workspaceList(declared,wanted,grants,signal);
     if(!current){found.push({path:key,pinned:Number(revision),deleted:true});continue;}
-    const mode=parse(cached(key)??'')?.mode;
+    const mode=parse(cached(key,current.id)??'')?.mode;
     const latest=current.latestVersion??Number(revision);
     const changed=current.compileMode!==undefined&&mode!==undefined&&
       flowModes[current.compileMode as keyof typeof flowModes]!==mode;

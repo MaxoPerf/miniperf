@@ -335,8 +335,6 @@ export function profileValues(project:Scope,profile?:string){
   const profiles=mapping(project.profiles,'profiles');
   const raw={...mapping(project.config,'config')};
   const sources:Record<string,string>=Object.fromEntries(Object.keys(raw).map(key=>[key,'config']));
-  // Every layer that defines a key, lowest precedence first; the last one wins.
-  const layers:Record<string,string[]>=Object.fromEntries(Object.keys(raw).map(key=>[key,['config']]));
   const active=new Set<string>();
   const applied=new Set<string>();
   function apply(name:unknown) {
@@ -350,13 +348,12 @@ export function profileValues(project:Scope,profile?:string){
       checkKey(key);
       raw[key]=value;
       sources[key]='profiles.'+name;
-      (layers[key]??=[]).push('profiles.'+name);
     }
     active.delete(name);
     applied.add(name);
   }
   if (profile!==undefined) apply(profile);
-  return {raw,sources,layers};
+  return {raw,sources};
 }
 
 export function prepareDatasets(project:Scope,root:string,plans:Journey[],partition={index:0,count:1}){
@@ -383,7 +380,7 @@ export function createVariables(project:Scope,root:string,options:VariableOption
   if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
       partition.index<0 || partition.index>=partition.count) throw new Error('Invalid dataset partition');
   const {datasets,blocks}=options.datasets??prepareDatasets(project,root,[],partition);
-  const {raw,sources,layers}=profileValues(project,options.profile);
+  const {raw,sources}=profileValues(project,options.profile);
   const base={
     tunnel:Object.freeze({...options.tunnel}),
     env:Object.freeze({...options.env}),
@@ -411,19 +408,6 @@ export function createVariables(project:Scope,root:string,options:VariableOption
   }
   return {
     config,sources,shared,sensitive,mark,contains,
-    /**
-     * Read-only precedence diagnostic. Names every layer that defines `name`
-     * (lowest precedence first) and the layer whose value is used. Never
-     * returns values, so secrets cannot leak through it.
-     */
-    explain(name:string,scenario:Scope={}):{name:string;winner:string|null;layers:string[]} {
-      const found:string[]=[];
-      if(Object.hasOwn(layers,name))found.push(...layers[name]);
-      if(Object.hasOwn(definitions,name)&&!['user','shared'].includes(name))found.push('variables');
-      const locals=mapping(scenario.variables,'scenario variables');
-      if(Object.hasOwn(locals,name)&&!['user','shared'].includes(name))found.push('scenario.variables');
-      return {name,winner:found.length?found[found.length-1]:null,layers:found};
-    },
     /** The masked parts of a value that leaves this runner. */
     marksIn(value:unknown):string[] {
       const texts:string[]=[];

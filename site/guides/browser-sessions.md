@@ -52,7 +52,7 @@ await sessions.close(session.id);
 
 `installedSessionProvider()` starts the Chrome or Edge on this machine. `downloadedSessionProvider()` starts Playwright builds and can `install` them. `attachedSessionProvider(browser, endpoint)` uses a browser someone else runs and leaves it running on close. A session launched by either of the first two supports `pause`, `takeover` and `resume`. Pause holds everything clients send, so their commands wait until `resume` and can time out if the pause outlasts their timeout. The browser and its pages keep running. Takeover holds clients the same way while you use the window, so it needs `headless: false`. An attached browser refuses both, because MiniPerf does not own its connections.
 
-Each session reports `protocols`. A launched session speaks the Playwright protocol. Ask a Chrome, Edge or Chromium launch for `cdp: true` (`--cdp` on `browser serve`) to get a `cdpEndpoint` for `browser.cdp` as well. Pause holds both. The browser then also listens on a loopback debugging port that other local processes can find, so leave it off unless you need it. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. For a WebDriver client such as Selenium, ask a Chrome or Chromium launch for `webdriver: true` (`--webdriver` on `browser serve`). MiniPerf starts `chromedriver` from `MINIPERF_CHROMEDRIVER` or `PATH`, and the session returns `webdriver.endpoint` and the `webdriver.capabilities` to create a WebDriver session with, which attaches to the same browser. The driver must match the browser's major version. Pause holds WebDriver commands too. Edge needs `msedgedriver` named by the same variable. Firefox and WebKit sessions offer no WebDriver, and journeys themselves always run over Playwright. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. MiniPerf ships no fleet or third-party provider. Implement `BrowserSessionProvider` to add one.
+Each session reports `protocols`. A launched session speaks the Playwright protocol. Ask a Chrome, Edge or Chromium launch for `cdp: true` (`--cdp` on `browser serve`) to get a `cdpEndpoint` for `browser.cdp` as well. Pause holds both. The browser then also listens on a loopback debugging port that other local processes can find, so leave it off unless you need it. An attached HTTP endpoint speaks Chrome DevTools, and an attached WebSocket endpoint is taken to be a Playwright server. For a WebDriver client such as Selenium, ask a Chrome or Chromium launch for `webdriver: true` (`--webdriver` on `browser serve`). MiniPerf starts `chromedriver` from `MINIPERF_CHROMEDRIVER` or `PATH`, and the session returns `webdriver.endpoint` and the `webdriver.capabilities` to create a WebDriver session with, which attaches to the same browser. The driver must match the browser's major version. Pause holds WebDriver commands too. Edge needs `msedgedriver` named by the same variable. Firefox and WebKit sessions offer no WebDriver, and journeys themselves always run over Playwright. A requested `version` must match the browser exactly, and an attached browser refuses `version` and `headless`. For an existing fleet or third-party session, use [remote discovery](#control-an-existing-remote-session).
 
 Anyone who reaches an endpoint controls that browser. Do not log it on a shared host or forward its port.
 
@@ -70,6 +70,51 @@ A journey whose session expires or closes fails with `browser disconnected`. Che
 From a terminal, `miniperf browser list` shows the local browsers, `miniperf browser install firefox` downloads a Playwright build, and `miniperf browser serve chrome --lease 10m` prints the endpoint and keeps the browser open until the lease ends or you press Ctrl+C. Add `--version VERSION` to refuse any other browser version, or `--headed` to show the window. While it serves, type `inspect`, `pause`, `takeover`, `resume` or `close` and press Enter.
 
 An MCP server started with `--allow-browser-debug` offers the same through `browser_session`. Its sessions close when the server stops.
+
+## Control an existing remote session
+
+These commands require a development build with `browser sessions` in `miniperf browser --help` and a compatible provider. Use the existing [local Node provider](#manage-browser-sessions-from-node) for local browsers.
+
+For MaxoPerf, open a saved test's private browser preview as an editor. Set these environment variables for the same account and run. Supply the bearer token through a trusted secret manager. Keep it out of YAML, command arguments, output and version control.
+
+| Variable | Value |
+| --- | --- |
+| `MINIPERF_FLEET_SESSIONS_URL` | Trusted HTTPS API origin plus `/v1/ai-steps/browser-sessions` |
+| `MINIPERF_FLEET_SESSIONS_ACCOUNT_ID` | Account that owns the test |
+| `MINIPERF_FLEET_SESSIONS_RUN_ID` | Fleet run ID for this preview |
+| `MINIPERF_FLEET_SESSIONS_TOKEN` | Bearer credential for the preview owner |
+
+```sh
+miniperf browser sessions fleet list
+```
+
+Check the returned `sessions` array. The `playwright`, `cdp` and `webdriver` booleans in `protocols` describe each session independently. They do not grant permission to attach. Fleet sessions also report the viewport width and height in CSS pixels and the lease expiry in Unix milliseconds. If a listed lease has expired, refresh discovery before choosing a session. Connection URLs and credentials stay with the provider. Set `SESSION` to an ID from the list before choosing a command.
+
+```sh
+miniperf browser sessions fleet inspect "$SESSION"
+miniperf browser sessions fleet pause "$SESSION"
+miniperf browser sessions fleet takeover "$SESSION"
+```
+
+In a private preview, let any current compilation finish first. Pause blocks new compilation. Takeover allows a human to interact through the existing MaxoPerf preview. After checking the page, release control with `miniperf browser sessions fleet resume "$SESSION"`. To end the session, use `miniperf browser sessions fleet close "$SESSION"`. A close ends access for all clients. On an ownership error, check the account and run. After an unconfirmed change, inspect the provider state before issuing another command.
+
+For an independent provider that implements this protocol, use `third-party` in place of `fleet` and the prefix `MINIPERF_THIRD_PARTY_SESSIONS_`. The account ID is optional for that provider. A raw CDP, WebDriver or Playwright endpoint cannot act as the sessions collection. The provider must implement run-scoped discovery and owner-checked actions. HTTP is allowed only on loopback for local adapters. Redirects are refused.
+
+From Node, pass the trusted destination explicitly. Use `sessions.control(id, 'pause')` only after checking the session and its supported actions.
+
+```js
+import {remoteBrowserSessions} from '@maxoperf/miniperf';
+
+const sessions = remoteBrowserSessions('fleet', {
+  url: process.env.MINIPERF_FLEET_SESSIONS_URL,
+  accountId: process.env.MINIPERF_FLEET_SESSIONS_ACCOUNT_ID,
+  runId: process.env.MINIPERF_FLEET_SESSIONS_RUN_ID,
+  token: process.env.MINIPERF_FLEET_SESSIONS_TOKEN
+});
+console.log(await sessions.discover());
+```
+
+MCP access requires `--allow-browser-debug` and an explicit `MINIPERF_FLEET_SESSIONS_ALLOW_MCP=1` or `MINIPERF_THIRD_PARTY_SESSIONS_ALLOW_MCP=1` in the server environment. Call `browser_session` with `{"provider":"fleet","action":"list"}`. Add `session` for one ID. Changes require `--allow-writes` and client confirmation for each action. Stopping MCP leaves remote sessions under provider control.
 
 ## Capture a browser session
 

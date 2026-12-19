@@ -308,7 +308,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     const iteration=vars.user(id,scenario,plan);
     async function refresh(){
       if(!coordinator)return;
-      const snapshot=await coordinator.apply({action:'snapshot'}) as Fields;
+      const snapshot=await coordinator.apply({action:'snapshot'},userSignal) as Fields;
+      userSignal.throwIfAborted();
       // Preserve the shared object captured by variable defaults.
       Object.assign(vars.shared.values,snapshot);
     }
@@ -609,7 +610,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             action==='increment'?{by:spec.by??1}:
             {timeoutMs:sharedTimeout(spec),...(action==='barrier'?{count:spec.count}:{})};
           const operation={action,name,...input};
-          const value=coordinator?await coordinator.apply(operation):await local!.apply(operation,userSignal);
+          const value=coordinator?await coordinator.apply(operation,userSignal):await local!.apply(operation,userSignal);
           if(action==='increment'||action==='await'||action==='pop')return value;
         },
         async assert(s) {

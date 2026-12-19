@@ -98,3 +98,19 @@ test('the assistant asks each installed agent for a reviewed plain answer',{skip
   assert.match((await assistant(['explain','--provider','unknown','--endpoint','http://127.0.0.1:1','--model','m',...prompt])).stderr,
     /Use --provider anthropic, codex, claude, agy, cursor/);
 });
+
+test('an installed agent output cannot echo its inherited key',{skip:process.platform==='win32'},async t=>{
+  const root=await mkdtemp(resolve('.assistant-agent-'));
+  const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+  t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
+  process.env.PATH=root+':'+saved.PATH;
+  process.env.HOME=root;
+  await writeFile(join(root,'codex'),'#!/usr/bin/env node\nprocess.stdin.resume(); process.stdin.on("end",()=>console.log(process.env.CODEX_API_KEY ?? "no key"));\n',{mode:0o700});
+  const args=['author','--provider','codex','--prompt','hi'];
+  const env={CODEX_API_KEY:'fixture-only-provider-key'};
+  const digest=await approve(args,env);
+  const result=await assistant([...args,'--send','--approve-digest',digest],env);
+  assert.equal(result.code,1);
+  assert.match(result.stderr,/response contains the credential/);
+  assert.ok(!(result.stdout+result.stderr).includes(env.CODEX_API_KEY));
+});

@@ -245,5 +245,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node scripts/ci/docs-commands.mjs dist/cli.js
+      - name: Run a generated browser journey on genuine Safari
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo /usr/bin/safaridriver --enable
+          python3 -m venv "$RUNNER_TEMP/safari-venv"
+          "$RUNNER_TEMP/safari-venv/bin/python" -m pip install 'pytest==8.3.4' 'selenium==4.37.0'
+          export MINIPERF_TEST_SELENIUM_PYTEST="$RUNNER_TEMP/safari-venv/bin/pytest"
+          node --test --test-name-pattern='^Safari:' --test-reporter=./scripts/ci/require-all-tests.mjs test/selenium-local-journey.test.mjs | tee "$RUNNER_TEMP/safari.tap"
+          grep -Eq '^ok [0-9]+ - Safari:' "$RUNNER_TEMP/safari.tap"
       - name: Cancelled agent clients leave no process behind
         run: node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-agent-tree.test.mjs

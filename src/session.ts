@@ -98,6 +98,19 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,wa
     services:instances('services').filter(shouldRun), reporting,
     ...(consoleExcluded && {consoleReporterExcluded:true}),
     executions:plan.executions.map(item=>({...item,executor:resolveId(typeof item.settings.executor==='string'?item.settings.executor:item.executor)}))};
+  if (result.provisioning === 'local') {
+    // Check resolved aliases and active services before a recorder can contact the platform.
+    const recording = result.services.some(service => service.module === 'proxy2jmx');
+    let safariRows = 0;
+    for (const row of result.executions) {
+      if (row.executor !== 'selenium' || row.scenario.script) continue;
+      const browser = String(row.scenario.browser ?? 'chrome').toLowerCase();
+      if (recording && browser !== 'chrome') throw new Error('proxy2jmx requires Chrome for generated Selenium scenarios');
+      if (browser !== 'safari') continue;
+      if ((row.settings.concurrency ?? 1) !== 1) throw new Error('Safari supports only one user at a time');
+      if (++safariRows > 1 && result.capacity !== 1) throw new Error('Multiple Safari scenarios require modules.local.capacity set to 1');
+    }
+  }
   // Workspace APM references are judged by the platform. They never run or fail locally.
   if (result.provisioning==='cloud' || result.provisioning==='maxoperf') result.services=extractWorkspaceApm(result.services as Record<string,unknown>[]).services as typeof result.services;
   // Hosted launches delegate the workload and cannot attest to local monitor evidence.

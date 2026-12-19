@@ -10,7 +10,8 @@ Each requirement for shared flows, page maps and directives maps to the tests th
 | Suggested matches | `journey-flow-rewrite.test.mjs`: "suggest an existing flow for a matching run and replace it without changing the expansion" |
 | Editable materialization | `journey-flow-rewrite.test.mjs`: "detach one call into editable steps, keeping guidance, nested calls and the reviewed pin" |
 | Cycles reported with the full path | `journey-flows.test.mjs`: "reject nested cycles, unsafe paths and unsupported use fields" |
-| Immutable identity for Git, package and workspace sources | `journey-flow-sources.test.mjs`: the git, package and workspace tests |
+| Immutable identity for Git, package and workspace sources | `journey-flow-sources.test.mjs` covers Git commit and package integrity checks, workspace revision mismatches, nested pins whose names were reused, and two sibling calls that pin different versions in either order. |
+| Workspace discovery and updates | `journey-flow-sources.test.mjs` checks the SDK and CLI on a second page of results. A full page without a total or an overlapping page fails before a flow can be reported as deleted. |
 | Pins, one-consumer updates, upstream deletion and offline replay | `journey-flow-snapshots.test.mjs`: "pin two scenario consumers, upgrade just one, remove upstream and replay the portable bundle" the EUX and Vario replay test and "Vario load members and an EUX consumer execute their own pins after one update and upstream deletion" |
 | Document preservation and no unnecessary rewrites | `journey-flow-snapshots.test.mjs` (comments survive a pin); `journey-flow-stability.test.mjs`: "repeat pin and compile leave the project and lock files untouched" |
 | Editable page maps (URL, title, locators) | `journey-page-maps.test.mjs`: "a page map reads with a revision and edits URL, title and locators in place" |
@@ -46,6 +47,9 @@ Acquisition errors say what to change and never echo a rejected value:
 - `Record the sha512 integrity of NAME@VERSION in flow-sources.yaml`: copy `dist.integrity` from the registry after reviewing the release.
 - `Could not fetch commit ... Check access and the commit id`: the remote refused the commit, or it does not exist. Check the SSH agent or credential helper.
 - `Remove credentials from the git URL`: use a credential helper or the SSH agent.
+- `Ambiguous workspace flow pin` means a Use line needs its own version marker, or two identities share one path. Review the nested calls and save a version with unambiguous pins.
+- `Workspace flow identity changed` means a name or version number refers to a different flow or nested version. Review the parent pin before fetching into a clean cache.
+- `Incomplete workspace flow list` means a page disagreed with the total number of matches. Repeat the lookup when workspace edits finish.
 - `Offline and commit ... is not cached`: run `miniperf project fetch-flows` once online, then pin.
 
 ## Older snapshots

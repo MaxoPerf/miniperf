@@ -55,7 +55,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf lsp` | Serve editor completion and navigation. |
 | `miniperf import` | Record existing result files and export a report without running load. |
 | `miniperf secret` | `set`, `list` or `rm` locally stored secrets. |
-| `miniperf browser` | Manage local browser sessions. |
+| `miniperf browser` | Manage local browsers and [existing remote sessions](../guides/browser-sessions.md#control-an-existing-remote-session). |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
 
 ## Choose a YAML format
@@ -94,6 +94,7 @@ miniperf --install-tools -o modules.install-checker.include=k6
 | Operation | Options | Usage and limits |
 | --- | --- | --- |
 | `browser list` | | List local browsers and installation status. |
+| `browser sessions PROVIDER ACTION [SESSION]` | | Development build. Use `fleet` or `third-party`. Choose `list`, or supply a session ID for `inspect`, `pause`, `takeover`, `resume` or `close`. |
 | `browser install NAME` | | Download a Playwright build for `chromium`, `firefox` or `webkit`. |
 | `watch check FILE` | `--json` | Repeat validation on save. This is the default watch action. The file defaults to `miniperf.yaml`. |
 | `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |

@@ -206,7 +206,9 @@ test('plan --explain names the layer that set each config key and prints no valu
   await writeFile(file,JSON.stringify({config:{host:'http://plain.test',region:'private-default'},
     profiles:{base:{region:'private-base'},ci:{extends:'base',retries:2}},
     scenarios:{main:{steps:[{request:{url:'${config.host}'}}]}}}));
-  const run=async(...args)=>(await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'plan',file,'--profile','ci',...args])).stdout;
+  const run=async(...args)=>(await promisify(execFile)(process.execPath,
+    [resolve('dist/cli.js'),'plan',file,'--profile','ci',...args],
+    {env:{...process.env,TERM:'xterm',LC_ALL:'C.UTF-8'}})).stdout;
   const [plan]=JSON.parse(await run('--explain','--json')).scenarios;
   assert.deepEqual(plan.config,{host:'config',region:'profiles.base',retries:'profiles.ci'});
   const text=await run('--explain');
@@ -215,17 +217,15 @@ test('plan --explain names the layer that set each config key and prints no valu
   assert.equal(JSON.parse(await run('--json')).scenarios[0].config,undefined);
 });
 
-test('explain names every defining layer and the winner without exposing values', () => {
-  const project={config:{port:80,only:1},profiles:{local:{port:81},qa:{extends:'local',port:82}},
-    variables:{port:'v',pin:'${secret.PIN}'}};
-  const vars=createVariables(project,'.',{profile:'qa',secrets:{PIN:'abc123'}});
-  assert.deepEqual(vars.explain('only'),{name:'only',winner:'config',layers:['config']});
-  assert.deepEqual(vars.explain('port'),{name:'port',winner:'variables',layers:['config','profiles.local','profiles.qa','variables']});
-  assert.deepEqual(vars.explain('port',{variables:{port:'s'}}),{name:'port',winner:'scenario.variables',
-    layers:['config','profiles.local','profiles.qa','variables','scenario.variables']});
-  assert.deepEqual(vars.explain('nope'),{name:'nope',winner:null,layers:[]});
-  assert.ok(!JSON.stringify(vars.explain('pin')).includes('abc123'));
-  assert.equal(vars.explain('pin').winner,'variables');
+// Bug: a profile defining toString tried to append to an inherited method.
+// Fix: profile sources describe config keys only, independently of plain variables.
+test('profile keys may shadow inherited methods and remain separate from scenario variables', () => {
+  const project={config:{port:80},profiles:{local:{port:81,toString:'local'},qa:{extends:'local',port:82}},
+    variables:{port:'project'}};
+  const vars=createVariables(project,'.',{profile:'qa'});
+  const scope=vars.user(1,{variables:{port:'scenario'}})(1);
+  assert.deepEqual(vars.sources,{toString:'profiles.local',port:'profiles.qa'});
+  assert.equal(interpolate('${config.toString}/${config.port}/${port}',scope),'local/82/scenario');
 });
 
 test('a scenario value lasts one visit and never shadows a plain name',()=>{

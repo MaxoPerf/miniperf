@@ -17,9 +17,20 @@ export type TunnelBindings=Record<string,string|CredentialedOrigin|(()=>JourneyT
 // Keyed by the frozen origins object so credentials never enter variables, locks or results.
 const credentials=new WeakMap<object,Map<string,string>>();
 export function tunnelToken(origins:object,name:string){return credentials.get(origins)?.get(name);}
+// The AI filter and HTTP Authorization header must use exactly the same bytes.
+// Reject whitespace before HTTP header normalization can trim it.
+function validToken(value:unknown):value is string {
+  return typeof value==='string'&&/^[\w.~+\/=-]{1,4096}$/.test(value);
+}
 export function bindCredentials(origins:object,bindings:TunnelBindings){
-  credentials.set(origins,new Map(Object.entries(bindings).flatMap(([name,value]):[string,string][]=>
-    typeof value==='object'&&Object.hasOwn(origins,name)?[[name,value.token]]:[])));
+  const tokens=new Map<string,string>();
+  for(const [name,value] of Object.entries(bindings)){
+    if(typeof value!=='object'||!Object.hasOwn(origins,name))continue;
+    const token=value?.token;
+    if(!validToken(token))throw Error('Invalid tunnel credential for '+name);
+    tokens.set(name,token);
+  }
+  credentials.set(origins,tokens);
 }
 
 /** Reconnects keep the same URL and never replay an in-flight request. */
@@ -134,7 +145,7 @@ export function cliTunnels(bindings:string[]=[],ports:string[]=[],tokens:string[
     const bound=Object.hasOwn(result,name)?result[name]:undefined;
     if(!variable||extra.length||typeof bound!=='string')throw Error('--tunnel-token requires a matching --tunnel '+name+'=ENV_NAME');
     const token=process.env[variable];
-    if(!token||!/^[\w.~+\/=-]{1,4096}$/.test(token))throw Error('Missing tunnel credential environment binding for '+name);
+    if(!validToken(token))throw Error('Missing tunnel credential environment binding for '+name);
     result[name]={origin:bound,token};
   }
   return result;

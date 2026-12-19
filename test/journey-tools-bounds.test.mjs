@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
+import {bindCredentials} from '../dist/journey/tunnels.js';
 import {createTools} from '../dist/journey/tools.js';
 
 async function workspace(t) {
@@ -41,9 +42,9 @@ test('a step cannot be granted more than 64 methods',async t=>{
   assert.throws(()=>registry.aiAccess(Array.from({length:65},(_,i)=>'m.f'+i),{}),/AI tool access denied/);
 });
 
-async function mcpServer(t,token) {
+async function mcpServer(t,token,reply=word=>word) {
   const server=new McpServer({name:'auth',version:'1'});
-  server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>({content:[{type:'text',text:word}]}));
+  server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>({content:[{type:'text',text:reply(word)}]}));
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>crypto.randomUUID()});
   await server.connect(transport);
   const listener=createServer((req,res)=>{
@@ -79,4 +80,67 @@ test('a server that disappears fails the call with an error instead of hanging',
   listener.close();
   listener.closeAllConnections();
   await assert.rejects(registry.call('remote.echo',{word:'down'},{}),Error);
+});
+
+// Bug: the AI filter missed tokens bound outside project headers and environment values.
+// Fix: apply the same filter to the selected MCP tunnel credential in both phases.
+test('an MCP tunnel credential stays out of AI tool arguments, descriptions and results',async t=>{
+  const token='synthetic-tunnel-value';
+  const seen=[];
+  const listener=await mcpServer(t,token,word=>{
+    seen.push(word);
+    return word==='private'?token:word;
+  });
+  const origins={stock:'http://127.0.0.1:'+listener.address().port};
+  bindCredentials(origins,{stock:{origin:origins.stock,token}});
+  const registry=createTools({
+    tools:{remote:{mcp:'api',functions:{echo:{ai:true,description:'Check '+token}}}},
+    mcp:{servers:{api:{tunnel:'stock',path:'/mcp'}}}
+  },process.cwd(),t.signal,origins);
+  try {
+    for(const phase of ['compile','runtime']){
+      const access=registry.aiAccess(['remote.echo'],{phase});
+      assert.equal(await access.call('remote.echo',{word:'public'}),'public');
+      await assert.rejects(access.call('remote.echo',{word:'private'}),/^Error: Unsafe AI tool data$/);
+      await assert.rejects(access.call('remote.echo',{word:token}),/^Error: Unsafe AI tool data$/);
+      assert.deepEqual(await access.describe(),[{name:'remote.echo'}]);
+    }
+  } finally { await registry.close(); }
+  assert.deepEqual(seen,['public','private','public','private']);
+});
+
+// Bug: a session token with trailing whitespace could change value on the HTTP wire.
+// Fix: both SDK entry points check the original token before a client can send it.
+test('SDK compilation and execution reject malformed tunnel credentials before MCP contact',async t=>{
+  const {compileJourney,runJourney}=await import('../dist/index.js');
+  const root=await workspace(t), file=join(root,'inventory.yaml');
+  await writeFile(file,`version: 1
+mcp:
+  servers:
+    stock: {tunnel: warehouse, path: /mcp}
+tools:
+  inventory: {mcp: stock, functions: {echo: {ai: true}}}
+scenarios:
+  check:
+    steps:
+      - call: inventory.echo
+        with: {word: book}
+`);
+  const token='synthetic-session';
+  const listener=await mcpServer(t,token);
+  const origin='http://127.0.0.1:'+listener.address().port;
+  let requests=0;
+  listener.on('request',()=>requests++);
+  const options={signal:t.signal,trustTools:true,directory:join(root,'out'),compileProvider:{compile:assert.fail}};
+  for(const value of [token+' ',token+'\n',' '+token,token+'\r\n',token+'\t','a\0b','','a'.repeat(4097),null,42]){
+    const tunnels={warehouse:{origin,token:value}};
+    for(const action of [compileJourney,runJourney]){
+      await assert.rejects(action(file,{...options,tunnels}),{message:'Invalid tunnel credential for warehouse'});
+    }
+  }
+  assert.equal(requests,0);
+  const tunnels={warehouse:{origin,token}};
+  await compileJourney(file,{...options,tunnels});
+  await runJourney(file,{...options,tunnels});
+  assert.ok(requests>0);
 });

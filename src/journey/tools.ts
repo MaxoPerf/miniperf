@@ -372,6 +372,10 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       if(!phases.includes(phase)) throw Error('Use runtime AI for a tool that requires a live page.');
       const server=tool.mcp?own(own(project.mcp,'servers'),tool.mcp):undefined;
       collectCredentials(secrets,tool.headers,own(server,'headers'),own(server,'env'));
+      // Tunnel credentials travel separately from the project headers and environment.
+      const alias=own(server,'tunnel');
+      const token=typeof alias==='string'&&tunnelToken(tunnels,alias);
+      if(token)secrets.add(token);
       grants.set(name,grant);
     }
     for(const name of grants.keys()) {

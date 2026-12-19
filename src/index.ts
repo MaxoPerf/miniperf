@@ -18,6 +18,7 @@ export { evaluateRuntimeAssertion, type RuntimeAssertionOptions, type RuntimeAss
 export type {JourneyOutcome} from './journey/outcomes.js';
 export {planJourney,compileJourney,runJourney} from './journey/api.js';
 export {BrowserSessionManager,SessionError,sessionProviderKinds,type BrowserSessionProvider,type ProviderCapabilities,type SessionInfo,type SessionProviderKind} from './journey/session-provider.js';
+export {remoteBrowserSessions,type RemoteSessionProvider,type RemoteSessionOptions,type RemoteSession} from './journey/session-remote.js';
 export {installedSessionProvider,downloadedSessionProvider,attachedSessionProvider} from './journey/session-providers-local.js';
 export {toolCatalog as inspectJourneyTools} from './journey/tool-catalog.js';
 export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';

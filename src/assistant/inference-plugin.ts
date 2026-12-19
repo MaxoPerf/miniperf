@@ -4,7 +4,7 @@ import {createExtensionWorker} from '../extension-worker.js';
 import {InferenceFailure,type InferenceFailureCode,type InferenceRequest} from '@maxoperf/miniperf-sdk';
 import {redactResultText} from '../ldjson.js';
 import {resolvePluginPackage} from '../plugins.js';
-import {providerEndpoint,redactProviderText,type ProviderApproval} from './provider.js';
+import {providerEndpoint,redactProviderText,validProviderKey,type ProviderApproval} from './provider.js';
 
 const codes:readonly InferenceFailureCode[]=['incompatible_version','invalid_request','unsupported_operation','unauthorized','refused','rate_limited',
   'unavailable','timeout','cancelled','limit_exceeded','invalid_response'];
@@ -27,7 +27,7 @@ function cleanProposal(value:unknown,key?:string,depth=0):unknown {
 
 export async function previewInference(workspace:string, plugin:string, id:string, input:Omit<InferenceRequest,'version'>, key?:string, credentialEnv?:string) {
   if (!/^[a-z0-9][a-z0-9._-]{0,127}:[a-z0-9][a-z0-9._-]{0,127}$/.test(id) || !input.prompt || !input.model || input.model.length>200 ||
-    Buffer.byteLength(input.prompt)+Buffer.byteLength(input.context)>65536 || (key && (/[\r\n]/.test(key) || [id,plugin,input.endpoint,input.model,credentialEnv ?? ''].some(text=>text.includes(key))))) {
+    Buffer.byteLength(input.prompt)+Buffer.byteLength(input.context)>65536 || !validProviderKey(key) || (key && [id,plugin,input.endpoint,input.model,credentialEnv ?? ''].some(text=>text.includes(key)))) {
     throw failure('invalid_request');
   }
   const endpoint=providerEndpoint(input).href;
@@ -79,6 +79,7 @@ export async function sendInference(workspace:string,preview:Awaited<ReturnType<
 /** Run one installed provider. Callers own consent and the handling of raw reply text. */
 export async function runInference(workspace:string,selection:{id:string;package:string;version:string},request:InferenceRequest,
   approval:{apiKey?:string;apiKeyHeader?:string;signal?:AbortSignal;timeoutMs?:number},onText:(text:string)=>void) {
+  if (!validProviderKey(approval.apiKey)) throw failure('invalid_request');
   const stop=new AbortController(), deadline=AbortSignal.timeout(approval.timeoutMs ?? 30000);
   const signal=AbortSignal.any([stop.signal,deadline,...(approval.signal ? [approval.signal] : [])]);
   const interruption=()=>failure(approval.signal?.aborted ? 'cancelled' : 'timeout');

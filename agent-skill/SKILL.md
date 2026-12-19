@@ -37,7 +37,10 @@ unless the user asks. Scripts that launch their own browsers must use the proxy 
 Generated Selenium steps run in Chrome or Firefox (`scenario.browser`, `modules.selenium.geckodriverPath`)
 and accept `if`, `loop` and `foreach` blocks, frame and window actions, `drag` and `typeSecret`.
 Named screenshots in a loop get `-2`, `-3` suffixes. Unsupported `moz:firefoxOptions` keys
-(only `args`, `binary`, `prefs`) and `loopOverData` are rejected. Firefox journeys report failed response capture as unavailable. See
+(only `args`, `binary`, `prefs`) and `loopOverData` are rejected. Failed response capture and proxy recording require Chrome.
+Development builds can use Safari on macOS with Remote Automation enabled. Set
+`scenario.browser` to `safari` and `modules.selenium.headless` to `false`. Use one visible
+user per Mac. Native Safari qualification is pending. See
 `docs/executors.md` under "Branches, loops, frames and windows" before editing such a journey.
 
 For a `provisioning: cloud` workload, set `modules.cloud.prepareOnly: true` first and confirm
@@ -508,12 +511,23 @@ With `--allow-browser-debug`, `browser_session` opens a local browser and return
 `browser.wsEndpoint`. Use `pause` or, on a headed session, `takeover` to hold automation, then `resume`.
 Close each session with `close`. Treat the endpoint as a credential.
 
+For a running remote session, use `browser_session` with provider `fleet` or `third-party`.
+The operator configures the endpoint, run and credentials on the server and opts in with
+`MINIPERF_FLEET_SESSIONS_ALLOW_MCP=1` or `MINIPERF_THIRD_PARTY_SESSIONS_ALLOW_MCP=1`.
+Keep `--allow-browser-debug` enabled. Changes also require `--allow-writes` and confirmation.
+List sessions first, select the exact ID and check available actions. Use the private preview
+for manual interaction during fleet takeover. If a change is unconfirmed, read the current
+state before doing anything else. Never include a connection URL or a token in a tool call.
+
 For a standalone NUnit or xUnit DLL, keep its matching `.deps.json` beside it.
 Use one invocation and inspect `case-events.ndjson`. A missing TRX file on the
 VSTest path does not prove that no tests ran. Check the dependencies and
 artifacts before considering a rerun.
 
 ## Explain results and consult an assistant
+
+Keep provider keys out of messages. The assistant rejects the selected API key in
+a request preview or in streamed text, including an echo split across events.
 
 For saved test-case LDJSON, use `external-results-loader` with `dataFormat: functional-ldjson`. Set `settings.captureErrorBodies: false` for private input. Choose `functional-consolidator` to report nested transactions and skips, or `consolidator` for top-level load counts. Check the JUnit output for failures even if the import completed. The import needs no browser or target access.
 

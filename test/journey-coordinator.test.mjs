@@ -88,3 +88,51 @@ test('authorization requires a literal true',unix,async t=>{
   const {worker}=await fixture(t,async()=>({allowed:true}));
   await Promise.all([0,1].map(i=>assert.rejects(worker(i),/coordinator/)));
 });
+
+test('retiring one wait leaves concurrent readers on this worker and its peer intact',unix,async t=>{
+  const {worker}=await fixture(t,async()=>true);
+  const [west,east]=await Promise.all([worker(0),worker(1)]);
+  await Promise.all([west,east].map(peer=>peer.apply({action:'snapshot'})));
+  const retire=new AbortController();
+  const pop={action:'pop',name:'orders',timeoutMs:5000};
+  const cancelled=assert.rejects(west.apply(pop,retire.signal),{name:'TimeoutError'});
+  const concurrent=west.apply(pop);
+  // Same request number as the cancelled read, on another connection.
+  const other=east.apply({action:'await',name:'receipt',timeoutMs:5000});
+  await Promise.all([west,east].map(peer=>peer.apply({action:'snapshot'})));
+  retire.abort();
+  await cancelled;
+  await east.apply({action:'push',name:'orders',value:'only once'});
+  assert.equal(await concurrent,'only once');
+  await west.apply({action:'publish',name:'receipt',value:42});
+  assert.equal(await other,42);
+  await Promise.all([west.finish(),east.finish()]);
+});
+
+// Bug: a cancelled user could still mutate shared state after a pending snapshot returned.
+// Fix: check admission on every operation, even when there is no remote wait to cancel.
+test('retirement during a snapshot prevents subsequent shared operations from reaching the coordinator',unix,async t=>{
+  const retire=new AbortController();
+  let dispatches=0;
+  const {worker}=await fixture(t,async({phase,runnerId})=>{
+    if(phase==='dispatch'&&runnerId==='west'){
+      dispatches++;
+      retire.abort(new DOMException('drain grace','TimeoutError'));
+    }
+    return true;
+  });
+  const [west,east]=await Promise.all([worker(0),worker(1)]);
+  await west.apply({action:'snapshot'},retire.signal);
+  for(const operation of [
+    {action:'increment',name:'count',by:1},
+    {action:'publish',name:'receipt',value:1},
+    {action:'push',name:'orders',value:'stale'},
+    {action:'pop',name:'orders',timeoutMs:1000},
+    {action:'snapshot'},
+  ])await assert.rejects(west.apply(operation,retire.signal),{name:'TimeoutError'});
+  assert.equal(dispatches,1);
+  assert.deepEqual(await east.apply({action:'snapshot'}),{});
+  await east.apply({action:'push',name:'orders',value:'fresh'});
+  assert.equal(await east.apply({action:'pop',name:'orders',timeoutMs:1000}),'fresh');
+  await Promise.all([west.finish(),east.finish()]);
+});

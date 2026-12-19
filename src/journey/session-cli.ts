@@ -1,12 +1,17 @@
-/** `miniperf browser`: the command-line surface of the local session providers. */
+/** `miniperf browser`: the command-line surface of local and remote session providers. */
 import {createInterface} from 'node:readline';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
+import {configuredSessions} from './session-remote.js';
 import {CliArgumentError} from '../arguments.js';
 import {durationMs} from '../plan.js';
 import {BrowserSessionManager} from './session-provider.js';
 import {downloadedSessionProvider,installedSessionProvider} from './session-providers-local.js';
 
 const usage=`miniperf browser list                     List local browsers and whether each is installed
+miniperf browser sessions PROVIDER list
+miniperf browser sessions PROVIDER inspect|pause|takeover|resume|close SESSION
+  Set MINIPERF_FLEET_SESSIONS_URL, _RUN_ID, _TOKEN and _ACCOUNT_ID for fleet.
+  For third-party use MINIPERF_THIRD_PARTY_SESSIONS_ with the same suffixes (account optional).
 miniperf browser install NAME             Download a Playwright build: chromium, firefox or webkit
 miniperf browser serve NAME [options]     Keep a browser open for journeys to connect to with browser.wsEndpoint
   --lease DURATION   Close the browser after this long, such as 10m (default: until Ctrl+C)
@@ -25,6 +30,16 @@ While serving, type a command and press Enter:
 
 export async function browserCommand(argv:string[]):Promise<number> {
   if(!argv.length||argv.some(arg=>['--help','-help','-h'].includes(arg))) {process.stdout.write(usage+'\n');return 0;}
+  if(argv[0]==='sessions'){
+    const [,provider,action,id]=argv;
+    if(provider!=='fleet'&&provider!=='third-party'||(action==='list'?argv.length!==3:argv.length!==4)||
+      action!=='list'&&action!=='inspect'&&action!=='pause'&&action!=='takeover'&&action!=='resume'&&action!=='close')
+      throw new CliArgumentError(usage);
+    const client=configuredSessions(provider);
+    const result=action==='list'?await client.discover():action==='inspect'?await client.inspect(id):await client.control(id,action);
+    process.stdout.write(JSON.stringify(result)+'\n');
+    return 0;
+  }
   let parsed;
   try {parsed=parseArgs({args:argv,allowPositionals:true,options:{lease:{type:'string'},version:{type:'string'},headed:{type:'boolean'},cdp:{type:'boolean'},webdriver:{type:'boolean'}}});}
   catch(error) {throw new CliArgumentError((error as Error).message+'\n'+usage);}

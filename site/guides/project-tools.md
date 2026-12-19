@@ -234,6 +234,8 @@ Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, un
 
 To expose a local MCP server or app to another session with per-capability consent and credentials, use [`miniperf connect`](../../docs/connect.md).
 
+Keep the session token out of tool descriptions, arguments and results. Development builds reject empty or malformed SDK tunnel tokens before contacting the MCP server. If you see `Invalid tunnel credential`, check for whitespace or a trailing newline in the supplied token. The [AI tool filter](../../docs/journey-internals.md#resolve-an-mcp-tunnel-locally) rejects arguments and results containing the exact bound token during compilation and runtime. If you see `Unsafe AI tool data`, check the MCP response for echoed credentials before starting another run. A rejected result can follow a completed action.
+
 ## Read an MCP resource
 
 Use a resource when a server already publishes reference text, such as a warehouse policy. Give the URI a local name under a declared MCP namespace. This needs journey schema 1.12.0 or later.

@@ -63,7 +63,7 @@ test('probe requires opposite visual outcomes bound to the synthetic PNG and obs
   assert.equal((await probeJourneyProvider({...options,provider:'agy',endpoint:undefined},'vision')).status,'preview');
 });
 
-async function acpProbe(t,image){
+async function acpProbe(t,image,errorCode){
   const root=await mkdtemp(resolve('.probe-acp-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   // Isolate executable lookup and credentials even when a real agent is installed.
@@ -86,6 +86,8 @@ async function acpProbe(t,image){
       }else if(method==='session/new'){
         send({id,result:{sessionId:'tile-session'}});
       }else if(method==='session/prompt'){
+        const failure=${JSON.stringify(errorCode)};
+        if(failure)return send({id,error:{code:failure,message:'private-detail',data:'private-context'}});
         const [text,png]=params.prompt;
         const {observationId}=JSON.parse(text.text.trim().split('\n').at(-1)).evidence;
         const bytes=Buffer.from(png.data,'base64');
@@ -137,6 +139,19 @@ test('ACP vision rejects missing image capability before sharing a prompt',{skip
   assert.deepEqual(messages.map(m=>m.method),['spawn','initialize']);
   assert.equal(messages[1].params.protocolVersion,1);
   assert.doesNotMatch(JSON.stringify(messages),/iVBORw0KGgo|observationId|Assert that the image is red/);
+});
+
+test('ACP vision probes report the provider status once without exposing diagnostics',{skip:process.platform==='win32'},async t=>{
+  for(const [code,status] of [[429,'rate_limited'],[401,'unauthorized']]){
+    const {run,calls}=await acpProbe(t,true,code);
+    await assert.rejects(run('--send'),error=>{
+      assert.equal(error.code,1);
+      assert.equal(JSON.parse(error.stdout).status,status);
+      assert.doesNotMatch(error.stdout+error.stderr,/private-detail|private-context/);
+      return true;
+    });
+    assert.equal((await calls()).filter(message=>message.method==='session/prompt').length,1);
+  }
 });
 
 test('synthetic tool check needs both the tool call and its exact returned value',async t=>{

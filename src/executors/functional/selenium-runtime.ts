@@ -445,12 +445,17 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
             if not re.match(r'^https?://', value, re.I):
                 raise ValueError('Invalid Selenium URL')
             if kind == 'openWindow':
-                driver.execute_script('window.open(arguments[0]);', value)
-                driver.switch_to.window(driver.window_handles[-1])
-            else:
-                driver.get(value)
-                if driver.__dict__.get('_miniperf_dialogs'):
-                    replace_dialogs(driver)
+                # Preserve the opener and select only the newly opened context. Handle order is unspecified.
+                before = set(driver.window_handles)
+                if not driver.execute_script("return !!window.open('about:blank');"):
+                    raise RuntimeError('Selenium popup was blocked')
+                opened = WebDriverWait(driver, timeout).until(lambda browser: set(browser.window_handles) - before)
+                if len(opened) != 1:
+                    raise RuntimeError('Ambiguous Selenium popup')
+                driver.switch_to.window(opened.pop())
+            driver.get(value)
+            if driver.__dict__.get('_miniperf_dialogs'):
+                replace_dialogs(driver)
         elif kind == 'storeTitle':
             variables[action['variable']] = driver.title
         elif kind == 'storeString':
@@ -622,6 +627,12 @@ def run_journey(driver, config, host_assert, capture):
         raise first_error
 
 def launch(config, proxy, capture):
+    if config.get('browser') == 'safari':
+        from selenium.webdriver.safari.service import Service as SafariService
+        options = webdriver.SafariOptions()
+        for name, value in (config.get('capabilities') or {}).items():
+            options.set_capability(name, value)
+        return webdriver.Safari(options=options, service=SafariService('/usr/bin/safaridriver'))
     firefox = config.get('browser') == 'firefox'
     options = webdriver.FirefoxOptions() if firefox else webdriver.ChromeOptions()
     capabilities = dict(config.get('capabilities') or {})
@@ -726,16 +737,14 @@ def test_browser():
     config = CONFIG
     publisher = TestDataBridge(config['publisherCommand'], os.environ.pop('MINIPERF_SELENIUM_PUBLISH_ENDPOINT', ''), config.get('feederIteration')) if config.get('publisherCommand') else None
     host_assert = importlib.import_module(config['hostModule']).create_assert_only_host() if config['hostModule'] else None
-    firefox = config.get('browser') == 'firefox'
-    # Response capture uses the Chrome protocol. Firefox reports it as unavailable.
+    chrome = config.get('browser', 'chrome') == 'chrome'
     proxy = os.environ.pop('MINIPERF_SELENIUM_RECORDER', None)
     if proxy:
-        if firefox:
+        if not chrome:
             raise RuntimeError('The Selenium proxy recorder requires Chrome')
         if os.name == 'nt':
             own_browser_tree()
-    # Response capture uses the Chrome protocol. Firefox reports it as unavailable.
-    capture = FailedResponses(has_runtime_values(config)) if config['capture'] and not firefox else None
+    capture = FailedResponses(has_runtime_values(config)) if config['capture'] and chrome else None
     driver = launch(config, proxy, capture)
     try:
         if publisher:
