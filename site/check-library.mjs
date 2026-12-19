@@ -272,6 +272,9 @@ async function labCommands(page){
     await page.locator('[data-view=replay]').click();
     await page.locator('#copy').click();
     await page.locator('#copy span').filter({hasText:'Copied'}).waitFor();
+    // On small screens the visually hidden "Copied" status used to widen the page.
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
+      'Horizontal overflow after copying '+name+' at '+page.viewportSize().width+'px');
     const copied=await page.evaluate(()=>navigator.clipboard.readText());
     assert.match(copied,/miniperf compile/);
     const before=copied.split('miniperf compile')[0];
@@ -686,8 +689,8 @@ async function verify(browser,reduced){
       // A legacy link should work from docs home as well as a fresh navigation.
       await page.goto(new URL('/docs.html#start',base).href);
       await page.waitForURL(/guide-start.html$/);
-      await labCommands(page);
     }
+    if(width<=360||width===400||width===1440)await labCommands(page);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Library verified at '+width+'px, reduced motion '+reduced);

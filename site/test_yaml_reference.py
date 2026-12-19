@@ -1,7 +1,9 @@
 """Public YAML reference coverage independently of the docs inventory."""
 from contextlib import chdir
+from itertools import product
 from pathlib import Path
 import json
+import re
 import subprocess
 import unittest
 
@@ -48,6 +50,80 @@ CASES = {
 }
 
 
+# Independent of options.mjs. Scope and obligations come from jmeter-rte.ts
+# and portable-rte.ts. Each group shares one usage cell in the reference.
+TERMINAL_ROWS = [
+    ('Scenario', 'rteServer', 'Host and port'),
+    ('Scenario', 'rteProtocol rteConfig', 'Required protocol name and connection settings'),
+    ('rteConfig', 'terminalType', 'Required model'),
+    ('rteConfig', 'ssl', 'Required. The sampler accepts NONE, TLS and legacy SSLV3'),
+    ('rteConfig', 'connectionTimeout', 'Optional connection deadline'),
+    ('Request', 'rteAction', 'Required. Use CONNECT, SEND_INPUT and DISCONNECT in order'),
+    ('Request', 'label url', 'Portable requests require a label'),
+    ('Request', 'attentionKey', 'For ENTER alone use attentionKey: ENTER'),
+    ('Request', 'fields', 'Optional input list'),
+    ('Request', 'waitFor', 'Optional screen check'),
+    ('fields', 'text', 'Enter a string or number'),
+    ('fields', 'row column', 'Supply both coordinates as nonnegative integers'),
+    ('fields', 'label', 'Address the field by its label'),
+    ('fields', 'tabs', 'nonnegative tab count'),
+    ('waitFor', 'text', 'Match a screen expression'),
+    ('waitFor.text', 'regex timeout', 'Both are required for a portable text wait'),
+    ('waitFor.text', 'searchArea', 'Four coordinates in top, left, bottom, right order'),
+    ('waitFor', 'sync', 'Wait for synchronization'),
+    ('waitFor', 'cursor', 'Wait for the cursor to reach a row and column'),
+    ('waitFor.cursor', 'position timeout', 'required row and column as a comma-separated string and optionally limit the wait duration'),
+    ('waitFor', 'silent', 'Wait for a quiet interval'),
+    ('waitFor.silent', 'stableTime', 'Duration without changes'),
+    ('waitFor.silent', 'timeout', 'Optional maximum wait duration'),
+    ('Request', 'extractCursorPosition', 'Supply a varname prefix for the cursor coordinates'),
+    ('Request', 'extractFieldPosition', 'Supply a varname prefix and the following two fields'),
+    ('extractCursorPosition', 'varname', 'Required prefix for the cursor position variables'),
+    ('extractFieldPosition', 'varname', 'Required prefix for the field position variables'),
+    ('extractFieldPosition', 'basePosition', 'Starting row and column'),
+    ('extractFieldPosition', 'fieldOffset', 'Offset from the starting position'),
+    ('extractXpath result', 'validateXml ignoreWhitespace', 'Optional booleans. Validation defaults to false and ignoring whitespace defaults to true'),
+    ('extractXpath result', 'useNamespaces useTolerantParser', 'Optional booleans, both false by default'),
+]
+
+
+def verify_terminal_rows(by_term, read):
+    page = next(iter(by_term['rteAction'])).split('#')[0]
+    for ext in ('md', 'html'):
+        source = read(page, ext)
+        if ext == 'md':
+            source = markdown.markdown(source, extensions=['tables', 'fenced_code'])
+        section = source.split('JMeter terminal requests</h2>')[1].split('<h3')[0]
+        fields = {}
+        for row in re.findall(r'<tr>(.*?)</tr>', section, re.S):
+            cells = re.findall(r'<td>(.*?)</td>', row, re.S)
+            if not cells:
+                continue
+            owner, keys, usage = cells
+            owner = re.sub('<[^>]+>', '', owner)
+            usage = re.sub('<[^>]+>', '', usage)
+            # An anchor must immediately precede the right key, including
+            # when two fields share a table row.
+            for anchor, name in re.findall(r'<a id="([^"]+)"></a><code>([^<]+)</code>', keys):
+                assert (owner, name) not in fields, (ext, owner, name)
+                fields[owner, name] = (page + '#' + anchor, usage)
+        for owner, names, expected in TERMINAL_ROWS:
+            scope = {'Scenario':'', 'Request':'requests.', 'rteConfig':'rteConfig.',
+                     'extractXpath result':'requests.extractXpath.<name>.'}.get(owner, 'requests.' + owner + '.')
+            for name in names.split():
+                assert (owner, name) in fields, (ext, owner, name)
+                href, usage = fields.pop((owner, name))
+                assert expected in usage, (ext, owner, name, expected, usage)
+                # Check all mixed spellings for named and inline scenarios.
+                segments = (scope + name).split('.')
+                spellings = [{key, re.sub(r'[A-Z]', lambda m: '-' + m[0].lower(), key)} for key in segments]
+                for parts in product(*spellings):
+                    for prefix in ('scenarios.<name>.', 'execution.scenario.'):
+                        term = prefix + '.'.join(parts)
+                        assert by_term.get(term) == {href}, (ext, term, href, by_term.get(term))
+        assert not fields, (ext, 'Unverified terminal fields', fields)
+
+
 def verify_rows(rows, read):
     for fmt, cases in CASES.items():
         by_term = {}
@@ -80,6 +156,7 @@ def verify_rows(rows, read):
                     assert all(value in line for value in ('Required', 'NONE', 'TLS', 'SSLV3')), line
         if fmt == 'Workload YAML':
             assert not {'modules.remoteJmeter.bridgeToken', 'settings.env.capture-error-bodies'} & by_term.keys()
+            verify_terminal_rows(by_term, read)
         else:
             assert not {'request.headers.expected-version', 'request.json.delay-ms'} & by_term.keys()
 
@@ -118,6 +195,33 @@ class YamlReference(unittest.TestCase):
     def test_scoped_spellings_in_both_formats(self):
         self.assertEqual(len(self.rows), len({row['id'] for row in self.rows}))
         verify_rows(self.rows, lambda key, ext: self.pages[key, ext])
+
+    def test_terminal_fields_cannot_exchange_targets(self):
+        # A leaf-only check accepted two timeout links pointing to one another.
+        # Also swap fields in a single row to exercise the exact anchor position.
+        workload = {row['title']: row for row in self.rows if row['parent'] == 'workload'}
+        for first, second in [('waitFor.text.timeout', 'waitFor.silent.timeout'),
+                              ('extractCursorPosition.varname', 'extractFieldPosition.varname'),
+                              ('fields.row', 'fields.column')]:
+            with self.subTest(first=first, second=second):
+                targets = {first: workload[second], second: workload[first]}
+                rows = [dict(row, href=targets[row['title']]['href'], anchor=targets[row['title']]['anchor'])
+                        if row['parent'] == 'workload' and row['title'] in targets else row for row in self.rows]
+                with self.assertRaises(AssertionError):
+                    verify_rows(rows, lambda key, ext: self.pages[key, ext])
+
+    def test_wrong_terminal_requirement_in_either_or_both_formats(self):
+        # The two outputs can agree on the wrong obligation.
+        for formats in [('md',), ('html',), ('md', 'html')]:
+            for old, new in [('Both are required for a portable text wait', 'Both are optional for a portable text wait'),
+                             ('Optional maximum wait duration', 'Required maximum wait duration')]:
+                with self.subTest(formats=formats, original=old):
+                    pages = self.pages.copy()
+                    for ext in formats:
+                        self.assertIn(old, pages['workload', ext])
+                        pages['workload', ext] = pages['workload', ext].replace(old, new)
+                    with self.assertRaises(AssertionError):
+                        verify_rows(self.rows, lambda key, ext: pages[key, ext])
 
     def test_native_upload_example(self):
         # A browser chooser slipped into the API description. Compile the

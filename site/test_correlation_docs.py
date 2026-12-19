@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 root = Path(__file__).resolve().parents[1]
@@ -65,3 +66,35 @@ class LabSecrets(unittest.TestCase):
                 for usage in line.split('miniperf secret set ')[1:]:
                     with self.subTest(guide=guide.name):
                         self.assertIn(' --for ', usage.split('`')[0])
+
+
+class RecordedUploads(unittest.TestCase):
+    def test_recorded_file_needs_a_literal_path_and_reviewed_replay(self):
+        guide = (root / 'site/guides/record-browser.md').read_text()
+        self.assertNotIn('secret set UPLOAD_FILE_', guide)
+        example = next(line for line in guide.splitlines() if line.startswith('- upload:'))
+        self.assertIn('files: [demo.txt]', example)
+        self.assertIn('miniperf compile recorded.yaml', guide)
+        before, _ = guide.split('miniperf run recorded.yaml --frozen --trust-tools --json')
+        self.assertIn('recorded.lock.yaml', before)
+        self.assertIn('chooser: true', before)
+        with TemporaryDirectory() as work:
+            def cli(*args):
+                return subprocess.run(['node', root / 'dist/cli.js', *args], cwd=work,
+                                      capture_output=True, text=True, timeout=15)
+
+            project = Path(work) / 'recorded.yaml'
+            (Path(work) / 'demo.txt').write_text('Demo')
+            source = 'version: 1\nscenarios:\n  recorded:\n    steps:\n      ' + example + '\n'
+            project.write_text(source.replace('demo.txt', '"${secret.UPLOAD_FILE_1}"'))
+            rejected = cli('compile', project.name)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('literal project file names', rejected.stderr)
+
+            project.write_text(source)
+            compiled = cli('compile', project.name)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertIn('demo.txt', project.with_suffix('.lock.yaml').read_text())
+            denied = cli('run', project.name, '--frozen')
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn('--trust-tools', denied.stderr)
