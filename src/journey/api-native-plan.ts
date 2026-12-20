@@ -14,7 +14,7 @@ import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 
-export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string};
+export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string}|{setCookie:string}|{xml:string}|{html:string};
 
 /** One runtime AI step on the response before it. */
 export interface ApiNativeCheck {
@@ -140,6 +140,19 @@ export function responseSelector(value:unknown,status:unknown):ResponseSelector|
   if(key==='location'&&typeof status==='number'&&redirectStatus(status))return {location:field};
   if(key==='form')return {form:field};
   if(key==='text')return {text:field};
+  if(key==='setCookie')return {setCookie:field};
+  if(key==='html')return {html:field};
+}
+
+// An absolute path of 1-8 unprefixed element names, optionally ending in /@attribute.
+const xmlSteps=/^(?:\/[A-Za-z_][A-Za-z0-9_-]{0,63}){1,8}(?:\/@[A-Za-z_][A-Za-z0-9_-]{0,63})?$/;
+function xmlSelector(value:unknown):{xml:string}|undefined {
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  const keys=Reflect.ownKeys(value);
+  const path=keys.length===1&&keys[0]==='xml'?Object.getOwnPropertyDescriptor(value,'xml')?.value:undefined;
+  if(typeof path!=='string'||!xmlSteps.test(path))return;
+  if(path.split(/[\/@-]+/).some(part=>privateField.test(part)))return;
+  return {xml:path};
 }
 
 export function apiCorrelationSegment(value:unknown):value is string|number {
@@ -261,12 +274,14 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
-      const path=apiCorrelationPath(value)??responseSelector(value,spec.status);
+      const path=apiCorrelationPath(value)??responseSelector(value,spec.status)??xmlSelector(value);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId} or {text: orderId}');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId}, {text: orderId}, {setCookie: sid}, {xml: /orders/order/@id} or {html: csrf}');
       if(Array.isArray(path))formats.add('json');
       else if('form' in path)formats.add('form');
       else if('text' in path)formats.add('text');
+      else if('xml' in path)formats.add('xml');
+      else if('html' in path)formats.add('html');
       if(formats.size>1)throw Error(where+'.extract cannot mix JSON, form and text body formats');
       origins.set(name,target.origin);
       return [name,path];
