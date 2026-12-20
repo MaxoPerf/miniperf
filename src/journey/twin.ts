@@ -117,12 +117,11 @@ const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 /** Validate every alternative before visiting any browser, including inactive pins. */
 export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown,where:string){
   if(ai.compiled===undefined) return;
-  if(mode==='compile-on-run') throw Error(where+': remove ai.compiled before selecting compile-on-run');
   const list=Array.isArray(ai.compiled)?ai.compiled:[ai.compiled];
   if(!list.length||list.length>maxCompiledActions)
     throw Error(where+': ai.compiled needs 1 to '+maxCompiledActions+' actions');
   const ids=new Set<string>();
-  return list.map((raw,index)=>{
+  const validated=list.map((raw,index)=>{
     const at=where+'.ai.compiled['+index+']';
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error(at+': expected a browser action');
     const {id,...fields}=raw;
@@ -148,4 +147,5 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
       throw Error(at+': read requires one action and a save destination');
     return {id:id as string|undefined,action};
   });
+  return mode==='compile-on-run'?undefined:validated;
 }

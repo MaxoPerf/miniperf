@@ -1,6 +1,7 @@
 import { isNode, isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
 import { browserActions, controlActions } from './declarations.js';
 import { aliasFor } from './yaml-keys.js';
+import { normalizePromptStep } from './prompt-source.js';
 
 const actionKeys = new Set<string>([
   ...[...controlActions, ...browserActions].flatMap(key => [key, aliasFor(key)]),
@@ -16,7 +17,9 @@ export function isLoopStep(step: { has(key: string): boolean }) {
 
 export function editableAction(step: unknown) {
   if (isScalar(step))
-    return typeof step.value === 'string' && /^\s*use\s+\S/i.test(step.value);
+    return typeof step.value === 'string' && (/^\s*use\s+\S/i.test(step.value) || (() => {
+      try { return typeof normalizePromptStep(step.value, 'step') === 'object'; } catch { return false; }
+    })());
   if (!isMap(step)) return false;
   const keys = step.items.filter(
     ({ key }) => isScalar(key) && actionKeys.has(String(key.value)),
@@ -185,9 +188,12 @@ export function checkSourceActions(
         const {line,col}=lines.linePos(isNode(node)?node.range?.[0]??0:0);
         throw Error(`${file}:${line}:${col} generated flow destinations cannot be authored`);
       }
-      if (step.has('ai') || step.has('use')) {
+      if (step.has('ai') || step.has('use') ||
+          ['if', 'switch', 'decide', 'waitFor', 'wait-for', 'while', 'until'].some(key => step.has(key))) {
         checkGuidance(doc, file, lines, step, 'step', origin);
         checkGuidance(doc, file, lines, step.get('ai', true), 'ai', origin);
+        for (const key of ['if', 'switch', 'decide', 'waitFor', 'wait-for', 'while', 'until'])
+          checkGuidance(doc, file, lines, step.get(key, true), 'step', origin);
       }
       const loop = isLoopStep(step);
       if (loop) checkConflicts(step, loopBodies, file, lines, origin);

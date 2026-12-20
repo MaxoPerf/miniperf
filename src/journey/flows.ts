@@ -1,3 +1,4 @@
+import {normalizePromptStep} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
@@ -482,7 +483,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   }
   function choose(parent:Mode|undefined,mode:unknown,scope:Scope):Mode|undefined{
     if(mode===undefined) return parent;
-    if(typeof mode!=='string'||!(options.nativeApi?['runtime','compile']:['auto','runtime','compiled','compile-on-run']).includes(mode))
+    if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run',...(options.nativeApi?['compile']:[])].includes(mode))
       throw Error('Invalid AI mode in '+scope);
     return {mode,modeSource:scope};
   }
@@ -585,7 +586,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
       const path=`${src}[${index}]`;
       const output=`${dst}[${offset+result.length}]`;
       try {
-        const step = typeof raw==='string' ? readUse(raw) : record(raw)?{...raw}:undefined;
+        const normalized=normalizePromptStep(raw,path);
+        const step = typeof normalized==='string' ? readUse(normalized) : record(normalized)?{...normalized}:undefined;
         if (!step) { result.push(raw); continue; }
         if (typeof step.ai==='string' && /^\s*use\s+/i.test(step.ai)) {
           const name = splitUse(step.ai)?.use??'';
@@ -627,6 +629,20 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           result.push(...children);
           continue;
         }
+        // Bind the same layers to control questions as to AI actions. Keep an
+        // unannotated legacy question unannotated so its runtime default survives.
+        for(const key of ['if','switch','decide','waitFor','while','until']) {
+          const question=step[key];
+          if(!record(question)||typeof question.ai!=='string')continue;
+          if(Object.hasOwn(question,'modeSource')||Object.hasOwn(step,'modeSource'))
+            throw Error('modeSource is generated and cannot be authored');
+          const chosen=choose(choose(mode,step.mode,'step'),question.mode,'ai');
+          const effective=[...directives,...guidance(step,file,'step',local),...guidance(question,file,'ai',local),...temporary];
+          const {instructions: _instructions,...boundQuestion}=question;
+          step[key]={...boundQuestion,...(chosen?{mode:chosen.mode==='compile'?'compiled':chosen.mode,modeSource:chosen.modeSource}:{}),
+            ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
+          delete step.mode; delete step.directives; delete step.instructions;
+        }
         sources[output]={file,path,calls:stack};
         if (typeof step.id==='string'&&step.id.trim()) step.id=prefix+step.id;
         if ('ai' in step) {
@@ -637,15 +653,12 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const effective=[...directives,...guidance(step,file,'step',local),...guidance(ai,file,'ai',local),...temporary];
           if(charge)for(const item of effective)charge(item.text);
           let chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
-          // A fetched workspace line has no authored action, and nobody can edit it to suit an inherited
-          // mode. As in MaxoPerf, a pinned element survives compile-on-run, and Runtime AI takes the
-          // action the verb names or leaves the line compiled.
-          if(file.startsWith('maxoperf://')&&ai.mode===undefined){
+          // Preserve the requested mode even when a workspace line cannot infer a
+          // runtime action. runtimeAction reports that unsupported instruction.
+          if(file.startsWith('maxoperf://') && ai.mode===undefined && chosen?.mode==='runtime'){
             const action=Array.isArray(ai.action)?undefined:ai.action??runtimeVerb(String(ai.instruction));
-            if(chosen?.mode==='compile-on-run'&&ai.compiled!==undefined||chosen?.mode==='runtime'&&!action){
-              chosen=choose(chosen,'compiled','ai');
-              step.ai=ai={...ai,mode:'compiled'};
-            }else if(chosen?.mode==='runtime')step.ai=ai={...ai,action};
+            if(!action)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
+            step.ai=ai={...ai,action};
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
@@ -659,8 +672,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             path:output,source:sources[output],...(typeof step.id==='string'?{id:step.id}:{}),...reviewedDestinations(ai.allow),
             ...(chosen??{mode:'auto',modeSource:'default'}),guidance:effective
           });
-          if(mode!==undefined||effective.length){
-            step.ai={...(mode===undefined?{}:{mode:step.mode??mode.mode}),...ai,
+          if(chosen!==undefined||effective.length){
+            step.ai={...(chosen===undefined?{}:{mode:chosen.mode}),...ai,
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }

@@ -350,8 +350,8 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
     tunnels:tunnelNames(bundle,bundle.plans[index],profile),
     runtimeAI:{...estimates[index],runBudget,...(bundle.plans[index].controls&&{
       capability:'aiControlV1' as const,
-      controls:bundle.plans[index].controls.map(({question,refresh,...control})=>({
-        ...control,mode:'decide' as const,...(showGuidance&&{question}),...(refresh&&{refresh:{method:refresh.method}})
+      controls:bundle.plans[index].controls.map(({question,refresh,guidance,mode,...control})=>({
+        ...control,mode:'decide' as const,...(mode&&{executionMode:mode}),...(showGuidance&&{question,...(guidance&&{guidance})}),...(refresh&&{refresh:{method:refresh.method}})
       }))
     })},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
@@ -366,6 +366,6 @@ export function summarizeProject(bundle:Project) {
   return bundle.plans.map(({name,driver,browserDriver,browsers,concurrency,pacing,steps,controls},index)=>{
     let shared=false;
     const count=countSteps(steps,(_,kind)=>{shared ||= kind==='shared';});
-    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:controls.map(({question,refresh,...control})=>({...control,mode:'decide' as const})),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
+    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:controls.map(({question,refresh,guidance,mode,...control})=>({...control,mode:'decide' as const,...(mode&&{executionMode:mode})})),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
   });
 }

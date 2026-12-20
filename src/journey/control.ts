@@ -21,21 +21,23 @@ export type DecisionReply = z.infer<typeof decisionReplySchema>;
 export type DecisionValue = DecisionReply['value'];
 export type ControlOccurrence = {nodeId:string;path:string;user:number;iteration:number;loop:number[];attempt:number};
 export type ControlKind = 'if'|'switch'|'decide'|'waitFor'|'while'|'until';
-export type ControlNode = {kind:ControlKind;path:string;id:string;question:string;labels?:string[];maxAttempts?:number;timeoutMs?:number;intervalMs?:number;destination?:string};
+export type ControlMode = 'auto'|'compiled'|'compile-on-run'|'runtime';
+export type ControlModeSource = 'workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary'|'default'|'lock';
+export type ControlNode = {mode?:ControlMode;modeSource?:ControlModeSource;guidance?:string[];kind:ControlKind;path:string;id:string;question:string;labels?:string[];maxAttempts?:number;timeoutMs?:number;intervalMs?:number;destination?:string};
 
 /** Canonical fields after YAML key normalization, used by parsing and the parity audit. */
 type ControlFieldScope = ControlKind | 'common' | 'question' | 'classifyQuestion' | 'waitQuestion' | 'refresh';
 export const controlFields: Readonly<Record<ControlFieldScope, readonly string[]>> = {
-  common: ['id','label','hooks'],
+  common: ['id','label','hooks','mode','modeSource','directives','instructions'],
   if: ['if','then','else'],
   switch: ['switch','cases'],
   decide: ['decide','save'],
   waitFor: ['waitFor'],
   while: ['while','maxAttempts','timeout','interval','refresh','steps','do'],
   until: ['repeat','until','timeout','interval','refresh','steps','do'],
-  question: ['ai'],
-  classifyQuestion: ['ai','choices'],
-  waitQuestion: ['ai','refresh','maxAttempts','timeout','interval'],
+  question: ['ai','mode','modeSource','directives','instructions'],
+  classifyQuestion: ['ai','choices','mode','modeSource','directives','instructions'],
+  waitQuestion: ['ai','refresh','maxAttempts','timeout','interval','mode','modeSource','directives','instructions'],
   refresh: ['url','method']
 };
 
@@ -89,6 +91,18 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   if(!mapping(raw)||typeof raw.ai!=='string'||!raw.ai.trim()||raw.ai.length>2000||raw.ai.includes('${'))throw Error(path+': expected a static AI question');
   const allowed=kind==='decide'?controlFields.classifyQuestion:kind==='waitFor'?controlFields.waitQuestion:controlFields.question;
   for(const key of Object.keys(raw))if(!allowed.includes(key))throw Error(path+': unsupported question option '+key);
+  const modes=['auto','compiled','compile-on-run','runtime'];
+  const sources=['workspace','project','scenario','flow','call','step','ai','temporary','default','lock'];
+  for(const scope of [row,raw]) {
+    if(scope.mode!==undefined&&(typeof scope.mode!=='string'||!modes.includes(scope.mode)))throw Error(path+': invalid control mode');
+    if(scope.modeSource!==undefined&&(typeof scope.modeSource!=='string'||!sources.includes(scope.modeSource)))throw Error(path+': invalid control mode source');
+    if(scope.instructions!==undefined&&(!Array.isArray(scope.instructions)||scope.instructions.some(x=>typeof x!=='string'||!x.trim())))throw Error(path+': invalid control instructions');
+    if(scope.directives!==undefined&&(!Array.isArray(scope.directives)||scope.directives.some(x=>!(typeof x==='string'&&x.trim())&&!(mapping(x)&&Object.keys(x).length===1&&typeof x.file==='string'&&x.file.trim()))))throw Error(path+': invalid control directives');
+  }
+  const mode=(raw.mode??row.mode) as ControlMode|undefined;
+  const modeSource=(raw.modeSource??row.modeSource) as ControlModeSource|undefined;
+  // Expansion resolves files and supplies the effective ordered directives here.
+  const guidance=Array.isArray(raw.directives)&&raw.directives.every(x=>typeof x==='string')?raw.directives as string[]:undefined;
   let labels:string[]|undefined;
   const labelValues=kind==='switch'?(mapping(row.cases)?Object.keys(row.cases):[]):kind==='decide'?raw.choices:undefined;
   if(labelValues!==undefined){
@@ -124,7 +138,7 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   }
   const timeoutMs=bounded?duration(options.timeout,path+'.timeout'):undefined;
   const intervalMs=bounded?(options.interval===undefined?1000:duration(options.interval,path+'.interval')):undefined;
-  return {kind,path,id,question:raw.ai,...(labels&&{labels}),...(bounded&&{maxAttempts:Number(maxAttempts),timeoutMs,intervalMs}),...(kind==='decide'&&{destination:row.save as string})};
+  return {kind,path,id,question:raw.ai,...(mode&&{mode}),...(modeSource&&{modeSource}),...(guidance?.length&&{guidance}),...(labels&&{labels}),...(bounded&&{maxAttempts:Number(maxAttempts),timeoutMs,intervalMs}),...(kind==='decide'&&{destination:row.save as string})};
 }
 
 // Requests from a native adapter are validated by the host. DecisionReply travels back to it.

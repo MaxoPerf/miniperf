@@ -200,7 +200,7 @@ async function packageFile(declared:Extract<Source,{npm:string}>,version:string,
 
 const flowName=/^[\w -]+$/;
 // MaxoPerf's default for a Use line, as the mode of the generated flow.
-const flowModes={compiled:'compiled',onrun:'compile-on-run',runtime:'runtime'} as const;
+const flowModes={compiled:'compiled',onrun:'compile-on-run',runtime:'runtime',auto:'auto'} as const;
 const summary=z.object({id:z.string().regex(/^[\w-]+$/),name:z.string(),compileMode:z.string().optional(),latestVersion:z.number().int().positive().optional()});
 const pageSize=200;
 const workspacePage=z.object({items:z.array(summary).max(pageSize),total:z.number().int().nonnegative().optional()});
@@ -208,6 +208,7 @@ const workspacePin=identity.extend({name:z.string(),version:z.number().int().pos
 const marker=identity.extend({flowVersionId:z.string().min(1),version:z.number().int().positive(),depth:z.number().int().nonnegative()});
 const version=z.object({
   id:z.string().min(1).optional(),flowId:z.string().optional(),version:z.number().int().positive().optional(),
+  compileMode:z.string().optional(),
   source:z.array(z.record(z.string(),z.unknown())).min(1),
   params:z.array(z.object({name:z.string(),kind:z.enum(['literal','secret']),
     default:z.object({kind:z.enum(['literal','secret']),text:z.string().optional(),secretName:z.string().regex(/^[^{}\s]+$/).optional()}).optional()})),
@@ -296,15 +297,16 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
   if(!wanted)throw Error('Reference workspace flows as maxoperf://'+name+'@VERSION/flows/NAME.yaml');
   const {get,found}=await workspaceList(declared,wanted,grants,signal);
   if(!found)throw Error('Workspace flow '+wanted+' was not found');
-  // The default mode is not versioned on the server. It is fixed here, when the version is first fetched.
-  const mode=found.compileMode===undefined?undefined:
-    Object.hasOwn(flowModes,found.compileMode)?flowModes[found.compileMode as keyof typeof flowModes]:null;
-  if(mode===null)throw Error('Workspace flow '+wanted+' uses a mode this MiniPerf version does not know. Update MiniPerf.');
   const result=version.safeParse(await get('/'+found.id+'/versions/'+revision));
   if(!result.success)throw Error('Unexpected flow version response. Check the MaxoPerf API version.');
   const flow=result.data;
   if((flow.flowId!==undefined&&flow.flowId!==found.id)||(flow.version!==undefined&&flow.version!==Number(revision)))
     throw Error('Workspace flow identity does not match the requested version of '+wanted);
+  if(flow.compileMode===undefined&&found.compileMode!==undefined)
+    throw Error('Workspace flow '+wanted+' has an unversioned default mode. Re-save or upgrade the flow before fetching.');
+  const mode=flow.compileMode===undefined?undefined:
+    Object.hasOwn(flowModes,flow.compileMode)?flowModes[flow.compileMode as keyof typeof flowModes]:null;
+  if(mode===null)throw Error('Workspace flow '+wanted+' uses a mode this MiniPerf version does not know. Update MiniPerf.');
   const childFor=workspaceCalls(flow);
   const children:z.infer<typeof workspaceEntry>['children']={};
   // A "Check" line marked @runtime stays compiled, or ticking a box would become a text check.

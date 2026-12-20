@@ -501,7 +501,7 @@ export async function journeyCommand(command:string,args:string[]) {
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
       }
       for(const control of s.controls??[])
-        console.log('  '+describeControl(control));
+        console.log('  '+describeControl({...control,mode:control.executionMode}));
       for(const use of s.pageUses??[])
         console.log('  '+use.path+' · '+JSON.stringify(use.target)+' · '+JSON.stringify(use.file)+' · '+use.stamp.slice(0,12));
       for(const item of s.resolution??[]){

@@ -180,9 +180,9 @@ test('workspace flows keep their default mode and report newer versions',async t
   const login=item('flw-1','login','runtime'),form=item('flw-2','form','onrun');
   const routes={
     [base+'?q=login&pageSize=200']:{items:[login]},
-    [base+'/flw-1/versions/1']:flow(['Click Sign in','Type reader into Name','Use form'],[{flowId:'flw-2',name:'form',version:1}]),
+    [base+'/flw-1/versions/1']:{...flow(['Click Sign in','Verify the name','Use form'],[{flowId:'flw-2',name:'form',version:1}]),compileMode:'runtime'},
     [base+'?q=form&pageSize=200']:{items:[form]},
-    [base+'/flw-2/versions/1']:flow(['Click Buy']),
+    [base+'/flw-2/versions/1']:{...flow(['Click Buy']),compileMode:'onrun'},
   };
   const {origin}=await server(t,routes);
   const p=await project(t,'maxoperf://team@1/flows/login.yaml',
@@ -209,15 +209,45 @@ test('workspace flows keep their default mode and report newer versions',async t
   const review=sdk.previewFlowSnapshot(p.file,'main');
   await sdk.pinJourneyFlows(p.file,'main',review.revision);
   const {resolution}=readProject(p.file).plans[0];
-  // Only the line Runtime AI can decide runs live. The nested flow keeps its own default.
-  assert.deepEqual(resolution.map(item=>item.mode),['runtime','compiled','compile-on-run']);
+  // Requested runtime remains active for the line and the nested flow keeps its default.
+  assert.deepEqual(resolution.map(item=>item.mode),['runtime','runtime','compile-on-run']);
   for(const [mode,message] of [['runtime',/no step it can decide/],['later',/does not know/]]){
     routes[base+'?q=typed&pageSize=200']={items:[item('flw-3','typed',mode)]};
-    routes[base+'/flw-3/versions/1']=flow(['Type reader into Name']);
+    routes[base+'/flw-3/versions/1']={...flow(['Type reader into Name']),compileMode:mode};
     const bad=await project(t,'maxoperf://team@1/flows/typed.yaml',
       {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
     await assert.rejects(sdk.fetchFlowSources(bad.file,'main',{tokens}),message);
   }
+});
+
+test('workspace acquisition binds the immutable version default and rejects a mutable-only default',async t=>{
+  const base='/v1/workspaces/wsp_1/flows';
+  const summary={id:'flw-1',name:'login',compileMode:'runtime'};
+  const revision={params:[],source:[{lineId:'a',text:'Click Buy'}],flowPins:[],compileMode:'auto'};
+  const routes={[base+'?q=login&pageSize=200']:{items:[summary]},[base+'/flw-1/versions/1']:revision};
+  const {origin}=await server(t,routes);
+  process.env.FLOW_TEST_TOKEN='secret-token';
+  const options={tokens:{FLOW_TEST_TOKEN:origin}};
+  const declaration={team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}};
+  const p=await project(t,'maxoperf://team@1/flows/login.yaml',declaration);
+  await sdk.fetchFlowSources(p.file,'main',options);
+  const review=sdk.previewFlowSnapshot(p.file,'main');
+  await sdk.pinJourneyFlows(p.file,'main',review.revision);
+  assert.equal(readProject(p.file).plans[0].resolution[0].mode,'auto');
+  summary.compileMode='compiled';
+  assert.equal(readProject(p.file).plans[0].resolution[0].mode,'auto');
+  const next=await project(t,'maxoperf://team@2/flows/login.yaml',declaration);
+  routes[base+'/flw-1/versions/2']={...revision,compileMode:'compiled'};
+  await sdk.fetchFlowSources(next.file,'main',options);
+  const nextReview=sdk.previewFlowSnapshot(next.file,'main');
+  await assert.rejects(sdk.pinJourneyFlows(next.file,'main',review.revision),/revision changed/i);
+  await sdk.pinJourneyFlows(next.file,'main',nextReview.revision);
+  assert.equal(readProject(next.file).plans[0].resolution[0].mode,'compiled');
+  assert.equal(readProject(p.file).plans[0].resolution[0].mode,'auto');
+  delete revision.compileMode;
+  const q=await project(t,'maxoperf://team@3/flows/login.yaml',declaration);
+  routes[base+'/flw-1/versions/3']=revision;
+  await assert.rejects(sdk.fetchFlowSources(q.file,'main',options),/unversioned default mode/);
 });
 
 // One workspace flow at version 1, plus any child flows it calls, fetched, pinned and planned.
@@ -227,7 +257,7 @@ async function workspaceModes(t,flows){
   for(const [index,name] of names.entries()){
     const {compileMode,source}=flows[name];
     routes[base+'?q='+name+'&pageSize=200']={items:[{id:'flw-'+index,name,compileMode}]};
-    routes[base+'/flw-'+index+'/versions/1']={params:[],
+    routes[base+'/flw-'+index+'/versions/1']={params:[],compileMode,
       source:source.map((line,i)=>({lineId:name+i,...(typeof line==='string'?{text:line}:line)})),
       flowPins:names.map((child,i)=>({flowId:'flw-'+i,name:child,version:1}))};
   }
@@ -244,28 +274,23 @@ async function workspaceModes(t,flows){
 const pinned={text:'Click Buy',pin:[{by:'css',value:'#buy'}]};
 
 test('a pinned workspace line can be fetched under every default mode and an @onrun Use',async t=>{
-  for(const [compileMode,mode] of [['compiled','compiled'],['onrun','compiled'],['runtime','runtime']])
+  for(const [compileMode,mode] of [['compiled','compiled'],['onrun','compile-on-run'],['runtime','runtime']])
     assert.deepEqual((await workspaceModes(t,{buy:{compileMode,source:[pinned]}})).modes,[mode]);
   const nested=await workspaceModes(t,{
     parent:{compileMode:'compiled',source:[{text:'Use child',executionMode:'onrun'}]},
     child:{compileMode:'compiled',source:[pinned,'Click Pay']},
   });
-  assert.deepEqual(nested.modes,['compiled','compile-on-run']);
+  assert.deepEqual(nested.modes,['compile-on-run','compile-on-run']);
 });
 
 test('a workspace Check line never turns into a text assertion on its own',async t=>{
   const lines=['Click Buy','Check Remember me','Type reader into Name','Verify the total'];
-  const flowDefault=await workspaceModes(t,{buy:{compileMode:'runtime',
-    source:[...lines,{text:'Check the terms box',executionMode:'runtime'}]}});
-  assert.deepEqual(flowDefault.modes,['runtime','compiled','compiled','runtime','compiled']);
-  assert.deepEqual(flowDefault.actions,['act',undefined,undefined,'assert',undefined]);
-  // An inherited Runtime AI mode takes the action the line names, as for the flow's own default.
-  const called=await workspaceModes(t,{
+  await assert.rejects(workspaceModes(t,{buy:{compileMode:'runtime',source:lines}}),
+    /Cannot infer a safe runtime action/);
+  await assert.rejects(workspaceModes(t,{
     parent:{compileMode:'compiled',source:[{text:'Use child',executionMode:'runtime'}]},
     child:{compileMode:'compiled',source:lines},
-  });
-  assert.deepEqual(called.modes,['runtime','compiled','compiled','runtime']);
-  assert.deepEqual(called.actions,['act',undefined,undefined,'assert']);
+  }),/Cannot infer a safe runtime action/);
 });
 
 test('a workspace line stored as skipped is omitted, as MaxoPerf omits it',async t=>{
