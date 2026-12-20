@@ -1,3 +1,4 @@
+import {decisionFields,decisionGrant,reviewedControls} from './cloud-controls.js';
 import {addedProjectEvents} from '../journey/declarations.js';
 import {exactTemplate} from '../journey/header-template.js';
 import {isBrowserDriver,isNativeApiEngine} from '../journey/project.js';
@@ -14,7 +15,7 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
-import {cloudSchemas,cloudReviewV12,cloudReviewV11,legacyCloudReview,legacyCloudStatus,legacyCloudTransfer} from './mcp-cloud.js';
+import {cloudSchemas,cloudReviewV13,cloudReviewV12,cloudReviewV11,legacyCloudReview,legacyCloudStatus,legacyCloudTransfer} from './mcp-cloud.js';
 import {operatorSchemas} from './mcp-operator.js';
 import {dataFormats} from './data-formats.js';
 import {z} from 'zod';
@@ -272,10 +273,14 @@ for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,
       entries.push({...entries.at(-1)!,version:'1.2.0',schema:updated,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(updated)).digest('hex'),
         changes:'Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0.'});
-      const regional={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.3.0'};
+      const regional={...z.toJSONSchema(cloudReviewV13[direction as 'input'|'output']),$id:'urn:miniperf:'+id+':1.3.0'};
       entries.push({...entries.at(-1)!,version:'1.3.0',schema:regional,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(regional)).digest('hex'),
         changes:'Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0.'});
+      const decisions={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.4.0'};
+      entries.push({...entries.at(-1)!,version:'1.4.0',schema:decisions,
+        digest:'sha256:'+createHash('sha256').update(JSON.stringify(decisions)).digest('hex'),
+        changes:'Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0.'});
     }
   }
 }
@@ -364,6 +369,16 @@ for(const {id,title,producers,consumers,changes,shape} of dataFormats){
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
 {
+  const prior=entries.find(e=>e.id==='cloud-review-file')!;
+  const schema=structuredClone(prior.schema) as any;
+  schema.$id='urn:miniperf:cloud-review-file:1.1.0';
+  schema.properties.schemaVersion={anyOf:[schema.properties.schemaVersion,{const:'1.1.0'}]};
+  const fields=z.strictObject({decisionGrant,controls:reviewedControls,syncStartRequired:z.boolean()});
+  Object.assign(schema.properties.test.properties,z.toJSONSchema(fields).properties);
+  entries.push({...prior,version:'1.1.0',schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement.'});
+}
+{
   // The recorder has always written the optional gap reason; 1.0.0 omitted it.
   const prior = entries.find(e => e.id === 'monitor-recording')!;
   const schema = structuredClone(prior.schema) as any;
@@ -399,6 +414,11 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if (id === 'cloud-review-file' && version === '1.1.0') {
+    const review=value as {schemaVersion:string;test:Record<string,unknown>};
+    if(review.schemaVersion==='1.0.0')return validate(id,'1.0.0',review);
+    if(!decisionFields.safeParse(review.test).success)return ['Invalid decision review'];
+  }
   if (id === 'inference-request') return inferenceRequestErrors(value as InferenceRequest);
   if (id === 'inference-event') return inferenceEventErrors(value as InferenceEvent);
   if (id === 'scenario-kpi' && version !== '1.0.0') {
@@ -539,7 +559,7 @@ function hasJourneyFeature(project:unknown,field:'release123'|'release122'|'rele
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
-  if (id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request') return minimumVersion(id,value);
   if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
@@ -561,7 +581,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(id==='journey-outcome'&&'position' in value&&typeof value.position==='string'&&value.position.includes('.cases.'))return '1.1.0';
     return '1.0.0';
   }
-  if (id.startsWith('mcp-cloud-') && value && typeof value === 'object' && 'schemaVersion' in value) {
+  if ((id === 'cloud-review-file' || id.startsWith('mcp-cloud-')) && value && typeof value === 'object' && 'schemaVersion' in value) {
     if (typeof value.schemaVersion !== 'string') throw new Error('Unsupported MCP cloud schema version');
     return entryFor(id, value.schemaVersion).version;
   }

@@ -1,3 +1,4 @@
+import {decisionFields,decisionGrant,reviewedControls,runtimePolicy} from '../schemas/cloud-controls.js';
 import {cloudRegions} from '../schemas/cloud-regions.js';
 import {validate} from '../schemas/index.js';
 import {readCloudRegions} from './cloud-regions.js';
@@ -35,14 +36,6 @@ const placement=z.strictObject({
   syncStartSeconds:z.int().min(1).max(86400).optional(),regions:cloudRegions.optional()
 }).refine(p=>!p.regions||!!p.syncStartSeconds&&matchesRegions(p.regions,p.region,p.count));
 const unique=(values:string[])=>new Set(values).size===values.length;
-const runtimePolicy=z.strictObject({
-  origins:z.array(z.string().max(2048).refine(value=>{
-    const url=URL.parse(value);
-    return url && ['http:','https:'].includes(url.protocol)&&!url.hostname.includes('*')&&url.origin===value;
-  })).min(1).max(32).refine(unique),
-  modes:z.array(z.enum(['act','assert','decide'])).min(1).max(3).refine(unique),
-  maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)
-});
 export type ManagedRuntimePolicy=z.infer<typeof runtimePolicy>;
 function runtimeSummary(policy?:ManagedRuntimePolicy){
   if(!policy)return [];
@@ -120,23 +113,36 @@ function validResource(options:{resourceSha256?:string;tunnelRefs?:object;runtim
     workers===1&&!!options.tunnelRefs&&!options.runtime&&!options.secretRefs
   );
 }
-const test=z.strictObject({
-  runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),tunnelRefs:tunnelReferences.optional(),
+const reviewedTest=z.strictObject({
+  runtime:runtimePolicy.refine(p=>!p.modes.includes('decide')).optional(),
+  decisionGrant:decisionGrant.optional(),controls:reviewedControls.optional(),syncStartRequired:z.boolean().optional(),
+  publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),tunnelRefs:tunnelReferences.optional(),
   resourceSha256:hash.optional(),resourceReads:resourceReads.optional(),
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||r.runtime.modes.every(mode=>mode==='assert'||mode==='decide'))))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
-  &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
-  .refine(r=>!r.placement.regions||!r.browsers.length&&noJourneyOptions(r))
-  .refine(r=>validResource(r,r.count))
+}).refine(r=>{
+  const policy=r.decisionGrant??r.runtime;
+  if(r.controls){
+    if(!decisionFields.safeParse(r).success)return false;
+  }else if(r.decisionGrant||r.syncStartRequired!==undefined)return false;
+  return (!policy||(!r.secretRefs&&r.count<=policy.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&
+      r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||!policy.modes.includes('act'))))&&
+    r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)&&
+    Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8&&
+    (!r.placement.regions||!r.browsers.length&&noJourneyOptions({...r,runtime:policy}))&&
+    validResource({...r,runtime:policy},r.count);
+})
   .refine(r=>!r.resourceReads||(
     !!r.resourceSha256&&unique(r.resourceReads.map(read=>read.name))&&
     r.resourceReads.every(read=>Object.hasOwn(r.tunnelRefs??{},read.tunnel))
   ));
-const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
+function reviewVersion(test:z.infer<typeof reviewedTest>){
+  return test.controls?'1.1.0' as const:'1.0.0' as const;
+}
+const file=z.strictObject({schemaVersion:z.enum(['1.0.0','1.1.0']),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
-}),test});
+}),test:reviewedTest}).refine(r=>r.schemaVersion===reviewVersion(r.test));
 const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/)});
 
 const registration=z.strictObject({
@@ -162,14 +168,25 @@ export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
 export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
 type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'|'resourceSha256'>;
-function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256,resourceReads:reads}:ReviewedOptions & Pick<ManagedReview['test'],'resourceReads'>){
-  return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs),
+type ReviewMetadata=Pick<ManagedReview['test'],'decisionGrant'|'controls'|'syncStartRequired'>;
+export function controlDetails({controls,syncStartRequired}:ReviewMetadata){
+  if(!controls)return [];
+  return ['AI controls v'+controls.controlVersion+' · '+controls.target+' · '+controls.driver+
+    ' · '+controls.nodes.length+' controls · peak demand '+controls.demand+' decisions',
+    'Synchronized start · '+(syncStartRequired?'required':'not required')];
+}
+function optionSummary(options:ReviewedOptions & ReviewMetadata & Pick<ManagedReview['test'],'resourceReads'>){
+  const {publicEnv,secretRefs,tunnelRefs,resourceSha256,resourceReads:reads,controls}=options;
+  const runtime=options.decisionGrant??options.runtime;
+  return [...runtimeSummary(runtime),...controlDetails(options),
+    ...(controls?['Control SHA-256 · '+controls.controlSha256,...controls.nodes.map(node=>JSON.stringify(node))]:[]),
+    ...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs),
     ...(resourceSha256?['Resource SHA-256 · '+resourceSha256]:[]),
     ...(reads??[]).map(({name,version,tunnel,worker,evidence})=>
       'Resource read · '+name+' v'+version+' via '+tunnel+' · '+worker+' static worker call site'+(worker===1?'':'s')+' · '+evidence+' evidence call sites'),
     ...(runtime&&tunnelRefs?['Tunnel bindings grant no additional runtime AI origins or evidence permissions.']:[])];
 }
-function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions){
+function reviewedOptions({decisionGrant,runtime=decisionGrant,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions & ReviewMetadata){
   return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs}),
     ...(resourceSha256!==undefined&&{resourceSha256})};
 }
@@ -218,28 +235,28 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
     const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs,tunnelRefs}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds,parsed.data.regions);
-    const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...reviewedOptions(parsed.data)}));
+    const result=reviewedTest.safeParse(await submit('tests',key,{name,revision,placement:requested,...reviewedOptions(parsed.data)}));
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
-       !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
+       !isDeepStrictEqual(result.data.decisionGrant??result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
        !isDeepStrictEqual(result.data.secretRefs,secretRefs)||!isDeepStrictEqual(result.data.tunnelRefs,tunnelRefs)||
        result.data.resourceSha256!==parsed.data.resourceSha256||
        !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
-    return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
+    return {schemaVersion:reviewVersion(result.data),destination:{...destination},test:result.data};
   }
 
   /** Recover the current registration for a separate, explicitly approved launch. */
   async function review(testId:string):Promise<ManagedReview>{
-    const result=test.safeParse(await readReview(testId));
+    const result=reviewedTest.safeParse(await readReview(testId));
     if(!result.success||result.data.testId!==testId||result.data.name!==name)
       throw Error('Invalid MiniPerf review response. Check the destination, name and test ID.');
-    return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
+    return {schemaVersion:reviewVersion(result.data),destination:{...destination},test:result.data};
   }
 
   function preview(input:unknown,key:string) {
     requestKey(key);
     const parsed=file.safeParse(input);
-    if(!parsed.success||validate('cloud-review-file','1.0.0',input).length)throw Error('Invalid MiniPerf review. Register the revision first.');
+    if(!parsed.success||validate('cloud-review-file',parsed.data.schemaVersion,input).length)throw Error('Invalid MiniPerf review. Register the revision first.');
     const review=parsed.data;
     if(!isDeepStrictEqual(review.destination,destination)||review.test.name!==name)
       throw Error('Review destination mismatch. Check origin, account, project and name.');
@@ -334,6 +351,12 @@ async function registrationTarget(v:Options) {
   return {region:regions[0]!.region,workers:regions.reduce((sum,row)=>sum+row.count,0),regions};
 }
 
+function reviewJson(review:ManagedReview){
+  // The inspected control tree can approach the 64 KiB file limit before indentation.
+  const json=JSON.stringify(review,null,review.test.controls?0:2)+'\n';
+  if(Buffer.byteLength(json)>65536)throw Error('Review file exceeds 64 KiB.');
+  return json;
+}
 export async function loadManagedReview(path:string) {
   try {return file.parse(await readJson(path));}
   catch {throw Error('Missing or invalid MiniPerf review file. Register the revision first.');}
@@ -370,8 +393,8 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
     const review=await sdk.review(v.test!);
     const saved=review.test;
     if(saved.publicEnv&&v.json)console.error(publicWarning);
-    if(v.apply)await publish(v.output!,JSON.stringify(review,null,2)+'\n');
-    return show({startsTest:false,apply:!!v.apply,test:saved,output:v.output},[
+    if(v.apply)await publish(v.output!,reviewJson(review));
+    return show({schemaVersion:review.schemaVersion,startsTest:false,apply:!!v.apply,test:saved,output:v.output},[
       ...testSummary(saved),
       v.apply?'Saved '+JSON.stringify(v.output)+'. Preview cloud run with a new --key.':
         'Repeat with --output NEW_REVIEW.json --apply to save a local review. No load will start.'
@@ -403,9 +426,9 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
     ]);
     const review=await sdk.register({key,...target,revision:v.revision,seconds,...options});
     const saved=review.test;
-    try {await publish(v.output,JSON.stringify(review,null,2)+'\n');}
+    try {await publish(v.output,reviewJson(review));}
     catch {throw Error('Registered '+saved.testId+' but could not save the review. Repeat with the same key and a new --output path.');}
-    return show({startsTest:false,apply:true,test:saved,output:v.output},[
+    return show({schemaVersion:review.schemaVersion,startsTest:false,apply:true,test:saved,output:v.output},[
       'Registered '+saved.testId+' · '+saved.users+' users · '+saved.estimatedVuHours.toFixed(4)+' VU-hours estimated',
       ...regionSummary(saved.placement),...optionSummary(saved),
       'No load started. Preview cloud run with '+JSON.stringify(v.output)+' and a new --key.'
@@ -444,7 +467,7 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
   const {confirm}=sdk.preview(review,key);
   if(!v.apply){
     if(v.confirm!==undefined||v['authorize-load'])throw Error('Preview first without approval options.');
-    return show({apply:false,startsTest:false,test:review.test,confirm},[
+    return show({schemaVersion:review.schemaVersion,apply:false,startsTest:false,test:review.test,confirm},[
       ...testSummary(review.test,key),
       'Verify every target, permission and the billable load. To approve, repeat with --apply --confirm '+confirm+' --authorize-load'
     ]);

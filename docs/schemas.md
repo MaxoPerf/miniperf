@@ -43,10 +43,12 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | mcp-cloud-review-input | 1.1.0 | miniperf | `sha256:668d238809239737a698b3e959577acec58ef0dcd929052b486396b3b761c149` | Review fixed MCP resource approval with schemaVersion 1.1.0. |
 | mcp-cloud-review-input | 1.2.0 | miniperf | `sha256:166a7dd74abbd2529b8fd229e44842b5bb57e833014c0719e4419ca361f957d1` | Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. |
 | mcp-cloud-review-input | 1.3.0 | miniperf | `sha256:6fff0086640344aebecdfab0a9d77cd17ecae4b381ccb31001126cce9b887940` | Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. |
+| mcp-cloud-review-input | 1.4.0 | miniperf | `sha256:e8983ee8fc4fc289b5332f6a78c155be34b710b1563382e5aa733e9b9a9f2884` | Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. |
 | mcp-cloud-review-output | 1.0.0 | miniperf | `sha256:689015a72366e817b0ccc3c33bf832f3002d155079548f2c7bba6edc922835ab` | Initial version of the opt-in cloud transfer tool output. |
 | mcp-cloud-review-output | 1.1.0 | miniperf | `sha256:639f703fa544ba506d750d11964c7a01e1ffacc5a26b43df3ec2f719959a2cdc` | Review fixed MCP resource approval with schemaVersion 1.1.0. |
 | mcp-cloud-review-output | 1.2.0 | miniperf | `sha256:b2e91a71427bb9556579bf81f06136b88e7f88f42ea7e21c8a55bc3ba4c21c83` | Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. |
 | mcp-cloud-review-output | 1.3.0 | miniperf | `sha256:8da5f9b2bf66a9cc26555958022224d4aac3d0ce9191bad2fbdab79e20010974` | Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. |
+| mcp-cloud-review-output | 1.4.0 | miniperf | `sha256:187639fd3ca6c9ed27e74e4b8b621a3539d9c625997e7cbb88e38bcdc0d3f6c2` | Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. |
 | mcp-cloud-sources-input | 1.0.0 | miniperf | `sha256:500e6297ae18bfe22b1b0f2899ff31070542c5056e3f108cd712b9d0c4a09cf3` | Initial version of the opt-in cloud transfer tool input. |
 | mcp-cloud-sources-output | 1.0.0 | miniperf | `sha256:a610f4334853656c2bfecb246e4954281fab98f9210ca51a73313cf59026910e` | Initial version of the opt-in cloud transfer tool output. |
 | mcp-cloud-compile-input | 1.0.0 | miniperf | `sha256:6a457c27fb12fbc7d7c87223b052a8d2be79c802389602a0ae09dc1335543836` | Initial version of the opt-in cloud transfer tool input. |
@@ -169,6 +171,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | project-bundle-summary | 1.0.0 | miniperf | `sha256:3f6f9cd1e0fcfa67325a30afc277fbc82f10d515d472bb742cce947f69859f4b` | Initial version of the project pack, inspect and unpack --json output. |
 | project-bundle-diff | 1.0.0 | miniperf | `sha256:622f6448a23b5fb60722cb8d3d6e9d26171ef2666bef3a3395285a7c40b4d4b5` | Initial version of the project diff --json output. |
 | journey-native-groups | 1.0.0 | miniperf | `sha256:816f8416b79eecdf497fedfab171d4822c27144d5ab6669cceec7ed0f6ec8984` | Initial version of the plan and compile --executor --json output. |
+| cloud-review-file | 1.1.0 | miniperf | `sha256:ce0b88c3f3f36e5e005e02ac0f5b4f41341ce648d2b7a7e2362b51aa41e070b6` | Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. |
 | monitor-recording | 1.1.0 | miniperf | `sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d` | Add optional gap reason, which recordings already carried. |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

@@ -1,3 +1,4 @@
+import {parseStrictJson} from './strict-json.js';
 import {parseArgs} from '../cli-options.js';
 import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
@@ -46,6 +47,7 @@ Required for all commands except sources
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
 
 Journeys can combine public values, tunnels and runtime AI in one review.
+For decide, review decisionGrant, controls and syncStartRequired before authorizing a launch.
 Approve each AI origin explicitly with --runtime-origin. Tunnel bindings grant no AI permissions.
 Load scripts cannot use public values, secret references, tunnel references or runtime AI.
 Preview first, review the destination and file list, then repeat with --apply.
@@ -155,7 +157,8 @@ function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnT
         if(bytes>max) throw Error();
         chunks.push(Buffer.from(chunk));
       }
-      const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+      const raw=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
+      const result:unknown=review||post?.action==='tests'?parseStrictJson(raw):JSON.parse(raw);
       if(!result || typeof result!=='object') throw Error();
       if((compilation||history||review)&&response.status!==200)throw Error();
       if(post?.action==='cancel'&&response.status!==202)throw Error();

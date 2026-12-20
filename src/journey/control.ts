@@ -19,7 +19,13 @@ export type ControlKind = 'if'|'switch'|'decide'|'waitFor'|'while'|'until';
 export type ControlNode = {kind:ControlKind;path:string;id:string;question:string;labels?:string[];maxAttempts?:number;timeoutMs?:number;intervalMs?:number;destination?:string};
 
 const mapping=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const safeName=/^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
+export const controlLabel=/^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
+export function isControlDestination(value:string){
+  const parts=value.split('.');
+  return parts.every(part=>controlLabel.test(part))&&
+    !['config','env','secret','tunnel','run','data','shared'].includes(parts[0])&&
+    (!['user','scenario','iteration','step','flow'].includes(parts[0])||!!parts[1]&&parts[1]!=='id');
+}
 export function isQuestion(value:unknown):boolean {return mapping(value)&&Object.hasOwn(value,'ai');}
 function duration(value:unknown,path:string):number {
   const match=typeof value==='string'?/^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(value):null;
@@ -47,18 +53,14 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   let labels:string[]|undefined;
   const labelValues=kind==='switch'?(mapping(row.cases)?Object.keys(row.cases):[]):kind==='decide'?raw.choices:undefined;
   if(labelValues!==undefined){
-    if(!Array.isArray(labelValues)||labelValues.length<2||labelValues.some(v=>typeof v!=='string'||!safeName.test(v))||new Set(labelValues).size!==labelValues.length)throw Error(path+': expected at least two unique safe labels');
+    if(!Array.isArray(labelValues)||labelValues.length<2||labelValues.some(v=>typeof v!=='string'||!controlLabel.test(v))||new Set(labelValues).size!==labelValues.length)throw Error(path+': expected at least two unique safe labels');
     labels=labelValues as string[];
   }
   if(kind==='switch'&&(!mapping(row.cases)||Object.values(row.cases).some(v=>!Array.isArray(v))))throw Error(path+': cases must be step lists');
   if(kind==='if'&&!Array.isArray(row.then))throw Error(path+': then must be a step list');
   if(kind==='if'&&row.else!==undefined&&!Array.isArray(row.else))throw Error(path+': else must be a step list');
   if(kind==='decide'){
-    const parts=typeof row.save==='string'?row.save.split('.'):[];
-    const forbidden=['config','env','secret','tunnel','run','data','shared'];
-    const reserved=['user','scenario','iteration','step','flow'];
-    if(!parts.length||parts.some(part=>!safeName.test(part))||forbidden.includes(parts[0])||
-      (reserved.includes(parts[0])&&(parts.length===1||parts[1]==='id')))
+    if(typeof row.save!=='string'||!isControlDestination(row.save))
       throw Error(path+': decide requires a valid save destination');
   }
   const bounded=kind==='waitFor'||kind==='while'||kind==='until';

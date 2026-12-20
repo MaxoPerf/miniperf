@@ -10,7 +10,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 // Additional tunnels never expand runtime.origins. Omit secretRefs when using runtime AI.
 export async function register(scope:ManagedScope, input:ManagedRegistration, path:string) {
   const review = await managedJourneys(scope).register(input);
-  await writeFile(path, JSON.stringify(review, null, 2)+'\n', {flag:'wx', mode:0o600});
+  await writeFile(path, JSON.stringify(review, null, review.test.controls ? 0 : 2)+'\n', {flag:'wx', mode:0o600});
   return review.test.testId;
 }
 
@@ -18,7 +18,9 @@ export async function preview(scope:ManagedScope, path:string, key:string) {
   const review:unknown = JSON.parse(await readFile(path, 'utf8'));
   const {destination, test, confirm} = managedJourneys(scope).preview(review, key);
   const {revision, testId, users, placement, browsers, estimatedVuHours} = test;
-  return {destination, publicEnv:test.publicEnv, secretRefs:test.secretRefs, tunnelRefs:test.tunnelRefs, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
+  const {decisionGrant, controls, syncStartRequired} = test;
+  return {destination, ...(controls && {decisionGrant, controls, syncStartRequired}),
+    publicEnv:test.publicEnv, secretRefs:test.secretRefs, tunnelRefs:test.tunnelRefs, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
 }
 
 // Invoke only in the approved job. Pass the original reviewed digest and key.

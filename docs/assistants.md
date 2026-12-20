@@ -12,6 +12,8 @@ The local assistant can inspect a workspace configuration, preview a proposed YA
 
 In a development build with [AI flow control](../site/ref/journey.md#ai-flow-control), ask for `flow_resolve` with the workspace-relative `path` to [branch.yaml](../examples/ai/flow-control/branch.yaml). Inspect `scenarios[].controls` and `runtimeAI.peakDemand`. One decision needs read-only `decide` access to masked HTTP evidence. Use `journey_compile` with `frozen: true` to check an existing lock. Review is offline and grants no provider access. In the editor, hover over a condition to check its path, evidence kind and limit.
 
+To inspect a registered decision test, use `cloud_review` with `schemaVersion: "1.4.0"` and the registered `testId`. Compare the driver, control count, peak demand, synchronized start requirement and grant limits. Earlier versions refuse decision reviews. Check questions, refresh URLs and exact origins in the [private CLI preview](../site/guides/launch.md#register-and-launch-a-managed-revision) before approving a launch. Keep those details out of chat.
+
 After an explicitly authorized local run, use MCP `results_explain` with the relative `path` to its `.ai.ldjson` file, or `miniperf assistant explain --results FILE.ai.ldjson`. Compare the [decision and terminal receipts](../site/ref/results.md#inspect-ai-decisions) before considering any retry. Neither command needs the response body or screenshots.
 
 ## Check a regional load before launch

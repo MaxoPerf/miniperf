@@ -51,17 +51,18 @@ Changes:
 
 ## `cloud-review-file`
 
-Version 1.0.0, owner miniperf. Unknown fields are rejected.
+Version 1.1.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `destination` | object | yes | none |  |
 | `test` | object | yes | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the review file the CLI saves and reads back before a managed launch.
+- 1.1.0: Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `cohort-control-config`
 
@@ -869,11 +870,11 @@ Changes:
 
 ## `mcp-cloud-review-input`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` or `"1.4.0"` | yes | none |  |
 | `testId` | string | yes | none | pattern `^tst-[a-f0-9]{10}$` |
 
 Changes:
@@ -882,14 +883,15 @@ Changes:
 - 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
 - 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-review-output`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` or `"1.4.0"` | yes | none |  |
 | `startsTest` | `false` | yes | none |  |
 | `testId` | string | yes | none | pattern `^tst-[a-f0-9]{10}$` |
 | `name` | string | yes | none | pattern `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$` |
@@ -902,6 +904,9 @@ Version 1.3.0, owner miniperf. Unknown fields are rejected.
 | `runtime` | object | no | none |  |
 | `resourceSha256` | string | no | none | pattern `^[0-9a-f]{64}$` |
 | `resourceReads` | array of object | no | none |  |
+| `controls` | object | no | none |  |
+| `decisionGrant` | object | no | none |  |
+| `syncStartRequired` | boolean | no | none |  |
 
 Changes:
 
@@ -909,6 +914,7 @@ Changes:
 - 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
 - 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-run-input`
 

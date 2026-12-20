@@ -649,6 +649,7 @@ and potentially spend quota. After interruption use `cloud_compile_status` with
 Pull and inspect the ready copy before registering it. Generation never starts load.
 
 Use `cloud_review` with `--allow-cloud` and the registered `testId` to recheck a saved test.
+For AI controls request `schemaVersion` `1.4.0`. Check `decisionGrant`, `controls` and `syncStartRequired`. Ask the operator to compare questions, refresh URLs and exact origins privately in the CLI preview before approving load.
 For regional load, request `schemaVersion` `1.3.0` and compare every ordered `placement.regions` entry with the approved split.
 For fixed resources compare `resourceSha256` and each `resourceReads` entry with the frozen
 plan. Check names, versions, tunnel aliases, static worker call sites and zero AI evidence
