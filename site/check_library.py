@@ -56,6 +56,7 @@ if len(sys.argv)>2:
             print('Inspect re-recorded media:',after)
 
 expected={moved(f) for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/')}
+expected.discard('examples/.npmignore')
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
 assert len(set(path for _,path in catalog))==len(catalog)
@@ -125,6 +126,7 @@ assert entries['reference/workload','execution']['format']=='Workload YAML'
 
 with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
     files=set(subprocess.check_output(['git','ls-files','examples'],text=True).splitlines())
+    files.discard('examples/.npmignore')
     assert files==set(archive.namelist()),files.symmetric_difference(archive.namelist())
     for name in files:
         assert archive.read(name)==Path(name).read_bytes(),name
