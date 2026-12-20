@@ -2,6 +2,8 @@
 
 Did the app slow down or did your laptop run out of capacity? Run two k6 users against a loopback bookstore for twelve seconds. Compare the target's delay, measured response times and local machine counters on one timeline. No cloud account is required.
 
+[Choose a monitoring source and copy its YAML](../../docs/monitoring-sources.md) for a workload or journey. Each example includes a check and any required permission.
+
 ## Run the experiment
 
 Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) on Linux. Download the [examples](https://miniperf.io/assets/miniperf-examples.zip) and unpack them. Check the [installation guide](installation.md) for k6 before the first run. Start the [fixture](../../examples/integrations/monitoring/server.mjs) in one terminal.
