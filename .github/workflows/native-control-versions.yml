@@ -10,6 +10,7 @@ on:
       - '.github/workflows/native-load.yml'
       - 'test/control-versions*.mjs'
       - 'test/control-parity.test.mjs'
+      - 'test/control-native-extensions.test.mjs'
       - 'test/qualify-control-effects.mjs'
       - 'test/mcp-client.mjs'
       - 'test/fixtures/control-browser-tools.mjs'

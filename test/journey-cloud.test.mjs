@@ -1716,7 +1716,7 @@ test('decision reviews round trip through CLI registration, SDK recovery, launch
   assert.equal(meta.syncStartRequired,true);
   assert.doesNotMatch(JSON.stringify(meta),/shop.example|order ready|cccccccc|bbbbbbbb/);
   const receipt={status:'allocating',runId:'run-0000000001'};
-  state.override=(req,res,send)=>send(201,receipt);
+  state.override=(req,res,send)=>req.method==='GET'?send(200,controlReview):send(201,receipt);
   await call('cloud_run',{path,key,apply:true});
   assert.match(prompts[0],/decide/);
   assert.match(prompts[0],/k6/);
@@ -1727,6 +1727,45 @@ test('decision reviews round trip through CLI registration, SDK recovery, launch
   state.override=(req,res,send)=>send(200,{found:true,...receipt});
   assert.equal((await sdk.status(review,key)).found,true);
   assert.deepEqual(state.calls.at(-1).body,{testId,...fields});
+});
+
+// Bug: editing a saved decision review before preview could approve different behavior from the registered test.
+// Fix: compare every approved field with a fresh registration review before submitting the run.
+test('decision launches verify the current reviewed controls and grant on every attempt',async t=>{
+  const {state,origin}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const destination={origin,account:'account-1',project:'proj-1',name:'e2e'};
+  const tokenEnv='MINIPERF_CURRENT_REVIEW_TOKEN';
+  process.env[tokenEnv]=token;
+  t.after(()=>{delete process.env[tokenEnv]});
+  const sdk=managedJourneys({...destination,tokenEnv});
+  const saved={schemaVersion:'1.1.0',destination,test:controlReview};
+  const key='decision-start';
+  const reviewPath='/v1/projects/proj-1/miniperf/tests/'+controlReview.testId+'/review';
+  let registered=controlReview;
+  state.override=(req,res,send)=>req.url===reviewPath?send(200,registered):
+    send(201,{status:'allocating',runId:'run-0000000001'});
+  const launch=review=>sdk.launch(review,{key,confirm:sdk.preview(review,key).confirm,authorizeLoad:true});
+  for(const mutate of [
+    r=>r.controls.nodes[0].control.question='New question?',
+    r=>r.controls.nodes[0].control.refresh.url='https://shop.example/other',
+    r=>r.controls.driver='locust',r=>r.controls.demand++,r=>r.controls.controlSha256='f'.repeat(64),
+    r=>r.decisionGrant.origins.push('https://other.example'),r=>r.decisionGrant.maxDecisions++,
+    r=>r.proof='d'.repeat(64)
+  ]){
+    const changed=structuredClone(saved);
+    mutate(changed.test);
+    await assert.rejects(launch(changed),/registration review/i,String(mutate));
+    assert.deepEqual(state.calls.splice(0).map(c=>[c.method,c.path]),[['GET',reviewPath]]);
+  }
+
+  assert.equal((await launch(saved)).startsTest,true);
+  assert.deepEqual(state.calls.splice(0).map(c=>[c.method,c.path]),[['GET',reviewPath],['POST','/v1/runs']]);
+  registered={...registered,proof:'e'.repeat(64)};
+  await assert.rejects(launch(saved),/registration review/i);
+  registered={...registered,unexpected:true};
+  await assert.rejects(launch(saved),/review response/i);
+  assert.deepEqual(state.calls.map(c=>[c.method,c.path]),[['GET',reviewPath],['GET',reviewPath]]);
 });
 
 test('decision reviews reject incomplete, incompatible or over-budget controls and substituted grants',async t=>{

@@ -6,7 +6,7 @@ import type {BrowserVerifier} from './api-native-control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {capture,RuntimeFailure,sameTargets} from './runtime.js';
 
-type Options={origin:string;signal:AbortSignal;secrets:readonly string[];executablePath?:string};
+type Options={origin:string;signal:AbortSignal;secrets:readonly string[];browser?:'chrome'|'chromium';executablePath?:string};
 type Observation={id:string;url:string;navigation:number;world:Awaited<ReturnType<typeof isolatedControlPage>>;
   before:Awaited<ReturnType<typeof capture>>};
 const changed=()=>new RuntimeFailure('TARGET_CHANGED');
@@ -14,12 +14,12 @@ const timeoutMs=18000;
 
 // One private Chrome per k6 iteration. k6 owns the page and all application
 // actions. The host observes that target through a separate CDP connection.
-export async function startK6Evidence({origin,signal,secrets,executablePath}:Options){
+export async function startK6Evidence({origin,signal,secrets,browser='chrome',executablePath}:Options){
   signal.throwIfAborted();
   // The isolated worker has no namespace creation privilege. Only honor
   // its exact k6 browser policy, never forward arbitrary Chrome arguments.
   const worker=process.env.MINIPERF_ALLOW_K6_BROWSER==='1'&&process.env.K6_BROWSER_ARGS==='no-sandbox';
-  const chrome=await chromium.launch({executablePath,channel:executablePath?undefined:'chrome',
+  const chrome=await chromium.launch({executablePath:browser==='chromium'?chromium.executablePath():executablePath,channel:browser,
     chromiumSandbox:!worker,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,HOME:process.env.TMPDIR},
     args:['--remote-debugging-address=127.0.0.1','--remote-debugging-port=0']});
   let observer:Browser|undefined,closing:Promise<void>|undefined;
@@ -103,7 +103,7 @@ export async function startK6Evidence({origin,signal,secrets,executablePath}:Opt
     }
     signal.throwIfAborted();
     return {
-      environment:{K6_BROWSER_WS_URL:ws},close,denied:denied.signal,
+      environment:{K6_BROWSER_WS_URL:ws,MINIPERF_RUNTIME_BROWSER:browser},close,denied:denied.signal,
       capture:(id,labels,active)=>bounded(active,async stop=>{
         const prior=previous;
         previous=undefined;

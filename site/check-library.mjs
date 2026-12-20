@@ -152,7 +152,7 @@ async function discovery(page,visit){
   await page.waitForSelector('.searchOpen:focus');
   for(const [key,term,fragment] of [
     ['/','assertText','assertText'],['/','assert-text','assertText'],['Meta+k','--frozen','frozen'],
-    ['/','--strict-replay','strict-replay'],['/','--export','cmd-runtime-serve-export']
+    ['/','AI flow control','ai-flow-control'],['/','--strict-replay','strict-replay'],['/','--export','cmd-runtime-serve-export']
   ]){
     await page.keyboard.press(key);
     await find.fill(term);
@@ -171,6 +171,13 @@ async function discovery(page,visit){
     // Re-selecting the current URL used to return focus to the body after the dialog closed.
     await page.waitForFunction(label=>document.activeElement.closest('main')&&document.activeElement.textContent.includes(label),label);
   }
+  await visit('/library/examples-ai-flow-control-branch-yaml.html');
+  const transcript=page.locator('figure .transcript');
+  await transcript.locator('summary').click();
+  assert.equal(await transcript.locator('pre[data-language="bash"]').evaluate(el=>getComputedStyle(el).whiteSpace),'pre-wrap');
+  assert.ok(await transcript.locator('pre[data-language="text"]').evaluate(el=>
+    getComputedStyle(el).whiteSpace==='pre' && getComputedStyle(el).overflowX==='auto'
+      && el.clientWidth<=el.closest('article').clientWidth));
   await visit('/library/guide-first-api.html');
   const next=page.locator('a[rel=next]');
   await next.press('Enter');

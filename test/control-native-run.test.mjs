@@ -26,6 +26,7 @@ for(const engine of ['k6','locust','jmeter','gatling']){
         return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:false};
       }}}};
     await assert.rejects(runNativeApi(yaml,engine,{...options,runtime:{...options.runtime,dedupe:true}}),/deduplicated/);
+    await assert.rejects(runNativeApi(yaml,engine,{...options,runtime:{...options.runtime,timeoutMs:0}}),/timeout/i);
     assert.deepEqual(paths,[]);
     const result=await runNativeApi(yaml,engine,options);
     assert.equal(result.ok,true);
@@ -66,4 +67,25 @@ test('k6 HTTP reuses a saved false in both explicit comparisons with a single ob
   assert.deepEqual(paths,['/check','/hold','/notify']);
   assert.deepEqual(receipts.map(r=>r.event),['decision','terminal']);
   assert.equal(receipts[0].value,false);
+});
+
+test('k6 runs an AI group alongside a deterministic group with one grant',
+  {skip:!process.env.MINIPERF_K6_PATH,timeout:30000},async t=>{
+  const {runNativeApiGroups}=await import('../dist/journey/api-native-groups.js');
+  const paths=[];
+  const shop=createServer((req,res)=>{paths.push(req.url);res.end('available');}).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const request=id=>({id,request:{url:'http://127.0.0.1:'+shop.address().port+'/'+id,status:200}});
+  const scenarios={order:{steps:[request('order'),{if:{ai:'Ready?'},then:[request('ship')]}]},
+    browse:{steps:[request('browse')]}};
+  const yaml=JSON.stringify({version:1,execution:Object.keys(scenarios).map(scenario=>({scenario,executor:'http'})),scenarios});
+  const result=await runNativeApiGroups(yaml,'k6',{signal:t.signal,allowGenerated:true,runtime:{
+    allowRuntime:true,maxCalls:1,provider:{async decideControl(_,e){
+      return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:true};
+    }}
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.groups.map(g=>g.runtime.passed),[1,0]);
+  assert.deepEqual(paths.sort(),['/browse','/order','/ship']);
 });

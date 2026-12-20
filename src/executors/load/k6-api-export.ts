@@ -61,8 +61,8 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   const bridge=ids.length>0||!!control;
   const afterStatus=[
     ...(correlate?[k6Extract.trimStart()]:[]),
-    ...(acts?[`runChecks(step, response${correlate?', bindings':''});`]:
-      ids.length?['for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario);']:[]),
+    ...(acts?[`runChecks(step, response${correlate?', bindings':''}${control?', deadline':''});`]:
+      ids.length?[control?'for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario, undefined, deadline);':'for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario);']:[]),
     ...(think?[control?'if (step.thinkTime) sleep(Math.min(step.thinkTime, remaining()) / 1000);':'if (step.thinkTime) sleep(step.thinkTime / 1000);']:[]),
     ...(control?['return response;']:[]),
   ].map(line=>'\n    '+line).join('');
@@ -76,10 +76,10 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
     exec.test.abort('Unsafe k6 request payload settings');`:'';
   const follow=acts?`
 // Run the runtime steps in order. act and type replace the response they read.
-function runChecks(step, response${correlate?', bindings':''}) {
+function runChecks(step, response${correlate?', bindings':''}${control?', deadline':''}) {
   let origin = step.origin;
   for (const { id, action, save, headers = {}, body } of step.checks) {
-    const reply = evaluate(id, response, exec.vu.iterationInScenario, scenario, action);
+    const reply = evaluate(id, response, exec.vu.iterationInScenario, scenario, action${control?', deadline':''});
     if (action === 'read') bindings.bind(save, reply.value, origin);
     else if (action) {
       const previous = origin;
@@ -87,8 +87,8 @@ function runChecks(step, response${correlate?', bindings':''}) {
       // Project headers never cross origins.
       const sent = origin === previous ? headers :
         body === undefined ? {} : { 'content-type': headers['content-type'] };
-      response = http.request(reply.method, reply.url, body ?? null, {
-        redirects: 0,${plan.isolateCookies?' jar: new http.CookieJar(),':''} headers: sent,
+      ${control?"if (deadline <= Date.now()) throw Error('MiniPerf control timed out');\n      ":''}response = http.request(reply.method, reply.url, body ?? null, {
+        redirects: 0,${plan.isolateCookies?' jar: new http.CookieJar(),':''}${control?" timeout: Math.min(60000, deadline - Date.now()) + 'ms',":''} headers: sent,
         tags: { name: id, miniperf_scenario: scenario },
         responseCallback: http.expectedStatuses({ min: 100, max: 399 }),
         responseType: 'text',
@@ -168,7 +168,7 @@ export default function () {
   if (exec.vu.iterationInScenario === 0) verifySettings();${ramp?`
   if (exec.vu.iterationInScenario === 0) sleep(${ramp/1000} * (exec.vu.idInTest - 1) / ${users});`:''}${correlate?'\n  const bindings = createCorrelation();':''}
 ${control?`  const user = ${index+1} + (exec.vu.idInTest - 1) * ${count};
-  runControls(control, user, exec.vu.iterationInScenario + 1, (node, deadline) => {
+  runControls(control, user, exec.vu.iterationInScenario + 1, (node, deadline${correlate?', bindings':''}) => {
     const remaining = () => {
       const ms = deadline - Date.now();
       if (ms <= 0) throw Error('MiniPerf control timed out');
@@ -215,7 +215,7 @@ ${control?`  const user = ${index+1} + (exec.vu.idInTest - 1) * ${count};
       // Later cleanup steps still run. The first failure ends the iteration afterwards.
       failure = failure ?? error;
     }`:''}
-  }${control?');':cleanups?'\n  if (failure) throw failure;':''}
+  }${control?(correlate?', bindings);':');'):cleanups?'\n  if (failure) throw failure;':''}
 }
 `;
   return {'main.js':main,...(correlate?{'correlation.js':k6CorrelationPlugin()}:{}),...(bridge?{'runtime.js':k6RuntimePlugin(ids,timeoutMs,!!control)}:{})};

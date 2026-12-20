@@ -15,7 +15,10 @@
       "properties": {
         "schemaVersion": {
           "type": "string",
-          "const": "1.0.0"
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
         },
         "timestampMs": {
           "type": "integer",
@@ -79,7 +82,7 @@
       "additionalProperties": {},
       "$id": "urn:miniperf:journey-outcome:1.1.0"
     },
-    "digest": "sha256:a3560909b247659ac358cad44552ad6381bb3a62622fe9e4186c28706e5baf28",
+    "digest": "sha256:e87d55f5f0a7a1e3f926333a41bd3dd360273caeab8b366dc00d1fc1e52258f3",
     "changes": "Represent case descendants in outcome positions."
   }
 ]

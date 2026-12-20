@@ -479,7 +479,7 @@
   "examples/ai/flow-control/branch.yaml": {
     "title": "Choose one order action with AI flow control",
     "why": "Use one response to choose between two authored requests. Try this locally with synthetic data and a deterministic evaluator.",
-    "read": "The first two status reads say pending. From the third read on, the order is confirmed. The evaluator answers only the question in this file.",
+    "read": "The first two status reads say pending. From the third read on, the order is confirmed. The loopback evaluator reads the order status to answer the question.",
     "verify": "Use an AI flow control development build. Start node examples/ai/flow-control/shop.mjs in another terminal. Review the POSTs, then write the lock with miniperf compile examples/ai/flow-control/branch.yaml. The run writes results and sends the masked response to the loopback fixture. Expect false, skipped then and only the notify POST on a fresh shop. Stop the shop with Ctrl+C.",
     "command": "miniperf run examples/ai/flow-control/branch.yaml --frozen --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 --plain",
     "project": "examples/ai/flow-control",

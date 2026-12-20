@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util';
+import type {PlannedControl} from './control.js';
 import type {NativeApiHost} from '../executors/load/api-host.js';
 import {openControlVisit,brokerApiStep,type Broker} from './broker.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
@@ -13,6 +15,7 @@ export interface NativeBrokerRun {
   runId:string;
   runnerId:string;
   broker:Broker;
+  reviewedControls?:readonly PlannedControl[];
   maxCalls:number;
   partition?:{index:number;count:number};
   releasedAtUnixMs?:number;
@@ -78,15 +81,16 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
 }
 
 
-// Resolve the origin and reconstruct the reviewed metadata from the native
-// projection. The adapter supplies only occurrence coordinates and evidence.
+// Only the adapter uses projected variable names. Bind its paths to the
+// original reviewed controls before starting the process.
 export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
   const {broker,runId,runnerId}=options;
   const {revision}=broker;
   if(!revision||!/^[a-f0-9]{64}$/.test(revision)||!plan.control?.length||!runId||!runnerId||!broker.path||!/^[a-f0-9]{64}$/.test(broker.handshake))
     throw Error('Invalid managed native decision grant');
   const origins=new Map(plan.steps.map(step=>[step.id,new URL(step.url).origin]));
-  const reviewed=new Map<string,string>();
+  const grants=new Map(options.reviewedControls?.map(node=>[node.path,node]));
+  const reviewed=new Map<string,{origin:string;node:PlannedControl}>();
   function visit(items:NonNullable<ApiNativePlan['control']>){
     let origin:string|undefined;
     for(const node of items){
@@ -94,7 +98,13 @@ export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
       if(node.kind!=='ifValue'){
         const source=node.refresh?new URL(node.refresh.url).origin:origin;
         if(!source)throw Error('Missing native decision evidence origin');
-        reviewed.set(node.path,source);
+        const grant=grants.get(node.path);
+        const {children,refresh,...fields}=node;
+        const expected={...fields,controlVersion:1,evidence:'http',children:Object.keys(children),
+          ...(refresh&&{refresh:{url:refresh.url,method:refresh.method}}),
+          ...(node.destination!==undefined&&{destination:grant?.destination})};
+        if(!grant||!isDeepStrictEqual(expected,grant))throw Error('Invalid reviewed native decision grant');
+        reviewed.set(node.path,{origin:source,node:structuredClone(grant)});
       }
       for(const child of Object.values(node.children))visit(child);
       if(node.kind!=='decide')origin=undefined;
@@ -103,14 +113,12 @@ export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
   visit(plan.control);
   if(!reviewed.size)throw Error('Missing native decision evidence origin');
   const scope:NonNullable<Parameters<typeof import('./api-native-control.js').startNativeControlBridge>[0]['openVisit']>=
-    (start,{children,refresh,...fields},signal)=>{
-      const origin=reviewed.get(fields.path);
-      if(!origin)throw Error('Missing native decision grant');
-      return openControlVisit(broker,runId,runnerId,revision,{
-        ...fields,controlVersion:1,evidence:'http',children:Object.keys(children),
-        ...(refresh&&{refresh:{method:refresh.method,url:refresh.url}})
-      },{nodeId:start.nodeId,path:start.path,user:start.user,iteration:start.iteration,loop:start.loop,attempt:1},
-      origin,signal,plan.scenario);
+    (start,node,signal)=>{
+      const grant=reviewed.get(node.path);
+      if(!grant)throw Error('Missing native decision grant');
+      return openControlVisit(broker,runId,runnerId,revision,grant.node,
+        {nodeId:start.nodeId,path:start.path,user:start.user,iteration:start.iteration,loop:start.loop,attempt:1},
+        grant.origin,signal,plan.scenario);
     };
   return scope;
 }

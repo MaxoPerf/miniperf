@@ -85,6 +85,7 @@ def flags(command,options,glossary,items):
             for name in ('api-key-env','api-key-header','endpoint','model'):
                 journey[phase+'-'+name]=glossary[name]+' Applies to '+phase+' only.'
         journey['frozen']+=' Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'
+        journey['runtime-budget']+=' An explicit journey driver uses the frozen decision limit and rejects this override.'
         journey['executor']+=' See [AI control exports](ref-cli.html#native-ai-control-exports) for engine requirements and a local example.'
         journey['strict-replay']+=' Refuses [AI flow control](ref-journey.html#ai-flow-control) and live assertions before traffic.'
         journey['secret']+=' In MiniPerf 0.1.1 or later, scope stored values with `miniperf secret set NAME --for PROJECT.yaml`. If `miniperf.yaml` is missing from the current directory, omitting `--for` grants access to every project.'
@@ -95,7 +96,18 @@ def flags(command,options,glossary,items):
         journey['no-correlate']=glossary['no-correlate']+' Omit both `--correlate` forms and `--save-recordings`. Compilation may still use a provider.'
         glossary=glossary|journey
         usage=usage.splitlines()[0]
-        body.append('## Native HTTP export\n\nUse `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. Use `run --executor` with explicit generated-code permission and a budget for live decisions. See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
+        body.append(
+            '## Native HTTP export\n\nFor a driverless API project, omit `driver` from the YAML. '
+            'Use `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. '
+            'Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. '
+            'Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. '
+            'Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. '
+            'For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. '
+            'Use `run --executor` with explicit generated-code permission and a budget for live decisions.\n\n'
+            'For an explicit journey driver, [freeze and export the AI control journey](ref-cli.html#native-ai-control-exports) '
+            'with `compile --frozen` and use the frozen decision limit. '
+            'See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. '
+            'See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
         body.insert(3,'Start the library server in a separate terminal with `node examples/api/journey/server.mjs` before replay. Planning prints the intended workload. Compilation can write a lock or use a provider. Running sends traffic.')
     heading='## Command syntax'
     if ' ' in command and command!='plan compile run':
@@ -601,6 +613,7 @@ def references(*,include_commands=True):
                     items.append(entry('result',anchor,'Exit '+value,'CLI','Exit codes'))
                 text=text.replace('| '+code+' |','| '+tags+code+' |',1)
         if key=='journey':
+            items.append(entry('journey','ai-flow-control','AI flow control','Journey YAML','Branching and loops'))
             text=vocabulary(text,data['pluginHookEvents'],items,'hook','SDK','Hook events','Plugin hook events')
         if key in ('workload','modules'):meta['format']='Workload YAML'
         if key=='modules':

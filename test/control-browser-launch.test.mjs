@@ -64,8 +64,8 @@ for(const driver of ['playwright','selenium','k6-browser']){
   });
 }
 
-test('managed browser requires the reviewed driver and origin before navigation, then confirms before click',
-  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+for(const driver of ['playwright','selenium'])test('managed '+driver+' requires the reviewed driver and origin before navigation, then confirms before click',
+  {skip:!process.env.MINIPERF_TEST_CHROME||missingBrowserDriver(driver),timeout:60000},async t=>{
   const {createServer:socketServer}=await import('node:net');
   const {compileJourney}=await import('@maxoperf/miniperf');
   const {inspectFrozenPlan}=await import('../dist/journey/api.js');
@@ -83,7 +83,7 @@ test('managed browser requires the reviewed driver and origin before navigation,
   t.after(()=>{shop.closeAllConnections();shop.close();});
   const origin='http://127.0.0.1:'+shop.address().port;
   const steps=[{go:origin+'/'},{if:{ai:'Ready?'},then:[{click:'#ship'}],else:[{click:'#hold'}]}];
-  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'shop',executor:'browser',driver:'playwright'}],scenarios:{shop:{steps}}}));
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'shop',executor:'browser',driver}],scenarios:{shop:{steps}}}));
   await compileJourney(file,{signal:t.signal});
   await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
     {executor:'browser',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
@@ -115,13 +115,13 @@ test('managed browser requires the reviewed driver and origin before navigation,
   t.after(()=>supervisor.close());
   const run=browserDriver=>runJourney(file,{signal:t.signal,directory:join(dir,'out'),frozen:true,
     assignment:{manifestPath,browserDriver,runId:'run',runnerId:'runner',broker:{path,handshake:'a'.repeat(64)}}});
-  await assert.rejects(run('selenium'),/matching driver/);
+  await assert.rejects(run(driver==='selenium'?'playwright':'selenium'),/matching driver/);
   assert.deepEqual(events,[]);
-  await assert.rejects(run('playwright'),/NOT_AUTHORIZED/);
+  await assert.rejects(run(driver),/NOT_AUTHORIZED/);
   assert.deepEqual(events,['hello']);
   events.length=0;
   approved=true;
-  const report=await run('playwright');
+  const report=await run(driver);
   assert.equal(report.completed,1);
   assert.deepEqual(events,['hello','/','hello','visit-start','hello','observation','complete','/hold','hello','terminal']);
 });
@@ -266,4 +266,138 @@ test('Playwright skips every decision in the first iteration and visits only the
   assert.equal(result.completed,2);
   assert.deepEqual(calls,['/order','/order','model','/buy']);
   assert.deepEqual(receipts.map(r=>[r.event,r.iteration]),[['decision',2],['terminal',2]]);
+});
+
+test('programs bind the reviewed browser and prune repeats without control visits',async()=>{
+  const {browserControlProgram}=await import('../dist/journey/browser-control-host.js');
+  const go={go:'https://example.invalid/'},decide={decide:{ai:'Ready?'},save:'ready'};
+  for(const driver of ['playwright','selenium','k6-browser']){
+    function program(browser){
+      const repeat=driver==='k6-browser'?[]:[{repeat:1000000000,steps:[{if:'iteration.id == 0',then:[{click:'#unused'}]}]}];
+      const plan=parseProject(JSON.stringify({version:1,execution:[{scenario:'s',executor:'browser',driver,browser}],
+        scenarios:{s:{steps:[go,...repeat,decide]}}}),'project.yaml').plans[0];
+      return browserControlProgram(plan);
+    }
+    const chrome=program('chrome'),chromium=program('chromium');
+    assert.equal(chrome.control.length,1);
+    assert.notEqual(chrome.generate(1,1),chromium.generate(1,1));
+  }
+});
+
+for(const driver of ['playwright','selenium','k6-browser'])test(driver+' reuses nested flow answers across two reads per user and iteration',
+  {skip:missingBrowserDriver(driver),timeout:90000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'bf-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let visits=0;
+  const traffic=[],receipts=[],calls=[];
+  const shop=createServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    const id=req.url==='/'?++visits:Number(req.url.split('/')[2]);
+    if(req.url!=='/')traffic.push(req.url);
+    const links=['yes','no','ready','later'].map(name=>'<a id="'+name+'" href="/'+name+'/'+id+'">'+name+'</a>').join('');
+    res.writeHead(200,{'content-type':'text/html'}).end('<h1>Order '+id+'</h1>'+
+      '<a id="expand" href="/unexpected" onclick="event.preventDefault();this.nextElementSibling.hidden=false">Expand</a>'+
+      '<nav'+(req.url==='/'?' hidden':'')+'>'+links+'</nav>');
+  }).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const write=(name,doc)=>writeFile(join(dir,name+'.yaml'),JSON.stringify(doc));
+  await write('inner',{outputs:['bool','state'],steps:[
+    {decide:{ai:'Ready?'},save:'bool'},{decide:{ai:'State?',choices:['ready','later']},save:'state'}]});
+  await write('outer',{outputs:['b','s'],steps:[{use:'./inner.yaml',save:{bool:'b',state:'s'}}]});
+  const checks=[
+    {if:'${answer}',then:[{click:'#yes'}],else:[{click:'#no'}]},
+    {if:'${label} == "ready"',then:[{click:'#ready'}],else:[{click:'#later'}]}];
+  await write('shop',{version:1,execution:[{scenario:'shop',executor:'browser',driver,concurrency:2,iterations:2}],
+    scenarios:{shop:{steps:[{go:'http://127.0.0.1:'+shop.address().port+'/'},
+      {use:'./outer.yaml',save:{b:'answer',s:'label'}},{click:'#expand'},...checks,...checks,{click:'#expand'}]}}});
+  const result=await runJourney(join(dir,'shop.yaml'),{directory:join(dir,'out'),signal:t.signal,allowGenerated:true,
+    onRuntimeReceipt:r=>receipts.push(r),runtimeProvider:{async decideControl(question,evidence){
+      const id=Number(evidence.elements.find(el=>el.name.startsWith('Order ')).name.slice(6));
+      calls.push(question+id);
+      return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,
+        value:question==='Ready?'?id%2===0:id%2===0?'ready':'later'};
+    }}});
+  assert.equal(result.completed,4);
+  assert.deepEqual(calls.sort(),[1,2,3,4].flatMap(id=>['Ready?'+id,'State?'+id]).sort());
+  assert.deepEqual(traffic.sort(),[1,2,3,4].flatMap(id=>[id%2?'no':'yes',id%2?'later':'ready']
+    .flatMap(name=>Array(2).fill('/'+name+'/'+id))).sort());
+  assert.deepEqual(receipts.filter(r=>r.event==='decision').map(r=>[r.userId,r.iteration]).sort(),
+    [[1,1],[1,1],[1,2],[1,2],[2,1],[2,1],[2,2],[2,2]]);
+});
+
+for(const driver of ['playwright','selenium','k6-browser'])test(driver+' reports exhausted and timed-out waits separately',
+  {skip:missingBrowserDriver(driver),timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'br-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const shop=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end('<h1>Pending</h1>')).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  for(const [maxAttempts,timeout,expected] of [[1,'10s','RUNTIME_AI_ATTEMPTS_EXHAUSTED'],[2,'2s','RUNTIME_AI_TIMEOUT']]){
+    const receipts=[];
+    const file=join(dir,'shop.yaml');
+    await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'s',executor:'browser',driver}],
+      scenarios:{s:{steps:[{go:'http://127.0.0.1:'+shop.address().port+'/'},{waitFor:{ai:'Ready?',maxAttempts,timeout,interval:'5s'}}]}}}));
+    await assert.rejects(runJourney(file,{directory:join(dir,'out'),signal:t.signal,allowGenerated:true,
+      onRuntimeReceipt:r=>receipts.push(r),runtimeProvider:{async decideControl(_,e){
+        return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};}}}));
+    assert.equal(receipts.filter(r=>r.event==='terminal').length,1);
+    assert.equal(receipts.at(-1).reasonCode,expected);
+  }
+});
+
+test('k6 closes an iteration when its first until body exceeds the reviewed deadline',
+  {skip:missingBrowserDriver('k6-browser'),timeout:30000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'bd-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const traffic=[],receipts=[];
+  const shop=createServer((req,res)=>{
+    if(req.url!=='/favicon.ico')traffic.push(req.url);
+    res.writeHead(200,{'content-type':'text/html'}).end(
+      '<a hidden id="go" href="/effect">Continue</a><script>setTimeout(()=>document.querySelector("a").hidden=false,1800)</script>');
+  }).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const file=join(dir,'shop.yaml');
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'s',executor:'browser',driver:'k6-browser'}],
+    scenarios:{s:{steps:[{go:'http://127.0.0.1:'+shop.address().port+'/'},
+      {repeat:2,until:{ai:'Done?'},timeout:'300ms',interval:'10ms',steps:[{click:'#go'}]}]}}}));
+  await assert.rejects(runJourney(file,{directory:join(dir,'out'),signal:t.signal,allowGenerated:true,
+    onRuntimeReceipt:r=>receipts.push(r),runtimeProvider:{async decideControl(){throw Error('Unexpected observation');}}}));
+  assert.deepEqual(traffic,['/']);
+  assert.deepEqual(receipts.map(r=>[r.event,r.reasonCode]),[['terminal','RUNTIME_AI_TIMEOUT']]);
+});
+
+for(const driver of ['playwright','selenium','k6-browser'])test(driver+' binds Chromium selection to the bundled executable',
+  {skip:missingBrowserDriver(driver),timeout:30000},async t=>{
+  const {chromium}=await import('playwright-core');
+  const {execFileSync}=await import('node:child_process');
+  const version=execFileSync(chromium.executablePath(),['--version'],{encoding:'utf8'}).match(/(\d+)\.\d+\.\d+\.\d+/)[1];
+  const dir=await mkdtemp(join(tmpdir(),'bc-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const agents=[],receipts=[];
+  const shop=createServer((req,res)=>{
+    agents.push(req.headers['user-agent']);
+    res.writeHead(200,{'content-type':'text/html'}).end('<h1>Order</h1>');
+  }).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const file=join(dir,'shop.yaml');
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'s',executor:'browser',driver,browser:'chromium'}],
+    scenarios:{s:{steps:[{go:'http://127.0.0.1:'+shop.address().port+'/'},{decide:{ai:'Ready?'},save:'ready'}]}}}));
+  const run=()=>runJourney(file,{directory:join(dir,'out'),signal:t.signal,allowGenerated:true,
+    onRuntimeReceipt:r=>receipts.push(r),runtimeProvider:{async decideControl(_,e){
+      return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};}}});
+  if(driver==='selenium'){
+    const driverVersion=execFileSync(process.env.MINIPERF_CHROMIUM_DRIVER_PATH??'chromedriver',['--version'],{encoding:'utf8'}).match(/ChromeDriver (\d+)\./)[1];
+    if(driverVersion!==version){
+      await assert.rejects(run(),/native browser failed/);
+      assert.deepEqual(agents,[]);
+      assert.deepEqual(receipts,[]);
+      return;
+    }
+  }
+  assert.equal((await run()).completed,1);
+  assert.ok(agents.length&&agents.every(ua=>ua.includes('Chrome/'+version+'.')));
+  assert.deepEqual(receipts.map(r=>r.browser),['chromium','chromium']);
 });

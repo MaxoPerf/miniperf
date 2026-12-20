@@ -23,7 +23,7 @@ import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
 import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
 import {describeControl,loadProfile,stepTree} from '../terminal/plan.js';
-import {detectLook,transliterate} from '../terminal/chart.js';
+import {detectLook,safe,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
 import {countSteps,fields,isBrowserDriver,readProject} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
@@ -48,7 +48,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
   --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
-  --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
+  --runtime-budget N    Authorize N runtime assertions for driverless HTTP projects with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
   --show-guidance       Include raw guidance text with --explain
@@ -221,8 +221,8 @@ export async function journeyCommand(command:string,args:string[]) {
         const bundle=await frozenControlProject(file,AbortSignal.timeout(30000),expectedDriver);
         const {summary,files}=nativeControlExport(bundle);
         writeNativeFiles(resolve(v.output),files);
-        console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary}):
-          summary.executor+' · '+summary.scenario+' · up to '+summary.runtimeCalls+' runtime decisions\nWrote '+summary.files.join(', '));
+        console.log(v.json?JSON.stringify({schemaVersion:isBrowserDriver(summary.executor)?'1.1.0':'1.0.0',...summary}):
+          summary.executor+' · '+safe(summary.scenario)+' · up to '+summary.runtimeCalls+' runtime decisions\nWrote '+summary.files.join(', '));
         return 0;
       }
       if(v['runtime-budget']!==undefined)throw Error('Use --runtime-budget with driverless API projects. Reviewed native journeys use their frozen decision limit.');
@@ -247,6 +247,14 @@ export async function journeyCommand(command:string,args:string[]) {
     else if(initialDecisions!==null&&initialDecisions>available) console.log('Initial demand exceeds the available decisions. Reduce the workload or compile repeated checks.');
     else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
     else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
+  }
+  function expandDriverlessApi(source:string){
+    const {yaml,hasControls}=expandNativeApi(source,dirname(file));
+    if(hasControls){
+      if(v['check-free'])throw Error('Free evaluation does not support AI control journeys.');
+      if(command!=='plan')throw Error('AI control journeys require one matching execution.driver. Review and compile the journey before using --frozen with --executor.');
+    }
+    return yaml;
   }
   if(v.executor!==undefined&&command==='run'){
     const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
@@ -275,19 +283,18 @@ export async function journeyCommand(command:string,args:string[]) {
       const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
       const source=nativeSource!;
-      const expandGroup=(text:string)=>expandNativeApi(text,dirname(file)).yaml;
       const runOptions={signal,allowGenerated:true,runtime,freeRuntime,onWarning:(message:string)=>console.error(message),
         ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
       if(apiExecutionCount(source)>1){
-        const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandGroup);
+        const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi);
         console.log(v.json?JSON.stringify(grouped):[
           grouped.ok?'PASS':'FAIL',v.executor,grouped.summary.groups+' groups',grouped.observed.requests+' requests',
           grouped.observed.failed+' failed samples',grouped.runtime.passed+'/'+grouped.summary.runtimeCalls+' runtime checks passed',
-          ...grouped.groups.map(g=>'\n  '+(g.ok?'PASS ':'FAIL ')+g.name+' · '+g.observed.requests+' requests')
+          ...grouped.groups.map(g=>'\n  '+(g.ok?'PASS ':'FAIL ')+safe(g.name)+' · '+g.observed.requests+' requests')
         ].join(' · '));
         return grouped.ok?0:3;
       }
-      const result=await runNativeApi(expandGroup(source),v.executor,runOptions);
+      const result=await runNativeApi(expandDriverlessApi(source),v.executor,runOptions);
       console.log(v.json?JSON.stringify(result):[
         result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
         result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
@@ -306,11 +313,6 @@ export async function journeyCommand(command:string,args:string[]) {
       if(existing)throw Error('Use --output with a new directory');
     }
     const source=nativeSource!;
-    if(command==='compile'&&apiExecutionCount(source)<=1){
-      let needed=false;
-      try{needed=(await import('./api-intent.js')).previewApiIntent(expandNativeApi(source,dirname(file)).yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
-      applyAiDefaults(v,{role:'compile',needed:needed&&!v.frozen,managed:false,detect:true});
-    }
     // Written native files run outside MiniPerf, where nothing checks the pin. Refuse before any provider call.
     if(command==='compile'&&!v.portable){
       const {parse}=await import('yaml');
@@ -318,10 +320,9 @@ export async function journeyCommand(command:string,args:string[]) {
       if(top?.driverVersion!==undefined||top?.['driver-version']!==undefined)
         throw Error('driverVersion cannot be enforced by written native files. Remove it or run with MiniPerf.');
     }
-    const config=role('compile-');
     if(apiExecutionCount(source)>1){
       if(role('compile-')||v.portable)throw Error('Several executions compile one native project per group. Remove the provider and --portable options');
-      const groups=apiNativeGroups(source,text=>expandNativeApi(text,dirname(file)).yaml);
+      const groups=apiNativeGroups(source,expandDriverlessApi);
       const preview=previewApiGroups(groups);
       const compiled=command==='compile'?groups.map(group=>({group,...compileNativeApi(group.yaml,v.executor!)})):[];
       if(v.output){
@@ -336,13 +337,19 @@ export async function journeyCommand(command:string,args:string[]) {
       console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-native-groups',{schemaVersion:'1.0.0',executor:v.executor,...preview})):[
         v.executor+' · '+preview.totals.groups+' groups started together · '+preview.totals.users+' users · '+
           preview.totals.requests+' planned requests · up to '+preview.totals.runtimeCalls+' runtime decisions',
-        ...preview.groups.map(g=>'  '+g.name+' · '+g.users+' users × '+g.iterations+' iterations'+
+        ...preview.groups.map(g=>'  '+safe(g.name)+' · '+g.users+' users × '+g.iterations+' iterations'+
           (g.rampUpMs?' · ramp '+g.rampUpMs+' ms':'')+' · '+g.requests+' requests'),
         command==='compile'?(v.output?'Wrote one folder per group':'Would write one folder per group'):'Plan only. No request is sent.'
       ].join('\n'));
       return 0;
     }
-    let {yaml}=expandNativeApi(source,dirname(file));
+    let yaml=expandDriverlessApi(source);
+    if(command==='compile'){
+      let needed=false;
+      try{needed=(await import('./api-intent.js')).previewApiIntent(yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
+      applyAiDefaults(v,{role:'compile',needed:needed&&!v.frozen,managed:false,detect:true});
+    }
+    const config=role('compile-');
     let compileCalls=0;
     if(command==='plan'){
       const {previewApiIntent}=await import('./api-intent.js');
@@ -386,7 +393,7 @@ export async function journeyCommand(command:string,args:string[]) {
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
-      summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
+      summary.executor+' · '+safe(summary.scenario)+' · '+summary.users+' users × '+summary.iterations+' iterations',
       summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
       (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
     ].join('\n'));
@@ -454,6 +461,8 @@ export async function journeyCommand(command:string,args:string[]) {
     const engines:string[]=[],estimates:ReturnType<typeof estimateRuntime>[]=[];
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
       onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
+    const hasControls=summary.some(s=>s.controls?.length);
+    if(v['check-free']&&hasControls)throw Error('Free evaluation does not support AI control journeys.');
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
       :undefined;
@@ -467,11 +476,11 @@ export async function journeyCommand(command:string,args:string[]) {
       process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:engines[index]==='http'})),look,columns));
       console.log('\nScenarios');
     }
-    if(v.json) console.log(JSON.stringify({schemaVersion:'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
+    if(v.json) console.log(JSON.stringify({schemaVersion:hasControls?'1.1.0':'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
       const http=engines[index]==='http';
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
-      console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
+      console.log(safe(s.name)+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
       (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
       (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+

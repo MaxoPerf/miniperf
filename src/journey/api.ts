@@ -1,11 +1,13 @@
 import {existsSync,readFileSync} from 'node:fs';
-import {childSlots,type PlannedControl} from './control.js';
+import {childSlots,controlTree,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {nativeProjection} from './native-projection.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
+import {compiledTwin,runtimeAction} from './twin.js';
+import {deterministic} from './deterministic.js';
 import {nativeDemand} from './native-journey.js';
 import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
@@ -21,10 +23,10 @@ import {createTools} from './tools.js';
 import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {previewJourneyBundle} from './exchange.js';
-import {beginCompilation,compileSteps,lockPath,explainDeferred,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
+import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
+import {beginCompilation,compileSteps,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
 import {linkResponses} from './api-autolink.js';
-import {estimateRuntime,runtimeAiWarning,sharedBudget} from './decision-budget.js';
+import {deterministicLoopBound,estimateRuntime,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
 import {beginSavedVerdict} from '../saved-verdict.js';
@@ -32,7 +34,7 @@ import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
-import {coordination,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,type Fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
@@ -52,10 +54,77 @@ export function planJourney(path:string,options:PlanOptions={}) {
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   if(options.profile!==undefined)profileValues(bundle.project,options.profile);
-  if(options.explain)explainDeferred(bundle);
+  reviewOfflinePlan(bundle,options.explain);
   const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);
   if(options.onPlan)for(const plan of bundle.plans)options.onPlan(plan.executor,estimateRuntime(plan));
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
+}
+
+export function reviewOfflinePlan(bundle:Project,explain=false){
+  checkAuthoredDrivers(bundle,true);
+  if(explain||bundle.plans.some(plan=>plan.controls?.length))explainDeferred(bundle);
+  checkControlBudget(bundle.plans,bundle.file);
+}
+
+// Validate all authored arms before a provider, live compiler or native driver
+// sees the project. Compile-time AI has no execution authority here. Its
+// resolved output is validated independently before the lock is committed.
+function checkAuthoredDrivers(bundle:Project,trustTools?:boolean){
+  for(const plan of bundle.plans){
+    if(!plan.controls?.length||!(plan.driver||plan.browserDriver))continue;
+    const entries=plan.resolution.length?reviewedPlanEntries(bundle,plan):undefined;
+    const cached=new Map(entries?.map(entry=>[entry.id,entry.actions]));
+    const runtimeNodes=new Map<object,ReturnType<typeof runtimeNode>>();
+    const sources:NonNullable<typeof plan.sources>={};
+    const authoredPaths=new Map<string,string>();
+    function visit(items:unknown[],from='steps',to='steps'){
+      const rows:Fields[]=[];
+      for(const [index,value] of items.entries()){
+        const sourcePath=from+'['+index+']',path=to+'['+rows.length+']';
+        const row=fields(value,sourcePath);
+        let copy={...row};
+        if(row.ai!==undefined){
+          const ai=typeof row.ai==='string'?{instruction:row.ai}:fields(row.ai,sourcePath+'.ai');
+          const mode=ai.mode??row.mode;
+          if(mode==='runtime'){
+            const {compiled,...runtime}=ai;
+            const action=runtimeAction(ai,sourcePath);
+            copy.ai={...runtime,mode,action};
+            runtimeNodes.set(copy,runtimeNode(plan.name,path,action,plan.executor));
+          }else{
+            const reviewed=mode==='compile-on-run'?undefined:cached.get(typeof row.id==='string'?row.id:sourcePath);
+            const actions=compiledTwin(ai,row.save,mode,sourcePath)?.map(item=>item.action)??reviewed??
+              (typeof ai.instruction==='string'?deterministic(ai.instruction):undefined);
+            if(!actions)continue;
+            const {ai:instruction,mode:selected,directives,instructions,...metadata}=row;
+            copy=actions.length===1?{...metadata,...fields(actions[0],sourcePath)}:
+              {...metadata,transaction:row.label??row.id??sourcePath,steps:actions};
+          }
+        }
+        authoredPaths.set(path,sourcePath);
+        if(plan.sources?.[sourcePath])sources[path]=plan.sources[sourcePath];
+        for(const slot of childSlots(row)){
+          const children=visit(slot.steps,sourcePath+'.'+slot.key,path+'.'+slot.key);
+          if(slot.key.startsWith('cases.'))copy.cases={...fields(copy.cases,'cases'),[slot.key.slice(6)]:children};
+          else copy[slot.key]=children;
+        }
+        rows.push(copy);
+      }
+      return rows;
+    }
+    const steps=visit(plan.steps);
+    try {
+      const prepared={...plan,steps,sources,runtimeNodes,controls:controlTree(steps,plan.executor,sources)};
+      if(prepared.driver){nativeProjection({...bundle,plans:[prepared]});nativeDemand(prepared);}
+      else browserControlProgram(prepared,trustTools);
+    }catch(error){
+      const reason=(error as Error).message;
+      const path=reason.match(/steps\[\d+\](?:\.[\w.-]+\[\d+\])*/)?.[0]??'steps[0]';
+      const original=authoredPaths.get(path)??path;
+      const [where]=stepLocations(plan,bundle.file,readFileSync(bundle.file,'utf8'),new Set([original]));
+      throw Error((where??plan.name+'.'+original)+': '+reason);
+    }
+  }
 }
 
 const requiresFreshCompilation=(bundle:Project)=>
@@ -65,12 +134,12 @@ const requiresFreshCompilation=(bundle:Project)=>
 // identities, but must agree on every input to the single reviewed decision.
 function compilationSession(bundle:Project,explicit=false){
   const batch=beginCompilation(bundle.file);
-  const targets=new Map<string,{plans:Project['plans'];inputs:ReturnType<typeof compilationInputs>}>();
+  const targets=new Map<string,{plans:Project['plans'];inputs:ReturnType<typeof compilationInputs>;authoredSteps:unknown[]}>();
   for(const plan of bundle.plans){
     const inputs=compilationInputs(bundle,plan);
     const target=targets.get(plan.name);
     if(!target){
-      targets.set(plan.name,{plans:[plan],inputs});
+      targets.set(plan.name,{plans:[plan],inputs,authoredSteps:plan.steps});
       continue;
     }
     const first=target.plans[0];
@@ -134,6 +203,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     }
   }
   signal.throwIfAborted();
+  checkControlBudget(bundle.plans,bundle.file,batch.sourceText());
   if(!preview&&nativeProjection(bundle))nativeDemand(bundle.plans[0]);
   for(const plan of bundle.plans)if(plan.browserDriver)browserControlProgram(plan,options.trustTools);
   batch.commit();
@@ -163,49 +233,77 @@ export function requireControlDriver(bundle:Project,expected?:string){
   if(!estimateRuntime(plan).peakDemand)throw Error('Native control demand must be positive');
 }
 
+function reviewedNativeHooks(snapshot:ReturnType<typeof journeyBundle>){
+  return {...snapshot,restore:(root:string)=>restoreJourney(snapshot,root,snapshot.summary.revision)};
+}
+
+function nativeControlExtensions({plans,project}:Project){
+  const [plan]=plans;
+  if(!plan.driver||!plan.controls?.length)return false;
+  if(project.tools||project.hooks||plan.scenario.hooks)return true;
+  let hooks=false;
+  countSteps(plan.steps,row=>{hooks ||= row.hooks!==undefined;});
+  return hooks;
+}
+
 /** Shared by export and the standalone host. Check the reviewed lock and
  * project bindings without creating providers, granting tools or starting load. */
 export async function frozenControlProject(file:string,signal:AbortSignal,expected?:string){
   signal.throwIfAborted();
   const path=resolve(file);
-  const {revision,bindings}=previewJourneyBundle(path);
+  const snapshot=journeyBundle(path);
+  const {revision,bindings}=snapshot.summary;
   const bundle=readProject(path);
   const [plan]=bundle.plans;
   requireControlDriver(bundle,expected);
-  if(bundle.project.tools||bundle.project.mcp||bundle.project.hooks||bundle.monitors||
+  const extensions=nativeControlExtensions(bundle);
+  if(!extensions&&(bundle.project.tools||bundle.project.hooks)||bundle.project.mcp||bundle.monitors||
       bindings.secret.length||bindings.env.length||tunnelNames(bundle,plan).length)
-    throw Error('Native control exports require literal steps without tools, hooks, monitors or external bindings');
+    throw Error('Native control exports require literal steps and reviewed local HTTP hooks. Remove unsupported tools, monitors or external bindings.');
   await prepare(bundle,{signal,frozen:true});
-  const {permissions}=checkProject(bundle,{workers:1,evaluator:true});
-  if(permissions.length)throw Error('Native control exports cannot grant additional permissions');
+  const {permissions}=checkProject(bundle,{workers:1,evaluator:true,trustTools:extensions});
+  if(permissions.some(permission=>!extensions||!['tools','hooks'].includes(permission)))throw Error('Native control exports cannot grant additional permissions');
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   signal.throwIfAborted();
   if(previewJourneyBundle(path).revision!==revision)throw Error('Project changed during native export');
+  if(extensions)plan.nativeHookBundle=reviewedNativeHooks(snapshot);
   return {...bundle,revision};
 }
 
-export type BrokerNode={control?:PlannedControl;scenario?:string;id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
+export type BrokerNode={control?:PlannedControl;loopBounds?:number[];scenario?:string;id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
 // Review only origins, never paths, query strings, credentials or evidence.
 // Walk expanded flow and branch bodies. Dynamic bindings and redirects still
 // require a matching grant at the actual observation.
-function controlOrigins(plan:Project['plans'][number]){
+function reviewControlNodes(plan:Project['plans'][number],project:Fields,brokerNodes:BrokerNode[]){
   const origins=new Set<string>();
-  function add(raw:unknown){
+  const nodes=new Map(plan.controls?.map(node=>[node.path,node]));
+  const {baseURL}=browserConfiguration(project,plan.scenario).options;
+  function add(raw:unknown,base?:unknown){
     if(typeof raw!=='string')return;
-    const url=URL.parse(raw);
+    const url=URL.parse(raw)??(typeof base==='string'&&!raw.includes('${')&&!base.includes('${')?URL.parse(raw,base):null);
     if(url&&['http:','https:'].includes(url.protocol)&&!url.origin.includes('${'))origins.add(url.origin);
   }
-  function visit(steps:unknown[]){
-    for(const entry of steps){
-      if(!entry||typeof entry!=='object'||Array.isArray(entry))continue;
-      const row=entry as Record<string,unknown>;
-      add(row.go);
+  function visit(steps:unknown[],prefix:string,bounds:number[]|null){
+    for(const [index,entry] of steps.entries()){
+      const path=prefix+'['+index+']',row=fields(entry,path);
+      const control=nodes.get(path);
+      if(control){
+        if(!bounds)throw Error(path+': managed controls require bounded enclosing loops');
+        brokerNodes.push({id:control.id,mode:'decide',instruction:control.question,refs:[],scenario:plan.name,control,loopBounds:bounds});
+        add(control.refresh?.url);
+      }
+      const go=row.go;
+      add(go&&typeof go==='object'&&'url' in go?go.url:go,baseURL);
       if(row.request&&typeof row.request==='object'&&'url' in row.request)add(row.request.url);
-      for(const slot of childSlots(row))visit(slot.steps);
+      let children=bounds;
+      if(row.repeat!==undefined||row['for-each']!==undefined||row.while!==undefined){
+        const bound=control?.maxAttempts??deterministicLoopBound(row,plan.loopFiles);
+        children=bounds&&bound!==null?[...bounds,bound]:null;
+      }
+      for(const slot of childSlots(row))visit(slot.steps,path+'.'+slot.key,children);
     }
   }
-  visit(plan.steps);
-  for(const node of plan.controls??[])add(node.refresh?.url);
+  visit(plan.steps,'steps',[]);
   return [...origins].sort();
 }
 
@@ -237,15 +335,12 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     brokerNodes.push({id,mode,refs:[],instruction,
       ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
   }
-  if(brokerNodes) for(const plan of plans) for(const control of plan.controls??[]){
-    brokerNodes.push({id:control.id,mode:'decide',instruction:control.question,refs:[],scenario:plan.name,control});
-  }
   const executions=plans.map((plan,index)=>({
     name:plan.name,executor:plan.executor,...(plan.browserDriver&&{browserDriver:plan.browserDriver}),...(plan.driver&&{driver:plan.driver}),browsers:plan.browsers,concurrency:plan.concurrency,
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
     runtime:!!(plan.controls?.length||plan.runtimeNodes?.size),decisions:estimates[index],
-    ...(plan.controls?.length?{...(brokerNodes&&{evidenceOrigins:controlOrigins(plan)}),controls:plan.controls.map(({question,refresh,...node})=>node)}:{}),
+    ...(plan.controls?.length?{...(brokerNodes&&{evidenceOrigins:reviewControlNodes(plan,project,brokerNodes)}),controls:plan.controls.map(({question,refresh,...node})=>node)}:{}),
     ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));
@@ -296,6 +391,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
+  checkAuthoredDrivers(bundle,options.trustTools);
   if(options.live&&!options.evaluateRuntime&&bundle.plans.some(plan=>plan.controls?.length))
     throw Error('Live compilation of AI controls requires --evaluate-runtime.');
   if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&plan.resolution.some(row=>row.mode==='runtime')))
@@ -320,8 +416,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const compiler=options.compileProvider??options.provider;
   const linked={summary:[] as string[],warnings:[] as string[],probes:0,recordings:undefined as unknown};
   if((options.correlation?.force||compiler&&generated.length&&lockBefore!==(existsSync(lockPath(bundle.file))?readFileSync(lockPath(bundle.file),'utf8'):undefined))&&options.correlation?.off!==true&&!options.live&&!options.preview&&!options.frozen){
-    for(const name of new Set(bundle.plans.filter(plan=>plan.executor==='http').map(plan=>plan.name))){
-      const found=await linkResponses(compiledRequests(bundle.file,name),(compiler??{}) as Parameters<typeof linkResponses>[1],options.signal,{recordings:options.correlation?.recordings});
+    for(const [name,{plans:[plan],authoredSteps}] of session.targets){
+      if(plan.executor!=='http')continue;
+      const found=await linkResponses(compiledRequests(bundle.file,name,authoredSteps),(compiler??{}) as Parameters<typeof linkResponses>[1],options.signal,{recordings:options.correlation?.recordings});
       if(found.recordings)linked.recordings=found.recordings;
       if(found.links.length)linkCompiledRequests(bundle.file,name,found.links);
       linked.summary.push(...found.summary);
@@ -362,6 +459,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  checkAuthoredDrivers(bundle,options.trustTools);
   if(options.expectedDriver!==undefined)requireControlDriver(bundle,options.expectedDriver);
   const hasControls=bundle.plans.some(plan=>plan.controls?.length);
   const runtime=hasControls||bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
@@ -385,10 +483,20 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
        Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length)
       throw Error('Native browser controls require literal steps without external bindings or debug');
   }
+  let hookSnapshot:ReturnType<typeof journeyBundle>|undefined;
+  if(nativeControlExtensions(bundle)){
+    if(assignment||options.freeRuntime||!options.frozen||!options.trustTools||!options.allowGenerated||
+        bundle.project.mcp||bundle.monitors)
+      throw Error('Native control extensions require local frozen replay with --trust-tools and --allow-generated');
+    hookSnapshot=journeyBundle(path);
+    if(hookSnapshot.summary.bindings.env.length||hookSnapshot.summary.bindings.secret.length||
+        tunnelNames(bundle,bundle.plans[0]).length)
+      throw Error('Native control extensions require a project without external bindings');
+  }
   if(bundle.plans.some(plan=>plan.driver)){
     if(!assignment&&!options.allowGenerated)
       throw Error('Review the native HTTP plan and use --allow-generated to launch the selected driver');
-    if(options.debug||options.trustTools&&bundle.project.hooks||assignment&&options.trustTools||options.profile||options.tunnels||options.browserEndpoint||Object.keys(options.env??{}).length||
+    if(options.debug||options.trustTools&&bundle.project.hooks&&!hookSnapshot||assignment&&options.trustTools||options.profile||options.tunnels||options.browserEndpoint||Object.keys(options.env??{}).length||
        Object.keys(options.secrets??{}).length)
       throw Error('Native HTTP drivers require literal requests without debug, hooks, tunnels or external bindings');
   }
@@ -480,6 +588,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     checkEvaluator(true);
     if(bundle.plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.runtimeNodes?.size)))
       checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
+  }
+  if(hookSnapshot){
+    if(previewJourneyBundle(path).revision!==hookSnapshot.summary.revision)
+      throw Error('Reviewed native extension files changed during preparation');
+    bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
   const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition));
   if(revision!==undefined){

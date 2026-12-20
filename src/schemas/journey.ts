@@ -1,3 +1,4 @@
+import {controlLabel,controlDestinationPattern} from '../journey/control.js';
 import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
@@ -705,26 +706,62 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
+const hasKey=(key:string)=>({type:'object',required:[key]});
+const hasQuestion=(key:string)=>({...hasKey(key),properties:{[key]:hasKey('ai')}});
+// Each selector claims a new control form. All former action shapes go through
+// the original mapping, including ordinary if, repeat and selector waits.
+export const controlSelectors = [
+  hasKey('decide'),hasKey('switch'),hasKey('while'),hasKey('until'),hasQuestion('if'),
+  withYamlAliases(hasQuestion('waitFor')),
+];
+// JSON Schema bounds numbers directly. For unit-bearing strings, compare the
+// integer digits by length then lexically, and the fractional digits lexically.
+function exceedsTimeLimit(unit:string,whole:string,fraction:string){
+  const above=(limit:string,integer:boolean)=>Array.from(limit).flatMap((digit,i)=>{
+    if(digit==='9')return [];
+    const higher=digit==='8'?'9':'['+(Number(digit)+1)+'-9]';
+    const tail=integer?'[0-9]{'+(limit.length-i-1)+'}':'[0-9]*';
+    return limit.slice(0,i)+higher+tail;
+  });
+  const integers=['[1-9][0-9]{'+whole.length+',}',...above(whole,true)];
+  const excess=['(?:'+integers.join('|')+')(?:\\.[0-9]+)?'];
+  if(fraction)excess.push(whole+'\\.(?:'+above(fraction,false).join('|')+')');
+  return {pattern:'^0*(?:'+excess.join('|')+')'+unit+'$'};
+}
 function release123Schema(){
   const schema=structuredClone(release122Schema());
   schema.$id='urn:miniperf:journey-project:1.23.0';
-  const defs=schema.$defs as {step:{anyOf:unknown[]}};
-  // Keep the published mapping intact: if, waitFor and repeat historically
-  // accepted open values. The journey parser enforces AI-specific refinements.
-  const question={...string,maxLength:2000,pattern:'\\S'};
+  const executions=(schema.properties as {execution:{anyOf:Shape[]}}).execution;
+  executions.anyOf.push({...list(object({
+    executor:{const:'browser'},driver:values('playwright','selenium','k6-browser'),
+    browser:values('chrome','chromium'),scenario:string,iterations:integer,concurrency:execution.properties.concurrency,
+  },['executor','driver','scenario'])),minItems:1,maxItems:1});
+  const question={...string,maxLength:2000,pattern:'^(?![\\s\\S]*\\$\\{)[\\s\\S]*\\S'};
   const predicate=object({ai:question},['ai']);
-  const label={...string,pattern:'^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$'};
-  const labels={type:'array',minItems:2,uniqueItems:true,items:label};
+  const label={...string,pattern:controlLabel.source};
+  const labels={type:'array',minItems:2,maxItems:100,uniqueItems:true,items:label};
   const decision=object({ai:question,choices:labels},['ai']);
-  const common={id:string,label:string,hooks:ref('localHooks')};
-  const refresh=object({url:string,method:values('GET','HEAD')},['url']);
-  const loop={...common,hooks:ref('loopHooks'),refresh,timeout:duration,interval:duration,steps:block,do:block};
-  defs.step.anyOf.push(
-    withYamlAliases(object({...common,decide:decision,save:string},['decide','save'])),
-    withYamlAliases(object({...common,switch:predicate,cases:{type:'object',minProperties:2,propertyNames:label,additionalProperties:block}},['switch','cases'])),
-    withYamlAliases({...object({...loop,while:predicate,maxAttempts:integer},['while','maxAttempts','timeout']),...one(['steps','do'])}),
-    withYamlAliases({...object({...loop,repeat:integer,until:predicate},['repeat','until','timeout']),...one(['steps','do'])}),
-  );
+  const common={id:{...question,maxLength:512},label:string,hooks:ref('localHooks')};
+  const refresh=object({url:{...string,maxLength:2048,pattern:'^https?://(?![^/?#]*@)(?!.*\\$\\{)[^/#?\\s]+[^#\\s]*$'},method:values('GET','HEAD')},['url']);
+  const time={anyOf:[{...integer,maximum:2147483647},{...string,
+    not:{anyOf:[exceedsTimeLimit('ms','2147483647',''),exceedsTimeLimit('s','2147483','647'),
+      exceedsTimeLimit('m','35791','39410')]},
+    pattern:'^(?!0+(?:\\.0+)?(?:ms|s|m)$)(?:[0-9]+(?:\\.0+)?ms|[0-9]+(?:\\.[0-9]{1,3}0*)?s|[0-9]+(?:\\.(?:[0-9]{1,4}|[0-9]{4}[05])0*)?m)$'}]};
+  const attempts={...integer,maximum:30};
+  const bounds={refresh,timeout:time,interval:time};
+  const loop={...common,hooks:ref('loopHooks'),...bounds,steps:block,do:block};
+  const forms=[
+    object({...common,decide:decision,save:{...string,maxLength:2000,pattern:controlDestinationPattern.source}},['decide','save']),
+    object({...common,switch:predicate,cases:{type:'object',minProperties:2,maxProperties:100,propertyNames:label,additionalProperties:block}},['switch','cases']),
+    {...object({...loop,while:predicate,maxAttempts:attempts},['while','maxAttempts','timeout']),...one(['steps','do'])},
+    {...object({...loop,repeat:attempts,until:predicate},['repeat','until','timeout']),...one(['steps','do'])},
+    object({...common,if:predicate,then:block,else:block},['if','then']),
+    object({...common,waitFor:object({ai:question,...bounds,maxAttempts:attempts},['ai','maxAttempts','timeout'])},['waitFor']),
+  ];
+  const defs=schema.$defs as Record<string,Shape>;
+  defs.step=forms.reduceRight<Shape>((fallback,form,i)=>({
+    if:controlSelectors[i],then:withYamlAliases(form),else:fallback,
+  }),defs.step);
   return schema;
 }
 export const journeyContracts = [

@@ -1,4 +1,4 @@
-import { responseSelector, apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type NativeControlItem, type apiNativePlan } from '../../journey/api-native-plan.js';
+import { validNativeLabel, responseSelector, apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type NativeControlItem, type apiNativePlan } from '../../journey/api-native-plan.js';
 import { multipartUpload, validateNativePayload } from '../../journey/api-native-payload.js';
 import { bool, element, prop } from './jmeter-elements.js';
 import { jmeterCorrelationPlugin } from './correlation-plugins.js';
@@ -188,7 +188,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
   ])] : [];
   if (
     typeof id !== 'string' ||
-    (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) && !(refresh && /^steps[.\[\]a-zA-Z0-9_-]{1,507}$/.test(id))) ||
+    (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) && !(refresh && validNativeLabel(id))) ||
     !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ||
     !Number.isInteger(status) ||
     status < 100 ||
@@ -252,7 +252,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
   }
   // A retried step passes its retryable statuses until the last attempt. The state lives in vars, per user.
   const { retry } = step;
-  const check = refresh ? codeAssertion('Refresh succeeded', '2[0-9]{2}', 1) : retry
+  const check = refresh ? codeAssertion('Refresh succeeded', '[1-3][0-9]{2}', 1) : retry
     ? tree('JSR223Assertion', 'TestBeanGUI', 'Expected HTTP ' + status + ' within ' + retry.attempts + ' attempts', [
         prop('scriptLanguage', 'groovy'),
         prop('parameters', JSON.stringify({ id, status, ...retry })),
@@ -331,6 +331,13 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
       bool('IfController.useExpression', true),
     ], [result]),
   ].join('\n');
+  if (step.cleanup && query) {
+    const required = Object.values(query).map(variable => "vars.get('mp_query_value_" + variable + "') != null").join(' && ');
+    result = tree('IfController', 'IfControllerPanel', 'Bindings available for ' + id, [
+      prop('IfController.condition', '${__groovy(' + required + ')}'),
+      bool('IfController.evaluateAll', false), bool('IfController.useExpression', true),
+    ], [result]);
+  }
   // With cleanup steps the thread group continues on errors, and every other step checks the flag itself.
   if (cleanups && !step.cleanup) result = unlessFailed('Unless an earlier step failed: ' + id, result);
   return result;
@@ -363,6 +370,26 @@ function controlSamplers(plan: Plan) {
   const requests = new Map(plan.steps.map(step => [step.id, step]));
   const { index: offset, count: stride } = plan.shard ?? { index: 0, count: 1 };
   let next = 0;
+  function scoped(items: NativeControlItem[], outer: Map<string, string>) {
+    const bindings = new Map(outer);
+    const samplers = emit(items, bindings);
+    const locals = [...bindings.keys()].filter(name => !outer.has(name));
+    if (locals.length) {
+      samplers.push(tree('JSR223Sampler', 'TestBeanGUI', 'End local bindings', [
+        prop('scriptLanguage', 'groovy'),
+        prop('parameters', JSON.stringify(locals)),
+        prop('script', `def names = vars.getObject('mp_query_names')
+new groovy.json.JsonSlurper().parseText(Parameters).each { name ->
+    String key = 'mp_query_value_' + name
+    vars.remove(key)
+    names?.remove(key)
+}
+SampleResult.setIgnore()`),
+        prop('cacheKey', 'true'),
+      ]));
+    }
+    return samplers;
+  }
   function emit(items: NativeControlItem[], origins: Map<string, string>): string[] {
     return items.flatMap(node => {
       if (node.kind === 'request') {
@@ -383,7 +410,7 @@ function controlSamplers(plan: Plan) {
           prop('IfController.condition', condition(slot)),
           bool('IfController.evaluateAll', false),
           bool('IfController.useExpression', true),
-        ], emit(steps, new Map(origins)));
+        ], scoped(steps, origins));
       const arms = () => Object.entries(node.children).map(([slot, steps]) => arm(slot, steps));
       if (node.kind === 'ifValue')
         return [control('ifValue', { index, variable: node.variable, equals: node.equals }), ...arms()];
@@ -400,7 +427,7 @@ function controlSamplers(plan: Plan) {
         prop('WhileController.condition', condition('again')),
       ], [
         control('attempt', { index }),
-        ...(kind === 'until' ? emit(body, new Map(origins)) : []),
+        ...(kind === 'until' ? scoped(body, origins) : []),
         sampler({ id, ...refresh, status: 200, assertions: [] }, origins, plan, false, true),
         control('check', { index }),
         ...(kind === 'while' ? [arm('again', body)] : []),
@@ -443,7 +470,17 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
   const origins = new Map<string, string>();
   const cleanups = steps.some((step) => step.cleanup);
   const samplers = plan.control ? controlSamplers(plan) : steps.map(step => sampler(step, origins, plan, cleanups));
-  if (cleanups) samplers.unshift(script('JSR223Sampler', 'Forget earlier failures', "vars.put('mp_failed', 'false'); SampleResult.setIgnore()"));
+  if (cleanups) {
+    // Cleanup runs even when a failed prerequisite skipped this iteration's producer.
+    samplers.unshift(script('JSR223Sampler', 'Reset iteration state', `def keys = vars.entrySet().collect { it.key }.findAll { it.startsWith('mp_query_value_') }
+keys.each { vars.remove(it) }
+vars.put('mp_failed', 'false')
+SampleResult.setIgnore()`));
+  }
+  if (plan.control && !plan.isolateCookies)
+    samplers.unshift(tree('CookieManager', 'CookiePanel', 'Cookies', [
+      bool('CookieManager.clearEachIteration', false), '<collectionProp name="CookieManager.cookies"/>',
+    ]));
   const onError = plan.control ? 'stopthread' : cleanups ? 'continue' : 'startnextloop';
   const test = tree(
     'TestPlan',

@@ -109,7 +109,7 @@ await runJourney('branch.yaml', {
 
 A fresh shop returns a passed `false` and skips `then`. Use a new directory for the next run. For no inference, set `strictReplay: true` together with `frozen: true`. The control then fails admission before any request.
 
-A custom `runtimeProvider` implements `decideControl(instruction, evidence, signal)`. Honor the abort signal and return only the version 3 decision below, copying the current `evidence.observationId`. Chat Completions wraps this object in `{"decision": ...}`. For a label, return one exact string from `evidence.labels`. A string such as `"false"` cannot answer a boolean question. Extra fields, a stale ID and action or tool replies all fail.
+A custom `runtimeProvider` implements `decideControl(instruction, evidence, signal)`. Honor the abort signal and return only the version 3 decision below, copying the current `evidence.observationId`. The Chat Completions adapter and [inference plugin text](inference-providers.md#compile-and-run-journeys) require an outer `decision` field. For a label, return one exact string from `evidence.labels`. A string such as `"false"` cannot answer a boolean question. Extra fields, a stale ID and action or tool replies all fail.
 
 ```json
 {"schemaVersion":3,"kind":"decision","observationId":"obs-17","value":false}

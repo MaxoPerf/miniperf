@@ -1,10 +1,11 @@
 import {open,type FileHandle} from 'node:fs/promises';
 import type {z} from 'zod';
-import type {journeyOutputs} from '../schemas/journey-output.js';
+import type {controlJourneyOutputs} from '../schemas/journey-output.js';
 import {checkStepAction,fields,list} from './project.js';
+import {isQuestion} from './control.js';
 import {RuntimeFailure} from './runtime.js';
 
-export type JourneyOutcome=z.infer<(typeof journeyOutputs)['journey-outcome'][1]>;
+export type JourneyOutcome=z.infer<(typeof controlJourneyOutputs)['journey-outcome']>;
 
 export function interruption(error:unknown) {
   // Hooks may also have failed in cleanup. Retain the original action's verdict.
@@ -51,6 +52,7 @@ export async function skipSteps(steps:unknown[],prefix:string,record:(kind:Journ
     const step=fields(steps[i],'step');
     const position=prefix+(i+1);
     const kind=checkStepAction(step);
+    if(isQuestion(step.if)||step.while!==undefined||step.until!==undefined)await record('step',position);
     if(kind==='branch'){
       for(const branch of ['then','else'])
         await skipSteps(list(step[branch]??[],'branch'),position+'.'+branch+'.',record);

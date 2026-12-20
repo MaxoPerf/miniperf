@@ -292,8 +292,8 @@ These are independent browser step examples after navigation. For HTTP, place a 
 
 - A question must be nonblank, at most 2,000 characters, without `${...}` substitutions. Keep secrets out of questions and labels. Do not mix `ai` with an expression, selector or action in the same condition.
 - A valid false answer runs `else` when present. Without it, execution continues after the branch. A refusal, malformed answer, stale observation or failed acknowledgement stops the path. If the model reports insufficient evidence, MiniPerf stops with `RUNTIME_AI_DECISION_UNCERTAIN`. Neither branch runs.
-- `cases` and `choices` require at least two unique labels. Use 1–63 ASCII letters, digits, underscores or hyphens, beginning with a letter or underscore. Avoid `__proto__`, `prototype` and `constructor`. Matching is exact. Each case must hold a step list.
-- Without `choices`, `decide` saves a boolean. With them it saves one declared string. Use a distinct variable name. Evaluation clears the destination first, so a failed decision leaves no old value. Successful values belong to the current user and iteration, even with persistent variables. Reading one again costs no decision.
+- `cases` and `choices` require 2–100 unique labels. Quote YAML boolean-like labels in both lists and case keys, for example `"true"` and `"false"`. Use 1–63 ASCII letters, digits, underscores or hyphens, beginning with a letter or underscore. Avoid `__proto__`, `prototype` and `constructor`. Matching is exact. Each case must hold a step list.
+- Without `choices`, `decide` saves a boolean. With them it saves one declared string. Use a writable variable such as `order.state`. Reserved namespaces including `step` and `loop` cannot hold the result. Evaluation clears the destination first, so a failed decision leaves no old value. Successful values belong to the current user and iteration, even with persistent variables. Reading one again costs no decision.
 
 Return a typed value from a [flow](#shared-flow-files-and-calls) by declaring its output and mapping the caller's `save`. For example, save this as `flows/check.yaml`.
 
@@ -331,7 +331,7 @@ A browser check uses a fresh masked viewport and matching element evidence. A pa
   steps: [{click: {css: "#expand"}}]
 ```
 
-For HTTP, supply `refresh` inside `waitFor`, or beside `while` or `until`. Every observation sends a new same-origin, bodyless GET (default) or HEAD. Use a literal absolute URL without credentials or a fragment. Redirects are disabled. The refresh counts as an application request. Keep the initiating POST outside the loop.
+For HTTP, supply `refresh` inside `waitFor`, or beside `while` or `until`. Every observation sends a new same-origin, bodyless GET (default) or HEAD. Use a static absolute HTTP(S) URL without credentials, fragments or `${...}` substitutions. Redirects are disabled. The refresh counts as an application request. Keep the initiating POST outside the loop.
 
 ```yaml
 - waitFor:
@@ -348,7 +348,7 @@ For HTTP, supply `refresh` inside `waitFor`, or beside `while` or `until`. Every
 | `while` | Check before each body. False permits zero passes. True on the final check runs the last body, then fails on exhaustion without another check. |
 | `repeat` with `until` | Run the body before each check, at least once. True on the last check succeeds. |
 
-Supply a positive integer `maxAttempts` for wait and while, or a positive integer `repeat` for until. All three require a positive `timeout` covering refreshes, model calls, bodies and sleeps. Use milliseconds or a duration such as `500ms`, `5s` or `1m`. The positive `interval` between observations defaults to one second. Use `steps` or `do` for a loop body. Alternate spellings include `wait-for` and `max-attempts`. Duplicate spellings fail even when equal.
+Use an integer from 1 to 30 for `maxAttempts` in a wait or while loop, or for `repeat` in an until loop. All three require a positive `timeout` covering refreshes, model calls, bodies and sleeps. Use milliseconds or a duration such as `500ms`, `5s` or `1m`. Both `timeout` and `interval` must resolve to a whole number of milliseconds from 1 to 2,147,483,647. The interval defaults to one second. Use `steps` or `do` for a loop body. Alternate spellings include `wait-for` and `max-attempts`. Duplicate spellings fail even when equal.
 
 Exhaustion, timeout and cancellation stop further work. Check earlier effects before retrying. A loop can fail after a successful observation or a completed write. See [AI control diagnostics](../../docs/errors.md#ai-flow-control).
 

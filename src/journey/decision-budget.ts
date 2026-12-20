@@ -16,8 +16,16 @@ function multiply(value:Count,n:Count):Count {
 }
 
 /** Work from expanded flow steps, so every call has its own effective mode. */
-export function estimateRuntime(plan:Pick<Project['plans'][number],'steps'|'controls'|'loopFiles'|'concurrency'|'executor'> &
-    {browsers:readonly string[];pacing:{iterations:number|null}}){
+type DemandPlan=Pick<Project['plans'][number],'steps'|'controls'|'loopFiles'|'concurrency'|'executor'> &
+    {browsers:readonly string[];pacing:{iterations:number|null}};
+
+export function deterministicLoopBound(row:Record<string,unknown>,files:DemandPlan['loopFiles']):Count {
+  const items=row['for-each'];
+  return Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):csvWindow(items,files)?.count??null;
+}
+
+type Weight=(row:Record<string,unknown>,cost:number)=>number;
+function estimate(plan:DemandPlan,weight:Weight){
   const hasControls=Boolean(plan.controls?.length);
   function count(steps:unknown[],peak=false):Count {
     let total=0;
@@ -29,20 +37,20 @@ export function estimateRuntime(plan:Pick<Project['plans'][number],'steps'|'cont
         const costs=childSlots(row).map(slot=>count(slot.steps,peak));
         if(costs.some(n=>n===null)) return null;
         const child=(control.kind==='if'||control.kind==='switch')?Math.max(0,...costs as number[]):costs.reduce<number>((a,n)=>a+(n??0),0);
-        value=control.kind==='while'||control.kind==='until'?multiply(control.maxAttempts!,safe(1+child)):
-          control.kind==='waitFor'?control.maxAttempts!:safe(1+child);
+        const decision=weight(row,1);
+        value=control.kind==='while'||control.kind==='until'?multiply(control.maxAttempts!,safe(decision+child)):
+          control.kind==='waitFor'?multiply(decision,control.maxAttempts!):safe(decision+child);
       }else if(row.if!==undefined){
         const left=count(row.then as unknown[],peak),right=count((row.else??[]) as unknown[],peak);
         value=left===null||right===null?null:Math.max(left,right);
       }else if(row.repeat!==undefined||row['for-each']!==undefined){
-        const items=row['for-each'];
-        const times=Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):csvWindow(items,plan.loopFiles)?.count??null;
+        const times=deterministicLoopBound(row,plan.loopFiles);
         value=multiply(count((row.steps??row.do) as unknown[],peak),times);
       }else if(row.transaction!==undefined){
         value=count(row.steps as unknown[],peak);
       }else if(row.ai!==undefined){
         const ai=row.ai as {mode?:string};
-        value=(ai.mode??row.mode)==='runtime'?(peak&&plan.executor!=='http'?decisionsPerStep:1):0;
+        value=(ai.mode??row.mode)==='runtime'?weight(row,peak&&plan.executor!=='http'?decisionsPerStep:1):0;
       }
       if(value===null||!Number.isSafeInteger(total+value)) return null;
       total+=value;
@@ -55,6 +63,44 @@ export function estimateRuntime(plan:Pick<Project['plans'][number],'steps'|'cont
   const peakPerIteration=count(plan.steps,true);
   const peakDemand=multiply(multiply(peakPerIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
   return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand,...(hasControls?{hasControls:true}:{})};
+}
+
+export function estimateRuntime(plan:DemandPlan){return estimate(plan,(_,cost)=>cost);}
+
+export function estimateRequests(plan:DemandPlan){
+  return estimate(plan,(row,cost)=>{
+    const tools=(row.ai as {tools?:unknown}|undefined)?.tools;
+    // Required lookups are supplied with the initial prompt. Only optional
+    // tools offered to the model can trigger four more inference turns.
+    return Array.isArray(tools)&&tools.some(tool=>typeof tool==='string')?cost*5:cost;
+  });
+}
+
+/** On an admission failure only, locate the first authored decision that
+ * crosses the remaining budget. Use the same branch and loop algebra for
+ * each prefix as the normal estimate. */
+export function excessDecisionPath(plan:DemandPlan,remaining:number){
+  const indices=new Map<object,number>();
+  const paths:string[]=[];
+  function collect(steps:unknown[],base:string){
+    steps.forEach((value,i)=>{
+      const row=value as Record<string,unknown>,path=base+'['+i+']';
+      if(controlNode(row,path)||row.ai!==undefined){
+        indices.set(row,paths.length);
+        paths.push(path);
+      }
+      for(const slot of childSlots(row))collect(slot.steps,path+'.'+slot.key);
+    });
+  }
+  collect(plan.steps,'steps');
+  let low=0,high=paths.length-1;
+  while(low<high){
+    const mid=Math.floor((low+high)/2);
+    const {peakDemand}=estimate(plan,(row,cost)=>indices.get(row)!<=mid?cost:0);
+    if(peakDemand===null||peakDemand>remaining)high=mid;
+    else low=mid+1;
+  }
+  return paths[low];
 }
 
 export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){

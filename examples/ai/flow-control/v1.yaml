@@ -24,7 +24,7 @@ scenarios:
           confirmed: [{request: {url: 'http://127.0.0.1:41421/orders/17/receipt', method: POST}}]
           pending: [{request: {url: 'http://127.0.0.1:41421/orders/17/notify', method: POST}}]
           cancelled: [{request: {url: 'http://127.0.0.1:41421/orders/17/return', method: POST}}]
-      - while: {ai: 'Is there another page?'}
+      - while: {ai: 'Is the order pending?'}
         refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
         maxAttempts: 2
         timeout: 10s

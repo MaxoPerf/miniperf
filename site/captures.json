@@ -1868,6 +1868,14 @@
       438
     ]
   },
+  "native-control-export": {
+    "caption": "Export both order branches to k6 from the reviewed lock.",
+    "command": "miniperf compile --frozen journey.yaml --executor k6 --output scripts"
+  },
+  "native-control-launch": {
+    "caption": "Run the reviewed k6 export against the loopback order shop and inspect its decision.",
+    "command": "miniperf runtime serve --frozen journey.yaml --export scripts --allow-generated --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 | sed 's/ Results: .*//'"
+  },
   "native-verdict": {
     "build": "c98f6100f1332b6cdecb81f9fdc3ae821067110b",
     "caption": "Keep HTTP 200 and change only the delivery state. The second run fails.",

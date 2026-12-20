@@ -1,3 +1,4 @@
+import {credentialLiteral} from './public-literal.js';
 import { types } from 'node:util';
 import { redactProviderText } from '../assistant/provider.js';
 import { redactEvidenceText } from '../evidence.js';
@@ -10,7 +11,6 @@ const reserved =
   /^(?:host|connection|keep-alive|content-length|content-encoding|transfer-encoding|accept-encoding|upgrade|expect|te|trailer|origin|referer|forwarded|via|x-real-ip|x-original-url|x-rewrite-url|x-(?:http-)?method(?:-override)?|proxy-.*|sec-.*|x-forwarded-.*)$/i;
 export const privateField =
   /password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)[-_ ]?key|session|signature|email|phone|(?:^|[-_ ])(?:auth|pwd|key|csrf|xsrf|jwt)(?:$|[-_ ])/i;
-const credential = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+\S+|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
 
 function invalid(where: string): never {
   throw Error(where + ' requires public literal values without credentials, expressions or transport overrides');
@@ -20,7 +20,7 @@ export function validateApiLiteral(value: string, where: string) {
   if (
     /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(value) ||
     /[$#]\{/.test(value) ||
-    credential.test(value) ||
+    credentialLiteral.test(value) ||
     redactProviderText(redactEvidenceText(value)) !== value
   )
     invalid(where);

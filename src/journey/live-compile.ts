@@ -7,12 +7,14 @@ import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,runControlStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
 import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import {decisionsPerRun} from './decision-budget.js';
-import {checkLoop,createLoop} from './loops.js';
+import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
+import {checkLoop,createLoop,withLoopScope} from './loops.js';
 import {condition} from './conditions.js';
+import {interruption} from './outcomes.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import type {ElementHandle} from 'playwright-core';
-import {eligibleClick,visibleClickTargets} from './runtime.js';
+import type {BrowserContext,ElementHandle} from 'playwright-core';
+import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
 import {createTools} from './tools.js';
@@ -59,6 +61,7 @@ export function liveDriver(bundle:Project,options:Settings){
     for(const [index,value] of steps.entries()){
       const step=fields(value,'live step');
       const key=path+'['+index+']';
+      if(step.hooks!==undefined)throw unsupported();
       const layers=[...inherited,step.headers];
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
@@ -72,7 +75,7 @@ export function liveDriver(bundle:Project,options:Settings){
         for(const slot of childSlots(step))preflight(slot.steps,key+'.'+slot.key,inherited,bounded||!!control.maxAttempts);
         continue;
       }
-      if(step.hooks||kind==='shared'||(bounded&&kind==='call')) throw unsupported();
+      if(kind==='shared'||(bounded&&kind==='call')) throw unsupported();
       if(kind==='loop'){
         checkLoop(step,plan);
         const body=step.steps!==undefined?'steps':'do';
@@ -153,122 +156,186 @@ export function liveDriver(bundle:Project,options:Settings){
   async function session(){
     return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
   }
-  const loop=createLoop(plan,options.signal,session);
+  let unsafeEvidence=false;
+  let selectedPaths:ReadonlySet<string>|undefined;
   let currentSignal=options.signal;
   let captureLive:((data:HttpRuntimeEvidence)=>void)|undefined;
+  async function liveRequest(spec:Fields,layers:ReturnType<typeof layersFor>,browserContext?:BrowserContext,
+    onEvidence?:(data:HttpRuntimeEvidence)=>void){
+    let captured=false;
+    const capture=plan.executor==='http'&&!unsafeEvidence?(data:HttpRuntimeEvidence)=>{
+      captured=true;
+      for(const value of data.secrets)mark(value);
+      onEvidence?.(data);
+    }:undefined;
+    checkDispatch();
+    const response=await checkedRequest(spec,{layers,signal:currentSignal,cookies,onSensitive:mark},browserContext,undefined,capture);
+    // A later response can echo any earlier header, cookie or payload value.
+    if(capture&&!captured)unsafeEvidence=true;
+    return response;
+  }
   // A partial selector stops at its first actual visit, including inside nested loops.
   const halt=Symbol('live selector reached');
-  async function walk(steps:unknown[],path:string,dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,inheritedOrigin?:string){
+  async function walk(steps:unknown[],path:string,dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,inheritedOrigin?:string,occurrence:number[]=[]){
+    currentSignal.throwIfAborted();
     let evidence:HttpRuntimeEvidence|undefined,knownOrigin=inheritedOrigin;
-    const capture=(data:HttpRuntimeEvidence)=>{evidence=data;knownOrigin=data.origin;for(const value of data.secrets)mark(value);};
+    const capture=(data:HttpRuntimeEvidence)=>{evidence=data;knownOrigin=data.origin;};
     for(const [index,value] of steps.entries()){
       currentSignal.throwIfAborted();
       scope.step={};
       const step=fields(value,'live step');
       const key=path+'['+index+']';
+      if(selectedPaths&&!selectedPaths.has(key))throw Error('Live compilation did not reach '+target+' before leaving the selected range.');
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
       if(control){
-        if(control.destination){
-          const parts=control.destination.split('.');
-          let target:Fields=scope;
-          for(const part of parts.slice(0,-1)){
-            const value=target[part];
-            if(!value||typeof value!=='object'||Array.isArray(value)){target={};break;}
-            target=value as Fields;
-          }
-          delete target[parts.at(-1)!];
-        }
-        const evaluate=async()=>{
-          currentSignal.throwIfAborted();
-          options.checkSource();
-          if(plan.executor==='http'){
-            if(!evidence)throw Error('HTTP control evidence unavailable');
-            const result=await evaluateApiControl(control.question,evidence.response,{
-              provider:options.evaluator as unknown as ApiRuntimeProvider,signal:currentSignal,allowRuntime:true,budget,labels:control.labels,
-              secrets:[...new Set([...sensitive,...vars.sensitive])]
-            });
-            options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,key,'decide','http'),
-              ...result,invocationId:result.observationId,actionMs:0});
-            if(result.outcome!=='passed'||result.value===undefined)throw Error(result.reasonCode);
-            return result.value;
-          }
-          const active=await session();
-          await active.setHeaders(layersFor(headers.get(key)!));
-          await active.settle();
-          return runControlStep(control.question,control.labels,active,{decideControl:options.evaluator!.decideControl!},currentSignal,{
-            budget,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],
-            onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,key,'decide'),...receipt})
-          });
+        const identity=controlReceiptIdentity(plan.name,key,plan.executor,plan.executor==='http'?'http':plan.browsers[0],run.id,1,1,occurrence);
+        const visitId=randomUUID(),slots=childSlots(step);
+        const skipped=new Set(slots.map(slot=>slot.key));
+        let attempt=0,bodyCount=0,observationId:string|undefined,revisionChanged=false;
+        const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
+          if(receipt.reasonCode==='RUNTIME_AI_CANCELLED'&&interruption(currentSignal.reason)==='timed_out')
+            receipt={...receipt,reasonCode:'RUNTIME_AI_TIMEOUT'};
+          observationId=receipt.observationId??observationId;
+          options.onRuntimeReceipt?.({...identity,...receipt,visitId,attempt,event:'decision',chargeStatus:'unknown'});
         };
-        let value:boolean|string;
-        if(control.maxAttempts){
-          const parent=currentSignal;
-          const raw=control.kind==='waitFor'?fields(step.waitFor,'waitFor').refresh:step.refresh;
-          const refresh=raw===undefined?undefined:fields(raw,'refresh');
-          const origin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
-          if(plan.executor==='http'&&(!origin||!refresh))throw Error('HTTP control evidence unavailable');
-          const deadline=AbortSignal.any([parent,AbortSignal.timeout(control.timeoutMs!)]);
-          const cancelBrowser=()=>{void browser?.close().catch(()=>{});};
-          currentSignal=deadline;
-          deadline.addEventListener('abort',cancelBrowser,{once:true});
-          const bodyName=step.steps!==undefined?'steps':'do';
-          const body=()=>walk(list(step[bodyName],'steps'),key+'.'+bodyName,dispatch,target,knownOrigin);
-          const observe=async()=>{
+        const finish=(outcome:'passed'|'operational_failure',reason:string)=>
+          options.onRuntimeReceipt?.(controlTerminal(identity,visitId,attempt,bodyCount,[...skipped],observationId,outcome,reason));
+        try{
+          if(control.destination){
+            const parts=control.destination.split('.');
+            let target:Fields=scope;
+            for(const part of parts.slice(0,-1)){
+              const value=target[part];
+              if(!value||typeof value!=='object'||Array.isArray(value)){target={};break;}
+              target=value as Fields;
+            }
+            delete target[parts.at(-1)!];
+          }
+          const evaluate=async()=>{
+            checkDispatch();
             if(plan.executor==='http'){
-              const url=new URL(String(refresh!.url));
-              if(url.origin!==origin)throw Error('HTTP control refresh origin changed');
-              evidence=undefined;
-              await checkedRequest({url:url.href,method:refresh!.method??'GET',followRedirects:false},
-                {layers:layersFor(headers.get(key)!),signal:deadline,cookies,onSensitive:mark},undefined,undefined,capture);
-              if(!evidence)throw Error('HTTP control evidence unavailable');
+              if(unsafeEvidence||!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+              attempt++;
+              const result=await evaluateApiControl(control.question,evidence.response,{
+                provider:options.evaluator as unknown as ApiRuntimeProvider,signal:currentSignal,allowRuntime:true,budget,labels:control.labels,
+                secrets:[...new Set([...sensitive,...vars.sensitive])]
+              });
+              const receipt={...result,invocationId:result.observationId,actionMs:0};
+              try{options.checkSource();}
+              catch(error){
+                revisionChanged=true;
+                record({...receipt,value:undefined,outcome:'operational_failure',reasonCode:'RUNTIME_AI_SOURCE_CHANGED'});
+                throw error;
+              }
+              record(receipt);
+              currentSignal.throwIfAborted();
+              if(result.outcome!=='passed'||result.value===undefined)throw new RuntimeFailure(result.reasonCode.replace(/^RUNTIME_AI_/,''));
+              return result.value;
             }
-            return evaluate();
+            const active=await session();
+            await active.setHeaders(layersFor(headers.get(key)!));
+            await active.settle();
+            checkDispatch();
+            attempt++;
+            return runControlStep(control.question,control.labels,active,{decideControl:options.evaluator!.decideControl!},currentSignal,{
+              budget,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],
+              onReceipt:record
+            });
           };
-          try{
-            value=false;
-            for(let attempt=0;attempt<control.maxAttempts;attempt++){
+          let value:boolean|string;
+          if(control.maxAttempts){
+            const parent=currentSignal;
+            const raw=control.kind==='waitFor'?fields(step.waitFor,'waitFor').refresh:step.refresh;
+            const refresh=raw===undefined?undefined:fields(raw,'refresh');
+            const origin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
+            if(plan.executor==='http'&&(!origin||!refresh))throw Error('HTTP control evidence unavailable');
+            const deadline=AbortSignal.any([parent,AbortSignal.timeout(control.timeoutMs!)]);
+            const cancelBrowser=()=>{void browser?.close().catch(()=>{});};
+            currentSignal=deadline;
+            deadline.addEventListener('abort',cancelBrowser,{once:true});
+            const bodyName=step.steps!==undefined?'steps':'do';
+            const body=()=>{
+              skipped.delete(bodyName);
+              const index=bodyCount++;
+              return withLoopScope(scope,index,control.maxAttempts!,()=>walk(list(step[bodyName],'steps'),key+'.'+bodyName,dispatch,target,knownOrigin,[...occurrence,bodyCount]));
+            };
+            const observe=async()=>{
+              checkDispatch();
+              if(plan.executor==='http'){
+                if(unsafeEvidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+                const url=new URL(String(refresh!.url));
+                if(url.origin!==origin)throw Error('HTTP control refresh origin changed');
+                evidence=undefined;
+                await liveRequest({url:url.href,method:refresh!.method??'GET',followRedirects:false},
+                  layersFor(headers.get(key)!),undefined,capture);
+                if(!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+              }
+              return evaluate();
+            };
+            try{
+              value=false;
+              for(let index=0;index<control.maxAttempts;index++){
+                deadline.throwIfAborted();
+                if(control.kind==='until')await body();
+                value=await observe();
+                deadline.throwIfAborted();
+                if(typeof value!=='boolean')throw Error('Invalid control result');
+                if(control.kind==='while'){
+                  if(!value)break;
+                  await body();
+                  if(index===control.maxAttempts-1)throw new RuntimeFailure('ATTEMPTS_EXHAUSTED');
+                }else if(value)break;
+                else if(index===control.maxAttempts-1)throw new RuntimeFailure('ATTEMPTS_EXHAUSTED');
+                await delay(control.intervalMs!,undefined,{signal:deadline});
+              }
               deadline.throwIfAborted();
-              if(control.kind==='until')await body();
-              value=await observe();
+            }catch(error){
+              if(interruption(error)==='uncertain')throw error;
               deadline.throwIfAborted();
-              if(typeof value!=='boolean')throw Error('Invalid control result');
-              if(control.kind==='while'){
-                if(!value)break;
-                await body();
-                if(attempt===control.maxAttempts-1)throw Error('AI control attempts exhausted');
-              }else if(value)break;
-              else if(attempt===control.maxAttempts-1)throw Error('AI control attempts exhausted');
-              await delay(control.intervalMs!,undefined,{signal:deadline});
-            }
-            deadline.throwIfAborted();
-          }finally{deadline.removeEventListener('abort',cancelBrowser);currentSignal=parent;}
-        }else value=await evaluate();
-        currentSignal.throwIfAborted();
-        if(control.destination)assign(scope,control.destination,value);
-        if(control.kind==='if'||control.kind==='switch'){
-          const slot=control.kind==='if'?(value===true?'then':'else'):'cases.'+String(value);
-          const selected=childSlots(step).find(item=>item.key===slot);
-          if(selected)await walk(selected.steps,key+'.'+slot,dispatch,target,knownOrigin);
+              throw error;
+            }finally{deadline.removeEventListener('abort',cancelBrowser);currentSignal=parent;}
+          }else value=await evaluate();
+          checkDispatch();
+          if(control.destination)assign(scope,control.destination,value,true);
+          if(control.kind==='if'||control.kind==='switch'){
+            const slot=control.kind==='if'?(value===true?'then':'else'):'cases.'+String(value);
+            const selected=slots.find(item=>item.key===slot);
+            skipped.delete(slot);
+            if(selected)await walk(selected.steps,key+'.'+slot,dispatch,target,knownOrigin,occurrence);
+          }
+          if(control.kind!=='decide')evidence=undefined;
+        }catch(error){
+          if(error===halt)finish('passed','RUNTIME_AI_CONTROL_PASSED');
+          else{
+            const effect=interruption(error);
+            const reason=effect==='uncertain'?'RUNTIME_AI_ACTION_UNCERTAIN':
+              effect==='timed_out'?'RUNTIME_AI_TIMEOUT':
+              currentSignal.aborted?'RUNTIME_AI_CANCELLED':revisionChanged?'RUNTIME_AI_SOURCE_CHANGED':
+              error instanceof RuntimeFailure?error.message:'RUNTIME_AI_CONTROL_FAILED';
+            finish('operational_failure',reason);
+          }
+          throw error;
         }
-        if(control.kind!=='decide')evidence=undefined;
-        if(key===target)throw halt;
+        finish('passed','RUNTIME_AI_CONTROL_PASSED');
       }else if(kind==='transaction'){
-        evidence=undefined;await walk(list(step.steps,'transaction'),key+'.steps',dispatch,target,knownOrigin);
+        evidence=undefined;await walk(list(step.steps,'transaction'),key+'.steps',dispatch,target,knownOrigin,occurrence);
       }
       else if(kind==='branch'){
         const branch=predicates.get(key)!(scope)?'then':'else';
-        evidence=undefined;await walk(list(step[branch]??[],branch),key+'.'+branch,dispatch,target,knownOrigin);
+        evidence=undefined;await walk(list(step[branch]??[],branch),key+'.'+branch,dispatch,target,knownOrigin,occurrence);
       }else if(kind==='loop'){
         const body=step.steps!==undefined?'steps':'do';
-        evidence=undefined;await loop(step,scope,rows=>walk(rows,key+'.'+body,dispatch,target,knownOrigin));
+        let pass=0;
+        evidence=undefined;
+        await createLoop(plan,currentSignal,session)(step,scope,rows=>walk(rows,key+'.'+body,dispatch,target,knownOrigin,[...occurrence,++pass]));
       }else{
         evidence=undefined;
         const previous=captureLive;
         captureLive=kind==='request'&&plan.executor==='http'?capture:undefined;
         try {await dispatch(key,step);} finally {captureLive=previous;}
-        if(key===target)throw halt;
       }
+      if(key===target)throw halt;
     }
   }
   async function observe(){
@@ -300,7 +367,8 @@ export function liveDriver(bundle:Project,options:Settings){
     await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
   }
   return {
-    async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string){
+    async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,range?:ReadonlySet<string>){
+      selectedPaths=range;
       try {await walk(plan.steps,'steps',dispatch,target);}
       catch(error){if(error===halt)return;throw error;}
       if(target)throw Error('Live compilation did not reach '+target+'. Check loop bounds and branch conditions.');
@@ -400,8 +468,7 @@ export function liveDriver(bundle:Project,options:Settings){
             const spec=fields(resolve(step.request),'request');
             checkQueryNames(step.request,spec);
             const context=spec.cookieTransfer?(await session()).page.context():undefined;
-            const response=await checkedRequest(spec,{layers:layersFor(headers.get(path)!.slice(0,-1)),
-              signal:currentSignal,cookies,onSensitive:mark},context,undefined,captureLive);
+            const response=await liveRequest(spec,layersFor(headers.get(path)!.slice(0,-1)),context,captureLive);
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
           }else if(kind==='websocket'||kind==='grpc'){
@@ -416,6 +483,7 @@ export function liveDriver(bundle:Project,options:Settings){
           keep(step.sensitive,result);
           if(typeof step.save==='string') assign(scope,step.save,result);
         }catch(error){
+          if(interruption(error)==='uncertain')throw error;
           currentSignal.throwIfAborted();
           throw Error(path+': '+vars.redact(error instanceof Error?error.message:'Live action failed'));
         }

@@ -451,7 +451,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` or `"playwright"` or `"selenium"` or `"k6-browser"` | yes | none |  |
 | `scenario` | string | yes | none |  |
 | `users` | integer | yes | none | maximum 9007199254740991 |
@@ -473,7 +473,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `timestampMs` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `execution` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `userId` | integer | yes | none | maximum 9007199254740991 |
@@ -493,7 +493,7 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `scenarios` | array of object | yes | none |  |
 | `freeRuntime` | object | no | none |  |
 
@@ -526,7 +526,7 @@ Version 1.23.0, owner miniperf. Unknown fields are rejected.
 | `tools` | object | no | none |  |
 | `mcp` | object | no | none |  |
 | `hooks` | projectHooks | no | none |  |
-| `execution` | array of execution or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
+| `execution` | array of execution or array of object or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
 | `scenarios` | object | yes | none |  |
 | `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `header-rules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
@@ -565,7 +565,7 @@ Changes:
 - 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition. Migrating from 1.21.0: no declared field was removed, newly required or retyped.
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
-- 1.23.0: Add bounded AI decision, branch and loop controls. Migrating from 1.22.0: check the value of `#step`.
+- 1.23.0: Add bounded AI decision, branch and loop controls. Migrating from 1.22.0: check the value of `execution`, `#step`.
 
 ## `journey-run-result`
 

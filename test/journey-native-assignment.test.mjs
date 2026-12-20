@@ -133,6 +133,8 @@ test('the worker consumes one browser driver and requires the reviewed plan, bro
     await assert.rejects(bindAssignment(project,input),/broker/);
     const broker={path:join(dir,'broker'),handshake:'a'.repeat(64)};
     await assert.rejects(bindAssignment(project,{...assignmentFromEnv(),broker}),/matching driver/);
+    const other=driver==='selenium'?'k6-browser':'selenium';
+    await assert.rejects(bindAssignment(project,{...input,broker,browserDriver:other}),/matching driver/);
     const grant={...input,broker,partition:{index:1,count:2}};
     await assert.rejects(bindAssignment(project,grant),/shared release/);
     const assigned=await bindAssignment(project,{...grant,releasedAtUnixMs:Date.now()});

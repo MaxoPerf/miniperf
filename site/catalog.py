@@ -330,13 +330,18 @@ def render(out,mp,tracked,pages,revision):
             parent=item.get('entrypoint',name)
             if parent not in links:raise ValueError(f'Stale entrypoint {parent} for {name}')
             if parent!=name:base+=f' Run the parent [{parent}]({links[parent]}) to use this fragment.'
+            prerequisites=f'Read [{short[guide]}](guide-{guide}.html) for setup and permissions.'
+            if '/ai/flow-control/' in name and item['testType']=='Browser':
+                readme=links['examples/ai/flow-control/README.md']
+                prerequisites=(f'Read [the browser project setup]({readme}#review-a-larger-project) before running. '
+                               'Live browser questions require a vision model. Review [the browser evidence sent to the model](ref-intent.html#runtime-actions-and-evidence).')
             md=f"""# {title}
 
 {item['why']}
 
 ## Before you start
 
-Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download the project files](../assets/miniperf-examples.zip) and keep their paths intact. {base}
+{prerequisites} [Download the project files](../assets/miniperf-examples.zip) and keep their paths intact. {base}
 
 ## Read the test
 
@@ -356,11 +361,12 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
 """
             body=markdown.markdown(md[md.index('## Before'):],extensions=['fenced_code'])
             tour=recording(name)
-            caption=captures[tour]['caption'] if '/ai/flow-control/' in name else 'Run the local example'
+            caption='Run the local example'
             if item['command'].startswith('miniperf plan'):caption='Inspect the execution plan'
             if 'project pack' in item['command']:caption='Inspect the package contents'
             if 'import-mcp' in item['command']:caption='Preview the MCP import'
             if stem=='run' and 'checkout/' in name:caption='Replay the failed assertion'
+            if '/ai/flow-control/' in name:caption=captures[tour]['caption']
             meta={k:item[k] for k in (*facets,'project','entrypoint') if k in item}
             old=remap(name,legacy)
             if old!=name:

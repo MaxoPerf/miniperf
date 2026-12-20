@@ -23,10 +23,11 @@ function splitBlock(text: string) {
   let quote = '';
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
+    const apostrophe = c === "'" && /[\p{L}\p{N}]/u.test(text[i - 1] ?? '');
     if (quote) {
       if (c === '\\') i++;
-      else if (c === quote) quote = '';
-    } else if (c === '"' || c === "'") quote = c;
+      else if (c === quote && !(apostrophe && /[\p{L}\p{N}]/u.test(text[i + 1] ?? ''))) quote = '';
+    } else if (c === '"' || (c === "'" && !apostrophe)) quote = c;
     else if (c === ':' && (!text[i + 1] || /\s/.test(text[i + 1])))
       return [text.slice(0, i).trim(), text.slice(i + 1).trim()];
   }

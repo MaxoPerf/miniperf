@@ -70,6 +70,20 @@ const readOnly = new Set(['config', 'env', 'secret', 'tunnel', 'run', 'data', 's
 const reserved = new Set([...readOnly, 'user', 'scenario', 'iteration', 'step', 'flow']);
 // Step writes are distinct from defaults, which may depend on fresh dataset rows.
 const bindings=new WeakMap<Scope,{initial:Map<string,unknown>;written:Set<string>}>();
+// A decision lasts for one iteration, even when its destination belongs to the user.
+type PreviousBinding={value:unknown;present:boolean;createdParent?:Scope};
+const decisionWrites=new WeakMap<Scope,Map<Scope,Map<string,PreviousBinding>>>();
+function restoreDecisions(scope:Scope){
+  const writes=decisionWrites.get(scope);
+  if(!writes)return;
+  // Children of newly created parents are unwound first. Keep any later ordinary writes.
+  for(const [target,changes] of [...writes].reverse())for(const [key,prior] of changes){
+    if(prior.createdParent&&target[key]===prior.createdParent&&Object.keys(prior.createdParent).length)continue;
+    if(prior.present)target[key]=prior.value;
+    else delete target[key];
+  }
+  decisionWrites.delete(scope);
+}
 export function resetNames(value:unknown):string[]{
   if(!Array.isArray(value)||value.some(name=>typeof name!=='string'||!/^[A-Za-z_]\w*$/.test(name)||
     reserved.has(name)||name==='loop'))throw Error('resetVariables expects a list of plain variable names');
@@ -80,24 +94,38 @@ export function resetVariables(scope:Scope,names:unknown){
   const state=bindings.get(scope);
   if(!state)throw Error('Variable reset requires an active iteration');
   for(const name of resetNames(names)){
+    decisionWrites.get(scope)?.get(scope)?.delete(name);
     if(state.initial.has(name))scope[name]=structuredClone(state.initial.get(name));
     else delete scope[name];
     state.written.delete(name);
   }
 }
-export function assign(scope: Scope, path: string, value: unknown): void {
+export function assign(scope: Scope, path: string, value: unknown, decision=false): void {
   const keys = path.split('.');
   keys.forEach(checkKey);
   if (readOnly.has(keys[0]) || (reserved.has(keys[0]) && (keys.length === 1 || keys[1] === 'id')))
     throw new Error(`Read-only variable: ${path}`);
   let target = scope;
+  function set(key:string,next:unknown,createdParent?:Scope){
+    if(decision){
+      let writes=decisionWrites.get(scope);
+      if(!writes)decisionWrites.set(scope,writes=new Map());
+      let changes=writes.get(target);
+      if(!changes)writes.set(target,changes=new Map());
+      if(!changes.has(key))changes.set(key,{present:Object.hasOwn(target,key),value:target[key],createdParent});
+    }else decisionWrites.get(scope)?.get(target)?.delete(key);
+    target[key]=next;
+  }
   for (const key of keys.slice(0, -1)) {
-    if (!Object.hasOwn(target, key)) target[key] = {};
+    if (!Object.hasOwn(target, key)) {
+      const parent:Scope={};
+      set(key,parent,parent);
+    }
     if (target[key] === undefined) throw new Error(`Missing parent for ${path}`);
     target = mapping(target[key],path);
   }
-  target[keys.at(-1)!] = structuredClone(value);
-  if(!reserved.has(keys[0])&&keys[0]!=='loop')bindings.get(scope)?.written.add(keys[0]);
+  set(keys.at(-1)!,structuredClone(value));
+  if(!decision&&!reserved.has(keys[0])&&keys[0]!=='loop')bindings.get(scope)?.written.add(keys[0]);
 }
 
 function sharedKey(name: string): string {
@@ -438,6 +466,7 @@ export function createVariables(project:Scope,root:string,options:VariableOption
       return (iteration:number):Scope=>{
         const plannedRow=block?block.start+(iteration-1)*block.width+(id-block.firstUser):undefined;
         if (!Number.isSafeInteger(iteration) || iteration<1) throw new Error('Expected positive iteration ID');
+        if(prior)restoreDecisions(prior);
         for (const d of datasets) {
           if (d.allocation==='unique-per-iteration') data[d.name]=d.next(plannedRow);
           else if (!started) data[d.name]=d.next(plannedRow===undefined?undefined:id-1);
@@ -451,7 +480,7 @@ export function createVariables(project:Scope,root:string,options:VariableOption
         initialize();
         const initial=new Map(Object.keys(defaults).map(name=>[name,structuredClone(result[name])]));
         const written=new Set<string>();
-        if(prior){
+        if(prior&&persist){
           for(const name of bindings.get(prior)!.written){
             if(Object.hasOwn(prior,name))result[name]=structuredClone(prior[name]);
             else delete result[name];
@@ -459,7 +488,7 @@ export function createVariables(project:Scope,root:string,options:VariableOption
           }
         }
         bindings.set(result,{initial,written});
-        if(persist)prior=result;
+        prior=result;
         return result;
       };
     }
@@ -483,6 +512,7 @@ export function scriptInputs(scope:Scope,read:string[],reset:string[]) {
 
 export function unsetVariable(scope:Scope,name:string){
   resetNames([name]);
+  decisionWrites.get(scope)?.get(scope)?.delete(name);
   delete scope[name];
   bindings.get(scope)?.written.add(name);
 }

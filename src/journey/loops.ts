@@ -50,6 +50,13 @@ export function checkLoop(s:Fields,plan:Journey) {
   if(s.steps!==undefined && s.do!==undefined) throw Error('Ambiguous loop body');
 }
 
+export async function withLoopScope<T>(scope:Fields,index:number,count:number,work:()=>Promise<T>){
+  const parent=scope.loop,hadParent=Object.hasOwn(scope,'loop');
+  scope.loop={index,number:index+1,count,first:index===0,last:index===count-1,parent};
+  try{return await work();}
+  finally{if(hadParent)scope.loop=parent;else delete scope.loop;}
+}
+
 export function createLoop(plan:Journey,signal:AbortSignal,session:()=>ReturnType<typeof launchBrowser>){
   let loopTicks=0;
   return async function loop(s:Fields,scope:Fields,walk:(body:unknown[])=>Promise<void>){
@@ -61,18 +68,17 @@ export function createLoop(plan:Journey,signal:AbortSignal,session:()=>ReturnTyp
     const items=alias&&!csv&&!selectors?list(resolve(s['for-each']),'for-each'):undefined;
     const body=list(s.steps??s.do,'steps');
     const saved=new Map<string,unknown>();
-    const keys=['loop',csv||selectors?undefined:alias,index].filter((k):k is string=>k!==undefined);
+    const keys=[csv||selectors?undefined:alias,index].filter((k):k is string=>k!==undefined);
     for(const key of keys) if(Object.hasOwn(scope,key)) saved.set(key,scope[key]);
     async function visit(i:number,count:number){
       signal.throwIfAborted();
       // Yield even for an empty body or nested, synchronous control steps.
       if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
-      scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
       if(counter)assign(scope,counter.name,String(counter.start+BigInt(i)*counter.step));
       if(alias && csv) assign(scope,alias,csv.rows[csv.start+i]);
       if(alias && items) scope[alias]=items[i];
       if(index) scope[index]=i;
-      await walk(body);
+      await withLoopScope(scope,i,count,()=>walk(body));
     }
     try {
       if(selectors && alias) {

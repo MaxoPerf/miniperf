@@ -154,7 +154,7 @@ try {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(wrapped(process.stderr, withErrorLink(`miniperf: ${message}`)) + '\n');
   // A --json caller reads stdout: give it the failure there too.
-  if (argv[0] === 'run' && argv.includes('--json') || argv[0] === 'runtime' && (argv.includes('--json') || argv.includes('-json'))) {
+  if ((argv[0] === 'run' || argv[0] === 'runtime') && (argv.includes('--json') || argv.includes('-json'))) {
     const {published} = await import('./schemas/index.js');
     process.stdout.write(JSON.stringify(published('run-error', {schemaVersion:'1.0.0', error:message})) + '\n');
   }

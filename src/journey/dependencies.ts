@@ -112,6 +112,7 @@ export function compilationInputs(bundle:Project,plan:Journey){
     ...variables,browserDriver:plan.browserDriver,browsers:plan.browsers,users:plan.concurrency,iterations:plan.pacing.iterations,
   }:plan.driver?{
     ...variables,driver:plan.driver,users:plan.concurrency,iterations:plan.pacing.iterations,
+    ...(plan.controls?.length&&plan.pacing.rampMs?{rampMs:plan.pacing.rampMs}:{}),
     headers:bundle.project.headers,scenarioHeaders:plan.scenario.headers,
   }:variables;
   const dependencies=global?{...base,authored:global}:base;

@@ -157,7 +157,10 @@
       "properties": {
         "schemaVersion": {
           "type": "string",
-          "const": "1.0.0"
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
         },
         "executor": {
           "type": "string",
@@ -288,7 +291,7 @@
       "additionalProperties": {},
       "$id": "urn:miniperf:journey-native-summary:1.1.0"
     },
-    "digest": "sha256:6b02241b6f5e7030c7381f09518ea2334eb4d5270ca8cacd0f024716bef3601a",
+    "digest": "sha256:87409001a74e5ca3a8638f225adc64f4708c06865122b00879de433273d99502",
     "changes": "Support reviewed browser exports with dynamic request counts."
   }
 ]

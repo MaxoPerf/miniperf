@@ -137,11 +137,12 @@ export async function runNativeApiGroups(yaml:string,executor:string,options:Nat
   const groups=apiNativeGroups(yaml,expand);
   const preview=previewApiGroups(groups);
   const {runtimeCalls}=preview.totals;
-  const {runtime,freeRuntime}=options;
+  const {onWarning,runtime,...rest}=options;
+  const {freeRuntime}=rest;
   if(freeRuntime&&groups.length>1)throw Error('Free runtime supports one execution. Choose --runtime-provider for several groups');
   if(runtimeCalls&&runtime&&runtimeCalls>runtime.maxCalls)
     throw Error('Planned API runtime calls across groups exceed the authorized --runtime-budget');
-  const {onWarning,...rest}=options;
+  if(runtime&&!runtimeCalls)throw Error('No API runtime assertions in this plan');
   const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));
   if(warning)onWarning?.(warning);
   const stop=new AbortController();
@@ -151,7 +152,7 @@ export async function runNativeApiGroups(yaml:string,executor:string,options:Nat
     try{
       return await runNativeApi(group.yaml,executor,{...rest,signal,
         ...(options.sample&&{sample:row=>options.sample!(many?{...row,label:group.name+'/'+row.label}:row)}),
-        ...(runtime&&{runtime:{...runtime,maxCalls:group.schedule.runtimeCalls}})});
+        ...(runtime&&group.schedule.runtimeCalls>0&&{runtime:{...runtime,maxCalls:group.schedule.runtimeCalls}})});
     }catch(error){
       stop.abort();
       throw error;

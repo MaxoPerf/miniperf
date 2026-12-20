@@ -6,11 +6,11 @@ What an `executor: http` plan supports when k6, JMeter, Locust or Gatling runs i
 | --- | --- | --- |
 | Ordered requests with an exact status, headers and body | Yes. `status` is required and redirects are not followed | `api-native-plan`, `api-native-payload` |
 | Extraction and query correlation | Yes. `compile` also links sentence-compiled requests by probing the target (`--correlate`, `--no-correlate`) | `api-autolink`, `api-correlation*`, `api-location-correlation`, `api-header-correlation` |
-| Runtime AI `assert`, `act`, `type`, `read`, `tools` | Yes. Managed and free runtimes: `assert` without tools | `api-native-actions`, `api-native-broker`, `api-free-native` |
+| Runtime AI `assert`, `act`, `type`, `read`, `tools` | Yes in local plans without AI controls. Plans containing AI controls, managed runs and free runtimes accept only tool-free `assert` | `api-native-actions`, `api-native-broker`, `api-free-native` |
 | Reusable flows and directives | Yes with `run --executor`. Directives only guide response assertions | `api-native-flows`, `api-native-flow-cli` |
 | CSV and inline datasets | `run --executor` only. Not in portable projects or managed drivers | `api-native-datasets` |
 | Think time | Yes | `api-native-think-time` |
-| `rampUp` | `run --executor` only. Not in `driver:` journeys or portable projects | `api-native-ramp` |
+| `rampUp` | Local `run --executor` and reviewed native HTTP control journeys with fixed users and iterations. Maximum one hour for control plans, whole seconds for JMeter and whole milliseconds for Gatling. Partitioned control runs reject ramps | `api-native-ramp` |
 | Drain and run deadline with measured requests kept | Yes. Gatling reports results in batches, and the run fails if it cannot stop within 10 seconds | `api-native-stop` |
 | Source map from native results back to YAML | Yes for `compile --executor --output`: `source-map.json` maps each request label, as it appears in native samples and errors, to its YAML step path. Portable projects and the files a run executes do not carry it. A new directory is required, so an export never overwrites earlier files | `api-native-cli` |
 | Branch on an extracted value: `if: {var, equals}` with `then` and `else` | Yes on k6, Locust, JMeter (If Controller, real JMeter 5.6.3) and Gatling (`doIf`, real Gatling 3.13.5). Portable projects reject it before traffic, naming the step | `api-intent-branches`, `api-intent-engines`, `api-native-unsupported` |
@@ -19,11 +19,12 @@ What an `executor: http` plan supports when k6, JMeter, Locust or Gatling runs i
 | `request.upload`: one multipart file part from literal content | Yes on all four engines. POST, PUT or PATCH without `body`, `json` or a content type | `api-native-upload`, `api-intent-engines` |
 | `request.cleanup: true`: runs after the other steps, even after a failure | Yes on all four engines. The failed step still fails the run. A Gatling plan with `if`, `retry` or `cleanup` asserts zero failed requests but no fixed request count | `api-intent-branches`, `api-intent-engines` |
 | Auth refresh on a declared status, loops over data and transactions | No | `api-native-unsupported` |
-| Lifecycle hooks, profiles, plugins and custom code | No | `api-native-unsupported` |
+| Lifecycle hooks, profiles, plugins and custom code | [Frozen local HTTP control plans](../site/ref/cli.md#native-ai-control-exports) accept reviewed project and control hooks with trusted local code. Other hooks, profiles and plugins have no native translation here | `control-native-extensions`, `api-native-unsupported` |
 | Several `executor: http` executions, each with its own scenario, users, iterations and `rampUp` | Yes with `run`, `plan` and `compile --executor`. Groups start together and each runs as its own native program. The preview adds users and requests per group and in total, capped at 16 groups and 10,000 users. An identical repeat, an unknown scenario or an unused dataset or tool is refused before traffic. Labels are `group/step`. Staged starts, portable projects and managed drivers are not offered | `api-native-groups` |
 | Mixed API and browser phases in one plan | No. Run each phase as its own project | `api-native-groups`, `api-native-unsupported` |
 | `duration`, `holdFor`, `arrivalRate`, `rampWorkers` | No | `api-native-ramp`, `journey-native-assignment` |
-| Live controls | No | `api-native-unsupported` |
+| AI branches, decisions and bounded loops | See [native AI control exports](../site/ref/cli.md#native-ai-control-exports) for setup, limits and approval | `control-native-http` |
+| Resizing a running journey | No | `api-native-unsupported` |
 | Browser steps, screenshots and traces | No. Use the browser executor | |
 
 For engine-specific scheduling, such as thread groups, arrival-rate executors, load shapes or injection profiles, run a native script or project instead. MiniPerf does not translate it.

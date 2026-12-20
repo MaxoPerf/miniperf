@@ -11,7 +11,7 @@ import {controlDecision} from '../dist/journey/runtime.js';
 import {evaluateApiControl} from '../dist/journey/api-runtime.js';
 
 const uncertain='RUNTIME_AI_DECISION_UNCERTAIN';
-async function fixture(t,answer){
+async function fixture(t,answer,envelope=choice=>({choices:[choice]})){
   const paths=[],calls=[],receipts=[];
   const server=createServer(async(req,res)=>{
     if(req.url!=='/v1/chat/completions'){
@@ -27,9 +27,7 @@ async function fixture(t,answer){
     const {evidence}=JSON.parse(typeof input==='string'?input:input[0].text);
     const reply={decision:{schemaVersion:3,observationId:evidence.observationId,...answer}};
     calls.push({prompt:messages[0].content,schema:response_format.json_schema.schema,reply});
-    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
-      choices:[{message:{role:'assistant',content:JSON.stringify(reply)},finish_reason:'stop'}]
-    }));
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(envelope({message:{role:'assistant',content:JSON.stringify(reply)},finish_reason:'stop'})));
   }).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -120,4 +118,18 @@ test('native page and HTTP evidence keep provider refusal, denial and malformed 
     assert.equal(page.value,undefined);
     assert.equal(options.budget.remaining,0);
   }
+});
+
+for(const [name,envelope] of [
+  ['provider error',choice=>({error:{message:'unavailable'},choices:[choice]})],
+  ['multiple choices',choice=>({choices:[choice,choice]})],
+  ['incomplete choice',choice=>({choices:[{...choice,finish_reason:null}]})],
+  ['missing stop',choice=>({choices:[{message:choice.message}]})],
+  ['wrong index',choice=>({choices:[{...choice,index:1}]})],
+  ['wrong role',choice=>({choices:[{...choice,message:{...choice.message,role:'user'}}]})],
+])test('buffered '+name+' prevents both conditional arms',async t=>{
+  const {run,paths,receipts}=await fixture(t,{kind:'decision',value:true},envelope);
+  await assert.rejects(run('http',undefined,false));
+  assert.deepEqual(paths,['/order']);
+  assert.equal(receipts[0].reasonCode,'RUNTIME_AI_DECISION_INVALID');
 });

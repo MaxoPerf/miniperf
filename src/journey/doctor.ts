@@ -5,10 +5,10 @@ import {parseArgs} from '../cli-options.js';
 import {cliLauncher} from '../native-tools.js';
 import {BrowserSelectionError,playwrightExecutable,playwrightInstallCommand} from './browser.js';
 import {browserConfiguration, countSteps, requiresBrowser, fields, readProject} from './project.js';
-import {explainDeferred} from './compile.js';
+import {reviewOfflinePlan} from './api.js';
 import {agentCommands,createProvider,maxAgents,pluginProvider} from './provider.js';
 import {resolvePluginPackage} from '../plugins.js';
-import {estimateRuntime,runtimeDemand} from './decision-budget.js';
+import {estimateRequests,runtimeDemand} from './decision-budget.js';
 import {parseCost,requestCost} from './probe.js';
 import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
 import {lookupSecret} from './secret-defaults.js';
@@ -124,16 +124,13 @@ export async function doctorCommand(args:string[]):Promise<number> {
   else if (!positionals.length && !existsSync(file)) check('project','warning','Pass a project path or create miniperf.yaml for project checks.');
   else try {
     const bundle=readProject(file,v.scenario,v.browsers?.split(','));
-    explainDeferred(bundle);
+    reviewOfflinePlan(bundle,true);
     const {project,root,plans}=bundle;
     if (plans.some(p=>!p.steps.length)) throw Error('Empty scenario');
     check('project','ok',plans.length+' execution plan(s) parsed.');
-    const {peakDemand}=runtimeDemand(plans.map(estimateRuntime));
-    if(peakDemand!==0){
+    const {peakDemand:maxRequests}=runtimeDemand(plans.map(estimateRequests));
+    if(maxRequests!==0){
       const concurrentUsers=plans.reduce((sum,p)=>sum+p.concurrency*p.browsers.length,0);
-      // Each decision can spend four more turns on host tool results.
-      const turns=project.tools||project.mcp?5:1;
-      const maxRequests=peakDemand===null?null:peakDemand*turns;
       estimate={concurrentUsers,maxRequests,maxCostUsd:requestCost(maxRequests,price)};
       check('capacity','ok',(maxRequests===null?'Runtime request count has no fixed bound':'Up to '+maxRequests+' runtime provider requests')+
         ' from '+concurrentUsers+' concurrent users. Compilation is extra. '+(estimate.maxCostUsd===null?
@@ -200,7 +197,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
       if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har','recording'].some(k=>k in config)) {
         check('trust','warning','Review project tools and browser settings before running with --trust-tools.');
       }
-      if (!needs.browser) continue;
+      if (!needs.browser&&!(controls&&plan.executor!=='http')) continue;
       const video=config.video || (config.recording as {video?:unknown}|undefined)?.video;
       if (video && !config.wsEndpoint && !await browserInstalled('ffmpeg'))
         check('browser','error','Install the video encoder with '+playwrightInstallCommand('ffmpeg')+'.');

@@ -5,7 +5,9 @@ import {isBrowserDriver,isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {journeyOutputs,controlJourneyOutputs} from './journey-output.js';
-import {journeyContracts, runtimeAssertion} from './journey.js';
+import {childSlots,controlNode} from '../journey/control.js';
+import {normalizeProjectKeys} from '../journey/yaml-keys.js';
+import {controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
@@ -21,10 +23,7 @@ import {dataFormats} from './data-formats.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
 export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
-export const decisionReplySchema = z.strictObject({
-  schemaVersion:z.literal(3), kind:z.literal('decision'), observationId:z.string().min(1),
-  value:z.union([z.boolean(),z.string().min(1)]),
-});
+export {decisionReplySchema} from './decision-reply.js';
 import { createHash } from 'node:crypto';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
@@ -374,7 +373,13 @@ for(const {id,title,producers,consumers,changes,shape} of dataFormats){
   schema.$id='urn:miniperf:cloud-review-file:1.1.0';
   schema.properties.schemaVersion={anyOf:[schema.properties.schemaVersion,{const:'1.1.0'}]};
   const fields=z.strictObject({decisionGrant,controls:reviewedControls,syncStartRequired:z.boolean()});
-  Object.assign(schema.properties.test.properties,z.toJSONSchema(fields).properties);
+  const decisionTest=z.toJSONSchema(fields);
+  Object.assign(schema.properties.test.properties,decisionTest.properties);
+  schema.allOf=[{
+    if:{properties:{schemaVersion:{const:'1.1.0'}}},
+    then:{properties:{test:{required:decisionTest.required}}},
+    else:{properties:{test:(prior.schema.properties as Record<string,Schema>).test}},
+  }];
   entries.push({...prior,version:'1.1.0',schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
     changes:'Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement.'});
 }
@@ -399,10 +404,12 @@ function entryFor(id: string, version: string) {
   if (!entry) throw new Error(`Unknown schema ${id}@${version}`);
   return entry;
 }
-/** Producer gate: return the value only when it matches the 1.0.0 schema published for it. */
+/** Validate the wire format before printing a producer's result. */
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
-  const errors = validate(id, '1.0.0', JSON.parse(JSON.stringify(value)));
+  const wire=JSON.parse(JSON.stringify(value));
+  const version=Object.hasOwn(controlJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
+  const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
 }
@@ -414,6 +421,22 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if(id==='journey-project'&&version==='1.23.0'&&hasJourneyFeature(value,'release123')){
+    // Unit conversion, URL interpretation and public text rules are also used
+    // by the planner. Validate only authored step slots, never request bodies.
+    try{
+      const normalized=normalizeProjectKeys(value) as {scenarios:Record<string,{steps:unknown[]}>};
+      function visit(steps:unknown[],base:string){
+        for(const [index,step] of steps.entries()){
+          if(!step||typeof step!=='object'||Array.isArray(step))continue;
+          const path=base+'['+index+']',row=step as Record<string,unknown>;
+          controlNode(row,path);
+          for(const slot of childSlots(row))visit(slot.steps,path+'.'+slot.key);
+        }
+      }
+      for(const scenario of Object.values(normalized.scenarios))visit(scenario.steps,'steps');
+    }catch(error){return [(error as Error).message];}
+  }
   if (id === 'cloud-review-file' && version === '1.1.0') {
     const review=value as {schemaVersion:string;test:Record<string,unknown>};
     if(review.schemaVersion==='1.0.0')return validate(id,'1.0.0',review);
@@ -502,6 +525,8 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 // Visit only step containers so matching fields in payloads stay literal.
 function hasJourneyFeature(project:unknown,field:'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  if(field==='release123'&&record(project)&&Array.isArray(project.execution)&&
+     project.execution.some(row=>record(row)&&(row.driver==='selenium'||row.driver==='k6-browser')))return true;
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
   if(field==='frameOrigin'){
@@ -549,7 +574,7 @@ function hasJourneyFeature(project:unknown,field:'release123'|'release122'|'rele
           [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
-      return ['steps','do','then','else'].some(k=>visit(step[k], inherited))||
+      return ['steps','do','then','else','otherwise'].some(k=>visit(step[k], inherited))||
         record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,inherited));
     });
   }
@@ -570,6 +595,8 @@ export function inferVersion(id: string, value: unknown): Version {
 }
 export function minimumVersion(id: string, value: unknown): Version {
   if(Object.hasOwn(journeyOutputs,id)){
+    if(Object.hasOwn(controlJourneyOutputs,id)&&value&&typeof value==='object'&&
+       'schemaVersion' in value&&value.schemaVersion==='1.1.0')return '1.1.0';
     const numeric=id.startsWith('journey-correlation-')||id==='journey-native-control-map';
     if(!value||typeof value!=='object'||Array.isArray(value)||
       (numeric? !('version' in value)||value.version!==1 : !('schemaVersion' in value)||value.schemaVersion!=='1.0.0'))
@@ -697,6 +724,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     }
   }
   const walk = (a: Schema, b: Schema, path: string) => {
+    // Compare the entire historical step grammar after peeling off exactly the
+    // newly claimed action forms. Narrowing a legacy branch still fails.
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&newVersion==='1.23.0'){
+      for(const selector of controlSelectors){
+        if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
+        additive=true;
+        b=b.else as Schema;
+      }
+    }
     if (path === '$/schemaVersion' && widensLiteralVersions(a, b)) {
       additive = true;
       return;
@@ -726,6 +762,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else if (key !== '$id') metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // A guard for a newly introduced wire discriminator cannot narrow the old version.
+      else if(key==='allOf'&&a.allOf===undefined&&oldRequired.includes('schemaVersion')&&
+          typeof oldProps.schemaVersion?.const==='string'&&Array.isArray(b.allOf)&&b.allOf.every(guard=>{
+            const version=guard?.if?.properties?.schemaVersion?.const;
+            const restored=guard?.else?.properties;
+            return typeof version==='string'&&version!==oldProps.schemaVersion.const&&guard.then!==undefined&&
+              restored&&Object.keys(restored).every(name=>same(restored[name],oldProps[name]))&&
+              same(guard,{if:{properties:{schemaVersion:{const:version}}},then:guard.then,else:{properties:restored}});
+          })) additive=true;
       // A closed method declaration can gain optional fields. Recurse so changes
       // to existing parameter types, required keys or constraints still fail.
       else if(key==='additionalProperties'&&source?.id==='journey-project'&&path==='$/$defs/tool/functions'&&

@@ -9,6 +9,9 @@ test('native control workflow covers two distinct pins per target, including bot
   const {jobs} = parse(read('.github/workflows/native-control-versions.yml'));
   const {driver} = jobs.controls.strategy.matrix;
   assert.deepEqual(driver.toSorted(), ['gatling','jmeter','k6','k6-browser','locust','playwright','selenium']);
+  const qualification=read('scripts/ci/qualify-controls.mjs');
+  for(const name of ['qualify-control-effects.mjs','qualify-control-shop.mjs','control-parity.test.mjs','control-native-extensions.test.mjs'])
+    assert.ok(qualification.includes("'test/"+name+"'"),name);
   const native = read('.github/workflows/native.yml');
   const jobsWithPrimary = [native,read('.github/workflows/native-load.yml')].flatMap(source =>
     Object.values(parse(source).jobs).flatMap(job => job.steps.filter(step =>
@@ -30,13 +33,41 @@ test('native control workflow covers two distinct pins per target, including bot
 });
 
 test('passing a different driver, one proof, a skipped test or an empty selection cannot qualify a pin', () => {
-  const both = 'ok 1 - k6 checks frozen decisions against observed shop effects\n' +
-    'ok 2 - k6 executes independently exported files and launches the frozen journey with opposite decisions\n' +
-    '# pass 2\n# fail 0\n# skipped 0\n# todo 0\n';
-  verifyResults('k6', both);
-  for (const output of ['', both.replaceAll('k6 ', 'k6-browser '), both.slice(both.indexOf('ok 2')),
-    both.replace('pass 2','pass 3'), both.replace('fail 0','fail 1'),
-    both.replace('skipped 0','skipped 1'), both.replace('todo 0','todo 1')]) {
-    assert.throws(() => verifyResults('k6', output));
+  const first = 'checks frozen decisions against observed shop effects';
+  const second = 'executes independently exported files and launches the frozen journey with opposite decisions';
+  const extension = 'preserves reviewed hooks, source edits and ramp';
+  function tap(driver,titles) {
+    return titles.map((title,i) => 'ok '+(i+1)+' - '+driver+' '+title).join('\n') +
+      '\n# pass '+titles.length+'\n# fail 0\n# skipped 0\n# todo 0\n';
   }
+  for (const driver of Object.keys(candidates)) {
+    const titles = ['k6','jmeter','gatling','locust'].includes(driver) ? [first,second,extension] : [first,second];
+    const all = tap(driver,titles);
+    verifyResults(driver,all);
+    for (const output of ['', tap('other',titles), ...titles.map((_,i) => tap(driver,titles.filter((_,j) => i!==j))),
+      all.replace('# pass '+titles.length,'# pass 0'), all.replace('fail 0','fail 1'),
+      all.replace('skipped 0','skipped 1'), all.replace('todo 0','todo 1')]) {
+      assert.throws(() => verifyResults(driver,output));
+    }
+  }
+});
+
+test('native regression suites use matching installed engines and reject skips', () => {
+  const commands = (file,job) => parse(readFileSync('.github/workflows/'+file+'.yml','utf8'))
+    .jobs[job].steps.flatMap(step => step.run?.split('\n') ?? []);
+  const primary = commands('native','selected-native');
+  const python = commands('native-load','python');
+  const jvm = commands('native-load','jvm');
+  const check = (lines,file,filter) => assert.ok(lines.some(line => line.includes('require-all-tests.mjs') &&
+    line.includes('test/control-'+file+'.test.mjs') && (filter ? line.includes(filter) : !line.includes('--test-name-pattern'))),file);
+  check(primary,'native-script',"'^k6 '");
+  check(primary,'native-run',"'^(k6|jmeter) '");
+  check(primary,'native-jmeter');
+  check(primary,'runtime-serve');
+  check(python,'native-script',"'^locust '");
+  check(python,'native-run',"'^locust '");
+  check(jvm,'native-gatling');
+  check(jvm,'native-run',"'^gatling '");
+  const compatibility = parse(readFileSync('.github/workflows/native-control-versions.yml','utf8'));
+  assert.ok(compatibility.on.pull_request.paths.includes('test/control-native-extensions.test.mjs'));
 });

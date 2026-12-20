@@ -70,13 +70,15 @@ MiniPerf never follows a redirect from a follow-up. Project headers without a `h
 
 Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with `--provider` or `--runtime-provider`. Frozen runs call the model for these declared steps only.
 
-The k6, JMeter, Locust and Gatling drivers, both `driver:` journeys and `run --executor`, support `assert`, `act`, `type`, `read` and `tools` with the same `allow` lists and call budgets. Pass `--trust-tools` for tools. They differ from the built-in runner in these ways.
+For journeys without AI flow controls, the k6 HTTP, JMeter, Locust and Gatling drivers, both `driver:` journeys and `run --executor`, support `assert`, `act`, `type`, `read` and `tools` with the same `allow` lists and call budgets. Pass `--trust-tools` for tools. They differ from the built-in runner in these ways.
 
 - `type` input is a public literal. It cannot use `${...}`.
 - A value from `read` can only feed a later `query` on the same origin. After `act` or `type` with several allowed origins, it cannot be sent.
 - Follow-ups use the project and scenario headers on the same origin. Report rows use the ID of the `act` or `type` step, or its generated ID in a journey.
 - A refused choice stops the k6 or Gatling run, stops that user in JMeter, and records a failed result in Locust. None of them passes.
 - The JMeter export keeps no cookies between requests, follow-ups included.
+
+When a native HTTP journey contains an AI branch, decision, wait or loop, its other runtime AI steps can only assert without tools. Combining a control with `act`, `type`, `read` or assertion tools fails before export. [Reviewed local lifecycle hooks](../ref/cli.md#native-ai-control-exports) have separate permissions.
 
 Managed and free evaluation support `assert` without tools. They reject the other actions.
 

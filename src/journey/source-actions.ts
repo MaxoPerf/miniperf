@@ -194,7 +194,19 @@ export function checkSourceActions(
       if (step.has('if'))
         pending.push(step.get('then', true), step.get('else', true));
       const cases=resolve(step.get('cases',true));
-      if(step.has('switch')&&isMap(cases)) for(const item of cases.items) pending.push(item.value);
+      if(step.has('switch')&&isMap(cases)){
+        const labels=new Set<string>();
+        for(const arm of cases.items){
+          const key=resolve(arm.key);
+          if(!isScalar(key)||typeof key.value!=='string'){
+            const {line,col}=lines.linePos(isNode(arm.key)?arm.key.range?.[0]??0:0);
+            throw Error(`${file}:${line}:${col} switch case keys must be strings. Quote labels such as "true" or "false".`);
+          }
+          if(labels.has(key.value))throw Error(file+': switch case keys must be unique');
+          labels.add(key.value);
+          pending.push(arm.value);
+        }
+      }
       if (step.has('transaction') || step.has('while') || loop)
         pending.push(step.get('steps', true), step.get('do', true));
     }

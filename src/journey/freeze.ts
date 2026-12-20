@@ -10,6 +10,7 @@ import {compilationInputs} from './dependencies.js';
 import {journeyBundle,restoreJourney} from './exchange.js';
 import {referencedToolNamespaces} from './tool-pins.js';
 import {fields,readProject} from './project.js';
+import {freezeScopedCalls} from './frozen-flows.js';
 import {childSlots} from './control.js';
 
 type Row=Record<string,unknown>;
@@ -102,11 +103,14 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const compilerGrants=new Map<Row,string[]>();
     let instructions=0,actions=0,scheduledCalls=0;
     const expected=new Map<string,unknown[]>();
+    const scopedCopies:Array<()=>Promise<void>>=[];
     for(const plan of plans){
       if(expected.has(plan.name))continue;
       const {pins,resolved}=await reviewedActions(plan.steps,{
         ...compilationInputs(bundle,plan),file,signal,scenario:plan.name,projectTools:project.tools,api:plan.executor==='http'
       });
+      if(plan.controls?.some(node=>node.destination&&/^flow\._\d+\./.test(node.destination)))
+        scopedCopies.push(freezeScopedCalls(bundle,plan,pins));
       expected.set(plan.name,comparable(resolved));
       instructions+=pins.size;
       for(const list of pins.values())actions+=list.length;
@@ -159,6 +163,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       delete workspace.directives;
       delete workspace.instructions;
     }
+    for(const copy of scopedCopies)await copy();
     await writeFile(file,stringify(project,{lineWidth:0,aliasDuplicateObjects:false}));
     await rm(lockPath(file));
     await compileJourney(file,{signal});

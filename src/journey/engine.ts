@@ -1,3 +1,4 @@
+import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {controlNode,childSlots} from './control.js';
 import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
 import {nativeProjection} from './native-projection.js';
@@ -14,7 +15,7 @@ import {apiAllow,evaluateApiRuntime,evaluateApiControl,type ApiRuntimeMode,type 
 import {AssertionError} from 'node:assert';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
-import {checkLoop,createLoop} from './loops.js';
+import {checkLoop,createLoop,withLoopScope} from './loops.js';
 import {decisionClock,decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
@@ -31,13 +32,13 @@ import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
 import {sharedFields,type SharedAction} from './declarations.js';
 import {protocolRequest,type ProtocolKind} from './protocols.js';
-import {checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
+import {supportsControlEvidence,checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
-import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeNode,runtimeInstruction,type Evaluator} from './runtime-step.js';
+import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
 interface RunOptions {
   /** Plugin hook contributions resolved by the host. */
@@ -151,7 +152,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
             apiUsers.add(plan);
           }else{
             if(!(options.controlEvaluator??options.evaluator))throw Error('AI control requires a runtime provider');
-            if(plan.browsers.some(browser=>!['chrome','chromium','edge','msedge'].includes(browser.toLowerCase())))
+            if(plan.browsers.some(browser=>!supportsControlEvidence(browser)))
               throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
             browserUsers.add(plan);
           }
@@ -301,8 +302,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   }
   await mkdir(options.directory,{recursive:true});
   const native=nativeProjection(bundle);
+  // Native workers can deliver earlier seconds until every process has drained its output.
+  const nativeResults=native!==undefined||plans[0].browserDriver!==undefined;
   const writer=await LdjsonWriter.create({directory:options.directory,
-    ...(native&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
+    ...(nativeResults&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   // Journey capture is off by default. A local run asks with the same variable a managed worker uses.
   const asked=!assignment&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
@@ -313,9 +316,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const outcomes=outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
   const receipts:string[]=[];
   // Appended as calls finish, so a long load run holds none of them in memory.
-  function registry(toolSignal:AbortSignal,origin:()=>Fields){
+  function registry(toolSignal:AbortSignal,origin:()=>Fields,currentSignal?:()=>AbortSignal){
     return createTools(project,root,toolSignal,options.tunnel,assignment?undefined:receipt=>
-      appendFile(join(options.directory,run.id+'.tools.ldjson'),JSON.stringify({...origin(),...receipt})+'\n',{mode:0o600}));
+      appendFile(join(options.directory,run.id+'.tools.ldjson'),JSON.stringify({...origin(),...receipt})+'\n',{mode:0o600}),currentSignal);
   }
   let failed=0,completed=0,cancelled=0,running=0;
   let local:SharedOperations|undefined;
@@ -339,11 +342,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     // Everything this user does observes its own signal, so peers are never interrupted.
     const cancel=new AbortController();
     const userSignal=AbortSignal.any([signal,cancel.signal]);
+    let currentSignal=()=>userSignal;
     const iteration=vars.user(id,scenario,plan);
     async function refresh(){
       if(!coordinator)return;
-      const snapshot=await coordinator.apply({action:'snapshot'},userSignal) as Fields;
-      userSignal.throwIfAborted();
+      const snapshot=await coordinator.apply({action:'snapshot'},currentSignal()) as Fields;
+      currentSignal().throwIfAborted();
       // Preserve the shared object captured by variable defaults.
       Object.assign(vars.shared.values,snapshot);
     }
@@ -356,29 +360,36 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     let unsafe=false;
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
     const origin=()=>({scenario:name,userId:id,iteration:iterationNumber});
-    const tools=options.trustTools||grant?registry(userSignal,origin):undefined;
+    const tools=options.trustTools||grant?registry(userSignal,origin,()=>currentSignal()):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
     let iterationNumber=1;
     let opening=false;
     // AI inference, tool and driver time so far. Response times leave it out.
     let overheadMs=0;
-    const hooks=lifecycle(project,userSignal,tools,()=>registry(AbortSignal.timeout(5000),origin),()=>scope,()=>({
+    async function brokerTime<T>(work:()=>Promise<T>){
+      const start=performance.now();
+      try{return await work();}
+      finally{overheadMs+=Math.round(performance.now()-start);}
+    }
+    const userHooks=(active:AbortSignal)=>lifecycle(project,active,tools,()=>registry(AbortSignal.timeout(5000),origin),()=>scope,()=>({
       page:browser?.page,user:scope.user,run,...(opening?{}:{getPage:async()=>(await session()).page})
     }),value=>vars.mark(value,true),options.pluginHooks);
+    let hooks=userHooks(userSignal);
     const plugins=options.pluginHooks;
-    const openPage=<T>(work:()=>Promise<T>)=>plugins?plugins.around('Page',userSignal,work,{run}):work();
+    const openPage=<T>(work:()=>Promise<T>)=>plugins?plugins.around('Page',currentSignal(),work,{run}):work();
     let inSession=false;
     async function session():Promise<Awaited<ReturnType<typeof launchBrowser>>> {
+      currentSignal().throwIfAborted();
       if(browser) return browser;
       if(opening) throw Error('Browser launch already in progress');
       opening=true;
       try {
         inSession=true;
-        await plugins?.emit('beforeSession',userSignal,{run});
+        await plugins?.emit('beforeSession',currentSignal(),{run});
         return await hooks.phase('Browser',async()=>{
           browser=await openPage(()=>launchBrowser(browserName,
-            {...browserConfiguration(project,scenario).options,...options.browserEndpoint},userSignal,
+            {...browserConfiguration(project,scenario).options,...options.browserEndpoint},currentSignal(),
             options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace));
           options.debug?.opened?.(browser.page);
           return browser;
@@ -387,7 +398,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     const execution=plans.indexOf(plan);
     function record(sampleKind:JourneyOutcome['sampleKind'],position:string,outcome:JourneyOutcome['outcome']='skipped',timestampMs=Date.now()){
-      return outcomes.record({schemaVersion:'1.0.0',execution,userId:id,iteration:iterationNumber,sampleKind,position,outcome,timestampMs});
+      return outcomes.record({schemaVersion:position.includes('.cases.')?'1.1.0':'1.0.0',execution,userId:id,iteration:iterationNumber,sampleKind,position,outcome,timestampMs});
     }
     async function measure(position:string,kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:(timing:Pick<SampleObservation,'latencyMs'>,onFailure?: (item:FailurePreview)=>void)=>Promise<unknown>) {
       const start=performance.now(),overheadBefore=overheadMs;
@@ -422,13 +433,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         options.sample?.(sample);
       }
     }
-    const loop=createLoop(plan,userSignal,session);
+
     // Entries keep authored order and let keys reference variables.
     const rules=[project,scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
     const layersFor=(plain:unknown[])=>headerLayers(plain.map(resolve),rules.map(resolve));
     // A branch or loop starts a new list. Preserve its structural position so
     // unrelated steps never merge merely because each was first in its list.
     async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[]) {
+      const loop=createLoop(plan,stepSignal,session);
       let knownOrigin=inheritedOrigin;
       let evidence:HttpRuntimeEvidence|undefined;
       // Think time follows a passed request, outside every step sample.
@@ -456,6 +468,18 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         })) as Awaited<ReturnType<typeof protocolRequest>>;
         for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
         return response;
+      }
+      function sendRequest(spec:Fields,position:string,label:string,requestSignal:AbortSignal,context?:Parameters<typeof checkedRequest>[2]){
+        const capture=captureEvidence();
+        return hooks.phase('Request',()=>measure(position,'request',transaction,label,(timing,onFailure)=>{
+          currentSignal().throwIfAborted();
+          const step=fields(scope.step,'step');
+          return checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
+            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,async onRetry(status,attempt){
+              step.retry={status,attempt};
+              await hooks.event('onRetry');
+            }},context,step,capture);
+        })) as Promise<Awaited<ReturnType<typeof checkedRequest>>>;
       }
       const handlers:Record<ActionKind,(s:Fields,position:string,label:string)=>Promise<unknown>>={
         async choice() {throw Error('AI controls require the decision runtime');},
@@ -494,16 +518,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;
-          const capture=captureEvidence();
-          const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async (timing,onFailure)=>{
-            const step=fields(scope.step,'step');
-            return checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
-              signal:stepSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,async onRetry(status,attempt){
-                step.retry={status,attempt};
-                await hooks.event('onRetry');
-              }},context,step,capture);
-          })) as Awaited<ReturnType<typeof checkedRequest>>;
-          if(capture&&!evidence)unsafe=true;
+          const response=await sendRequest(spec,position,label,stepSignal,context);
+          if(masks&&!evidence)unsafe=true;
           knownOrigin=evidence?.origin;
           for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
           wait=pause??0;
@@ -674,7 +690,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
-          const execute=()=>active.execute(resolved,scope);
+          const execute=()=>{currentSignal().throwIfAborted();return active.execute(resolved,scope);};
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
         }
       };
@@ -685,7 +701,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(ms)await delay(ms,undefined,{signal:stepSignal});
       }
       for(const [index,raw] of steps.entries()) try {
-        stepSignal.throwIfAborted();
+        currentSignal().throwIfAborted();
         if(coordinator)await refresh();
         scope.step={};
         const s=fields(raw,'step');
@@ -701,140 +717,177 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const localScope=control.kind==='while'||control.kind==='until'?'loop':control.kind==='if'||control.kind==='switch'?'branch':'step';
           const phase=localScope==='loop'?'Loop':localScope==='branch'?'Branch':'Step';
           let routed=false,bodyCount=0,attempt=0,finishing=false,terminalEmitted=false;
+          let exhaustion:RuntimeFailure|undefined;
           let controlVisitId:string=randomUUID(),lastObservationId:string|undefined,staleObservationId:string|undefined;
-          const controlIdentity=runtimeNode(name,control.path,'decide',plan.executor);
+          const controlIdentity=controlReceiptIdentity(name,control.path,plan.executor,plan.executor==='http'?'http':browserName,
+            run.id,id,iterationNumber,occurrence);
           const terminal=(outcome:'passed'|'operational_failure',reasonCode:string)=>{
             if(terminalEmitted)return;
             terminalEmitted=true;
-            const row={scenario:name,...controlIdentity,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,
-              invocationId:controlVisitId,event:'terminal' as const,visitId:controlVisitId,runId:run.id,attempt,loop:occurrence,
-              outcome,reasonCode,decisions:0,aiMs:0,actionMs:0,bodyCount,skippedSlots:[...skippedSlots],
-              chargeStatus:attempt?'unknown' as const:'unbilled' as const,...(lastObservationId&&{observationId:lastObservationId})};
+            const row=controlTerminal(controlIdentity,controlVisitId,attempt,bodyCount,skippedSlots,lastObservationId,outcome,reasonCode);
             receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
             options.onRuntimeReceipt?.(row);
           };
           const skippedSlots:string[]=[];
           let visit:Awaited<ReturnType<typeof openControlVisit>>|undefined;
           let requiredOrigin:string|undefined;
-          try {await hooks.phase(phase,()=>hooks.local(s.hooks,localScope,async()=>{
-          if(assignment?.broker){
-            const node=plan.controls?.find(node=>node.path===control.path);
-            const revision=assignment.broker.revision;
-            requiredOrigin=plan.executor==='http'?evidence?.origin??knownOrigin??(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
-            if(!node||!requiredOrigin||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
-            visit=await openControlVisit(assignment.broker,assignment.runId,assignment.runnerId,revision,node,{
-              nodeId:node.id,path:node.path,user:id,iteration:iterationNumber,loop:occurrence,attempt:1
-            },requiredOrigin,stepSignal,name);
-            controlVisitId=visit.visitId;
+          const leaf=localScope==='step';
+          if(leaf&&options.debug){
+            if(options.debug.scripts)await browser?.settle();
+            await options.debug.beforeStep(index,browser?.page,position,s,scope);
           }
-          if(!visit&&!provider?.decideControl)throw Error('AI control requires a decision provider');
-          if(control.destination)clearDecision(control.destination);
-          const recordControl:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
-            lastObservationId=receipt.observationId??lastObservationId;
-            if(plan.executor!=='http'&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
-            const row={scenario:name,...controlIdentity,event:'decision' as const,visitId:controlVisitId,runId:run.id,chargeStatus:'unknown' as const,attempt,loop:occurrence,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
-            overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
-            receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
-            options.onRuntimeReceipt?.(row);
-          };
-          const clock=decisionClock();
-          const controlProvider={decideControl:(instruction:string,observation:unknown,signal:AbortSignal)=>
-            hooks.phase('Inference',()=>visit?visit.decideControl(instruction,observation,signal):provider!.decideControl!(instruction,observation,signal),clock.off)};
-          const evaluate=async (controlSignal:AbortSignal)=>measure(position,'step',transaction,String(s.label??s.id??('Step '+position)),()=>hooks.phase('Decision',async()=>{
-            attempt++;
-            if(plan.executor==='http'){
-              if(!evidence||unsafe||!masks)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
-              const result=await evaluateApiControl(control.question,evidence.response,{provider:{...provider,...controlProvider} as ApiRuntimeProvider,signal:controlSignal,allowRuntime:true,budget,clock,labels:control.labels,secrets:[...masks,...vars.sensitive]});
-              if(visit&&result.outcome==='passed'&&result.value!==undefined){
-                try{await visit.confirm(result.observationId,result.value,controlSignal);}
-                catch(error){
-                  recordControl({...result,invocationId:result.observationId,actionMs:0,value:undefined,
-                    outcome:'operational_failure',reasonCode:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});
-                  throw error;
-                }
-              }
-              recordControl({...result,invocationId:result.observationId,actionMs:0});
-              if(result.outcome!=='passed'||result.value===undefined)throw new RuntimeFailure(result.reasonCode.replace(/^RUNTIME_AI_/,''));
-              return result.value;
-            }
-            const active=await session();
-            await active.setHeaders(layersFor(headers));
-            await active.settle();
-            return runControlStep(control.question,control.labels,active,controlProvider,controlSignal,{budget,clock,requiredOrigin,confirmControl:visit?.confirm,onReceipt:recordControl,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
-          })).catch(error=>{if(clock.failure)throw clock.failure.error;throw error;}) as Promise<boolean|string>;
-          let value:boolean|string;
-          if(control.maxAttempts){
-            // HTTP polling always makes an explicit safe request; it never replays the initiating request.
-            const raw=control.kind==='waitFor'?fields(s.waitFor,'waitFor').refresh:s.refresh;
-            const refresh=raw===undefined?undefined:fields(raw,'refresh');
-            const sourceOrigin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
-            if(plan.executor==='http'&&(!sourceOrigin||!refresh))throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
-            const deadline=AbortSignal.any([stepSignal,AbortSignal.timeout(control.timeoutMs!)]);
-            const cancelBrowser=()=>{void browser?.close().catch(()=>{});};
-            deadline.addEventListener('abort',cancelBrowser,{once:true});
-            const observe=async()=>{
-              deadline.throwIfAborted();
-              if(refresh){
-                const url=new URL(String(refresh.url));
-                if(url.origin!==sourceOrigin)throw new RuntimeFailure('NOT_AUTHORIZED');
-                evidence=undefined;
-                const capture=captureEvidence();
-                await measure(position,'request',transaction,String(s.label??s.id??('Step '+position)),(timing,onFailure)=>
-                  checkedRequest({url:url.href,method:refresh.method??'GET',followRedirects:false},
-                    {onSensitive,timing,onFailure,layers:layersFor(headers),signal:deadline,cookies,trace,maxResponseBytes:options.maxResponseBytes},undefined,{},capture));
-                if(!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
-              }
-              return evaluate(deadline);
+          const parentHooks=hooks,parentSignal=currentSignal;
+          const limit=control.timeoutMs?new AbortController():undefined;
+          const expires=performance.now()+(control.timeoutMs??Infinity);
+          const expire=()=>limit?.abort(new RuntimeFailure('TIMEOUT'));
+          const timer=limit?setTimeout(expire,control.timeoutMs):undefined;
+          const deadline=limit?AbortSignal.any([stepSignal,limit.signal]):stepSignal;
+          const cancelBrowser=()=>{void browser?.close().catch(()=>{});};
+          if(limit){
+            // Synchronous hooks can run past a deadline before Node services its timer.
+            currentSignal=()=>{
+              parentSignal();
+              if(performance.now()>=expires&&!limit.signal.aborted)expire();
+              return deadline;
             };
-            const body=()=>{bodyCount++;return hooks.phase('LoopItem',()=>hooks.item(s.hooks,()=>walk(list(s.steps??s.do,'steps'),transaction,headers,position+'.',deadline,knownOrigin,[...occurrence,bodyCount])));};
-            try {
-              value=false;
-              for(let attempt=0;attempt<control.maxAttempts;attempt++){
-                deadline.throwIfAborted();
-                if(control.kind==='until')await body();
-                value=await observe();
-                deadline.throwIfAborted();
-                if(typeof value!=='boolean')throw new RuntimeFailure('INVALID_RESPONSE');
-                if(control.kind==='while'){
-                  if(!value)break;
-                  deadline.throwIfAborted();
-                  await body();
-                  if(attempt===control.maxAttempts-1)throw new RuntimeFailure('ATTEMPTS_EXHAUSTED');
-                }else if(value)break;
-                else if(attempt===control.maxAttempts-1)throw new RuntimeFailure('ATTEMPTS_EXHAUSTED');
-                await delay(control.intervalMs!,undefined,{signal:deadline});
-              }
-              deadline.throwIfAborted();
-              if((control.kind==='while'||control.kind==='until')&&!bodyCount){
-                skippedSlots.push(...childSlots(s).map(slot=>slot.key));
-                await hooks.event('onSkip');
-                await skipSteps(list(s.steps??s.do,'steps'),position+'.',record);
-              }
-            } finally {deadline.removeEventListener('abort',cancelBrowser);}
-          }else value=await evaluate(stepSignal);
-          stepSignal.throwIfAborted();
-          if(control.destination)assign(scope,control.destination,value);
-          if(control.kind==='if'||control.kind==='switch'){
-            const chosen=control.kind==='if'?(value===true?'then':'else'):String(value);
-            for(const slot of childSlots(s)){
-              const name=control.kind==='switch'?'cases.'+chosen:chosen;
-              if(slot.key===name)continue;
-              skippedSlots.push(slot.key);
-              if(slot.steps.length)await hooks.event('onSkip');
-              await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
-            }
-            const selected=childSlots(s).find(slot=>slot.key===(control.kind==='switch'?'cases.'+chosen:chosen));
-            routed=true;
-            if(selected)await walk(selected.steps,transaction,headers,position+'.'+selected.key+'.',stepSignal,knownOrigin,occurrence);
+            hooks=userHooks(deadline);
+            deadline.addEventListener('abort',cancelBrowser,{once:true});
           }
-          if(control.kind!=='decide')evidence=undefined;
-          }));
+          const timedOut=()=>deadline.aborted&&deadline.reason instanceof RuntimeFailure&&deadline.reason.message==='RUNTIME_AI_TIMEOUT';
+          try {
+            currentSignal().throwIfAborted();
+            if(assignment?.broker){
+              const node=plan.controls?.find(node=>node.path===control.path);
+              const revision=assignment.broker.revision;
+              requiredOrigin=plan.executor==='http'?evidence?.origin??knownOrigin??(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
+              if(!node||!requiredOrigin||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
+              visit=await brokerTime(()=>openControlVisit(assignment.broker!,assignment.runId,assignment.runnerId,revision,node,{
+                nodeId:node.id,path:node.path,user:id,iteration:iterationNumber,loop:occurrence,attempt:1
+              },requiredOrigin!,deadline,name));
+              controlVisitId=visit.visitId;
+            }
+            if(!visit&&!provider?.decideControl)throw Error('AI control requires a decision provider');
+            await hooks.phase(phase,()=>hooks.local(s.hooks,localScope,async()=>{
+              const recordControl:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
+                if(receipt.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())receipt={...receipt,reasonCode:'RUNTIME_AI_TIMEOUT'};
+                lastObservationId=receipt.observationId??lastObservationId;
+                if(plan.executor!=='http'&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
+                const row={...controlIdentity,event:'decision' as const,visitId:controlVisitId,chargeStatus:'unknown' as const,attempt,...receipt};
+                overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
+                receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
+                options.onRuntimeReceipt?.(row);
+              };
+              const clock=decisionClock();
+              const controlProvider={decideControl:(instruction:string,observation:unknown,signal:AbortSignal)=>
+                hooks.phase('Inference',()=>{
+                  currentSignal().throwIfAborted();
+                  signal.throwIfAborted();
+                  return visit?visit.decideControl(instruction,observation,signal):provider!.decideControl!(instruction,observation,signal);
+                },clock.off)};
+              const evaluate=async (controlSignal:AbortSignal)=>measure(position,'step',transaction,String(s.label??s.id??('Step '+position)),()=>hooks.phase('Decision',async()=>{
+                attempt++;
+                if(plan.executor==='http'){
+                  if(!evidence||unsafe||!masks)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+                  const result=await evaluateApiControl(control.question,evidence.response,{provider:{...provider,...controlProvider} as ApiRuntimeProvider,signal:controlSignal,allowRuntime:true,budget,clock,labels:control.labels,secrets:[...masks,...vars.sensitive]});
+                  if(result.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())result.reasonCode='RUNTIME_AI_TIMEOUT';
+                  if(visit&&result.outcome==='passed'&&result.value!==undefined){
+                    try{await brokerTime(()=>visit!.confirm(result.observationId,result.value!,controlSignal));}
+                    catch(error){
+                      recordControl({...result,invocationId:result.observationId,actionMs:0,value:undefined,
+                        outcome:'operational_failure',reasonCode:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});
+                      throw error;
+                    }
+                  }
+                  recordControl({...result,invocationId:result.observationId,actionMs:0});
+                  if(result.outcome!=='passed'||result.value===undefined)throw new RuntimeFailure(result.reasonCode.replace(/^RUNTIME_AI_/,''));
+                  return result.value;
+                }
+                const active=await session();
+                await active.setHeaders(layersFor(headers));
+                await active.settle();
+                return runControlStep(control.question,control.labels,active,controlProvider,controlSignal,{budget,clock,requiredOrigin,confirmControl:visit?.confirm,onReceipt:recordControl,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
+              })).catch(error=>{if(clock.failure)throw clock.failure.error;throw error;}) as Promise<boolean|string>;
+              let value:boolean|string;
+              if(control.maxAttempts){
+                // HTTP polling always makes an explicit safe request; it never replays the initiating request.
+                const raw=control.kind==='waitFor'?fields(s.waitFor,'waitFor').refresh:s.refresh;
+                const refresh=raw===undefined?undefined:fields(raw,'refresh');
+                const sourceOrigin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
+                if(plan.executor==='http'&&(!sourceOrigin||!refresh))throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+                const observe=async()=>{
+                  currentSignal().throwIfAborted();
+                  if(refresh){
+                    const url=new URL(String(refresh.url));
+                    if(url.origin!==sourceOrigin)throw new RuntimeFailure('NOT_AUTHORIZED');
+                    evidence=undefined;
+                    scope.step={};
+                    await sendRequest({url:url.href,method:refresh.method??'GET',followRedirects:false},position,
+                      String(s.label??s.id??('Step '+position)),deadline);
+                    if(!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+                  }
+                  return evaluate(deadline);
+                };
+                const body=()=>withLoopScope(scope,bodyCount++,control.maxAttempts!,()=>hooks.phase('LoopItem',
+                  ()=>hooks.item(s.hooks,()=>walk(list(s.steps??s.do,'steps'),transaction,headers,position+'.',deadline,knownOrigin,[...occurrence,bodyCount]))));
+
+                value=false;
+                for(let attempt=0;attempt<control.maxAttempts;attempt++){
+                  currentSignal().throwIfAborted();
+                  if(control.kind==='until')await body();
+                  value=await observe();
+                  currentSignal().throwIfAborted();
+                  if(typeof value!=='boolean')throw new RuntimeFailure('INVALID_RESPONSE');
+                  if(control.kind==='while'){
+                    if(!value)break;
+                    currentSignal().throwIfAborted();
+                    await body();
+                  }else if(value)break;
+                  if(attempt===control.maxAttempts-1){
+                    currentSignal().throwIfAborted();
+                    exhaustion=new RuntimeFailure('ATTEMPTS_EXHAUSTED');
+                    throw exhaustion;
+                  }
+                  await delay(control.intervalMs!,undefined,{signal:deadline});
+                }
+                currentSignal().throwIfAborted();
+                if((control.kind==='while'||control.kind==='until')&&!bodyCount){
+                  skippedSlots.push(...childSlots(s).map(slot=>slot.key));
+                  await hooks.event('onSkip');
+                  await skipSteps(list(s.steps??s.do,'steps'),position+'.',record);
+                }
+              }else value=await evaluate(deadline);
+              currentSignal().throwIfAborted();
+              if(control.destination)assign(scope,control.destination,value,true);
+              if(control.kind==='if'||control.kind==='switch'){
+                const chosen=control.kind==='if'?(value===true?'then':'else'):String(value);
+                const key=control.kind==='switch'?'cases.'+chosen:chosen;
+                const slots=childSlots(s);
+                const selected=slots.find(slot=>slot.key===key);
+                if(!selected&&control.kind==='switch')throw new RuntimeFailure('DECISION_INVALID');
+                for(const slot of slots){
+                  if(slot===selected)continue;
+                  skippedSlots.push(slot.key);
+                  if(slot.steps.length)await hooks.event('onSkip');
+                  await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
+                }
+                routed=true;
+                if(selected)await walk(selected.steps,transaction,headers,position+'.'+selected.key+'.',stepSignal,knownOrigin,occurrence);
+              }
+              if(control.kind!=='decide')evidence=undefined;
+            }));
+            currentSignal().throwIfAborted();
             finishing=true;
-            await visit?.finish('passed',bodyCount,skippedSlots);
+            if(visit)await brokerTime(()=>visit!.finish('passed',bodyCount,skippedSlots));
             terminal('passed','RUNTIME_AI_CONTROL_PASSED');
+            if(leaf)options.debug?.afterStep(scope);
           } catch(error){
             if(terminalEmitted)throw error;
-            if(control.destination)clearDecision(control.destination);
+            if(control.destination){
+              const keys=control.destination.split('.');
+              let parent:unknown=scope;
+              for(const key of keys.slice(0,-1))parent=isObject(parent)?parent[key]:undefined;
+              if(isObject(parent))delete parent[keys.at(-1)!];
+            }
             if(!routed&&(control.kind==='if'||control.kind==='switch'))
               for(const slot of childSlots(s)){
                 if(!skippedSlots.includes(slot.key))skippedSlots.push(slot.key);
@@ -845,15 +898,26 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 if(!skippedSlots.includes(slot.key))skippedSlots.push(slot.key);
                 await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
               }
+            const failure=userSignal.aborted?undefined:timedOut()?'timedOut':exhaustion&&error===exhaustion?'exhausted':undefined;
             try{
-              if(visit&&!finishing)await visit.finish(stepSignal.aborted?'cancelled':'operational_failure',
-                bodyCount,skippedSlots,undefined,stepSignal.aborted?undefined:staleObservationId);
+              if(visit&&!finishing)await brokerTime(()=>visit!.finish(userSignal.aborted?'cancelled':'operational_failure',
+                bodyCount,skippedSlots,AbortSignal.timeout(5000),userSignal.aborted||failure?undefined:staleObservationId,failure));
             }
             catch{terminal('operational_failure','RUNTIME_AI_RECEIPT_UNCONFIRMED');throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
-            terminal('operational_failure',stepSignal.aborted?'RUNTIME_AI_CANCELLED':
-              error instanceof RuntimeFailure?error.message:'RUNTIME_AI_CONTROL_FAILED');
+            if(error instanceof RuntimeFailure&&error.message==='RUNTIME_AI_RECEIPT_UNCONFIRMED'){
+              terminal('operational_failure',error.message);throw error;
+            }
+            if(timedOut()){terminal('operational_failure','RUNTIME_AI_TIMEOUT');throw deadline.reason;}
+            terminal('operational_failure',userSignal.aborted?'RUNTIME_AI_CANCELLED':
+              error instanceof RuntimeFailure&&(error===exhaustion||error.message!=='RUNTIME_AI_ATTEMPTS_EXHAUSTED')?error.message:'RUNTIME_AI_CONTROL_FAILED');
             throw error;
-          }finally{visit?.close();}
+          }finally{
+            visit?.close();
+            clearTimeout(timer);
+            if(limit)deadline.removeEventListener('abort',cancelBrowser);
+            hooks=parentHooks;
+            currentSignal=parentSignal;
+          }
           continue;
         }
         if(isContainer(kind)){
@@ -865,6 +929,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(options.debug) await options.debug.beforeStep(index,browser?.page,position,s,scope);
         await measure(position,'step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
+            currentSignal().throwIfAborted();
             const result=await handlers[kind](s,position,label);
             if(typeof s.save==='string'){
               if(s.sensitive===true)onSensitive(result,true);
@@ -877,19 +942,6 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         throw error;
       }
       await rest();
-    }
-    function clearDecision(destination:string) {
-      const parts=destination.split('.');
-      let target:Fields=scope;
-      for(const part of parts.slice(0,-1)){
-        const value=target[part];
-        if(!value||typeof value!=='object'||Array.isArray(value))return;
-        target=value as Fields;
-      }
-      delete target[parts.at(-1)!];
-    }
-    function clearIterationDecisions(){
-      for(const node of plan.controls??[])if(node.destination)clearDecision(node.destination);
     }
     // A failed assertion or cleanup is still a failure after this user was cancelled.
     function drained(error:unknown){
@@ -909,7 +961,6 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       if(!await pacer.admit(index,1,retire)) return;
       if(coordinator)await refresh();
       scope=iteration(1);
-      clearIterationDecisions();
       await hooks.phase('User',async()=>{
         // A reserved slot is active only once its data and setup hooks succeeded.
         started?.();
@@ -922,7 +973,6 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             iterationNumber=i;
             if(coordinator)await refresh();
             scope=iteration(i);
-            clearIterationDecisions();
           }
           try {
             await hooks.phase('Iteration',()=>hooks.phase('Scenario',()=>hooks.local(scenario.hooks,'scenario',async()=>{

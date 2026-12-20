@@ -157,7 +157,7 @@ ${lines.join('\n')}
             pause(s -> MiniPerfRuntime.interval(s, ${node.intervalMs}L))${kind==='until'?'.exec('+loop+')':''}${clear}
             .exec(MiniPerfRuntime.refresh(${request}, ${headerList(headers??{})}))${kind==='while'?'.doIf(MiniPerfRuntime::selected).then('+loop+')':''})`;
       }
-      return `    flow = flow.exec(MiniPerfRuntime.begin(${literal(node.id)}, ${literal(node.path)}, ${node.timeoutMs??0}L, ${destination}))
+      return `    flow = flow.exec(MiniPerfRuntime.begin(${literal(node.id)}, ${literal(node.path)}, ${node.timeoutMs??0}L, ${destination}, ${literal(kind)}, ${literal(Object.keys(children).join(','))}))
         ${body}
         .exec(MiniPerfRuntime.end(${literal(kind)}, ${destination}, ${literal(Object.keys(children).join(','))}));`;
     });
@@ -182,6 +182,7 @@ ${lines.slice(i,i+batch).join('\n')}
     }
     if (body != null) action = action.body(ByteArrayBody(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));`;
   const applyPayload=payload?sendPayload:'';
+  const dispatch=control?'MiniPerfRuntime.timed(action)':'action';
   const follower=follows?`
 
   private static ChainBuilder follow(String label, String method, String[] headers, String body, String checks) {
@@ -190,7 +191,7 @@ ${lines.slice(i,i+batch).join('\n')}
         .check(bodyBytes().transform(bytes -> bytes.length <= 32768).is(true).name("miniperf authored assertion (http-code)"));${sendPayload}
     if (!checks.isEmpty())
       return UNLESS_DRAINING.exec(MiniPerfRuntime.evaluate(java.util.List.of(checks.split(",")), "iteration", action));
-    return UNLESS_DRAINING.exec(action);
+    return UNLESS_DRAINING.exec(${dispatch});
   }`:'';
   const runtime=ids.length?`
     if (!checks.isEmpty())
@@ -221,7 +222,7 @@ public class MiniPerfSimulation extends Simulation {${dataField}
           if (code == expected || attempts > 0 && retryable.contains(code) && s.getInt("__miniperf_attempt") < attempts) return code;
           throw new IllegalStateException("Unexpected HTTP status");
         }).saveAs("__miniperf_status")`:'status().is(expected).name("miniperf authored assertion (http-code)")'});${applyPayload}${applyData}${correlation}${capture}${runtime}
-    return UNLESS_DRAINING.exec(action);
+    return UNLESS_DRAINING.exec(${dispatch});
   }${follower}
 
 ${[...parts,...cleanupParts].join('\n\n')}

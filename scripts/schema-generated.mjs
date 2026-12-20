@@ -3,6 +3,7 @@ const name = (id, version) => id.split('-').map(x => x[0].toUpperCase() + x.slic
 function ts(s, namespace = '') {
   const child = item => ts(item, namespace);
   if (!s || typeof s !== 'object') return 'unknown';
+  if (s.if && s.then && s.else && !s.type && !s.anyOf) return child(s.then) + ' | ' + child(s.else);
   if ('const' in s) return JSON.stringify(s.const);
   if (namespace && s.$ref?.startsWith('#/$defs/')) return namespace + '_' + s.$ref.slice(8);
   if (namespace && !s.type && s.anyOf) return s.anyOf.map(child).join(' | ');

@@ -113,12 +113,21 @@ async function playwright(dir, version) {
   return cwd;
 }
 
+function requiredProofs(driver) {
+  const proofs = [
+    ['test/qualify-control-effects.mjs','checks frozen decisions against observed shop effects'],
+    ['test/control-parity.test.mjs','executes independently exported files and launches the frozen journey with opposite decisions'],
+  ];
+  if (['k6','jmeter','locust','gatling'].includes(driver))
+    proofs.push(['test/control-native-extensions.test.mjs','preserves reviewed hooks, source edits and ramp']);
+  return proofs;
+}
+
 export function verifyResults(driver, tap) {
-  for (const title of ['checks frozen decisions against observed shop effects',
-      'executes independently exported files and launches the frozen journey with opposite decisions']) {
-    assert.match(tap,new RegExp('^ok [0-9]+ - '+driver+' '+title+'$','m'));
-  }
-  assert.match(tap,/^# pass 2$/m);
+  const proofs = requiredProofs(driver);
+  const passed = tap.split('\n').filter(line => /^ok [0-9]+ - /.test(line)).map(line => line.replace(/^ok [0-9]+ - /,''));
+  for (const [,title] of proofs) assert.ok(passed.includes(driver+' '+title),'Missing proof: '+driver+' '+title);
+  assert.match(tap,new RegExp('^# pass '+proofs.length+'$','m'));
   assert.match(tap,/^# fail 0$/m);
   assert.match(tap,/^# skipped 0$/m);
   assert.match(tap,/^# todo 0$/m);
@@ -141,9 +150,10 @@ async function qualify(driver, dir) {
     await requireDriverVersion(tool,version,AbortSignal.timeout(35000),gatlingVersion);
   }
   console.log('Checking '+driver+' '+version+' on linux-x64');
+  const proofs = requiredProofs(driver);
   const result = spawnSync(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',
-    '--test-name-pattern=^'+driver+' (checks frozen|executes independently)',
-    'test/qualify-control-effects.mjs','test/control-parity.test.mjs'],{
+    '--test-name-pattern=^'+driver+' ('+proofs.map(([,title]) => title).join('|')+')$',
+    ...proofs.map(([file]) => file)],{
     env:{...process.env,MINIPERF_LIVE_CONTROLS:'',MINIPERF_CONTROL_DRIVERS:driver,MINIPERF_CONTROL_CLI:join(cliRoot,'dist/cli.js')},
     encoding:'utf8',timeout:420000,
   });

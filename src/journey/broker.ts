@@ -356,7 +356,9 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         finally{disconnect();}
         pending=undefined;lastConfirmed=observationId;
       },
-      async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal,staleObservationId?:string){
+      async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal,staleObservationId?:string,
+          failure?:'exhausted'|'timedOut'){
+        if(failure&&(outcome!=='operational_failure'||staleObservationId||failure==='exhausted'&&!node.maxAttempts))throw invalid();
         const latest=pending?.observationId??lastConfirmed;
         if(staleObservationId!==undefined&&(outcome!=='operational_failure'||node.evidence!=='page'||staleObservationId!==latest))
           throw invalid();
@@ -368,8 +370,8 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         const current=outcome==='passed'?signal:settlement??signal;
         try{
           await connectOperation(current);
-          ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:staleObservationId?lastConfirmed:latest,
-            ...(staleObservationId&&{staleObservationId}),outcome,bodyCount,skippedSlots},current),null);
+          ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:staleObservationId||failure==='timedOut'||outcome==='cancelled'?lastConfirmed:latest,
+            ...(staleObservationId&&{staleObservationId}),...(failure&&{[failure]:true}),outcome,bodyCount,skippedSlots},current),null);
         }catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
         finally{disconnect();}
       },

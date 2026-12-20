@@ -285,6 +285,11 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
     const plan=preview(input,key);
     if(authorizeLoad!==true||confirm!==plan.confirm)
       throw Error('Review this destination, load and request key, then supply the exact --confirm digest and --authorize-load.');
+    if(plan.test.controls){
+      const current=await review(plan.test.testId);
+      if(!isDeepStrictEqual(current.test,plan.test))
+        throw Error('The saved review differs from the current registration review. Retrieve the review and approve it again.');
+    }
     const {testId,...fields}=reviewedFields(plan.test);
     const result=receipt.safeParse(await submit('runs',key,{
       testId,engineKind:'miniperf',

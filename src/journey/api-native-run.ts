@@ -1,3 +1,5 @@
+import {nativeHookLifecycle} from './native-hooks.js';
+import type {Journey} from './project.js';
 import {apiNativeControls} from './api-native-plan.js';
 import {startNativeControlBridge} from './api-native-control.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
@@ -8,7 +10,7 @@ import {runtimeAiMessage} from './decision-budget.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {spawn} from 'node:child_process';
 import {stopChild} from '../stop-child.js';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {NativeResultsLost,type NativeApiHost} from '../executors/load/api-host.js';
@@ -128,8 +130,8 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
 
 // Keep the verified export snapshot internal to the frozen journey path.
 export async function runLocalNativeJourney(yaml:string,executor:string,options:NativeApiRunOptions,
-  verifiedFiles?:Readonly<Record<string,string>>){
-  return launchNativeApi(yaml,executor,options,undefined,verifiedFiles);
+  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle']){
+  return launchNativeApi(yaml,executor,options,undefined,verifiedFiles,hookBundle);
 }
 
 // Internal worker entry. No CLI flags, local provider or unauthenticated
@@ -140,7 +142,7 @@ export async function runBrokeredNativeApi(yaml:string,executor:string,options:N
 }
 
 async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunOptions,managed?:NativeBrokerRun,
-  verifiedFiles?:Readonly<Record<string,string>>){
+  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle']){
   if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
   if(process.platform==='win32')throw Error('Native API launch requires a POSIX host');
   const {signal,drainSignal}=options;
@@ -153,6 +155,8 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     if(freeRuntime.onUsage!==undefined&&typeof freeRuntime.onUsage!=='function')
       throw Error('Invalid free runtime usage callback');
   }
+  if(runtime?.timeoutMs!==undefined&&(!Number.isSafeInteger(runtime.timeoutMs)||runtime.timeoutMs<1||runtime.timeoutMs>20000))
+    throw Error('Invalid runtime timeout');
   let bridgeTimeout=freeRuntime||managed?18000:runtime?.timeoutMs??5000;
   const release=managed?.releasedAtUnixMs;
   if((managed?.partition!==undefined&&(!managed.partition||release===undefined))||
@@ -188,6 +192,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   if((freeRuntime||managed)&&checksPlanned.some(check=>check.action||check.tools))
     throw Error('Managed and free HTTP runtime AI support only assertions without tools');
   const trust=options.trustTools;
+  if(plan.hooks&&(managed||freeRuntime||!hookBundle||!trust))throw Error('Native hooks require a frozen local journey and --trust-tools');
   if(plan.toolConfig&&!trust)throw Error('Runtime AI tools require --trust-tools');
   // One registry per virtual user, as in the built-in runner.
   const registries=new Map<number,ReturnType<typeof createTools>>();
@@ -201,7 +206,9 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   // A type input is not sent yet. The bridge masks it per user from its step on.
   const secrets=summary.runtimeCalls?[...requestEchoes(
     [...plan.steps,...Array.from(apiNativeControls(plan.control),node=>node.refresh??{}),...checksPlanned.filter(check=>check.action!=='type')],126,runtime?.secrets)]:[];
-  const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
+  const scratch=await mkdtemp(join(tmpdir(),'miniperf-api-'));
+  const cwd=plan.hooks?join(scratch,'engine'):scratch;
+  let hooks:ReturnType<typeof nativeHookLifecycle>|undefined;
   let controls:Awaited<ReturnType<typeof startNativeControlBridge>>|undefined;
   let bridge:Awaited<ReturnType<typeof startScopedApiRuntimeBridge>>|typeof controls|undefined;
   let revoke:(()=>Promise<void>)|undefined;
@@ -224,6 +231,12 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     return {requests,checks:structuredClone(checks)};
   }
   try{
+    if(plan.hooks){
+      await mkdir(cwd,{mode:0o700});
+      const root=join(scratch,'reviewed-tools');
+      await hookBundle!.restore(root);
+      hooks=nativeHookLifecycle(plan.hooks,plan.toolConfig!,root,run,signal);
+    }
     // Refuse an unknown or unlisted tool before any traffic.
     for(const check of checksPlanned)
       if(check.tools)toolAccess({vu:1},runtimeTools(check.tools).names,[]);
@@ -250,15 +263,15 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     if(summary.runtimeCalls&&!provider&&!scope&&!openVisit)throw Error('Missing API runtime provider');
     if(plan.control){
       controls=await startNativeControlBridge({control:plan.control,users:summary.users,iterations:summary.iterations,
-        handshakeScope:executor==='jmeter'?'setup':executor==='gatling'?'user':undefined,
-        openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,
+        openHook:hooks?.open,handshakeScope:executor==='jmeter'?'setup':executor==='gatling'?'user':undefined,
+        concurrency:runtime?.concurrency,queueLimit:runtime?.queueLimit,openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,
         onAssertion:r=>{
           if(r.outcome==='passed')passed++;
           else if(r.outcome==='assertion_failed')failed++;
           else errors++;
           runtime?.onReceipt?.(r);
         },maxCalls:summary.runtimeCalls,provider:provider??{},secrets,allowRuntime:true,timeoutMs:bridgeTimeout,
-        onTerminal({user,iteration,path,visitId,loop,bodyCount,skippedSlots,outcome},attempt,receipt,unconfirmed){
+        onTerminal({user,iteration,path,visitId,loop,bodyCount,skippedSlots,outcome},attempt,receipt,unconfirmed,reason){
           const passed=outcome==='passed';
           (managed?.onReceipt??options.onControlReceipt)?.({
             ...runtimeNode(plan.scenario,path,'decide','http'),scenario:plan.scenario,browser:'http',userId:user,iteration,
@@ -266,7 +279,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
             outcome:passed?'passed':'operational_failure',chargeStatus:attempt?'unknown':'unbilled',
             reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':passed?'RUNTIME_AI_CONTROL_PASSED':
               outcome==='cancelled'?'RUNTIME_AI_CANCELLED':
-              receipt?.outcome==='operational_failure'?receipt.reasonCode:'RUNTIME_AI_CONTROL_FAILED',
+              receipt?.outcome==='operational_failure'?receipt.reasonCode:reason??'RUNTIME_AI_CONTROL_FAILED',
             aiMs:0,actionMs:0,decisions:0,...(receipt&&{observationId:receipt.observationId})
           });
         },
@@ -334,36 +347,46 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       await delay(Math.max(1,release-Date.now()),undefined,{signal:waiting}).catch(()=>signal.throwIfAborted());
     signal.throwIfAborted();
     const unstarted=closed.aborted;
-    const counts=unstarted?{requests:0,failed:0}:await launch[executor as keyof typeof launch]({
-      cwd,summary,variable,signal,stopping,runtimeThreshold,...(gatlingVersion?{gatlingVersion}:{}),...(sample?{requestIds,sample}:{}),
-      // k6 and Gatling record a request before they ask for its decision.
-      run:processRunner(cwd,signal,stopping,bridge?.environment,
-        executor==='jmeter'||executor==='locust'?bridge?.release:undefined)
-    });
-    signal.throwIfAborted();
-    if(sample&&(observed!==counts.requests||failedSamples!==counts.failed))
-      throw Error('Incomplete native request measurements');
-    // Measured samples are already published. A deadline is still a failed run.
-    if(deadline.aborted&&!drainSignal?.aborted)
-      throw Error('Native program interrupted at the run deadline. Measured requests were kept.');
-    // A drained run is judged on what it did.
-    const drained=!!drainSignal?.aborted||unstarted;
-    let completedIterations=controls&&unstarted?0:undefined;
-    if(controls&&!unstarted){
-      completedIterations=controls.completed(drained);
-      const expected=controls.requests();
-      for(const [id,left] of remaining){
-        if(labelLimit(bounds,id)-left!==(expected.get(id)??0))throw Error('Native samples disagree with control receipts');
-        expected.delete(id);
+    const execute=async()=>{
+      const counts=unstarted?{requests:0,failed:0}:await launch[executor as keyof typeof launch]({
+        cwd,summary,variable,signal,stopping,runtimeThreshold,...(gatlingVersion?{gatlingVersion}:{}),...(sample?{requestIds,sample}:{}),
+        // k6 and Gatling record a request before they ask for its decision.
+        run:processRunner(cwd,signal,stopping,bridge?.environment,
+          executor==='jmeter'||executor==='locust'?bridge?.release:undefined)
+      });
+      signal.throwIfAborted();
+      if(sample&&(observed!==counts.requests||failedSamples!==counts.failed))
+        throw Error('Incomplete native request measurements');
+      // Measured samples are already published. A deadline is still a failed run.
+      if(deadline.aborted&&!drainSignal?.aborted)
+        throw Error('Native program interrupted at the run deadline. Measured requests were kept.');
+      // A drained run is judged on what it did.
+      const drained=!!drainSignal?.aborted||unstarted;
+      let completedIterations=controls&&unstarted?0:undefined;
+      if(controls&&!unstarted){
+        completedIterations=controls.completed(drained);
+        const expected=controls.requests();
+        for(const [id,left] of remaining){
+          if(labelLimit(bounds,id)-left!==(expected.get(id)??0))throw Error('Native samples disagree with control receipts');
+          expected.delete(id);
+        }
+        if(expected.size)throw Error('Missing native application samples');
       }
-      if(expected.size)throw Error('Missing native application samples');
-    }
-    const ok=counts.failed===0&&failed===0&&errors===0&&
-      (drained||completeRequests(bounds,counts.requests)&&(!!controls||passed+skipped===summary.runtimeCalls));
-    return {...(completedIterations!==undefined&&{completedIterations}),summary,observed:counts,runtime:{passed,failed,errors,...(skipped&&{skipped})},ok,...(drained&&{drained})};
+      const ok=counts.failed===0&&failed===0&&errors===0&&
+        (drained||completeRequests(bounds,counts.requests)&&(!!controls||passed+skipped===summary.runtimeCalls));
+      return {...(completedIterations!==undefined&&{completedIterations}),summary,observed:counts,runtime:{passed,failed,errors,...(skipped&&{skipped})},ok,...(drained&&{drained})};
+    };
+    if(!hooks)return await execute();
+    return await hooks.run(async()=>{
+      try{
+        const result=await execute();
+        if(!result.ok)throw Error('Native HTTP journey failed');
+        return result;
+      }finally{await controls?.close();}
+    });
   }finally{
     try{
-      await bridge?.close();
+      try{await bridge?.close();}finally{await hooks?.close();}
       await Promise.all([...registries.values()].map(tools=>tools.close()));
     }finally{
       try{
@@ -371,7 +394,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
           signal.removeEventListener('abort',revoke);
           await revoke();
         }
-      }finally{await rm(cwd,{recursive:true,force:true});}
+      }finally{await rm(scratch,{recursive:true,force:true});}
     }
   }
 }

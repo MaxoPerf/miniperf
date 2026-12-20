@@ -100,6 +100,9 @@ jobs:
         env:
           MINIPERF_CONTROL_DRIVERS: locust
         run: node scripts/ci/qualify-controls.mjs
+      - name: Check Locust control regressions
+        run: |
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^locust ' test/control-native-script.test.mjs test/control-native-run.test.mjs
       - run: node scripts/test-affected.mjs run MINIPERF_TEST_HTTP_DRIVERS=locust node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/locust-csv.test.mjs test/timed-load-native.test.mjs test/api-native-actions.test.mjs
       - run: node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(locust|molotov):' test/adapter-outcome-matrix.test.mjs
       - run: node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^real Molotov replay' test/import-molotov.test.mjs
@@ -175,6 +178,12 @@ jobs:
           MINIPERF_CONTROL_DRIVERS: gatling
           MINIPERF_GATLING_PATH: ${{ runner.temp }}/scala-maven/apache-maven-3.9.9/bin/mvn
         run: node scripts/ci/qualify-controls.mjs
+      - name: Check Gatling control regressions
+        env:
+          MINIPERF_GATLING_PATH: ${{ runner.temp }}/scala-maven/apache-maven-3.9.9/bin/mvn
+        run: |
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs test/control-native-gatling.test.mjs
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^gatling ' test/control-native-run.test.mjs
       - run: node scripts/test-affected.mjs run MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" MINIPERF_TEST_HTTP_DRIVERS=gatling node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/timed-load-native.test.mjs test/gatling-timed-load.test.mjs test/api-native-actions.test.mjs
       - run: node scripts/test-affected.mjs run MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(gatling|gatling-native|gatling-authored|grinder):' test/adapter-outcome-matrix.test.mjs
       - run: node scripts/test-affected.mjs run MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test test/gatling-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs

@@ -76,19 +76,22 @@ const controls=z.array(object({
   refresh:z.strictObject({method:z.enum(['GET','HEAD'])}).optional()
 })).optional();
 
-// The JSON discriminator remains 1.0.0 for existing CLI consumers. Registry
-// versions select the additional control metadata and case positions.
+// New readers accept the legacy discriminator and the current wire version.
+const controlVersion=z.enum(['1.0.0','1.1.0']);
 export const controlJourneyOutputs={
   'journey-native-summary':journeyOutputs['journey-native-summary'][1].extend({
+    schemaVersion:controlVersion,
     executor:nativeEngine,requests:count.nullable().describe('Maximum HTTP requests or null when browser traffic is measured during execution.')
   }),
   'journey-plan':journeyOutputs['journey-plan'][1].extend({
+    schemaVersion:controlVersion,
     scenarios:z.array(planned.extend({
       browserDriver:z.enum(['playwright','selenium','k6-browser']).optional(),
       controls,runtimeAI:planned.shape.runtimeAI.unwrap().extend({hasControls:z.literal(true).optional(),controls}).optional()
     })).min(1)
   }),
   'journey-outcome':journeyOutputs['journey-outcome'][1].extend({
+    schemaVersion:controlVersion,
     position:z.union([journeyOutputs['journey-outcome'][1].shape.position,
       text.regex(/^[1-9]\d*(?:\.(?:(?:then|else)\.|cases\.[A-Za-z_][A-Za-z0-9_-]{0,62}\.)?[1-9]\d*)+$/)])
   })

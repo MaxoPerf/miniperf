@@ -20,6 +20,13 @@ def recipe(key, row):
         import record_tools
         if key in (tool := record_tools.recipes()):
             return tool[key]
+    if key in ('native-control-export', 'native-control-launch'):
+        setup = ["sed 's/executor: http,/executor: http, driver: k6,/' examples/ai/flow-control/branch.yaml > journey.yaml",
+                 'miniperf compile journey.yaml']
+        if key == 'native-control-launch':
+            setup.append('miniperf compile --frozen journey.yaml --executor k6 --output scripts')
+            return dict(lab=dict(setup=setup, servers=[['node', 'examples/ai/flow-control/shop.mjs']]))
+        return dict(lab=dict(setup=setup))
     if key == 'example-ai-flow-control-branch-yaml':
         return dict(lab=dict(servers=[['node', 'examples/ai/flow-control/shop.mjs']],
                              setup=['miniperf compile examples/ai/flow-control/branch.yaml']))

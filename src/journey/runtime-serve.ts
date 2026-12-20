@@ -14,11 +14,12 @@ import {verifyControlExport} from './native-control-export.js';
 import {createProvider} from './provider.js';
 import type {ReplayReceipt} from './runtime-step.js';
 
-const usage=`miniperf runtime serve --frozen journey.yaml --export DIR --runtime-provider NAME --allow-generated [--json]
+const usage=`miniperf runtime serve --frozen journey.yaml --export DIR --runtime-provider NAME --allow-generated [--trust-tools] [--json]
 
 Review the frozen journey and exported files first. This command runs the exported
 program once, sends masked evidence to the selected provider and closes the
 loopback host on exit, cancellation or after ten minutes.
+For reviewed local HTTP hook code, also pass --trust-tools.
 The provider can charge for live decisions.
 Use --runtime-model NAME, --runtime-endpoint URL, --runtime-api-key-env NAME,
 --runtime-api-key-header NAME and --runtime-stream to configure the provider.`;
@@ -31,7 +32,7 @@ export async function runtimeCommand(args:string[]){
   if(args[0]!=='serve')throw new CliArgumentError(usage);
   const flag={type:'boolean'} as const,str={type:'string'} as const;
   const {values:v,positionals}=parseArgs({args:args.slice(1),allowPositionals:true,options:{
-    help:{...flag,short:'h'},json:flag,frozen:flag,export:str,'allow-generated':flag,
+    help:{...flag,short:'h'},json:flag,frozen:flag,export:str,'allow-generated':flag,'trust-tools':flag,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     'runtime-api-key-header':str,'runtime-stream':flag
   }});
@@ -57,13 +58,15 @@ export async function runtimeCommand(args:string[]){
   try{
     const file=resolve(positionals[0]);
     const project=await frozenControlProject(file,signal);
+    if(v['trust-tools']&&!project.plans[0].nativeHookBundle)throw new CliArgumentError('--trust-tools requires reviewed native HTTP hooks.');
+    if(project.plans[0].nativeHookBundle&&!v['trust-tools'])throw new CliArgumentError('Review native hooks and pass --trust-tools.');
     const {executor,files}=verifyControlExport(project,resolve(v.export));
     const client=createProvider({provider,model,endpoint,apiKey:key?process.env[key]:undefined,
       apiKeyHeader,stream:v['runtime-stream'],inheritAgentKey:false,signal});
     signal.throwIfAborted();
     const directory=join(dirname(file),'.miniperf','results',randomUUID());
     const receipts:ReplayReceipt[]=[];
-    const result=await withJourneyVerdict(signal,onOutput=>executeProject(project,{signal,directory,onOutput,provider:client,onRuntimeReceipt:receipt=>{
+    const result=await withJourneyVerdict(signal,onOutput=>executeProject(project,{trustTools:v['trust-tools'],signal,directory,onOutput,provider:client,onRuntimeReceipt:receipt=>{
       receipts.push(receipt);
       if(!v.json)console.log(describeReceipt(receipt));
     }},undefined,undefined,files,executeBrowserControls));

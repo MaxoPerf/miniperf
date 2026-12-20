@@ -150,3 +150,24 @@ test('k6 never dispatches a cross-origin document redirect',{skip:missingBrowser
   assert.deepEqual(events,['/redirect','/blocked']);
   await assert.rejects(fetch(endpoint(verifier)));
 });
+
+test('native page decisions isolate reviewed labels and refuse labels containing a bound secret',async t=>{
+  const {evaluatePageControl}=await import('../dist/journey/browser-control-evidence.js');
+  const labels=['ready','pending'],node={question:'State?',labels};
+  const observationId='reviewed-page';
+  const pngBase64=PNG.sync.write(new PNG({width:1,height:1})).toString('base64');
+  const evidence={schemaVersion:2,mode:'decide',observationId,viewport:{width:1,height:1},elements:[],pngBase64,labels};
+  const options={signal:t.signal,timeoutMs:1000,secrets:['pending'],budget:{remaining:1}};
+  let calls=0;
+  async function provider(_,observation){
+    calls++;
+    observation.labels.push('new');
+    return {schemaVersion:3,kind:'decision',observationId,value:'new'};
+  }
+  await assert.rejects(evaluatePageControl(node,evidence,observationId,provider,options),/Invalid browser evidence/);
+  assert.equal(calls,0);
+  assert.equal(options.budget.remaining,1);
+  const receipt=await evaluatePageControl(node,evidence,observationId,provider,{...options,secrets:[]});
+  assert.equal(receipt.reasonCode,'RUNTIME_AI_DECISION_INVALID');
+  assert.deepEqual(labels,['ready','pending']);
+});

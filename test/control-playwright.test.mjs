@@ -49,7 +49,7 @@ async function run(t,steps,answers,options={}) {
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=join(root,'shop.mjs');
   await writeFile(file,playwrightControlExport([{go:origin+'/'},...steps],{origin,...modules,...options.export}));
-  const child=spawn(process.execPath,[file],{env:{...process.env,MINIPERF_RUNTIME_PORT:new URL(host.origin).port,
+  const child=spawn(process.execPath,[file],{env:{...process.env,MINIPERF_RUNTIME_PROTOCOL:'3',MINIPERF_RUNTIME_PORT:new URL(host.origin).port,
     MINIPERF_RUNTIME_TOKEN:token,MINIPERF_RUNTIME_SAMPLES:options.samples?'1':'0',MINIPERF_TEST_CHROME:process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome'},
     stdio:['ignore','ignore','pipe','pipe','pipe'],detached:process.platform!=='win32'});
   t.after(()=>{if(child.pid&&child.exitCode===null&&child.signalCode===null){

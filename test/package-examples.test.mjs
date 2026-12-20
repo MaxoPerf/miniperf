@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const npm=process.platform==='win32'?'npm.cmd':'npm';
+const npmCli=process.env.npm_execpath?.endsWith('npm-cli.js')?process.env.npm_execpath:
+  process.platform==='win32'?join(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js'):undefined;
 
 test('running Python examples leaves npm package contents unchanged',t=>{
   const cwd=mkdtempSync(join(tmpdir(),'example-pack-'));
@@ -15,7 +16,7 @@ test('running Python examples leaves npm package contents unchanged',t=>{
   const suite=dirname(join(cwd,source));
   mkdirSync(suite,{recursive:true});
   for(const file of ['package.json',source,'examples/.npmignore'])copyFileSync(join(root,file),join(cwd,file));
-  const pack=()=>JSON.parse(execFileSync(npm,['pack','--offline','--ignore-scripts','--workspaces=false','--json'],{cwd,encoding:'utf8'}))[0];
+  const pack=()=>JSON.parse(execFileSync(npmCli?process.execPath:'npm',[...(npmCli?[npmCli]:[]),'pack','--offline','--ignore-scripts','--workspaces=false','--json'],{cwd,encoding:'utf8'}))[0];
   const clean=pack();
   assert.deepEqual(clean.files.map(file=>file.path).sort(),[source,'package.json']);
   for(const path of ['__pycache__/test_books.cpython-314-pytest-9.0.2.pyc','__pycache__/marker','.pytest_cache/v/cache/nodeids']){

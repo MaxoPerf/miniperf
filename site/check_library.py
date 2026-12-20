@@ -2,6 +2,7 @@
 from pathlib import Path
 import json,re,subprocess,sys,zipfile
 from urllib.parse import unquote,urlsplit
+from html import escape,unescape
 from html.parser import HTMLParser
 
 class Page(HTMLParser):
@@ -95,6 +96,35 @@ from check_reference import verify_reference
 from test_yaml_reference import verify_yaml_reference
 verify_reference(site,search,api,schema)
 verify_yaml_reference(search,site)
+
+# Flow-control fragments show the parent plan and link to matching prerequisites.
+captures=json.loads(Path('site/captures.json').read_text())
+for row in primary.values():
+    if row['source'].startswith('examples/ai/flow-control/') and row['kind']=='YAML':
+        path=site/row['href']
+        key='example-'+re.sub('[^a-z0-9]+','-',row['source'].removeprefix('examples/'))
+        caption=escape(captures[key]['caption'])
+        body=path.read_text()
+        assert f'alt="{caption}"' in body and f'<figcaption>{caption} ' in body,path
+        if row['source'].split('/')[-1].startswith('browser-'):
+            for target in ('examples-ai-flow-control-README.html#review-a-larger-project','ref-intent.html#runtime-actions-and-evidence'):
+                assert target in pages[path].links and ']('+target+')' in path.with_suffix('.md').read_text(),(path,target)
+
+cli=(site/'library/ref-cli.html').read_text()
+native=cli.split('id="native-ai-control-exports"',1)[1].split('id="choose-a-yaml-format"',1)[0]
+workload=cli.split('id="workload-options"',1)[1]
+for section,key,command in (
+    (native,'native-control-export','miniperf compile --frozen journey.yaml --executor k6'),
+    (native,'native-control-launch','miniperf runtime serve --frozen journey.yaml --export scripts'),
+    (workload,'example-load-lab-k6-yaml','miniperf inspect k6-out --plain'),
+):
+    marker=f'data-motion="../assets/tours/{key}"'
+    assert cli.count(marker)==1 and marker in section,key
+    before=section.split(marker,1)[0].rsplit('<pre ',1)[-1].split('</pre>',1)[0]
+    assert command in unescape(re.sub('<[^>]+>','',before)),key
+assert ('reference/journey','AI flow control') in entries
+commands=(site/'library/ref-cli-plan-compile-run.md').read_text()
+assert 'driverless API' in commands and 'frozen decision limit' in commands
 
 def action_keys(node):
     if isinstance(node,dict):

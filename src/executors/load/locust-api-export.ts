@@ -39,7 +39,10 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const correlated=steps.some(step=>step.extract||step.query);
   const extract=correlated ? `
                 if "extract" in step:
-                    extract(response, step["extract"], variables)` : '';
+                    try:
+                        extract(response, step["extract"], variables)
+                    except RescheduleTask:
+                        return False` : '';
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
   const think=steps.some(step=>step.thinkTime);
   const {index,count}=plan.shard??{index:0,count:1};
@@ -107,7 +110,7 @@ import re
 ${plan.rampUpMs||think||retries?'import time\n':''}from pathlib import Path
 
 from locust import HttpUser, LoadTestShape, constant, events, task
-from locust.exception import ${acts?'RescheduleTask, ':''}StopUser
+from locust.exception import ${acts||correlated?'RescheduleTask, ':''}StopUser
 from locust.runners import LocalRunner
 
 ${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${control?'from miniperf_runtime import run_controls'+(ids.length?', evaluate':'')+'\n':ids.length ? bridge : ''}
@@ -193,7 +196,7 @@ ${dataMethod}${followUps}
 ${control||advanced?`${control?`    def run_steps(self, iteration):
         variables = {}
 
-        def send(node):
+        def send(node, variables):
             if "refresh" not in node:
                 response = self.run_step(by_id[node["stepId"]], iteration, variables)
                 if response is False:
@@ -210,7 +213,7 @@ ${control||advanced?`${control?`    def run_steps(self, iteration):
                 return response
 
         user = ${index+1} + (self.vu - 1) * ${count}
-        run_controls(plan["control"], user, iteration + 1, send)`:`    def run_steps(self, iteration):
+        run_controls(plan["control"], user, iteration + 1, send, variables)`:`    def run_steps(self, iteration):
         variables = {}
         failed = False
         for step in plan["steps"]:

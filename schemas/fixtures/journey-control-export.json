@@ -28,7 +28,7 @@
     "id": "journey-native-summary",
     "version": "1.1.0",
     "value": {
-      "schemaVersion": "1.0.0",
+      "schemaVersion": "1.1.0",
       "executor": "playwright",
       "scenario": "shop",
       "users": 1,

@@ -1,4 +1,5 @@
-import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {providerQueue} from './api-provider-queue.js';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {isDeepStrictEqual} from 'node:util';
@@ -16,16 +17,17 @@ import {condition} from './conditions.js';
 import {decisionsPerRun} from './decision-budget.js';
 
 const id=z.string().min(1).max(512),positive=z.int().positive(),version=z.literal(3);
-const frame=z.discriminatedUnion('kind',[
+export const controlRequestFrame=z.discriminatedUnion('kind',[
   z.strictObject({schemaVersion:version,kind:z.literal('handshake'),capability:z.literal('aiControlV1')}),
   z.strictObject({schemaVersion:version,kind:z.literal('visit-start'),visitId:id,nodeId:id,path:id,user:positive,iteration:positive,loop:z.array(positive).max(32)}),
   z.strictObject({schemaVersion:version,kind:z.literal('observation'),visitId:id,observationId:id,attempt:positive,
     evidence:z.union([pageEvidence,z.strictObject({kind:z.literal('capture')}),z.strictObject({status:z.int().min(100).max(599),body:z.string().refine(s=>Buffer.byteLength(s)<=32768)})])}),
   z.strictObject({schemaVersion:version,kind:z.literal('acknowledgement'),visitId:id,observationId:id}),
   z.strictObject({schemaVersion:version,kind:z.literal('terminal'),visitId:id,observationId:id.nullable(),staleObservationId:z.uuid().optional(),outcome:z.enum(['passed','operational_failure','cancelled']),
-    skippedSlots:z.array(id),bodyCount:z.int().nonnegative()})
+    skippedSlots:z.array(id),bodyCount:z.int().nonnegative(),exhausted:z.literal(true).optional()})
 ]);
-type Frame=z.infer<typeof frame>;
+export type ControlRequestFrame=z.infer<typeof controlRequestFrame>;
+type Frame=ControlRequestFrame;
 type Start=Extract<Frame,{kind:'visit-start'}>;
 type Node=Omit<Exclude<NativeControlItem,{kind:'request'|'ifValue'}>,'children'>&{children:Record<string,HostControlItem[]>};
 export type HostControlItem=Node|Extract<NativeControlItem,{kind:'request'|'ifValue'}>
@@ -33,8 +35,9 @@ export type HostControlItem=Node|Extract<NativeControlItem,{kind:'request'|'ifVa
   |{kind:'predicate';expression:unknown;then:HostControlItem[];else:HostControlItem[]};
 type Terminal=Extract<Frame,{kind:'terminal'}> & Omit<Start,'kind'>;
 type Progress=Pick<Terminal,'bodyCount'|'skippedSlots'>;
+type TerminalReason='RUNTIME_AI_ATTEMPTS_EXHAUSTED'|'RUNTIME_AI_TIMEOUT'|'RUNTIME_AI_EVIDENCE_UNAVAILABLE';
 type Expected={kind:'visit-start'|'observation'|'acknowledgement'|'terminal';node:Node;loop:number[];deadline:number;
-  attempt?:number;exhausted?:boolean;progress:Progress}
+  openedAt?:number;attempt?:number;exhausted?:boolean;progress:Progress}
   | {kind:'assert';check:ApiNativeCheck;deadline:number};
 type Trace=Generator<Expected,void,DecisionValue|undefined>;
 type ManagedVisit=Awaited<ReturnType<typeof openControlVisit>>;
@@ -42,7 +45,11 @@ export interface BrowserVerifier {
   capture:(id:string,labels:string[]|undefined,signal:AbortSignal)=>Promise<unknown>;
   confirm:(id:string,signal:AbortSignal)=>Promise<void>;
 }
+type FinishHook=(outcome:Terminal['outcome'],signal:AbortSignal)=>Promise<void>;
 interface Options {
+  openHook?:(start:Start,signal:AbortSignal)=>Promise<FinishHook|undefined>;
+  /** The earliest enclosing monotonic deadline for this browser iteration. */
+  onBrowserDeadline?:(identity:Pick<Start,'user'|'iteration'>,deadline:number)=>void;
   pageVerifier?:(identity:Pick<Start,'user'|'iteration'>)=>BrowserVerifier;
   evidence?:'http'|'page';
   openVisit?:(start:Start,node:Node,signal:AbortSignal)=>Promise<ManagedVisit>;
@@ -52,19 +59,21 @@ interface Options {
   handshakeScope?:'setup'|'user';
   users:number;iterations:number;shard?:{index:number;count:number};
   maxCalls:number;signal:AbortSignal;allowRuntime:boolean;
+  concurrency?:number;queueLimit?:number;
   provider:Partial<ApiRuntimeProvider>;
   scenario?:string;
   steps?:{id:string;assertions:ApiNativeCheck[]}[];
   onAssertion?:(receipt:BridgeReceipt)=>void;
   secrets?:readonly string[];timeoutMs?:number;
-  onTerminal?:(row:Terminal,attempt:number,receipt?:ApiRuntimeReceipt,unconfirmed?:boolean)=>void;
+  onTerminal?:(row:Terminal,attempt:number,receipt?:ApiRuntimeReceipt,unconfirmed?:boolean,reason?:TerminalReason)=>void;
   onReceipt?:(start:Start,attempt:number,receipt:ApiRuntimeReceipt)=>void;
 }
 const conflict=()=>Error('Invalid native control sequence');
 
 // Independently walk the reviewed tree. Each yield is the only next legal
 // frame for this user. The engine cannot assert that an arbitrary path ran.
-function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Map<string,ApiNativeCheck[]>,user:number,iteration:number,page:boolean){
+function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Map<string,ApiNativeCheck[]>,user:number,iteration:number,page:boolean,
+    deadlineChanged?:Options['onBrowserDeadline']){
   const scope:Record<string,unknown>={user:{id:user},iteration:{id:iteration}};
   const values=new Map<string,DecisionValue>();
   function count(label:string){requests.set(label,(requests.get(label)??0)+1);}
@@ -97,13 +106,18 @@ function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Ma
       }
       // Retain each enclosing visit's progress even if its child fails.
       const progress={bodyCount:0,skippedSlots:Object.keys(node.children)};
-      yield {kind:'visit-start',node,loop,deadline:parent,progress};
-      const deadline=Math.min(parent,node.timeoutMs===undefined?Infinity:performance.now()+node.timeoutMs);
+      const admission:Expected={kind:'visit-start',node,loop,deadline:parent,progress};
+      yield admission;
+      const deadline=Math.min(parent,node.timeoutMs===undefined?Infinity:(admission.openedAt??performance.now())+node.timeoutMs);
+      if(node.timeoutMs!==undefined)deadlineChanged?.({user,iteration},deadline);
       const base={node,loop,deadline,progress};
       const body=node.children.steps??node.children.do??[];
-      function enterBody(){
+      function* enterBody():Trace{
         progress.skippedSlots=[];
-        return walk(body,[...loop,++progress.bodyCount],deadline);
+        const number=++progress.bodyCount,outer=scope.loop;
+        scope.loop={number,index:number-1,first:number===1,count:max,last:number===max,parent:outer};
+        try{yield* walk(body,[...loop,number],deadline);}
+        finally{scope.loop=outer;}
       }
       let exhausted=false;
       const max=node.maxAttempts??1;
@@ -139,11 +153,33 @@ function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Ma
 export async function startNativeControlBridge(options:Options){
   const {signal,users,iterations,maxCalls,shard={index:0,count:1},provider,scope}=options;
   signal.throwIfAborted();
+  if(options.timeoutMs!==undefined&&(!Number.isSafeInteger(options.timeoutMs)||options.timeoutMs<1||options.timeoutMs>20000))
+    throw Error('Invalid runtime timeout');
+  if(options.openHook&&(options.openVisit||options.scope||options.pageVerifier))throw Error('Local HTTP hooks require an isolated native control host');
   if(options.allowRuntime!==true||(!options.openVisit&&typeof provider?.decideControl!=='function')||
     !positive.safeParse(users).success||!positive.safeParse(iterations).success||
     !positive.safeParse(maxCalls).success||maxCalls>decisionsPerRun||users*iterations>maxCalls||
     !positive.safeParse(shard.count).success||!Number.isSafeInteger(shard.index)||shard.index<0||shard.index>=shard.count)
     throw Error('Invalid native control grant');
+  const {concurrency,queueLimit}=options;
+  if(concurrency!==undefined&&(!Number.isSafeInteger(concurrency)||concurrency<1)||
+    queueLimit!==undefined&&(concurrency===undefined||!Number.isSafeInteger(queueLimit)||queueLimit<0||queueLimit>maxCalls))
+    throw Error('Invalid runtime provider queue');
+  const queue=concurrency===undefined?undefined:providerQueue(Math.min(concurrency,users),queueLimit??users);
+  async function withProvider(signal:AbortSignal,deadline:number,evaluate:(timeoutMs:number)=>Promise<ApiRuntimeReceipt>){
+    const remaining=()=>Math.ceil(deadline-performance.now());
+    const started=performance.now();
+    const refusal=queue?await queue.acquire(signal,Math.max(0,remaining())):undefined;
+    const queueMs=queue?Math.round(performance.now()-started):undefined;
+    try{
+      const timeoutMs=remaining();
+      if(refusal||timeoutMs<1)return {outcome:'operational_failure' as const,
+        reasonCode:refusal??(queue?'RUNTIME_AI_QUEUE_TIMEOUT':'RUNTIME_AI_TIMEOUT'),
+        observationId:randomUUID(),decisions:0 as const,aiMs:0,queueMs};
+      const receipt=await evaluate(timeoutMs);
+      return queueMs===undefined?receipt:{...receipt,queueMs};
+    }finally{if(!refusal)queue?.release();}
+  }
   const control=structuredClone(options.control);
   const checks=new Map(structuredClone(options.steps??[]).map(step=>[step.id,step.assertions]));
   for(const list of checks.values())for(const check of list){
@@ -160,7 +196,7 @@ export async function startNativeControlBridge(options:Options){
   type Session={iteration:number;trace:Trace;next:IteratorResult<Expected,void>;stack:Start[];
     busy:boolean;requests:Map<string,number>};
   const sessions=new Map<number,Session>();
-  type Visit={start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;staleObservationId?:string;verifier?:BrowserVerifier};
+  type Visit={deadline:number;finishHook?:FinishHook;captureFailure?:TerminalReason;parentDeadline?:number;start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;staleObservationId?:string;verifier?:BrowserVerifier};
   const visits=new Map<string,Visit>();
   function unconfirmedDecision(visit:Visit){
     if(!visit.receipt||(!visit.pendingAck&&!visit.staleObservationId))return;
@@ -169,20 +205,53 @@ export async function startNativeControlBridge(options:Options){
     if(visit.pendingAck)options.onReceipt?.(visit.managed?{...visit.start,visitId:visit.managed.visitId}:visit.start,visit.attempt,visit.receipt);
     visit.pendingAck=false;
   }
+  function exhaustedNode(visit:Visit,frame:Extract<Frame,{kind:'terminal'}>){
+    const next=visit.session.next.value;
+    if(next?.kind==='terminal'&&next.node.path===visit.start.path&&next.exhausted&&
+      frame.outcome==='operational_failure'&&!frame.staleObservationId&&!visit.staleObservationId&&
+      next.progress.bodyCount===frame.bodyCount&&isDeepStrictEqual(next.progress.skippedSlots,frame.skippedSlots))
+      return next.node;
+  }
   async function settle(visit:Visit,frame:Extract<Frame,{kind:'terminal'}>,settlement?:AbortSignal){
     // Take ownership once, even when the supervisor's reply is lost.
     visits.delete(frame.visitId);
     const row={...visit.start,...frame,visitId:visit.managed?.visitId??visit.start.visitId};
+    const expected=visit.session.next.value;
+    const expired=performance.now()>=visit.deadline;
+    const node=exhaustedNode(visit,frame);
+    // Browser action leaves are absent from this trace. A nonempty while body
+    // needs the adapter's completion marker as well as the host's confirmed check.
+    const emptyBody=node&&options.evidence!=='page'&&!(node.children.steps??node.children.do)?.length;
+    const exhausted=node&&!settlement&&(frame.exhausted||node.kind!=='while'||emptyBody);
+    const reason=frame.outcome==='operational_failure'?
+      (expired?'RUNTIME_AI_TIMEOUT':visit.captureFailure??(exhausted?'RUNTIME_AI_ATTEMPTS_EXHAUSTED':undefined)):undefined;
+    let hookFailed=false;
+    try{
+      if(visit.finishHook){
+        const timeout=Math.min(options.timeoutMs??18000,(expected?.deadline??Infinity)-performance.now());
+        const wait=settlement??AbortSignal.any([lifetime,AbortSignal.timeout(Math.max(0,Math.ceil(timeout)))]);
+        await visit.finishHook(frame.outcome,wait);
+        if(frame.outcome==='passed'&&(wait.aborted||expected&&performance.now()>=expected.deadline))throw conflict();
+      }
+    }
+    catch{
+      failed=hookFailed=true;
+      row.outcome='operational_failure';
+    }
     let unconfirmed=false;
-    try{await visit.managed?.finish(frame.outcome,frame.bodyCount,frame.skippedSlots,settlement,frame.outcome==='operational_failure'?visit.staleObservationId:undefined);}
+    try{await visit.managed?.finish(row.outcome,frame.bodyCount,frame.skippedSlots,
+      settlement??(row.outcome==='passed'?undefined:AbortSignal.timeout(options.timeoutMs??18000)),
+      row.outcome==='operational_failure'&&!expired?visit.staleObservationId:undefined,
+      row.outcome==='operational_failure'&&expired?'timedOut':!hookFailed&&reason==='RUNTIME_AI_ATTEMPTS_EXHAUSTED'?'exhausted':undefined);}
     catch{
       failed=unconfirmed=true;
       row.outcome='operational_failure';
     }finally{visit.managed?.close();}
+    if(visit.parentDeadline!==undefined)options.onBrowserDeadline?.({user:visit.start.user,iteration:visit.start.iteration},visit.parentDeadline);
     unconfirmedDecision(visit);
     terminals.push(row);
-    options.onTerminal?.(row,visit.attempt,visit.receipt,unconfirmed);
-    if(unconfirmed&&!settlement)throw conflict();
+    options.onTerminal?.(row,visit.attempt,visit.receipt,unconfirmed,reason);
+    if((unconfirmed||hookFailed)&&!settlement)throw conflict();
   }
   const limit=options.handshakeScope==='setup'?1:options.handshakeScope==='user'?users:users*iterations;
   let handshakes=0,failed=false,sealed=false;
@@ -193,7 +262,7 @@ export async function startNativeControlBridge(options:Options){
     if(!Number.isInteger(index)||index<0||index>=users||iteration>iterations||
       (previous&&!previous.next.done)||iteration!==(previous?.iteration??0)+1)throw conflict();
     const requests=previous?.requests??new Map<string,number>();
-    const trace=traversal(control,requests,checks,user,iteration,options.evidence==='page');
+    const trace=traversal(control,requests,checks,user,iteration,options.evidence==='page',options.onBrowserDeadline);
     const session:Session={iteration,trace,next:trace.next(),stack:[],busy:false,requests};
     sessions.set(user,session);
     return session;
@@ -211,12 +280,13 @@ export async function startNativeControlBridge(options:Options){
     session.busy=true;
     nonces.add(nonce);
     try{
-      const timeoutMs=Math.min(options.timeoutMs??18000,Math.ceil(next.deadline-performance.now()));
-      const evaluate=(provider:ApiRuntimeProvider,signal:AbortSignal)=>evaluateApiRuntime(next.check.instruction,{body,status},{
-        provider,signal,budget,secrets:[...secrets,nonce],allowRuntime:true,timeoutMs
+      const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
+      const receipt=await withProvider(active,deadline,timeoutMs=>{
+        const evaluate=(provider:ApiRuntimeProvider,signal:AbortSignal)=>evaluateApiRuntime(next.check.instruction,{body,status},{
+          provider,signal,budget,secrets:[...secrets,nonce],allowRuntime:true,timeoutMs
+        });
+        return scope?scopedDecision(scope,identity,active,timeoutMs,evaluate):evaluate({decideApi:provider.decideApi!},active);
       });
-      const receipt=scope?await scopedDecision(scope,identity,active,timeoutMs,evaluate):
-        await evaluate({decideApi:provider.decideApi!},active);
       options.onAssertion?.({...identity,...receipt});
       if(active.aborted||failed||performance.now()>=next.deadline||receipt.outcome==='operational_failure')throw conflict();
       if(receipt.outcome!=='passed')failed=true;
@@ -242,9 +312,22 @@ export async function startNativeControlBridge(options:Options){
       session.stack.push(f);
       session.busy=true;
       try{
-        const managed=await options.openVisit?.(f,next.node,lifetime);
-        visits.set(f.visitId,{start:f,session,managed,progress:next.progress,attempt:0});
+        next.openedAt=performance.now();
+        const deadline=Math.min(next.deadline,next.openedAt+(next.node.timeoutMs??Infinity));
+        const grantSignal=Number.isFinite(deadline)?AbortSignal.any([lifetime,
+          AbortSignal.timeout(Math.max(0,Math.ceil(deadline-next.openedAt)))]):lifetime;
+        const managed=await options.openVisit?.(f,next.node,grantSignal);
+        const visit:Visit={deadline,start:f,session,managed,progress:next.progress,attempt:0,
+          parentDeadline:next.node.timeoutMs===undefined?undefined:next.deadline};
+        visits.set(f.visitId,visit);
+        if(options.openHook){
+          const timeout=Math.min(options.timeoutMs??18000,next.node.timeoutMs??Infinity,next.deadline-next.openedAt);
+          const hookSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,Math.ceil(timeout)))]);
+          visit.finishHook=await options.openHook(f,hookSignal);
+          hookSignal.throwIfAborted();
+        }
         active.throwIfAborted();
+        if(performance.now()>=deadline)throw conflict();
         session.next=session.trace.next();
       }finally{session.busy=false;}
       return ok;
@@ -253,6 +336,7 @@ export async function startNativeControlBridge(options:Options){
     if(!visit)throw conflict();
     const {session,start}=visit;
     const next=session.next.value;
+    if(f.kind==='terminal'&&f.exhausted&&!exhaustedNode(visit,f))throw conflict();
     if(f.kind==='terminal'&&f.staleObservationId!==undefined){
       if(f.outcome!=='operational_failure'||options.evidence!=='page'||f.staleObservationId!==visit.last||
         f.observationId!==visit.last||visit.receipt?.outcome!=='passed'||session.busy||session.stack.at(-1)!==start)
@@ -274,24 +358,33 @@ export async function startNativeControlBridge(options:Options){
       try{
         const decideControl=visit.managed?.decideControl??provider.decideControl;
         if(!decideControl||!!options.pageVerifier!==('kind' in f.evidence))throw conflict();
-        const remaining=()=>Math.min(options.timeoutMs??18000,Math.ceil(next.deadline-performance.now()));
+        const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
+        const remaining=()=>Math.ceil(deadline-performance.now());
         const observationSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,remaining()))]);
         let evidence;
         if('kind' in f.evidence){
           if(options.evidence!=='page')throw conflict();
           // Only the trusted host may supply page pixels when using an external browser.
-          visit.verifier=options.pageVerifier!(start);
-          evidence=pageEvidence.parse(await visit.verifier.capture(f.observationId,next.node.labels,observationSignal));
+          try{
+            visit.verifier=options.pageVerifier!(start);
+            evidence=pageEvidence.parse(await visit.verifier.capture(f.observationId,next.node.labels,observationSignal));
+          }catch(error){
+            if(!active.aborted)visit.captureFailure=observationSignal.aborted||performance.now()>=deadline?
+              'RUNTIME_AI_TIMEOUT':'RUNTIME_AI_EVIDENCE_UNAVAILABLE';
+            throw error;
+          }
         }else evidence=f.evidence;
         if((options.evidence==='page')!==('pngBase64' in evidence))throw conflict();
         observationSignal.throwIfAborted();
-        const policy={budget,secrets,signal:active,timeoutMs:remaining()};
-        const receipt='pngBase64' in evidence
-          ?await evaluatePageControl(next.node,evidence,f.observationId,decideControl,policy)
-          :await evaluateApiControl(next.node.question,evidence,{
-            ...policy,provider:{decideControl,async decideApi(){throw conflict();}},
-            allowRuntime:true,labels:next.node.labels
-          });
+        const receipt=await withProvider(active,deadline,timeoutMs=>{
+          const policy={budget,secrets,signal:active,timeoutMs};
+          return 'pngBase64' in evidence
+            ?evaluatePageControl(next.node,evidence,f.observationId,decideControl,policy)
+            :evaluateApiControl(next.node.question,evidence,{
+              ...policy,provider:{decideControl,async decideApi(){throw conflict();}},
+              allowRuntime:true,labels:next.node.labels
+            });
+        });
         if(receipt.outcome!=='passed')options.onReceipt?.(visit.managed?{...start,visitId:visit.managed.visitId}:start,f.attempt,receipt);
         visit.receipt=receipt;
         visit.pendingAck=receipt.outcome==='passed';
@@ -357,7 +450,7 @@ export async function startNativeControlBridge(options:Options){
       const attempts=req.headersDistinct['x-miniperf-attempt'];
       if(legacy&&(attempts?.length!==1||req.trailersDistinct['x-miniperf-attempt']||
         req.headers['content-type']?.split(';')[0]!=='application/json'))throw conflict();
-      const reply=legacy?await assertion(input,attempts![0],active):await handle(frame.parse(input),active);
+      const reply=legacy?await assertion(input,attempts![0],active):await handle(controlRequestFrame.parse(input),active);
       if(legacy)res.setHeader('X-MiniPerf-Attempt',attempts![0]);
       res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(reply));
     })().catch(()=>{

@@ -14,6 +14,7 @@ import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 import {childSlots,controlTree,type ControlNode} from './control.js';
+import {reviewNativeHooks,type NativeHooks} from './native-hooks.js';
 import {decisionsPerRun} from './decision-budget.js';
 
 export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string};
@@ -42,6 +43,8 @@ export type NativeControlItem=
 export interface ApiNativePlan {
   /** Present only for live controls. Steps are then a request table, never an execution order. */
   control?:NativeControlItem[];
+  /** Trusted host lifecycle. Never serialized into engine source. */
+  hooks?:NativeHooks;
   scenario:string;
   isolateCookies?:boolean;
   /** Exact engine version the run requires. */
@@ -570,7 +573,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
-  only(project,['version','execution','scenarios','headers','datasets','tools','mcp','driverVersion','driver-version'],'project');
+  only(project,['version','execution','scenarios','headers','datasets','tools','mcp','hooks','driverVersion','driver-version'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');
   if(execution.length!==1)throw Error('API plan requires exactly one execution');
@@ -618,7 +621,6 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
       ids.add(id);
       if(ids.size>10000)throw Error('API plan requires 1–10000 steps');
       if(node||savedCondition){
-        if(step.hooks!==undefined)throw Error(where+': native HTTP controls cannot run journey hooks');
         if(where.length>512)throw Error(where+': control path exceeds native wire limit');
         if(node?.refresh){
           checkRequestURL(node.refresh.url,where+'.refresh');
@@ -720,11 +722,12 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   const bound=new Set(steps.flatMap(step=>Object.values(step.data??{}).map(ref=>ref.split('.')[0])));
   const unused=Object.keys(datasets).find(name=>!bound.has(name));
   if(unused)throw Error('Unused dataset: '+unused);
-  const granted=steps.some(step=>step.assertions.some(check=>check.tools));
+  const hooks=reviewNativeHooks(project,controls,actions);
+  const granted=!!hooks||steps.some(step=>step.assertions.some(check=>check.tools));
   const toolConfig={...(project.tools!==undefined&&{tools:project.tools}),...(project.mcp!==undefined&&{mcp:project.mcp})};
   if(!granted&&Object.keys(toolConfig).length)throw Error('Unused tools: no runtime step lists ai.tools');
   if(granted&&project.tools===undefined)throw Error('ai.tools requires a project tools section');
-  const plan:ApiNativePlan={scenario,users,iterations,steps,...(controls.size&&{control:items}),...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
+  const plan:ApiNativePlan={scenario,users,iterations,steps,...(hooks&&{hooks}),...(controls.size&&{control:items}),...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
   if(controls.size){
     const bounds=apiNativeBounds(plan);
     if(!Number.isSafeInteger(bounds.requests*users*iterations)||bounds.runtimeCalls*users*iterations>decisionsPerRun)

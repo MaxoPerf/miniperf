@@ -193,17 +193,28 @@ test('Gatling isolates each decision by global user and iteration',
 
 test('Gatling allows the last true while body before reporting exhaustion and sends no later mutation',
   {skip:skipGatling,timeout:120000},async t=>{
-  const {base,log}=await serve(t,(_,res)=>res.writeHead(202).end('pending'));
+  let failLastBody=false, bodies=0;
+  const {base,log}=await serve(t,(req,res)=>{
+    const failed=req.url==='/once' && ++bodies===2 && failLastBody;
+    res.writeHead(failed?503:202).end('pending');
+  });
   const run=await compile(t,exportSteps([
     {while:{ai:'Next?'},maxAttempts:2,timeout:'10s',interval:'10ms',refresh:{url:base+'/status'},
       steps:[{request:{method:'POST',url:base+'/once',status:202}}]},
     request(base,'later'),
   ]));
-  const {code,frames}=await run([true,true]);
-  assert.notEqual(code,0);
-  assert.deepEqual(log.map(r=>r[1]),['/status','/once','/status','/once']);
-  assert.equal(frames.at(-1).outcome,'operational_failure');
-  assert.equal(frames.at(-1).bodyCount,2);
+  for (const fail of [true,false]) {
+    failLastBody=fail;
+    bodies=0;
+    log.length=0;
+    const {code,frames}=await run([true,true]);
+    assert.notEqual(code,0);
+    assert.deepEqual(log.map(r=>r[1]),['/status','/once','/status','/once']);
+    const terminal=frames.at(-1);
+    assert.equal(terminal.outcome,'operational_failure');
+    assert.equal(terminal.bodyCount,2);
+    assert.equal(terminal.exhausted,fail?undefined:true);
+  }
 });
 
 test('Gatling bounds an interval by the visit deadline and never repeats the initiating POST',
@@ -219,4 +230,92 @@ test('Gatling bounds an interval by the visit deadline and never repeats the ini
   assert.deepEqual(log,[['POST','/start',202],['HEAD','/state',202]]);
   assert.equal(frames.at(-1).outcome,'operational_failure');
   assert.equal(frames.filter(frame=>frame.kind==='observation').length,1);
+});
+
+test('Gatling reports the unselected slot when a selected branch fails',
+  {skip:skipGatling,timeout:240000},async t=>{
+  for (const [value,failed,skipped] of [[true,'receipt','else'],[false,'review','then']]) {
+    const fixture=await serve(t,(req,res)=>res.writeHead(req.url==='/'+failed?500:202,{'Content-Type':'application/json'}).end('{}'));
+    const run=await compile(t,exportSteps(branch(fixture.base)));
+    const {frames}=await run([value]);
+    const terminal=frames.find(f=>f.kind==='terminal');
+    assert.equal(terminal.outcome,'operational_failure');
+    assert.deepEqual(terminal.skippedSlots,[skipped]);
+  }
+  for (const [value,skipped] of [['ready','cases.pending'],['pending','cases.ready']]) {
+    const fixture=await serve(t,(req,res)=>res.writeHead(req.url==='/order'?202:500,{'Content-Type':'application/json'}).end('{}'));
+    const run=await compile(t,exportSteps([request(fixture.base,'order'),{switch:{ai:'State?'},cases:{ready:[request(fixture.base,'a')],pending:[request(fixture.base,'b')]}}]));
+    const {frames}=await run([value]);
+    const terminal=frames.find(f=>f.kind==='terminal');
+    assert.equal(terminal.outcome,'operational_failure');
+    assert.deepEqual(terminal.skippedSlots,[skipped]);
+  }
+});
+
+test('Gatling refuses credential header echoes and numeric echoes of private fields',
+  {skip:skipGatling,timeout:240000},async t=>{
+  for(const [headers,body] of [
+    [{'X-Auth':'sensitive-auth-value'},'{"receipt":"sensitive-auth-value"}'],
+    [{'X-CSRF':'sensitive-csrf-value'},'{"receipt":"sensitive-csrf-value"}'],
+    [{},'{"password":"84726391","receipt":84726391}'],
+    [{},'{"password":84726391,"receipt":"84726391"}'],
+  ]){
+    const {base}=await serve(t,(_req,res)=>res.writeHead(202,{'Content-Type':'application/json',...headers}).end(body));
+    const run=await compile(t,exportSteps(branch(base)));
+    const {frames}=await run([true]);
+    assert.equal(frames.some(f=>f.kind==='observation'),false);
+  }
+});
+
+for (const stalled of ['refresh','body']) {
+  test('Gatling cancels a stalled '+stalled+' at the enclosing visit deadline',
+    {skip:skipGatling,timeout:60000},async t=>{
+    const paths=[];
+    let closedAfter;
+    const {base}=await serve(t,(req,res)=>{
+      paths.push(req.url);
+      if(req.url!=='/stall')return res.writeHead(202).end('pending');
+      const start=performance.now();
+      const timer=setTimeout(()=>res.writeHead(202).end('late'),5000);
+      res.once('close',()=>{clearTimeout(timer);closedAfter=performance.now()-start;});
+    });
+    const nested=stalled==='refresh'
+      ? {waitFor:{ai:'Ready?',maxAttempts:2,timeout:'20s',refresh:{url:base+'/stall'}}}
+      : {repeat:2,until:{ai:'Done?'},timeout:'20s',refresh:{url:base+'/inner'},do:[request(base,'stall')]};
+    const run=await compile(t,exportSteps([
+      {repeat:2,until:{ai:'Finished?'},timeout:'1s',refresh:{url:base+'/outer'},do:[nested]},
+      request(base,'later'),
+    ]));
+    const {code,frames,samples}=await run([]);
+    assert.notEqual(code,0);
+    assert.deepEqual(paths,['/stall']);
+    assert.ok(closedAfter<2500,'stalled connection lasted '+closedAfter+' ms');
+    const rows=await samples();
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].passed,false);
+    assert.ok(rows[0].elapsedMs<2500);
+    assert.deepEqual(frames.filter(f=>f.kind==='terminal').map(f=>f.outcome),
+      ['operational_failure','operational_failure']);
+  });
+}
+
+test('MiniPerf classifies a real Gatling wait that exhausts its observations',
+  {skip:skipGatling,timeout:120000},async t=>{
+  const {runNativeApi}=await import('../dist/journey/api-native-run.js');
+  const {base,log}=await serve(t,(_,res)=>res.writeHead(202).end('pending'));
+  const yaml=stringify({version:1,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:[
+    {waitFor:{ai:'Ready?',maxAttempts:1,timeout:'10s',refresh:{url:base+'/status'}}},
+    request(base,'later'),
+  ]}}});
+  const terminals=[];
+  const ok=await runNativeApi(yaml,'gatling',{
+    signal:t.signal,allowGenerated:true,
+    onControlReceipt:row=>{if(row.event==='terminal')terminals.push(row.reasonCode);},
+    runtime:{allowRuntime:true,maxCalls:1,provider:{
+      async decideControl(_question,{observationId}){return {schemaVersion:3,kind:'decision',observationId,value:false};},
+    }},
+  }).then(result=>result.ok,()=>false);
+  assert.equal(ok,false);
+  assert.deepEqual(log,[['GET','/status',202]]);
+  assert.deepEqual(terminals,['RUNTIME_AI_ATTEMPTS_EXHAUSTED']);
 });

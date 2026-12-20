@@ -298,6 +298,8 @@ BAD = r'known failures [1-9]|\b[1-9][0-9]* failed, |Done performing with code: [
 
 # Lines a clip must show: an exit code alone cannot tell a verdict from a broken setup.
 EXPECT = {'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
+          'native-control-export': ('k6 · shop', 'Wrote '),
+          'native-control-launch': ('value false', 'skipped then', 'Completed 1 iteration on k6.'),
           'native-verdict': ('6 passed out of 6 decisions', '0 passed out of 6 decisions')}
 
 

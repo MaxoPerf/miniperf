@@ -43,7 +43,8 @@ test('terminal plan shows each control path and bound without inference', {timeo
   const {stdout}=await command('plan',file);
   assert.match(stdout,/steps\[0\].*if.*decide/);
   const plan=JSON.parse((await command('plan',file,'--json')).stdout);
-  assert.deepEqual(validate('journey-plan','1.1.0',plan),[]);
+  assert.equal(plan.schemaVersion,'1.1.0');
+  assert.deepEqual(validate('journey-plan',plan.schemaVersion,plan),[]);
   assert.equal(plan.scenarios[0].controls[0].kind,'if');
   assert.equal(plan.scenarios[0].runtimeAI.peakDemand,1);
   assert.equal('question' in plan.scenarios[0].controls[0],false);
@@ -163,7 +164,13 @@ test('strict replay identifies a nested flow without starting the target, driver
   const fail=()=>{calls++;throw Error('must not start');};
   const source=/Strict replay.*steps\[1\].*lookup\.yaml/;
   await assert.rejects(runJourney(file,{...options,strictReplay:true,runtimeProvider:{decideControl:fail},onExecutionStart:fail}),source);
-  await assert.rejects(command('run',file,'-frozen','-strict-replay','-json'),source);
+  await assert.rejects(command('run',file,'-frozen','-strict-replay','-json'),error=>{
+    assert.match(error.stderr,source);
+    const report=JSON.parse(error.stdout);
+    assert.deepEqual(validate('run-error',report.schemaVersion,report),[]);
+    assert.match(report.error,source);
+    return true;
+  });
   assert.deepEqual([calls,...hits],[0]);
   await writeFile(file,text.split('      - if:')[0]);
   await compileJourney(file,{signal:t.signal});
@@ -303,4 +310,84 @@ scenarios:
   assert.equal(issue.range.start.line,9,issue.message);
   assert.throws(()=>compareFlowRewrite(file,'shop','steps[0].cases.__proto__[0]'));
   assert.deepEqual(hits,[]);
+});
+
+test('receipt inspection correlates attempts, observations and verdicts within each visit',()=>{
+  const base={mode:'decide',runId:'run',visitId:'a',scenario:'shop',browser:'chrome',userId:1,iteration:1,
+    loop:[],path:'steps[0]',chargeStatus:'unknown',aiMs:1,actionMs:0};
+  const first={...base,event:'decision',attempt:1,observationId:'obs',value:false,outcome:'passed',reasonCode:'decided',decisions:1};
+  const failure={...base,event:'decision',attempt:2,outcome:'operational_failure',reasonCode:'RUNTIME_AI_EVIDENCE_UNAVAILABLE',decisions:0};
+  const terminal={...failure,event:'terminal',aiMs:0,bodyCount:0,skippedSlots:[],observationId:'obs'};
+  const passed={...terminal,attempt:1,outcome:'passed',reasonCode:'RUNTIME_AI_CONTROL_PASSED'};
+  const inspect=(...rows)=>inspectControlReceipts(rows.map(r=>JSON.stringify(r)).join('\n')+'\n').receipts;
+  const other=row=>({...row,visitId:'b',observationId:'obs-b'});
+  assert.equal(inspect(first,other(first),failure,other(passed),terminal).length,5);
+  assert.throws(()=>inspect(first,failure,{...terminal,observationId:'obs-b'}),/terminal/);
+  for(const delta of [{decisions:0},{reasonCode:'RUNTIME_AI_TIMEOUT'},{reasonCode:'RUNTIME_AI_CONTROL_PASSED'}])
+    assert.throws(()=>inspect({...first,...delta},passed),/decision/);
+  for(const reasonCode of ['decided','RUNTIME_AI_CONTROL_PASSED']){
+    assert.throws(()=>inspect(first,{...failure,reasonCode},terminal),/decision/);
+    assert.throws(()=>inspect(first,failure,{...terminal,reasonCode}),/terminal/);
+  }
+  for(const reasonCode of ['RUNTIME_AI_TIMEOUT','RUNTIME_AI_RECEIPT_UNCONFIRMED','decided'])
+    assert.throws(()=>inspect(first,{...passed,reasonCode}),/terminal/);
+});
+
+test('driverless native paths detect AI controls in expanded groups before allowance or launch',async t=>{
+  const {root,file,base,hits}=await shop(t);
+  const ordinary={steps:[{request:{url:base+'/order',status:200}}]};
+  await writeFile(join(root,'control.yaml'),JSON.stringify({steps:[...ordinary.steps,{if:{ai:'Ready?'},then:[]}]}));
+  const help=await command('run','--help');
+  assert.match(help.stdout,/--runtime-budget N[^\n]*driverless HTTP/);
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'plain',executor:'http'}],scenarios:{plain:ordinary}}));
+  const plan=JSON.parse((await command('plan',file,'--json')).stdout);
+  assert.equal(plan.schemaVersion,'1.0.0');
+  const compiled=JSON.parse((await command('compile',file,'--executor','k6','--output',join(root,'legacy'),'--json')).stdout);
+  assert.equal(compiled.schemaVersion,'1.0.0');
+  assert.deepEqual(validate('journey-native-summary',compiled.schemaVersion,compiled),[]);
+  for(const grouped of [false,true]){
+    const scenarios={...(grouped&&{plain:ordinary}),shop:{steps:[{use:'./control.yaml'}]}};
+    const execution=Object.keys(scenarios).map(scenario=>({scenario,executor:'http'}));
+    await writeFile(file,JSON.stringify({version:1,execution,scenarios}));
+    for(const flags of [[],['--executor','k6']])
+      await assert.rejects(journeyCommand('plan',[file,...flags,'--check-free','--runtime-endpoint',base]),/free evaluation.*control/i);
+    await assert.rejects(journeyCommand('compile',[file,'--executor','k6','--output',join(root,'artifacts')]),/matching.*driver/i);
+    await assert.rejects(journeyCommand('run',[file,'--executor','k6','--allow-generated']),/matching.*driver/i);
+    assert.deepEqual(hits,[]);
+  }
+});
+
+test('browser export prints a terminal-safe name and a readable versioned summary',async t=>{
+  const {root,file,base}=await shop(t);
+  const scenario='shop\u001b[31mred\u001b[0m';
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario,executor:'browser',driver:'playwright'}],
+    scenarios:{[scenario]:{steps:[{go:base},{if:{ai:'Ready?'},then:[]}]}}}));
+  await compileJourney(file,{signal:t.signal});
+  const args=['compile',file,'--frozen','--executor','playwright','--output'];
+  const {stdout}=await command(...args,join(root,'json'),'--json');
+  const summary=JSON.parse(stdout);
+  assert.equal(summary.schemaVersion,'1.1.0');
+  assert.equal(summary.scenario,scenario);
+  assert.deepEqual(validate('journey-native-summary',summary.schemaVersion,summary),[]);
+  const plain=await command(...args,join(root,'plain'),'--plain');
+  assert.match(plain.stdout,/shopred/);
+  assert.ok(!plain.stdout.includes('\u001b'));
+});
+
+test('only case descendant outcomes use the case-aware discriminator',async t=>{
+  const {file,base,options}=await shop(t);
+  const request={request:{url:base+'/order'}};
+  const steps=[request,{switch:{ai:'State?'},cases:{ready:[],pending:[request]}},{if:'false',then:[request]}];
+  await writeFile(file,JSON.stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps}}}));
+  await compileJourney(file,{signal:t.signal});
+  const seen=[];
+  await runJourney(file,{...options,onJourneyOutcome:e=>seen.push(e),runtimeProvider:{
+    async decideControl(_question,{observationId}){return {schemaVersion:3,kind:'decision',observationId,value:'ready'};}
+  }});
+  for(const [position,version] of [['2.cases.pending.1','1.1.0'],['3.then.1','1.0.0']]){
+    const row=seen.find(e=>e.position===position);
+    assert.ok(row,position);
+    assert.equal(row.schemaVersion,version);
+    assert.deepEqual(validate('journey-outcome',version,row),[]);
+  }
 });

@@ -1,5 +1,7 @@
+import {chromium,type Browser,type CDPSession} from 'playwright-core';
 import {spawn} from 'node:child_process';
-import {once} from 'node:events';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {maskImage} from './browser-control-pixels.js';
@@ -19,6 +21,9 @@ type Confirm=(id:string,value:DecisionValue,signal:AbortSignal)=>Promise<void>;
 const inspectPage=`function(options){
   if(window.top!==window||Array.from(document.querySelectorAll('*')).some(e=>e.shadowRoot!==null||e.localName.includes('-')))
     throw Error('Unsupported content');
+  // A display:contents mask has no painted box of its own.
+  if(Array.from(document.querySelectorAll(options.maskSelector)).some(el=>getComputedStyle(el).display==='contents'))
+    throw Error('Unsupported redaction geometry');
   const {metadata,targets,destinations}=(${snapshot.toString()})(options);
   const state=globalThis.identities??={seen:new WeakMap(),next:0};
   const ids=targets.map(target=>{
@@ -29,11 +34,13 @@ const inspectPage=`function(options){
 }`;
 
 /** One ChromeDriver session per user and iteration, launched after the v3 handshake. */
-export async function startSeleniumDriver(origin:string,secrets:string[],stop:AbortSignal) {
+export async function startSeleniumDriver(origin:string,secrets:string[],stop:AbortSignal,browser:'chrome'|'chromium'='chrome') {
+  if(browser!=='chrome'&&browser!=='chromium')throw Error('Unsupported reviewed browser');
   stop.throwIfAborted();
-  const driver=spawn('chromedriver',['--port=0'],{stdio:['ignore','pipe','ignore']});
+  const driverPath=browser==='chromium'?process.env.MINIPERF_CHROMIUM_DRIVER_PATH??'chromedriver':'chromedriver';
+  const driver=spawn(driverPath,['--port=0'],{stdio:['ignore','pipe','ignore']});
   let session='',base='';
-  const guards=new Map<string,WebSocket>();
+  let observer:Browser|undefined,guard:CDPSession|undefined;
   async function command(signal:AbortSignal,method:string,path:string,body?:unknown):Promise<any>{
     signal.throwIfAborted();
     const response=await fetch(base+session+path,{method,redirect:'error',headers:{'content-type':'application/json'},
@@ -46,12 +53,11 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
     try{if(session)await command(AbortSignal.timeout(5000),'DELETE','');}
     catch(error){
       // A blocked WebDriver command can delay session deletion past shutdown.
-      const tab=[...guards.values()].find(socket=>socket.readyState===WebSocket.OPEN);
-      tab?.send(JSON.stringify({id:0,method:'Browser.close'}));
+      await guard?.send('Browser.close').catch(()=>{});
       throw error;
     }finally{
-      for(const socket of guards.values())socket.close();
       driver.kill();
+      await observer?.close();
     }
   }
   try {
@@ -67,9 +73,16 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
       });
     });
     base='http://127.0.0.1:'+driverPort;
+    const chrome=process.env.MINIPERF_TEST_CHROME??(process.platform==='linux'?'/opt/google/chrome/chrome':
+      process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':
+      [process.env.LOCALAPPDATA,process.env.ProgramFiles,process.env['ProgramFiles(x86)']]
+        .filter((root):root is string=>!!root).map(root=>join(root,'Google/Chrome/Application/chrome.exe')).find(existsSync));
+    const binary=browser==='chromium'?process.env.MINIPERF_RUNTIME_CHROMIUM_PATH??chromium.executablePath():chrome;
+    if(!binary||!existsSync(binary))throw Error('Reviewed '+browser+' executable is unavailable');
     const capabilities={browserName:'chrome','goog:chromeOptions':{
-      args:['--headless=new','--no-sandbox','--force-device-scale-factor=1','--window-size=800,739'],
-      ...(process.env.MINIPERF_TEST_CHROME?{binary:process.env.MINIPERF_TEST_CHROME}:{})}};
+      args:['--headless=new','--force-device-scale-factor=1','--window-size=800,739',
+        ...(process.env.MINIPERF_SELENIUM_NO_SANDBOX==='1'?['--no-sandbox']:[])],
+      binary}};
     const started=await command(stop,'POST','/session',{capabilities:{alwaysMatch:capabilities}});
     if(typeof started?.sessionId!=='string')throw Error('WebDriver session failed');
     session='/session/'+encodeURIComponent(started.sessionId);
@@ -82,37 +95,29 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         throw Error('Unexpected navigation');
       return url.href;
     }
-    // Attach to this session's page before navigating. Inspect documents only
-    // so control requests and application subresources are never intercepted.
     const address=started.capabilities['goog:chromeOptions']?.debuggerAddress?.replace(/^localhost:/,'127.0.0.1:');
     if(!/^127\.0\.0\.1:[1-9]\d{0,4}$/.test(address??''))throw Error('Invalid Chrome network endpoint');
-    let unexpected=false;
-    async function protect(handle:string,signal:AbortSignal){
-      const setup=AbortSignal.any([signal,AbortSignal.timeout(10000)]);
-      const socket=new WebSocket('ws://'+address+'/devtools/page/'+encodeURIComponent(handle));
-      guards.set(handle,socket);
-      await once(socket,'open',{signal:setup});
-      let id=0;
-      const send=(method:string,params:unknown)=>socket.send(JSON.stringify({id:++id,method,params}));
-      send('Fetch.enable',{patterns:[{resourceType:'Document'}]});
-      const reply=JSON.parse((await once(socket,'message',{signal:setup}))[0].data);
-      if(reply.id!==id||reply.error)throw Error('Chrome interception failed');
-      socket.onmessage=event=>{
-        const {method,params,error}=JSON.parse(event.data);
-        if(error)unexpected=true;
-        if(method!=='Fetch.requestPaused')return;
-        const {requestId,request,redirectedRequestId}=params;
-        try{reviewed(request.url);}catch{unexpected=true;}
-        if(redirectedRequestId)unexpected=true;
-        if(unexpected)send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
-        else send('Fetch.continueRequest',{requestId});
-      };
-    }
-    await protect(selected,stop);
+    observer=await chromium.connectOverCDP('http://'+address,{timeout:10000});
+    const cdp=guard=await observer.newBrowserCDPSession();
+    let unexpected=false,opening=false,created:string|undefined;
+    cdp.on('Target.targetCreated',({targetInfo})=>{
+      if(targetInfo.type!=='page'||tabs.includes(targetInfo.targetId))return;
+      if(!opening||created||targetInfo.openerId)unexpected=true;
+      created=targetInfo.targetId;
+    });
+    cdp.on('Fetch.requestPaused',({requestId,request,redirectedRequestId})=>{
+      try{reviewed(request.url);}catch{unexpected=true;}
+      if(redirectedRequestId)unexpected=true;
+      const resume=unexpected?cdp.send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'}):
+        cdp.send('Fetch.continueRequest',{requestId});
+      resume.catch(()=>{unexpected=true;});
+    });
+    await cdp.send('Target.setDiscoverTargets',{discover:true});
+    await cdp.send('Fetch.enable',{patterns:[{resourceType:'Document',requestStage:'Request'}]});
     const execute=(signal:AbortSignal,script:string,args:unknown[]=[])=>command(signal,'POST','/execute/sync',{script,args});
     async function checkPage(signal:AbortSignal){
       const windows=await command(signal,'GET','/window/handles');
-      if(unexpected||!Array.isArray(windows)||windows.length!==tabs.length||!tabs.every(id=>windows.includes(id)&&guards.get(id)?.readyState===WebSocket.OPEN)||
+      if(unexpected||!Array.isArray(windows)||windows.length!==tabs.length||!observer?.isConnected()||!tabs.every(id=>windows.includes(id))||
         await command(signal,'GET','/window')!==selected)throw Error('Unexpected window');
       const url=reviewed(await command(signal,'GET','/url'));
       if(depth&&await execute(signal,'return window===window.top ? null : location.origin')!==origin)throw Error('Unexpected frame');
@@ -130,11 +135,11 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         case 'openWindow':case 'go':{
           const url=reviewed(row.url);
           if(row.kind==='openWindow'){
-            const {handle}=await post('/window/new',{type:'tab'});
-            if(typeof handle!=='string'||tabs.includes(handle))throw Error('Unexpected window');
+            opening=true;created=undefined;
+            const {handle}=await post('/window/new',{type:'tab'}).finally(()=>{opening=false;});
+            if(typeof handle!=='string'||tabs.includes(handle)||created&&created!==handle)throw Error('Unexpected window');
             tabs.push(handle);
             await select(handle);
-            await protect(handle,signal);
           }
           await post('/url',{url});depth=0;navigated=true;break;
         }
@@ -145,7 +150,6 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
           if(row.kind==='closeWindow'){
             if(tabs.length===1)throw Error('Cannot close last window');
             await command(signal,'DELETE','/window');
-            guards.get(target)?.close();guards.delete(target);
             tabs.splice(tabs.indexOf(target),1);
             await select(previous===target?tabs[0]:previous);
           }
@@ -190,8 +194,11 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
       async function capture(){
         const before=await read();
         const styleId='miniperf-'+randomUUID();
+        const privateElements=':is('+[mask,...before.metadata.secretPaintSelectors].join(',')+')';
+        const hidden=[privateElements,privateElements+' *'].flatMap(selector=>
+          [selector,selector+'::before',selector+'::after']).join(',');
         await execute(signal,'const s=document.createElement("style");s.id=arguments[0];s.textContent=arguments[1];document.head.appendChild(s);if(!s.sheet)throw Error("style blocked");',
-          [styleId,mask+'{transition:none!important;opacity:0!important;outline:none!important}html{will-change:opacity!important}']);
+          [styleId,hidden+'{transition:none!important;opacity:0!important;outline:none!important}html{will-change:opacity!important}']);
         let raw:string;
         try {raw=await command(signal,'GET','/screenshot');}
         finally {await execute(signal,'document.getElementById(arguments[0])?.remove()',[styleId]);}

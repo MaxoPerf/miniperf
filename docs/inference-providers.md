@@ -44,7 +44,15 @@ The [example provider package](../examples/ai/inference-provider/index.mjs) is t
 
 ## Compile and run journeys
 
-Declare the `compile` operation, the `runtime` operation or both. In development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. A compile-only package cannot receive runtime evidence. A missing operation or capability returns `unsupported_operation` at the provider boundary. If the run reports an unavailable provider, check the operation and vision grants before retrying. Return the [decision JSON](api-runtime.md#return-a-typed-decision) as text with the current observation ID. Control replies cannot invoke tools. Select the package as `plugin:PACKAGE#MANIFEST_ID:ENTRY_ID` and install it where you run the command.
+Declare the `compile` operation, the `runtime` operation or both. In development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. MiniPerf checks these capabilities before calling `stream()`. Trust the selected package with the observation before running the journey. Its module loads in the worker, and the capability check alone cannot isolate worker data from that module. A missing operation or vision capability returns `unsupported_operation`.
+
+For both HTTP and browser decisions, yield a text event containing this JSON. Copy the current observation ID from the evidence in `request.context`. If the question declares choices, set `value` to an exact label. A control reply cannot request tools.
+
+```json
+{"decision":{"schemaVersion":3,"kind":"decision","observationId":"obs-17","value":false}}
+```
+
+The [SDK callback](api-runtime.md#return-a-typed-decision) returns the inner object directly. Plugin text requires the outer `decision` field. Install the package where you run the command and select it as `plugin:PACKAGE#MANIFEST_ID:ENTRY_ID`.
 
 ```sh
 miniperf compile --provider 'plugin:my-inference#my-model:chat' \
@@ -73,7 +81,7 @@ Add `--send` to run the check. The checks are `streaming`, `compile`, `vision`, 
 
 When a call ends, MiniPerf ends the agent process and its workers. On Windows, a worker started through an intermediate process that has already exited is not found and keeps running; end it from Task Manager.
 
-Local stubs and loopback endpoints do not certify a live provider. Run `--send` against the real client and model before you rely on it.
+For the separate live control check in a built source checkout, sign in to the installed Codex CLI, set `LIVE_PROVIDER=codex` and `LIVE_MODEL` to the model you approved, and unset `LIVE_ENDPOINT`. Run `node scripts/live-runtime-eval.mjs --controls` only after reviewing the synthetic evidence and possible model charges. A fixture result covers only that fixture. Run `--send` against the real client and model before you rely on it.
 
 ## Probe result contract
 

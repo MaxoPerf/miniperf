@@ -41,3 +41,14 @@ test('nested Otherwise keeps source IDs and variable casing without a network co
   assert.throws(()=>importAIInstructions(source.replace('@runtime ','')),/line 2/);
   assert.deepEqual([fetch.mock.callCount(),connect.mock.callCount()],[0,0]);
 });
+
+test('runtime prose accepts possessives and contractions outside quoted colons',()=>{
+  assert.deepEqual(parse(importAIInstructions("@runtime If the item isn't available:\n  Click accept").yaml).scenarios.main.steps[0].if,{ai:"the item isn't available"});
+  const question="the customer's item isn't marked 'don't buy: reserved'";
+  const steps=parse(importAIInstructions('@runtime If '+question+': Click accept').yaml).scenarios.main.steps;
+  assert.deepEqual(steps[0].if,{ai:question});
+  assert.equal(steps[0].then[0].ai.instruction,'Click accept');
+  const native=parse(importAIInstructions("If label == 'Sale: today': Click accept").yaml).scenarios.main.steps[0];
+  assert.equal(native.if,"label == 'Sale: today'");
+  assert.throws(()=>importAIInstructions("If the item isn't available:\n  Click accept"),/native boolean/);
+});

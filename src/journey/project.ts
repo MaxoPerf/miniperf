@@ -1,3 +1,4 @@
+import {condition} from './conditions.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
 import {browserActions,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
@@ -9,7 +10,7 @@ import {isObject} from '../plan.js';
 import {BrowserSelectionError,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
-import {estimateRuntime,sharedBudget,runtimeDemand,decisionsPerRun} from './decision-budget.js';
+import {estimateRuntime,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
@@ -17,7 +18,7 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
-import {childSlots,controlTree,type PlannedControl} from './control.js';
+import {childSlots,controlTree,isQuestion,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -46,7 +47,12 @@ export type NativeBrowserDriver='playwright'|'selenium'|'k6-browser';
 export function isBrowserDriver(value:unknown):value is NativeBrowserDriver{
   return value==='playwright'||value==='selenium'||value==='k6-browser';
 }
+export function supportsControlEvidence(browser:string){
+  return ['chrome','chromium','edge','msedge'].includes(browser.toLowerCase());
+}
+
 export interface Journey {
+  nativeHookBundle?:ReturnType<typeof import('./exchange.js').journeyBundle> & {restore:(root:string)=>Promise<unknown>};
   browserDriver?:NativeBrowserDriver;
   controls?:PlannedControl[];
   evidenceOrigins?:Map<string,string>;
@@ -197,7 +203,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
     if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
-       row.duration!==undefined||timingKeys.some(key=>Object.hasOwn(row,key))))
+       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&Object.hasOwn(row,key))))
       throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
@@ -231,7 +237,18 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
       throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
     },evidenceOrigins);
-    countSteps(steps,(row,kind)=>{
+    const invalid=(path:string,reason:string):never=>{
+      const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
+      throw new InvalidJourney((where??name+'.'+path)+': '+reason);
+    };
+    if(driver&&!controls.length&&(row.rampUp!==undefined||row['ramp-up']!==undefined))
+      throw new InvalidJourney('A native API driver requires fixed iterations without ramp-up unless the plan declares controls');
+    countSteps(steps,(row,kind,path)=>{
+      if(kind==='branch'&&!isQuestion(row.if)||
+          kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
+        try {condition(kind==='branch'?row.if:row.assert);}
+        catch(error){invalid(path,(error as Error).message);}
+      }
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
       if(kind==='request'&&isObject(row.request)){
@@ -252,6 +269,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     for(const browser of browsers){
       if(typeof browser!=='string'||!browser.trim()) throw new BrowserSelectionError('Expected a non-empty browser name.');
       const {normalized}=validateBrowser(browser,config.options);
+      if(controls.length&&executor!=='http'&&!supportsControlEvidence(normalized))
+        invalid(controls[0].path,'AI controls require isolated browser evidence, unavailable for the selected browser');
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
@@ -268,11 +287,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     plans.push({...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
-  const estimates=plans.map(estimateRuntime);
-  if(estimates.some(item=>item.hasControls)){
-    const {peakDemand}=runtimeDemand(estimates);
-    if(peakDemand===null||peakDemand>decisionsPerRun) throw new InvalidJourney('AI control demand is unknown or exceeds '+decisionsPerRun+' decisions');
-  }
+  checkControlBudget(plans,file,text);
   // One reviewed decision is shared by every row of a scenario. Pin its
   // ordered browser choices just like an authored matrix, without multiplying
   // user budgets or modifying the YAML used for export.
@@ -287,17 +302,31 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
 }
 export type Project=ReturnType<typeof readProject>;
 
+export function checkControlBudget(plans:Journey[],file:string,source?:string){
+  if(!plans.some(plan=>plan.controls?.length))return;
+  let remaining=decisionsPerRun;
+  for(const plan of plans){
+    const {peakDemand}=estimateRuntime(plan);
+    if(peakDemand===null||peakDemand>remaining){
+      const path=excessDecisionPath(plan,remaining);
+      const [where]=stepLocations(plan,file,source??readFileSync(file,'utf8'),new Set([path]));
+      throw new InvalidJourney((where??plan.name+'.'+path)+': AI control demand is unknown or exceeds '+decisionsPerRun+' decisions');
+    }
+    remaining-=peakDemand;
+  }
+}
+
 export function coordination(project:Project['project'],hasSharedAction:boolean){
   return hasSharedAction||Object.hasOwn(project.variables??{},'shared')?{coordination:'shared-v1' as const}:{};
 }
 
-export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind)=>void,scenario='journey'):number {
+export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind,path:string)=>void,scenario='journey'):number {
   function count(items:unknown[],parent:string):number {
     return items.reduce<number>((total,step,index)=>{
       const path=parent+'['+index+']';
       const row=fields(step,'step');
       const kind=checkStepAction(row,scenario+'.'+path);
-      visit?.(row,kind);
+      visit?.(row,kind,path);
       if(kind==='branch'){list(row.then,'then');list(row.else??[],'else');}
       else if(kind==='transaction')list(row.steps,'steps');
       else if(kind==='loop')list(row.steps??row.do,'steps');

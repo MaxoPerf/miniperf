@@ -1,5 +1,7 @@
+import {validControlLabels} from './control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {PNG} from 'pngjs';
+import {aiJson} from './ai-json.js';
 import {decisionClock,decisionsPerStep,type DecisionClock} from './decision-budget.js';
 import {AssertionError} from 'node:assert';
 import {createHash, randomUUID} from 'node:crypto';
@@ -20,7 +22,8 @@ export const decision = z.union([
   z.strictObject({...envelope,kind:z.literal('wait'),ms:z.number().int().min(1).max(3000)}),
 ]);
 
-export const controlDecision=z.strictObject({schemaVersion:z.literal(3),kind:z.literal('decision'),observationId:z.string().min(1).max(64),value:z.union([z.boolean(),z.string()])});
+import {decisionReplySchema as controlDecision} from '../schemas/decision-reply.js';
+export {controlDecision};
 
 type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
 export interface RuntimeOptions {
@@ -63,7 +66,7 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     const text=squash(node.textContent??'');
     return values.reduce((sum,value)=>sum+text.split(value).length-1,0);
   };
-  const hidden=new Set<Node>();
+  const hidden=new Set<Element>();
   function cover(node:Element|ShadowRoot) {
     const total=count(node);
     if(!total)return;
@@ -89,7 +92,39 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
       for(const element of root.querySelectorAll('*'))if(element.shadowRoot)roots.push(element.shadowRoot);
     }
   }
-  if (masks.length>128) throw Error('Too many masks');
+  if (masks.length>128||hidden.size>128) throw Error('Too many masks');
+  // Use only positional selectors. Page-authored names and secret values must
+  // never enter a stylesheet. Screenshot styles also apply inside shadow roots.
+  const secretPaintSelectors=Array.from(hidden,element=>{
+    if(getComputedStyle(element).display==='contents'||
+        (element instanceof HTMLElement||element instanceof SVGElement)&&
+        element.style.getPropertyPriority('opacity')==='important')throw Error('Unsupported redaction geometry');
+    const parts:string[]=[];
+    for(let node:Element|null=element;node;node=node.parentElement){
+      if(parts.length>=64)throw Error('Unsupported redaction geometry');
+      let index=1;
+      for(let prev=node.previousElementSibling;prev;prev=prev.previousElementSibling)index++;
+      parts.unshift(node===document.documentElement?':root':':nth-child('+index+')');
+    }
+    return parts.join('>');
+  });
+  // A page stylesheet can outrank the capture stylesheet. Verify that every
+  // sensitive text parent actually loses its paint under the capture rule.
+  if(secretPaintSelectors.length){
+    const sheet=new CSSStyleSheet();
+    sheet.replaceSync([...secretPaintSelectors,maskSelector].join(',')+
+      '{transition:none!important;opacity:0!important;outline:none!important}');
+    const roots=new Set(Array.from(hidden,el=>el.getRootNode() as Document|ShadowRoot));
+    try{
+      for(const root of roots)root.adoptedStyleSheets.unshift(sheet);
+      for(const el of hidden)if(getComputedStyle(el).opacity!=='0')throw Error('Unsupported redaction style');
+    }finally{
+      for(const root of roots){
+        const index=root.adoptedStyleSheets.indexOf(sheet);
+        if(index!==-1)root.adoptedStyleSheets.splice(index,1);
+      }
+    }
+  }
   const targets:HTMLElement[]=[];
   const destinations:string[]=[];
   const elements=[];
@@ -145,7 +180,7 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     if(targets.length===96)break;
   }
   return {targets,destinations,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
-    masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
+    secretPaintSelectors,masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
 }
 
 export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
@@ -183,8 +218,9 @@ export async function capture(page:Page,url:string,deadline:number,signal:AbortS
     // masks and the exact comparison of all pixels and target identities.
     // Request a fresh composited layer during masked capture so Chromium
     // doesn't reuse tiles containing a shadow beyond the redacted box.
-    const style=mask+'{transition:none!important;opacity:0!important;outline:none!important}'+
-      (metadata.masks.length?'html{will-change:opacity!important}':'');
+    const paintMask=[mask,...metadata.secretPaintSelectors].join(',');
+    const style=paintMask+'{transition:none!important;opacity:0!important;outline:none!important}'+
+      (metadata.masks.length||metadata.secretPaintSelectors.length?'html{will-change:opacity!important}':'');
     const shot=()=>page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
     const png=await shot().catch((error:unknown)=>{
       // Retry only a failed Chrome capture, within the original decision deadline.
@@ -315,7 +351,11 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
     const url=page.url(),parsed=URL.parse(url);
     if(!parsed || (options.requiredOrigin&&parsed.origin!==options.requiredOrigin) || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
       throw new RuntimeFailure('NOT_AUTHORIZED');
+    let labels:string[]|undefined;
     if(mode==='decide'){
+      const reviewed=aiJson({instruction,...(options.labels!==undefined&&{labels:options.labels})},new Set(options.secrets),65536);
+      labels=JSON.parse(reviewed).labels;
+      if(labels!==undefined&&!validControlLabels(labels))throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
       try {isolated=await isolatedControlPage(page);page=isolated.page;}
       catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
       signal.throwIfAborted();
@@ -328,7 +368,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const observationId=randomUUID();
         if(mode==='decide')controlObservationId=observationId;
         const {viewport,elements}=before.metadata;
-        const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64'),...(mode==='decide'&&options.labels?{labels:options.labels}:{})};
+        const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         checkSource();
         if(options.budget){
           if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
@@ -346,7 +386,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           if(!parsed.success)throw new RuntimeFailure('DECISION_INVALID');
           if(parsed.data.observationId!==observationId)throw new RuntimeFailure('TARGET_CHANGED');
           const value=parsed.data.value;
-          if(options.labels ? typeof value!=='string'||!options.labels.includes(value) : typeof value!=='boolean')throw new RuntimeFailure('DECISION_INVALID');
+          if(labels ? typeof value!=='string'||!labels.includes(value) : typeof value!=='boolean')throw new RuntimeFailure('DECISION_INVALID');
           const fresh=await capture(page,url,deadline(),signal,options.secrets??[]);
           try {
             if(!isDeepStrictEqual(fresh.metadata,before.metadata)||!fresh.png.equals(before.png)||!await before.handle.evaluate(sameTargets,fresh.handle))throw new RuntimeFailure('TARGET_CHANGED');

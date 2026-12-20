@@ -5,4 +5,4 @@ steps:
     then:
       - use: ./status-v1.yaml
     else:
-      - request: {url: 'http://127.0.0.1:41421/orders/17/receipt', method: POST}
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}

@@ -76,7 +76,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   try{
     const result=assignment?await runBrokeredNativeApi(yaml,driver,{
       signal,drainSignal:stop.signal,admissionSignal:drainSignal,runId:assignment.runId,runnerId:assignment.runnerId,broker:assignment.broker!,
-      partition,releasedAtUnixMs:assignment.releasedAtUnixMs,maxCalls,sample,onReceipt
+      reviewedControls:plan.controls,partition,releasedAtUnixMs:assignment.releasedAtUnixMs,maxCalls,sample,onReceipt
     }):await runLocalNativeJourney(yaml,driver,{signal,runId:options.runId,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,onControlReceipt:onReceipt,trustTools:options.trustTools,tunnel:options.tunnel,
       runtime:{allowRuntime:true,maxCalls,timeoutMs:18000,provider:options.provider as ApiRuntimeProvider,
         onReceipt:({stepId,vu,iteration,observationId,scenario,...decision})=>{
@@ -86,7 +86,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
           onReceipt({...node,...decision,scenario,browser:'http',userId:vu,iteration:iteration+1,
             invocationId:observationId,actionMs:0});
         }}
-    },verifiedFiles);
+    },verifiedFiles,plan.nativeHookBundle);
     if(!result.ok)throw Error('Native HTTP journey failed. Check request results and AI receipts.');
     if(expired&&!signal.aborted)return interrupted();
     const {drained}=result;

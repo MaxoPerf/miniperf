@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {apiNativePlan} from '../dist/journey/api-native-plan.js';
 import {browserControlSteps} from '../dist/executors/functional/playwright-control-export.js';
+import {controlFields} from '../dist/journey/control.js';
+import {nativeHookFields} from '../dist/journey/native-hooks.js';
 import {condition} from '../dist/journey/conditions.js';
 
 // Every key the native API plan accepts needs a recorded browser-parity decision.
@@ -15,12 +17,20 @@ const accepted=source=>{
   }
   return Object.fromEntries(Object.entries(found).map(([object,keys])=>[object,[...keys].sort()]));
 };
+// These parsers validate AI control nodes and hooks before native lowering.
+function scopedKeys(prefix,fields) {
+  return Object.fromEntries(Object.entries(fields)
+    .map(([scope,keys])=>[prefix+'.'+scope,[...keys].sort()]));
+}
+function inventory(planSource,controls=controlFields,hooks=nativeHookFields) {
+  return {...accepted(planSource),...scopedKeys('control',controls),...scopedKeys('hook',hooks)};
+}
 const {comment:_,...decisions}=JSON.parse(readFileSync('docs/api-browser-parity.json','utf8'));
 const source=readFileSync('src/journey/api-native-plan.ts','utf8');
 const decided=()=>Object.fromEntries(Object.entries(decisions).map(([object,keys])=>[object,Object.keys(keys).sort()]));
 
 test('every accepted native API key has a browser-parity decision, and no decision is stale',()=>{
-  assert.deepEqual(decided(),accepted(source));
+  assert.deepEqual(decided(),inventory(source));
   for(const keys of Object.values(decisions))
     for(const [key,decision] of Object.entries(keys))assert.match(decision,/^(shared|different|api-only)$/,key);
 });
@@ -29,7 +39,18 @@ test('a new capability without a decision fails the gate',()=>{
   for(const list of ["'retry','upload','cleanup'","'actual','equals'","'method','url','headers'"]){
     const added=source.replace(list,list+",'auth'");
     assert.notEqual(added,source);
-    assert.notDeepEqual(accepted(added),decided());
+    assert.notDeepEqual(inventory(added),decided());
+  }
+});
+
+test('every new control field or native hook option needs a browser decision',()=>{
+  for(const scope of Object.keys(controlFields)){
+    const changed={...controlFields,[scope]:[...controlFields[scope],'newOption']};
+    assert.notDeepEqual(inventory(source,changed),decided());
+  }
+  for(const scope of Object.keys(nativeHookFields)){
+    const changed={...nativeHookFields,[scope]:[...nativeHookFields[scope],'newEvent']};
+    assert.notDeepEqual(inventory(source,controlFields,changed),decided());
   }
 });
 

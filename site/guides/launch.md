@@ -12,7 +12,8 @@ These commands require a MaxoPerf API with MiniPerf registration and launch supp
 | Managed workload | [Public values](bind-project.md#register-public-environment-values) | [Workspace tunnels](bind-project.md#register-workspace-tunnels) | [Workspace secrets](bind-project.md#register-workspace-secrets) |
 | --- | --- | --- | --- |
 | Deterministic journey | Yes | Yes | Yes |
-| Journey with [approved runtime AI](approve-runtime.md#approve-managed-runtime-ai) | Yes | Yes, with [separate AI origin approval](approve-runtime.md#review-a-tunnel-and-runtime-ai-together) | No |
+| Built-in journey with [approved runtime AI](approve-runtime.md#approve-managed-runtime-ai) | Yes | Yes, with [separate AI origin approval](approve-runtime.md#review-a-tunnel-and-runtime-ai-together) | No |
+| Native HTTP or browser journey with AI controls | No | No | No |
 | Load plan | No | No | No |
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.

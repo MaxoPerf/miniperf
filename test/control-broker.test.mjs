@@ -71,6 +71,15 @@ test('managed visit confirms each decision and terminal before returning', async
     assert.deepEqual(terminal,{schemaVersion:3,kind:'terminal',visitId:stale.visitId,observationId:confirmed?id:null,
       staleObservationId:id,outcome:'operational_failure',skippedSlots:node.children,bodyCount:0});
   }
+  for(const outcome of ['cancelled','operational_failure']){
+    const interrupted=await openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),node,
+      {nodeId:'a',path:'steps[0]',user:0,iteration:events.length,loop:[],attempt:1},'https://example.com',t.signal);
+    await interrupted.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:answer.observationId},t.signal);
+    const failure=outcome==='operational_failure'?'timedOut':undefined;
+    await interrupted.finish(outcome,0,node.children,t.signal,undefined,failure);
+    assert.equal(terminal.observationId,null);
+    assert.equal(terminal.timedOut,failure?true:undefined);
+  }
   const {decisionFailure}=await import('../dist/journey/runtime.js');
   for(const [sent,expected] of [
     [{code:'RUNTIME_AI_PROVIDER_REFUSED'},'PROVIDER_REFUSED'],

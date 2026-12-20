@@ -1,6 +1,8 @@
 import {childSlots,controlNode} from './control.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
+import {authScheme,literalCredential,secretMarker} from './public-literal.js';
+export {literalCredential};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {compilationInputs} from './dependencies.js';
 import type {Project} from './project.js';
@@ -242,7 +244,6 @@ function unsafeType(step:Entry['actions'][number]){
 
 // Guidance that mentions a sensitive field is a closed language. Arbitrary
 // English can pass a literal to a provider in too many ways to recognize them.
-const secretMarker='\u0001';
 const selector=String.raw`(?:css )?[#.][\w-]+`;
 // Label words carry no digits or symbols and never start another sentence.
 const word=String.raw`(?!(?:and|then|type|enter|fill|click|assert|verify|wait|open|visit|go|navigate)\b)[a-z]+(?:-[a-z]+)*`;
@@ -257,32 +258,6 @@ const sensitiveSentence=new RegExp('(?:'+[
   `wait for ${selector}`+String.raw`(?: to (?:appear|disappear|be (?:visible|clickable|present|removed)))?(?: within [1-9]\d{0,4}(?:ms|s))?`,
   String.raw`(?:open|visit|go to|navigate to) https?://\S+?`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
-
-// "Basic shipping" is prose. Bearer or Basic is an auth scheme next to an auth
-// or header word, or before a token that does not look like a word.
-function authScheme(text:string){
-  if(/\b(?:auth(?:entication|orization)?|headers?)\b\W+(?:\w+\W+){0,2}(?:bearer|basic)\b|\b(?:bearer|basic)\W+(?:\w+\W+){0,2}(?:auth(?:entication|orization)?|headers?)\b/i.test(text))return true;
-  return [...text.matchAll(/\b(?:bearer|basic)\s+["']?([^\s"']+)/gi)].some(([,found])=>{
-    const token=found.replace(/[.,;:!?)]+$/,'');
-    return token.includes(secretMarker)||token.length>=6&&/[\d_+\/=]/.test(token)||token.length>=24||
-      (token.match(/[a-z][A-Z]/g)?.length??0)>1||/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token);
-  });
-}
-
-const keyFormat=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})/i;
-// Userinfo, query and fragment of absolute, network-path and relative URLs. A bare #id is a selector.
-const credentialUrl=/:\/\/(?:[^\s/]*@|\S*[?#])|(?:^|[\s"'(=])(?:\/\/[^\s/]*@|[\w.~-]*\/[^\s"']*#\S)|[?#][\w.%\[\]-]+=/;
-// A sensitive term inside any key, followed by a value. "secretary" is a word, not a key.
-const assignment=/(?:(?:password|passwd|passcode|passphrase|pwd|credential|secret(?!ar)|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id)[\w-]*|(?<![a-z0-9])(?:sid|otp|pin)(?:[_-][\w-]*)?)(?:["']?\s*[:=]|\s+is\s)[\s"']*[^\s"'\u0001]/i;
-
-// Typed values and flow arguments are data, so the instruction grammar does not apply to them.
-export function literalCredential(value:string){
-  // A complete secret reference, with its auth scheme, is not a literal.
-  const text=value.trim().replace(/\s+/g,' ')
-    .replace(/(?:\b(?:bearer|basic) )?\$\{secret\.[a-z_]\w*\}(?![^\s"',;&])/gi,secretMarker);
-  return keyFormat.test(text)||credentialUrl.test(text)||assignment.test(text)||
-    /\bbearer\s+[^\s\u0001]/i.test(text)||authScheme(text.replaceAll(secretMarker,''));
-}
 
 function unsafeInstruction(text:string){
   const marked=text.replace(new RegExp(secretReference,'g'),secretMarker);
@@ -539,16 +514,25 @@ function scenarioHash(base:string,steps:unknown[],inputs?:Record<string,string>)
   return hash(inputs?[base,steps,inputs]:[base,steps]);
 }
 
+// These entries can inform offline diagnostics. Execution still validates each
+// action and its source prefix independently before dispatch.
+export function reviewedPlanEntries(bundle:Project,plan:Project['plans'][number],lock=readLock(lockPath(bundle.file)).lock){
+  const previous=lock.scenarios[plan.name];
+  if(!previous?.steps.length||lock.compiler!==compiler)return;
+  const {dependencies,dependencyHashes,stepInputs}=compilationInputs(bundle,plan);
+  const base=sourceBase(plan.name,undefined,dependencies,dependencyHashes);
+  if(previous.sourceHash===scenarioHash(base,plan.steps,stepInputs))return previous.steps;
+}
+
 // Only annotate the disposable plan used by explain/doctor. Execution independently
 // verifies each entry against its source prefix and validates the provider output.
 export function explainDeferred(bundle:Project){
   const {lock}=readLock(lockPath(bundle.file));
   for(const plan of bundle.plans){
-    const previous=lock.scenarios[plan.name];
-    const ids=new Set(previous?.steps.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
-    if(!ids.size||lock.compiler!==compiler)continue;
-    const {dependencies,dependencyHashes,stepInputs}=compilationInputs(bundle,plan);
-    if(previous.sourceHash!==scenarioHash(sourceBase(plan.name,undefined,dependencies,dependencyHashes),plan.steps,stepInputs))continue;
+    if(!lock.scenarios[plan.name]?.steps.some(s=>'runtime' in s.actions[0]))continue;
+    const entries=reviewedPlanEntries(bundle,plan,lock);
+    if(!entries)continue;
+    const ids=new Set(entries.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
     const paths=new Map(plan.resolution.map(item=>[item.path,item]));
     function visit(steps:unknown[],parent:string){
       steps.forEach((step,i)=>{
@@ -945,7 +929,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if(job)await line(path,()=>job(true));
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
       else await live.execute(step,path);
-    },target?.path);
+    },target?.path,target?selectedPaths:undefined);
   }
   for(const [path,job] of jobs){
     signal.throwIfAborted();
@@ -980,8 +964,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
 }
 
 /** The ordered compiled HTTP requests of one scenario, each with its place in the lock. */
-export function compiledRequests(file:string,scenario:string){
-  const steps=readLock(lockPath(file)).lock.scenarios[scenario]?.steps??[];
+export function compiledRequests(file:string,scenario:string,authored:unknown[]){
+  // A flat lock describes possible requests, but contains no selected execution path.
+  function pathDependent(list:unknown[]):boolean{
+    return list.some(row=>isMap(row)&&(
+      ['if','switch','repeat','for-each','while','until','decide'].some(key=>Object.hasOwn(row,key))||
+      isMap(row.waitFor)&&Object.hasOwn(row.waitFor,'ai')||
+      childSlots(row).some(slot=>pathDependent(slot.steps))
+    ));
+  }
+  if(pathDependent(authored))return [];
+  const locked=readLock(lockPath(file)).lock.scenarios[scenario];
+  if(!locked||locked.sourceHash.startsWith('partial:'))return [];
+  const steps=locked.steps;
   return steps.flatMap((step,s)=>step.actions.flatMap((action,i)=>'request' in action
     ?[{id:step.actions.length>1?step.id+'.'+(i+1):step.id,s,i,request:action.request}]:[]));
 }

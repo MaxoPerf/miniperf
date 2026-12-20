@@ -1,0 +1,30 @@
+/** Credential forms that must never appear in a public executable plan. */
+export const credentialLiteral = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+\S+|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
+
+export const secretMarker='\u0001';
+
+// "Basic shipping" is prose. Bearer or Basic is an auth scheme next to an auth
+// or header word, or before a token that does not look like a word.
+export function authScheme(text:string){
+  if(/\b(?:auth(?:entication|orization)?|headers?)\b\W+(?:\w+\W+){0,2}(?:bearer|basic)\b|\b(?:bearer|basic)\W+(?:\w+\W+){0,2}(?:auth(?:entication|orization)?|headers?)\b/i.test(text))return true;
+  return [...text.matchAll(/\b(?:bearer|basic)\s+["']?([^\s"']+)/gi)].some(([,found])=>{
+    const token=found.replace(/[.,;:!?)]+$/,'');
+    return token.includes(secretMarker)||token.length>=6&&/[\d_+\/=]/.test(token)||token.length>=24||
+      (token.match(/[a-z][A-Z]/g)?.length??0)>1||/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token);
+  });
+}
+
+const keyFormat=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})/i;
+// Userinfo, query and fragment of absolute, network-path and relative URLs. A bare #id is a selector.
+const credentialUrl=/:\/\/(?:[^\s/]*@|\S*[?#])|(?:^|[\s"'(=])(?:\/\/[^\s/]*@|[\w.~-]*\/[^\s"']*#\S)|[?#][\w.%\[\]-]+=/;
+// A sensitive term inside any key, followed by a value. "secretary" is a word, not a key.
+const assignment=/(?:(?:password|passwd|passcode|passphrase|pwd|credential|secret(?!ar)|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id)[\w-]*|(?<![a-z0-9])(?:sid|otp|pin)(?:[_-][\w-]*)?)(?:["']?\s*[:=]|\s+is\s)[\s"']*[^\s"'\u0001]/i;
+
+// Typed values and flow arguments are data, so the instruction grammar does not apply to them.
+export function literalCredential(value:string){
+  // A complete secret reference, with its auth scheme, is not a literal.
+  const text=value.trim().replace(/\s+/g,' ')
+    .replace(/(?:\b(?:bearer|basic) )?\$\{secret\.[a-z_]\w*\}(?![^\s"',;&])/gi,secretMarker);
+  return keyFormat.test(text)||credentialUrl.test(text)||assignment.test(text)||
+    /\bbearer\s+[^\s\u0001]/i.test(text)||authScheme(text.replaceAll(secretMarker,''));
+}

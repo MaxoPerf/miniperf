@@ -15,7 +15,10 @@
       "properties": {
         "schemaVersion": {
           "type": "string",
-          "const": "1.0.0"
+          "enum": [
+            "1.0.0",
+            "1.1.0"
+          ]
         },
         "scenarios": {
           "minItems": 1,
@@ -616,7 +619,7 @@
       "additionalProperties": {},
       "$id": "urn:miniperf:journey-plan:1.1.0"
     },
-    "digest": "sha256:438eb9b84b6a93f786930ba83a64b33ff2381e316a90aa9bc4251356243f4ae6",
+    "digest": "sha256:916210b3d3065b0e767c38b5922879da601e8962d5e554987d993601b7a6da5b",
     "changes": "Identify plans containing bounded AI controls."
   }
 ]

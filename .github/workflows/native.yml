@@ -199,6 +199,11 @@ jobs:
         env:
           MINIPERF_CONTROL_DRIVERS: k6,jmeter
         run: node scripts/ci/qualify-controls.mjs
+      - name: Check k6 and JMeter control regressions
+        run: |
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^k6 ' test/control-native-script.test.mjs
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' test/control-native-run.test.mjs
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs test/control-native-jmeter.test.mjs test/control-runtime-serve.test.mjs
       - name: Check installed browser control decisions and standalone exports
         if: matrix.k6_arch == 'amd64'
         env:

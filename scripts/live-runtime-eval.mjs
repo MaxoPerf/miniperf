@@ -8,11 +8,11 @@ import {evaluateRuntime} from '../dist/journey/runtime.js';
 import {createProvider} from '../dist/journey/provider.js';
 import {runRuntimeStep} from '../dist/journey/runtime-step.js';
 
-// LIVE_MODEL=<model> node scripts/live-runtime-eval.mjs --controls
+// LIVE_PROVIDER=codex LIVE_MODEL=<model> node scripts/live-runtime-eval.mjs --controls
 // Uses the installed Codex CLI on synthetic loopback data only. Optionally select
 // a comma-separated subset with MINIPERF_CONTROL_DRIVERS.
 if(process.argv[2]==='--controls'){
-  if(!process.env.LIVE_MODEL||process.argv.length!==3)throw Error('Set LIVE_MODEL and pass only --controls');
+  if(process.argv.length!==3)throw Error('Pass only --controls');
   const {qualifyControls}=await import('./ci/qualify-controls.mjs');
   await qualifyControls(true);
   process.exit(0);

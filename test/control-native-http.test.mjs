@@ -69,7 +69,8 @@ test('invalid dormant arms cannot attach evidence, bindings, secrets or duplicat
     [select([{mode:'runtime',ai:'Check'}]),/preceding request/],
     [select([branch]),/boolean/],
     [select([{request:{...request('x').request,headers:{Authorization:'secret'}}}]),/public/],
-    [select([{waitFor:{...waitFor,refresh:{url:'https://shop.invalid/?token=hidden'}}}]),/public/],
+    [select([{waitFor:{...waitFor,refresh:{url:refresh.url+'?token=hidden'}}}]),
+      {message:'steps[1].else[0].refresh.url must be a public HTTP(S) URL without sensitive parameters'}],
     [select([request('x'),{waitFor:{...waitFor,refresh:{url:'https://other.invalid/'}}}]),/same origin/],
     [select([{id:'dup',...request('x')},{id:'dup',...decide}]),/duplicate/],
     [[request('order'),{if:{ai:'Ready?'},then:[extract],else:[query]}],/earlier/],
@@ -176,9 +177,22 @@ test('nested refreshes may use the parent origin but never its response or an un
   assert.throws(()=>apiNativePlan(project([request('order'),{if:{ai:'Ready?'},then:[decide]}])),/preceding request/);
 });
 
-test('native controls reject oversized choices and retry schedules before export',()=>{
-  const choices=Array.from({length:2000},(_,i)=>'choice_'+i+'x'.repeat(50));
-  assert.throws(()=>apiNativePlan(project([request('order'),{decide:{ai:'Classify',choices},save:'answer'}])),/steps\[1\].*limit/);
+test('native decisions and switches enforce label count and privacy before export',()=>{
+  const labels=Array.from({length:101},(_,i)=>'choice_'+i);
+  const privateLabel='ghp_'+'a'.repeat(30);
+  for(const control of [
+    choices=>({decide:{ai:'Classify',choices},save:'answer'}),
+    choices=>({switch:{ai:'Classify'},cases:Object.fromEntries(choices.map(label=>[label,[]]))})
+  ]){
+    const plan=choices=>apiNativePlan(project([request('order'),control(choices)])).control[1];
+    assert.deepEqual(plan(labels.slice(0,100)).labels,labels.slice(0,100));
+    assert.deepEqual(plan(['ready','pending']).labels,['ready','pending']);
+    for(const invalid of [labels,['ready',privateLabel]])
+      assert.throws(()=>plan(invalid),{message:'steps[1]: expected 2 to 100 unique safe labels'});
+  }
+});
+
+test('native controls reject retry schedules before export',()=>{
   assert.throws(()=>apiNativePlan(project([{request:{...request('order').request,
     retry:{attempts:2,delayMs:5,statuses:[503]}}},decide])),/retry/);
 });
@@ -232,8 +246,6 @@ test('two downstream reads of a returned label compare exactly without another d
   assert.equal(apiNativeBounds(plan).runtimeCalls,1);
   assert.throws(()=>apiNativePlan(yaml.replace('== "ready"','== "Ready"')),/declared label/);
   assert.throws(()=>apiNativePlan(yaml.replace('== "ready"','')),/boolean/);
-  assert.throws(()=>apiNativePlan(project([request('order'),
-    {decide:{ai:'Status?',choices:['ready','ghp_'+'a'.repeat(30)]},save:'result'}])),/public/);
 });
 
 test('direct emitter inputs revalidate refresh method, literal URL and headers without leaking secrets',async()=>{

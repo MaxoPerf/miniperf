@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {childSlots,controlTree} from './control.js';
-import {apiNativePlan,checkOrigin} from './api-native-plan.js';
+import {checkOrigin} from './api-native-plan.js';
+import {compileNativeApi} from './api-native-export.js';
 import {scopeNativeDecision} from './api-native-flows.js';
 import {fields,isNativeApiEngine,list,only,type Project} from './project.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
@@ -17,16 +18,18 @@ export function nativeProjection({project,plans}:Project):string|undefined {
   if(plans.length!==1||!isNativeApiEngine(plan.driver)||plan.executor!=='http'||execution.length!==1||
      Object.keys(fields(project.scenarios,'scenarios')).length!==1)
     throw Error('Native drivers require one HTTP execution and one scenario');
-  only(project,['version','name','execution','scenarios','headers','workspace','ai','tools','mcp',...guidance],'native HTTP project');
+  only(project,['version','name','execution','scenarios','headers','workspace','ai','tools','mcp',...(plan.controls?.length?['hooks']:[]),...guidance],'native HTTP project');
   only(plan.scenario,['steps','headers','thinkTime','think-time','flowSnapshot','ai',...guidance],'native HTTP scenario');
   for(const scope of [fields(project.workspace??{},'workspace'),project,plan.scenario])
     if(scope.ai!==undefined)only(fields(scope.ai,'ai'),['mode'],'native HTTP AI defaults');
   const row=fields(execution[0],'execution');
-  only(row,['executor','driver','scenario','concurrency','iterations'],'native HTTP execution');
+  only(row,['executor','driver','scenario','concurrency','iterations',...(plan.controls?.length?['rampUp','ramp-up']:[])],'native HTTP execution');
   const {name,concurrency,pacing,runtimeNodes}=plan;
   if(plan.browsers.length!==1||plan.browsers[0]!=='chrome'||pacing.iterations===null||
-     pacing.initialConcurrency!==undefined||pacing.arrivalRate!==null||pacing.durationMs!==null||pacing.rampMs!==0)
+     pacing.initialConcurrency!==undefined||pacing.arrivalRate!==null||pacing.durationMs!==null)
     throw Error('Native HTTP drivers require fixed concurrency and iterations without browser selection');
+
+  if(plan.driver==='gatling'&&!Number.isSafeInteger(pacing.rampMs))throw Error('Gatling rampUp requires whole milliseconds');
 
   const controls=controlTree(plan.steps,'http',plan.sources);
   if(!isDeepStrictEqual(controls,plan.controls??[]))throw Error('Native HTTP controls differ from the reviewed plan');
@@ -79,14 +82,14 @@ export function nativeProjection({project,plans}:Project):string|undefined {
   // JSON is a literal YAML subset. Never turn a non-finite header value into
   // a null header removal or alter payload text through block scalar folding.
   const yaml=JSON.stringify({
-    version:1,headers:project.headers,tools:project.tools,mcp:project.mcp,
-    execution:[{executor:'http',scenario:name,concurrency,iterations:pacing.iterations}],
+    version:1,headers:project.headers,hooks:project.hooks,tools:project.tools,mcp:project.mcp,
+    execution:[{executor:'http',scenario:name,concurrency,iterations:pacing.iterations,...(pacing.rampMs&&{rampUp:row.rampUp??row['ramp-up']})}],
     scenarios:{[name]:{headers:plan.scenario.headers,
       thinkTime:plan.scenario.thinkTime,'think-time':plan.scenario['think-time'],steps}}
   },(_,value)=>{
     if(typeof value==='number'&&!Number.isFinite(value))throw Error('Invalid native HTTP number');
     return value;
   });
-  apiNativePlan(yaml);
+  compileNativeApi(yaml,plan.driver);
   return yaml;
 }

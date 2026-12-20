@@ -37,6 +37,10 @@ export interface FlowOptions {
   mode?: string;
 }
 export interface FlowSource { file: string; path: string; calls: string[] }
+// Retain the call site for each expansion without adding private bookkeeping to explanations.
+const callSites=new WeakMap<string[],{parent:string[];path:string}>();
+export function flowCallSite(stack:string[]){return callSites.get(stack);}
+export function frozenReference(root:string){return dependencyReader(root,{}).reference;}
 
 const record = (value:unknown):value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (obj:Fields,key:string) => Object.hasOwn(obj,key) ? obj[key] : undefined;
@@ -601,6 +605,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const key=load(step.use,file,'flow');
           if (step.sha256!==undefined && step.sha256!==pins[key].sha256) throw Error(`Flow digest mismatch for ${key}`);
           const calls=[...stack,key];
+          callSites.set(calls,{parent:stack,path});
           if (stack.includes(key)) throw Error('Flow cycle: '+calls.join(' -> '));
           if (stack.length > 5) throw Error('Flow nesting exceeds 5 calls below the root: '+calls.join(' -> '));
           const flow=document(key,'flow');
@@ -623,7 +628,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           continue;
         }
         sources[output]={file,path,calls:stack};
-        if (typeof step.id==='string') step.id=prefix+step.id;
+        if (typeof step.id==='string'&&step.id.trim()) step.id=prefix+step.id;
         if ('ai' in step) {
           const rawAI = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
           if (!record(rawAI)) throw Error('Invalid AI instruction');
@@ -663,8 +668,10 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         for (const body of ['steps','then','else','do']) {
           if (Array.isArray(step[body])) step[body]=walk(step[body],file,stack,directives,mode,path+'.'+body,output+'.'+body,0,prefix,local);
         }
-        if(record(step.cases)) for(const [label,body] of Object.entries(step.cases)) {
-          if(Array.isArray(body)) step.cases[label]=walk(body,file,stack,directives,mode,path+'.cases.'+label,output+'.cases.'+label,0,prefix,local);
+        if(record(step.cases)) {
+          step.cases=Object.fromEntries(Object.entries(step.cases).map(([label,body])=>[
+            label,Array.isArray(body)?walk(body,file,stack,directives,mode,path+'.cases.'+label,output+'.cases.'+label,0,prefix,local):body
+          ]));
         }
         result.push(step);
       } catch(error) {

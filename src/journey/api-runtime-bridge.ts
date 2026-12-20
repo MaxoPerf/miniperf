@@ -1,3 +1,4 @@
+import {providerQueue} from './api-provider-queue.js';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {once} from 'node:events';
@@ -113,28 +114,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
   const policy={provider:options.provider,allowRuntime:true,budget,timeoutMs:options.timeoutMs,
     secrets:[token,...(options.secrets??[])]};
   const {concurrency,queueLimit=parallelism}=options;
-  const waiting:(()=>void)[]=[];
-  let active=0;
-  // Resolve with a refusal reason, or take one of the provider slots.
-  function acquire(lifetime:AbortSignal,timeoutMs:number):Promise<string|undefined>|string|undefined {
-    if(lifetime.aborted)return 'RUNTIME_AI_CANCELLED';
-    if(active<concurrency!){active++;return;}
-    if(waiting.length>=queueLimit)return 'RUNTIME_AI_OVERLOADED';
-    return new Promise(resolve=>{
-      const grant=()=>done();
-      const cancel=()=>done('RUNTIME_AI_CANCELLED');
-      const timer=setTimeout(()=>done('RUNTIME_AI_QUEUE_TIMEOUT'),timeoutMs);
-      function done(refusal?:string){
-        clearTimeout(timer);
-        lifetime.removeEventListener('abort',cancel);
-        waiting.splice(waiting.indexOf(grant),1);
-        if(!refusal)active++;
-        resolve(refusal);
-      }
-      waiting.push(grant);
-      lifetime.addEventListener('abort',cancel,{once:true});
-    });
-  }
+  const queue=concurrency===undefined?undefined:providerQueue(concurrency,queueLimit);
   async function handle(req:IncomingMessage,res:ServerResponse){
     const received=performance.now();
     const total=()=>Math.round(performance.now()-received);
@@ -207,14 +187,14 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     res.once('close',()=>disconnect.abort());
     const lifetime=AbortSignal.any([signal,stop.signal,released.signal,disconnect.signal]);
     let timeoutMs=policy.timeoutMs??20000,queueMs:number|undefined;
-    if(concurrency!==undefined){
+    if(queue){
       const queued=performance.now();
-      const refusal=await acquire(lifetime,timeoutMs);
+      const refusal=await queue.acquire(lifetime,timeoutMs);
       queueMs=Math.round(performance.now()-queued);
       // The wait spends the same deadline the engine plugin is waiting on.
       timeoutMs-=queueMs;
       if(refusal||timeoutMs<1){
-        if(!refusal){active--;waiting[0]?.();}
+        if(!refusal)queue.release();
         const reasonCode=refusal??'RUNTIME_AI_QUEUE_TIMEOUT';
         options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,queueMs,
           outcome:'operational_failure',reasonCode,totalMs:total()});
@@ -243,7 +223,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
         ?await scopedDecision(scope,identity,lifetime,timeoutMs,evaluate)
         :await evaluate(policy.provider!,lifetime);
     }finally{
-      if(concurrency!==undefined){active--;waiting[0]?.();}
+      queue?.release();
     }
     let {choice,...done}=tools?tools.settle(receipt):receipt;
     let answer:Record<string,string>={outcome:done.outcome==='passed'?'pass':'fail'};

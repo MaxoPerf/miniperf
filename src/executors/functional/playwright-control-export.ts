@@ -3,6 +3,7 @@ import {childSlots,controlTree} from '../../journey/control.js';
 import {estimateRuntime,decisionsPerRun} from '../../journey/decision-budget.js';
 import {normalizeFlowKeys} from '../../journey/yaml-keys.js';
 import {condition} from '../../journey/conditions.js';
+import {assign} from '../../journey/variables.js';
 import {decisionCondition,validNativeLabel} from '../../journey/api-native-plan.js';
 import {validateApiLiteral} from '../../journey/api-native-payload.js';
 import {only,list} from '../../journey/project.js';
@@ -21,7 +22,7 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
   const ids=new Set<string>();
   const full=mode==='full',values=full||mode==='values';
 
-  function compile(items:unknown[],base:string,saved:Saved):unknown[] {
+  function compile(items:unknown[],base:string,saved:Saved,loopDepth:number):unknown[] {
     return items.map((value,index)=>{
       const path=base+'['+index+']';
       if(ids.size>=10000||path.length>512)throw Error(path+': browser step limit exceeded');
@@ -33,16 +34,34 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
       if(row.hooks!==undefined)throw Error(path+': unsupported browser hooks');
       const fields=(...names:string[])=>only(row,['id','label',...names],path);
       function predicate(value:unknown){
+        const scope:Record<string,unknown>={user:{id:1},iteration:{id:1}};
+        for(let i=0;i<loopDepth;i++){
+          scope.loop={index:0,number:1,count:1,first:true,last:true,parent:scope.loop};
+        }
         const check=(name:string)=>{
-          if(!saved.has(name)&&!['user.id','iteration.id','loop.index','loop.number','loop.count','loop.first','loop.last'].includes(name))
-            throw Error('Expected an earlier saved decision');
+          if(saved.has(name)){
+            assign(scope,name,saved.get(name)?.[0]??true);
+            return;
+          }
+          if(name==='user.id'||name==='iteration.id')return;
+          const loopField=/^loop\.(?:parent\.)*(?:index|number|count|first|last)$/.test(name);
+          if(!loopField || name.split('.').length-1>loopDepth)throw Error('Expected an available loop variable or earlier saved decision');
         };
+        function literal(text:string){
+          const publicText=text.replace(/\$\{([^{}]+)\}/g,(_,name)=>{check(name);return 'value';});
+          validateApiLiteral(publicText,path);
+        }
+        // Object operands interpolate at runtime, including nested array and map values.
+        function checkOperand(item:unknown){
+          if(typeof item==='string')literal(item);
+          else if(item && typeof item==='object'){
+            for(const [key,value] of Object.entries(item)){validateApiLiteral(key,path);checkOperand(value);}
+          }
+        }
         try {
-          const text=aiJson(value,new Set(),65536);
-          condition(value,check);
-          for(const match of text.matchAll(/\$\{([^{}]+)\}/g))check(match[1]);
-          if(typeof value==='string'&&/^\s*\$\{([^{}]+)\}\s*$/.test(value)&&saved.has(value.trim().slice(2,-1)))
-            decisionCondition(value,path,saved);
+          aiJson(value,new Set(),65536);
+          if(value && typeof value==='object' && !Object.hasOwn(value,'expression'))checkOperand(value);
+          condition(value,check,{literal})(scope);
         }catch(error){throw Error(path+': '+(error as Error).message);}
         return {condition:value};
       }
@@ -50,6 +69,7 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
       if(source||values&&row.if!==undefined){
         const {question,...node}=source??{question:''};
         if(source){
+          validateApiLiteral(question,path);
           for(const label of source.labels??[])validateApiLiteral(label,path);
           if(Buffer.byteLength(JSON.stringify(source))>65536)throw Error(path+': control exceeds wire size limit');
         }
@@ -63,7 +83,8 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
         const children=Object.fromEntries(childSlots(row).map(slot=>{
           const branch=new Map(saved);
           arms.push(branch);
-          return [slot.key,compile(slot.steps,path+'.'+slot.key,branch)];
+          const nested=source?.kind==='while'||source?.kind==='until';
+          return [slot.key,compile(slot.steps,path+'.'+slot.key,branch,nested?loopDepth+1:loopDepth)];
         }));
         if(values&&arms.length){
           // A saved name may only be read if every reachable arm provides its type.
@@ -104,13 +125,13 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
       }
       if(full&&typeof row.transaction==='string'){
         fields('transaction','steps');
-        return {kind:'transaction',steps:compile(list(row.steps,path+'.steps'),path+'.steps',saved)};
+        return {kind:'transaction',steps:compile(list(row.steps,path+'.steps'),path+'.steps',saved,loopDepth)};
       }
       if(full&&row.repeat!==undefined){
         fields('repeat','steps','do');
         if(!Number.isSafeInteger(row.repeat)||Number(row.repeat)<0||row.steps!==undefined&&row.do!==undefined)throw Error(path+': invalid repeat');
         const slot=row.do===undefined?'steps':'do';
-        return {kind:'repeat',count:row.repeat,steps:compile(list(row[slot],path+'.'+slot),path+'.'+slot,row.repeat===0?new Map(saved):saved)};
+        return {kind:'repeat',count:row.repeat,steps:compile(list(row[slot],path+'.'+slot),path+'.'+slot,row.repeat===0?new Map(saved):saved,loopDepth+1)};
       }
       const keys=Object.keys(row).filter(key=>key!=='id'&&key!=='label');
       if(keys.length!==1)throw Error(path+': unsupported browser step');
@@ -146,7 +167,7 @@ export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode
       throw Error(path+': unsupported browser step');
     });
   }
-  const program=compile(steps,'steps',new Map());
+  const program=compile(steps,'steps',new Map(),0);
   const {peakDemand}=estimateRuntime({steps,controls,executor:'browser',browsers:['chromium'],concurrency:1,pacing:{iterations:1}});
   if(peakDemand===null||peakDemand>decisionsPerRun)throw Error('Browser decision budget exceeded');
   return program;

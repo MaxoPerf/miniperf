@@ -25,14 +25,15 @@ export async function evaluatePageControl(node:{question:string;labels?:string[]
       budget:{remaining:number};secrets:readonly string[];timeoutMs:number;signal:AbortSignal
     }):Promise<ApiRuntimeReceipt>{
   const {viewport,elements,pngBase64}=evidence;
+  const labels=node.labels?.slice();
   const png=Buffer.from(pngBase64,'base64');
   if(png.length<33||png.length>2097152||png.toString('base64')!==pngBase64||
     png.readUInt32BE(16)!==viewport.width||png.readUInt32BE(20)!==viewport.height||
-    evidence.observationId!==observationId||!isDeepStrictEqual(node.labels,evidence.labels)||
-    options.secrets.some(value=>value&&(node.question.includes(value)||elements.some(el=>el.name.includes(value))))||
+    evidence.observationId!==observationId||!isDeepStrictEqual(labels,evidence.labels)||
+    options.secrets.some(value=>value&&(node.question.includes(value)||labels?.some(label=>label.includes(value))||elements.some(el=>el.name.includes(value))))||
     elements.some(({ref,bounds:[x,y,w,h]},i)=>ref!=='e-'+(i+1)||x+w>viewport.width||y+h>viewport.height))
     throw Error('Invalid browser evidence');
-  const {maskBounds,...observation}=evidence;
+  const {maskBounds,...observation}=structuredClone(evidence);
   observation.pngBase64=maskImage(pngBase64,{viewport,masks:maskBounds??[]}).toString('base64');
   if(options.budget.remaining<1||options.timeoutMs<1)throw Error('Decision unavailable');
   const signal=AbortSignal.any([options.signal,AbortSignal.timeout(options.timeoutMs)]);
@@ -47,7 +48,7 @@ export async function evaluatePageControl(node:{question:string;labels?:string[]
     const reply=controlDecision.safeParse(await Promise.race([decide(node.question,observation,signal),interrupted]));
     signal.throwIfAborted();
     if(!reply.success||reply.data.observationId!==observationId||
-      (node.labels?typeof reply.data.value!=='string'||!node.labels.includes(reply.data.value):typeof reply.data.value!=='boolean'))
+      (labels?typeof reply.data.value!=='string'||!labels.includes(reply.data.value):typeof reply.data.value!=='boolean'))
       return {...timing(),outcome:'operational_failure',reasonCode:'RUNTIME_AI_DECISION_INVALID'};
     return {...timing(),outcome:'passed',reasonCode:'decided',value:reply.data.value};
   }catch(error){

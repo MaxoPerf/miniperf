@@ -1,3 +1,4 @@
+import {chromium} from 'playwright-core';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {mkdtemp,open,rm,unlink,writeFile} from 'node:fs/promises';
@@ -27,6 +28,8 @@ const require=createRequire(import.meta.url);
 // receives instructions, model credentials or permission to choose other nodes.
 export function browserControlProgram(plan:Journey,trustTools=false){
   const driver=plan.browserDriver;
+  const browser=plan.browsers[0];
+  if(plan.browsers.length!==1||browser!=='chrome'&&browser!=='chromium')throw Error('Unsupported reviewed browser');
   const reviewed=controlTree(plan.steps,'browser',plan.sources);
   if(!driver||!reviewed.length||!isDeepStrictEqual(plan.controls,reviewed))throw Error('Missing reviewed browser controls');
   const first=fields(plan.steps[0],'first browser step');
@@ -43,7 +46,7 @@ export function browserControlProgram(plan:Journey,trustTools=false){
         const {controlVersion,evidence,refresh,...control}=node;
         trace.push({...control,children});
       }else if(row.if!==undefined){
-        trace.push({kind:'predicate',expression:row.if,then:children.then,else:children.else??[]});
+        if(children.then.length||children.else?.length)trace.push({kind:'predicate',expression:row.if,then:children.then,else:children.else??[]});
       }else if(row.transaction!==undefined)trace.push(...children.steps);
       else if(row.repeat!==undefined){
         const body=children.steps??children.do;
@@ -52,8 +55,9 @@ export function browserControlProgram(plan:Journey,trustTools=false){
     }
     return trace;
   }
+  const reviewedBrowser:'chrome'|'chromium'=browser;
   function generate(user:number,iteration:number){
-    const settings={origin,trustTools,user,iteration};
+    const settings={origin,browser:reviewedBrowser,trustTools,user,iteration};
     if(driver==='k6-browser')return k6BrowserControlExport(plan.steps,{...settings,captureMode:'host'});
     if(driver==='selenium')return seleniumControlExport(plan.steps,{...settings,
       runtimeModule:new URL('./browser-control-selenium.js',import.meta.url).href});
@@ -61,7 +65,7 @@ export function browserControlProgram(plan:Journey,trustTools=false){
       playwrightModule:pathToFileURL(require.resolve('playwright-core')).href});
   }
   generate(1,1);
-  return {origin,driver,generate,nodes,control:walk(plan.steps,'steps')};
+  return {origin,browser:reviewedBrowser,driver,generate,nodes,control:walk(plan.steps,'steps')};
 }
 
 export function browserControlFile(driver:string,user:number,iteration:number){
@@ -87,6 +91,9 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
         ['run','--quiet','--address','','--no-usage-report','--out','json','--system-tags','method,status,scenario',script]:[script],{
         cwd,detached:process.platform!=='win32',windowsHide:true,stdio:['ignore',k6?'pipe':'ignore','ignore',fd.fd,k6?'ignore':'pipe'],
         env:{...(k6&&{K6_NO_SUMMARY:'true'}),PATH:process.env.PATH,HOME:cwd,TMPDIR:tmpdir(),MINIPERF_TEST_CHROME:chrome,
+          ...(program.browser==='chromium'&&{MINIPERF_RUNTIME_CHROMIUM_PATH:chromium.executablePath()}),
+          ...(process.platform==='win32'&&{LOCALAPPDATA:process.env.LOCALAPPDATA,ProgramFiles:process.env.ProgramFiles,
+            'ProgramFiles(x86)':process.env['ProgramFiles(x86)']}),
           PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH,
           MINIPERF_RUNTIME_SAMPLES:'1',...environment}});
       const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
@@ -120,14 +127,18 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
       signal.removeEventListener('abort',stop);
       await stopping;
       signal.throwIfAborted();
-      if(error||code!==0||pending||!samples)throw Error(program.driver+' native browser failed. Check driver availability and control receipts.');
+      if(error||code!==0||pending||!samples){
+        const exit=code??child.signalCode??'unknown';
+        const detail=error||pending?', process or sample stream error':'';
+        throw Error(program.driver+' native browser failed (exit '+exit+', samples '+samples+detail+'). Check driver availability and control receipts.');
+      }
     }finally{await fd.close();}
   }finally{await rm(cwd,{recursive:true,force:true});}
 }
 
 export const executeBrowserControls:BrowserControlExecutor=async(plan,options,assignment,runId,writer,receipts,verifiedFiles)=>{
   const program=browserControlProgram(plan,options.trustTools);
-  const {driver,origin,nodes,control,generate}=program;
+  const {driver,browser,origin,nodes,control,generate}=program;
   if(verifiedFiles)program.generate=(user,iteration)=>{
     const text=verifiedFiles[browserControlFile(driver,user,iteration)];
     if(text!==generate(user,iteration))throw Error('Native browser script differs from the frozen journey');
@@ -137,15 +148,34 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
   const users=Math.ceil((plan.concurrency-shard.index)/shard.count),iterations=plan.pacing.iterations!;
   const broker=assignment?.broker;
   if(assignment&&(!broker?.revision||assignment.browserDriver!==driver))throw Error('Missing managed browser grant');
+  const driverEnvironment:Record<string,string>={};
+  if(driver==='selenium'){
+    if(assignment&&process.env.MINIPERF_SELENIUM_NO_SANDBOX==='1')
+      driverEnvironment.MINIPERF_SELENIUM_NO_SANDBOX='1';
+    if(browser==='chromium'&&process.env.MINIPERF_CHROMIUM_DRIVER_PATH)
+      driverEnvironment.MINIPERF_CHROMIUM_DRIVER_PATH=process.env.MINIPERF_CHROMIUM_DRIVER_PATH;
+  }
   const stop=new AbortController();
   const signal=AbortSignal.any([options.signal,stop.signal]);
-  const scenario=plan.name,browser=plan.browsers[0];
+  const scenario=plan.name;
   const publish=(row:ReplayReceipt)=>{
     receipts.push(JSON.stringify({...row,step:row.path}));
     options.onRuntimeReceipt?.(row);
   };
   const observers=new Map<string,Awaited<ReturnType<typeof startK6Evidence>>>();
+  const deadlines=new Map<string,ReturnType<typeof setTimeout>>();
   const host=await startNativeControlBridge({control,users,iterations,shard,signal,evidence:'page',
+    onBrowserDeadline({user,iteration},deadline){
+      if(driver!=='k6-browser')return;
+      const key=user+':'+iteration;
+      clearTimeout(deadlines.get(key));
+      deadlines.delete(key);
+      const observer=observers.get(key);
+      if(observer&&Number.isFinite(deadline)){
+        deadlines.set(key,setTimeout(()=>{void observer.close().catch(error=>{failure??=error;stop.abort();});},
+          Math.max(0,Math.ceil(deadline-performance.now()))));
+      }
+    },
     pageVerifier:driver==='k6-browser'?({user,iteration})=>{
       const observer=observers.get(user+':'+iteration);
       if(!observer)throw Error('Missing browser evidence observer');
@@ -159,14 +189,14 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
       publish({...runtimeNode(scenario,path,'decide'),...receipt,scenario,browser,userId:user,iteration,runId,visitId,
         loop,attempt,invocationId:receipt.observationId,event:'decision',chargeStatus:'unknown',actionMs:0});
     },
-    onTerminal({path,user,iteration,visitId,loop,outcome,bodyCount,skippedSlots},attempt,receipt,unconfirmed){
+    onTerminal({path,user,iteration,visitId,loop,outcome,bodyCount,skippedSlots},attempt,receipt,unconfirmed,reason){
       const ok=outcome==='passed';
       publish({...runtimeNode(scenario,path,'decide'),scenario,browser,userId:user,iteration,runId,visitId,
         loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:attempt?'unknown':'unbilled',
         outcome:ok?'passed':'operational_failure',decisions:0,aiMs:0,actionMs:0,observationId:receipt?.observationId,
         reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':
           outcome==='cancelled'&&options.signal.aborted?'RUNTIME_AI_CANCELLED':
-          receipt?.outcome==='operational_failure'?receipt.reasonCode:'RUNTIME_AI_CONTROL_FAILED'});
+          receipt?.outcome==='operational_failure'?receipt.reasonCode:reason??'RUNTIME_AI_CONTROL_FAILED'});
     }});
   let written=Promise.resolve(),failure:unknown;
   function sample({label,timestampMs,elapsedMs,passed}:Timing){
@@ -192,16 +222,19 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
         try{
           host.beginBrowserIteration(user,iteration);
           if(driver!=='k6-browser'){
-            await launch(program,user,iteration,host.environment,signal,sample);
+            await launch(program,user,iteration,{...host.environment,...driverEnvironment},signal,sample);
             continue;
           }
-          const observer=await startK6Evidence({origin,signal,secrets:[],executablePath:process.env.MINIPERF_TEST_CHROME});
+          const observer=await startK6Evidence({origin,signal,secrets:[],browser,
+            executablePath:browser==='chrome'?process.env.MINIPERF_TEST_CHROME:undefined});
           const identity=user+':'+iteration;
           observers.set(identity,observer);
           try{
             await launch(program,user,iteration,{...host.environment,...observer.environment},
               AbortSignal.any([signal,observer.denied]),sample);
           }finally{
+            clearTimeout(deadlines.get(identity));
+            deadlines.delete(identity);
             observers.delete(identity);
             await observer.close();
           }

@@ -519,6 +519,7 @@ export function inspectControlReceipts(source:string){
   check(Buffer.byteLength(source)<=maxBytes&&source.endsWith('\n'),'oversized or incomplete AI receipts');
   const receipts:z.infer<typeof controlReceipt>[]=[];
   const visits=new Map<string,(typeof receipts)[number]>();
+  const observations=new Map<string,string>();
   for(const line of source.trimEnd().split('\n')){
     const raw=parseStrictJson(line);
     check(raw&&typeof raw==='object'&&'mode' in raw,'invalid AI receipt');
@@ -531,14 +532,18 @@ export function inspectControlReceipts(source:string){
     check(!prior||prior.event!=='terminal'&&prior.runId===row.runId&&prior.userId===row.userId&&
       prior.iteration===row.iteration&&prior.path===row.path&&prior.scenario===row.scenario&&
       prior.browser===row.browser&&isDeepStrictEqual(prior.loop,row.loop),'conflicting control visit');
+    const passed=row.outcome==='passed';
+    const failureReason=row.reasonCode!=='decided'&&row.reasonCode!=='RUNTIME_AI_CONTROL_PASSED';
     if(row.event==='decision'){
       check(row.attempt===(prior?.attempt??0)+1&&row.skippedSlots===undefined&&row.bodyCount===undefined&&
-        row.chargeStatus==='unknown'&&(row.outcome!=='passed'||row.observationId)&&
-        (row.outcome==='passed')===(row.value!==undefined)&&(!prior||prior.outcome==='passed'),'invalid decision');
+        row.chargeStatus==='unknown'&&(passed?row.observationId&&row.decisions===1&&row.reasonCode==='decided':failureReason)&&
+        passed===(row.value!==undefined)&&(!prior||prior.outcome==='passed'),'invalid decision');
+      if(row.observationId)observations.set(row.visitId,row.observationId);
     }else{
       check(row.skippedSlots&&row.bodyCount!==undefined&&row.value===undefined&&!row.decisions&&!row.aiMs&&
         row.attempt>=(prior?.attempt??0)&&row.attempt<=(prior?.attempt??0)+1&&
-        row.chargeStatus===(row.attempt?'unknown':'unbilled')&&row.observationId===prior?.observationId&&(row.outcome!=='passed'||prior?.outcome==='passed'&&prior.attempt===row.attempt),
+        row.chargeStatus===(row.attempt?'unknown':'unbilled')&&row.observationId===observations.get(row.visitId)&&
+        (passed?row.reasonCode==='RUNTIME_AI_CONTROL_PASSED'&&prior?.outcome==='passed'&&prior.attempt===row.attempt:failureReason),
         'invalid control terminal');
     }
     visits.set(row.visitId,row);

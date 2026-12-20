@@ -72,7 +72,7 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
   const scenario=fields(scenarios[name],'scenario');
   const steps=list(scenario.steps,'scenario.steps');
   if(!guidance(project)&&!guidance(scenario)&&!steps.some(needsExpansion))
-    return {yaml:data?stringify(project,{lineWidth:0}):yaml,pins:{},sources:{}};
+    return {yaml:data?stringify(project,{lineWidth:0}):yaml,pins:{},sources:{},hasControls:controlTree(steps,'http').length>0};
   only(project,['version','execution','scenarios','headers','datasets','tools','mcp',...guidanceKeys],'project');
   only(scenario,['steps','headers','thinkTime','think-time',...guidanceKeys],'scenario');
   checkSourceActions(doc,'API plan',lines,name);
@@ -110,5 +110,5 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
   for(const key of guidanceKeys){delete project[key];delete scenario[key];}
   const text=stringify(project,{lineWidth:0});
   if(Buffer.byteLength(text)>16*1024*1024)throw Error('Expanded native API project exceeds 16 MiB');
-  return {yaml:text,pins:expanded.pins,sources:expanded.sources};
+  return {yaml:text,pins:expanded.pins,sources:expanded.sources,hasControls:controls.length>0};
 }

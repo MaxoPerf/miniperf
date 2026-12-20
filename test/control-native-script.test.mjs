@@ -202,17 +202,20 @@ for(const [engine,{binary}] of Object.entries(engines)){
   });
 
   test(engine+' exhausts a true last while after the body with no hidden observation',native,async t=>{
-    const yaml=base=>[
-      {request:{url:base+'/start',status:202}},
-      {while:{ai:'More?'},maxAttempts:1,timeout:'4s',refresh:{url:base+'/check'},
-        steps:[{request:{url:base+'/body',status:202}}]},
-      {request:{url:base+'/never',status:202}},
-    ];
-    const {calls,frames,code}=await run(t,engine,[true],{yaml});
-    assert.notEqual(code,0);
-    assert.deepEqual(calls,['GET /start','GET /check','GET /body']);
-    assert.equal(frames.at(-1).outcome,'operational_failure');
-    assert.equal(frames.at(-1).bodyCount,1);
+    for (const [bodyStatus,exhausted] of [[200,undefined],[202,true]]) {
+      const yaml=base=>[
+        {request:{url:base+'/start',status:202}},
+        {while:{ai:'More?'},maxAttempts:1,timeout:'4s',refresh:{url:base+'/check'},
+          steps:[{request:{method:'POST',url:base+'/body',status:bodyStatus}}]},
+        {request:{url:base+'/never',status:202}},
+      ];
+      const {calls,frames,code}=await run(t,engine,[true],{yaml});
+      assert.notEqual(code,0);
+      assert.deepEqual(calls,['GET /start','GET /check','POST /body']);
+      assert.equal(frames.at(-1).outcome,'operational_failure');
+      assert.equal(frames.at(-1).bodyCount,1);
+      assert.equal(frames.at(-1).exhausted,exhausted);
+    }
   });
 
   test(engine+' times out before a second refresh or the next effect',native,async t=>{

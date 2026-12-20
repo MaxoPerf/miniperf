@@ -16,10 +16,11 @@ export function runtimeNode(scenario:string,path:string,mode:string,executor='jo
   return {stepId:prefix+createHash('sha256').update(key).digest('hex'),mode,path};
 }
 export type RuntimeNode=ReturnType<typeof runtimeNode>;
-export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string};
-export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string;
+export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {
+  scenario:string;userId?:number;iteration?:number;browser?:string;
   event?:'decision'|'terminal';visitId?:string;runId?:string;attempt?:number;loop?:number[];
   bodyCount?:number;skippedSlots?:string[];chargeStatus?:'unknown'|'unbilled'};
+export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string};
 
 export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
   if(ai.allow!==undefined)throw Error('allow applies only to HTTP runtime act and type steps');

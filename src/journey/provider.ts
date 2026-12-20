@@ -1,3 +1,4 @@
+import {validControlLabels} from './control.js';
 import {locationKey} from './api-location.js';
 import {parseStrictJson} from './strict-json.js';
 import {actionSequence} from './twin.js';
@@ -147,7 +148,7 @@ async function streamedReply(response:Response) {
   throw invalid();
 }
 
-async function bufferedReply(response:Response) {
+async function bufferedReply(response:Response,requireStop:boolean) {
   if(!response.body) throw invalid();
   const chunks:Buffer[]=[];
   let size=0;
@@ -156,8 +157,12 @@ async function bufferedReply(response:Response) {
     if(size>maxReply) throw new InferenceFailure('limit_exceeded');
     chunks.push(Buffer.from(chunk));
   }
-  const choice=json(Buffer.concat(chunks).toString())?.choices?.[0];
-  if(choice?.finish_reason && choice.finish_reason!=='stop') throw invalid();
+  const frame=json(Buffer.concat(chunks).toString());
+  if(frame?.error!=null||!Array.isArray(frame?.choices)||frame.choices.length!==1)throw invalid();
+  const [choice]=frame.choices;
+  if(!choice||choice.index!==undefined&&choice.index!==0||
+     (requireStop||choice.finish_reason!==undefined)&&choice.finish_reason!=='stop'||
+     choice.message?.role!==undefined&&choice.message.role!=='assistant')throw invalid();
   const reply=json(choice?.message?.content);
   if(choice.message.tool_calls || choice.message.function_call || choice.message.refusal) throw invalid();
   return reply;
@@ -267,7 +272,7 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
     throw new InferenceFailure(response.status===429?'rate_limited':[401,403].includes(response.status)?'unauthorized':
       image&&[400,415,422].includes(response.status)?'unsupported_operation':'unavailable');
   }
-  const reply=await (options.stream?streamedReply(response):bufferedReply(response));
+  const reply=await (options.stream?streamedReply(response):bufferedReply(response,shape?.schema===controlReply));
   if(options.stream && structured && !tools.length) {
     const key=shape?.key??(image?'decision':'steps');
     if(!reply || Object.keys(reply).length!==1 || !Object.hasOwn(reply,key)) throw invalid();
@@ -302,7 +307,7 @@ export async function messagesText(url:URL,options:Pick<JourneyProviderOptions,'
     chunks.push(Buffer.from(chunk));
   }
   const reply=json(Buffer.concat(chunks).toString());
-  if(reply?.stop_reason!=='end_turn'||!Array.isArray(reply.content)) throw invalid();
+  if(reply?.error!=null||reply?.stop_reason!=='end_turn'||!Array.isArray(reply.content)) throw invalid();
   const blocks=reply.content.filter((block:{type?:unknown})=>block?.type!=='thinking');
   if(blocks.length!==1||blocks[0]?.type!=='text'||typeof blocks[0].text!=='string') throw invalid();
   return blocks[0].text;
@@ -683,12 +688,13 @@ export function createProvider(settings:JourneyProviderOptions) {
       if(typeof metadata.observationId!=='string'||metadata.mode!=='decide'||(pngBase64!==undefined&&(typeof pngBase64!=='string'||!pngBase64.startsWith('iVBORw0KGgo')||pngBase64.length>2796204)))throw new InferenceFailure('invalid_request');
       let data:string;
       try {data=aiJson({instruction,evidence:metadata},providerSecrets(),65536);} catch {throw new InferenceFailure('invalid_request');}
+      const labels=json(data).evidence.labels;
+      if(labels!==undefined&&!validControlLabels(labels))throw new InferenceFailure('invalid_request');
       const raw=await infer(controlPrompt,data,pngBase64 as string|undefined,signal,undefined,{key:'decision',schema:controlReply});
       const parsed=controlReply.safeParse(raw);
       if(!parsed.success||parsed.data.decision.observationId!==metadata.observationId)throw invalid();
       const result=parsed.data.decision;
       if(result.kind==='uncertain')throw new RuntimeFailure('DECISION_UNCERTAIN');
-      const labels=metadata.labels;
       if(labels===undefined ? typeof result.value!=='boolean' : !Array.isArray(labels)||typeof result.value!=='string'||!labels.includes(result.value))throw invalid();
       return result;
     },

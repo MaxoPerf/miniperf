@@ -12,20 +12,33 @@ import {previewJourneyBundle} from '../dist/journey/exchange.js';
 import {startNativeControlBridge} from '../dist/journey/api-native-control.js';
 
 for(const driver of [undefined,...(process.env.MINIPERF_K6_PATH?['k6']:[]),...(process.env.MINIPERF_LOCUST_PATH?['locust']:[])])
-for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh']){
+for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh','privateDestination',...(driver?[]:['lastBodyPassed','lastBodyFailed','lastBodyTimedOut','nestedExhaustion','inheritedTimeout'])]){
   test('managed HTTP controls reconcile receipts before routing, '+(driver??'built-in')+' '+fault,async t=>{
     const dir=await mkdtemp(join(tmpdir(),'managed-'));
     t.after(()=>rm(dir,{recursive:true,force:true}));
     const path=join(dir,'s'),manifestPath=join(dir,'manifest.json'),file=join(dir,'shop.yaml');
-    const events=[],receipts=[];
-    const app=http((req,res)=>{events.push(req.url);res.writeHead(202).end('still under review');});
+    const events=[],receipts=[],terminals=[];
+    const app=http((req,res)=>{
+      events.push(req.url);
+      if(req.url==='/body'&&['lastBodyTimedOut','inheritedTimeout'].includes(fault))return;
+      res.writeHead(req.url==='/body'&&fault==='lastBodyFailed'?500:202).end('still under review');
+    });
     app.listen(0,'127.0.0.1');await once(app,'listening');
     t.after(()=>{app.closeAllConnections();app.close();});
     const origin='http://127.0.0.1:'+app.address().port;
     const request=url=>({request:{url:origin+url,status:202}});
     const mixed=['mixed','wrongAssertion','unconfirmedAssertion'].includes(fault);
     const check={mode:'runtime',ai:'Check the order status.'};
-    const steps=fault==='refresh'?[{waitFor:{ai:'Visible?',maxAttempts:2,timeout:'5s',interval:'10ms',
+    if(fault==='privateDestination')await writeFile(join(dir,'choose.yaml'),JSON.stringify({steps:[
+      request('/order'),{decide:{ai:'Confirmed?'},save:'flow.ready'},
+      {if:'${flow.ready}',then:[request('/buy')],else:[request('/wait')]}
+    ]}));
+    const nested=fault==='nestedExhaustion'||fault==='inheritedTimeout';
+    const nestedBody=fault==='inheritedTimeout'?[request('/ready'),{id:'inner',if:{ai:'Ready?'},then:[request('/body')]}]:
+      [{id:'inner',waitFor:{ai:'Done?',timeout:'5s',maxAttempts:1,refresh:{url:origin+'/ready'}}}];
+    const steps=nested?[{id:'outer',while:{ai:'Continue?'},maxAttempts:1,timeout:fault==='inheritedTimeout'?'500ms':'5s',
+      refresh:{url:origin+'/status'},steps:nestedBody}]:fault.startsWith('lastBody')?[{while:{ai:'Continue?'},maxAttempts:1,timeout:fault==='lastBodyTimedOut'?'500ms':'5s',
+      refresh:{url:origin+'/status'},steps:[request('/body')]}]:fault==='privateDestination'?[{id:'choice',use:'./choose.yaml'}]:fault==='refresh'?[{waitFor:{ai:'Visible?',maxAttempts:2,timeout:'5s',interval:'10ms',
       refresh:{url:origin+'/status',method:'GET'}}}]:mixed?[
       request('/order'),{switch:{ai:'Which state?'},cases:{
         paid:[request('/buy'),check],pending:[request('/wait'),check,request('/done')],refunded:[request('/refund'),check]
@@ -43,23 +56,25 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
     assert.deepEqual(executions[0].evidenceOrigins,[origin]);
     const revision=previewJourneyBundle(file).revision;
     const supervisor=createServer(socket=>{
-      let observations=0;
+      let observations=0,nodeId;
       let buffer='';
       socket.on('data',data=>{
         buffer+=data;
         while(buffer.includes('\n')){
           const split=buffer.indexOf('\n');
           const f=JSON.parse(buffer.slice(0,split));buffer=buffer.slice(split+1);
+          if(!f.kind)nodeId=f.nodeId;
+          if(f.kind==='terminal')terminals.push(f);
           if(f.kind==='observation')assert.equal(++observations,1,'each observation needs its own connection');
           events.push(f.kind??f.operation??f.stepId??'hello');
           const reply=f.schemaVersion===1?{schemaVersion:2,runId:'run',runnerId:'runner',
             node:{id:nodes[fault==='wrongAssertion'?0:1].id,mode:'assert',op:'assert',refs:[],origins:[origin]}}:
             f.operation==='evaluate'?{decision:{schemaVersion:2,kind:'assertion',observationId:f.body.observation.observationId,outcome:'pass'}}:
             f.operation==='complete'?{accepted:fault!=='unconfirmedAssertion'}:
-            !f.kind?{schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision,node:nodes.find(n=>n.control).control,
+            !f.kind?{schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision,node:nodes.find(n=>n.control?.id===nodeId).control,
             grant:{modes:mixed?['decide','assert']:[fault==='permission'?'assert':'decide'],origins:[fault==='origin'?'https://other.invalid':origin],
               maxDecisions:decisionBudget.maxDecisions,shareEvidence:true}}:
-            f.kind==='observation'?{schemaVersion:3,kind:'decision',observationId:f.observationId,value:mixed?'pending':f.attempt===2}:
+            f.kind==='observation'?{schemaVersion:3,kind:'decision',observationId:f.observationId,value:mixed?'pending':nested?nodeId==='outer'||fault==='inheritedTimeout':fault.startsWith('lastBody')||f.attempt===2}:
             {schemaVersion:3,kind:'acknowledgement',visitId:f.visitId,observationId:f.kind==='complete'?f.observationId:null,
               accepted:f.kind!=='complete'||fault!=='confirmation',...(f.kind==='visit-start'?{fresh:true}:{})};
           socket.write(JSON.stringify(reply)+'\n');
@@ -70,7 +85,25 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
     t.after(()=>supervisor.close());
     const run=()=>runJourney(file,{signal:t.signal,directory:join(dir,'out'),frozen:true,onRuntimeReceipt:r=>receipts.push(r),
       assignment:{manifestPath,nativeApiEngine:driver,runId:'run',runnerId:'runner',broker:{path,handshake:'a'.repeat(64)}}});
-    if(mixed){
+    if(nested){
+      await assert.rejects(run());
+      const timeout=fault==='inheritedTimeout';
+      assert.deepEqual(terminals.map(({outcome,exhausted,timedOut})=>[outcome,exhausted,timedOut]),[
+        ['operational_failure',timeout?undefined:true,timeout?true:undefined],
+        ['operational_failure',undefined,timeout?true:undefined]
+      ]);
+      if(!timeout)assert.deepEqual(receipts.filter(row=>row.event==='terminal').map(row=>row.reasonCode),
+        ['RUNTIME_AI_ATTEMPTS_EXHAUSTED','RUNTIME_AI_CONTROL_FAILED']);
+    }else if(fault.startsWith('lastBody')){
+      await assert.rejects(run());
+      assert.deepEqual(events.filter(e=>e.startsWith('/')),['/status','/body']);
+      assert.equal(terminals.length,1);
+      const [row]=terminals;
+      assert.equal(row.outcome,'operational_failure');
+      assert.equal(row.bodyCount,1);
+      assert.equal(row.exhausted,fault==='lastBodyPassed'?true:undefined);
+      assert.equal(row.timedOut,fault==='lastBodyTimedOut'?true:undefined);
+    }else if(mixed){
       assert.equal(decisionBudget.maxDecisions,2);
       if(fault==='mixed')await run();
       else await assert.rejects(run());
@@ -85,6 +118,11 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
       ]);
       assert.deepEqual(receipts.filter(r=>r.event==='terminal').map(r=>[r.outcome,r.skippedSlots]),
         [[fault==='mixed'?'passed':'operational_failure',['cases.paid','cases.refunded']]]);
+    }else if(fault==='privateDestination'){
+      assert.match(nodes.find(node=>node.control).control.destination,/^flow\._\d+\.ready$/);
+      await run();
+      assert.deepEqual(events.filter(path=>path.startsWith('/')),['/order','/wait']);
+      assert.deepEqual(receipts.filter(row=>row.event==='terminal').map(row=>row.outcome),['passed']);
     }else if(fault==='refresh'){
       await run();
       assert.deepEqual(events,['hello','hello','visit-start','/status','hello','observation','complete','/status','hello','observation','complete','hello','terminal']);

@@ -39,7 +39,7 @@ async function run(t,steps,answers,options={}) {
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=join(root,'shop.mjs');
   await writeFile(file,seleniumControlExport([{go:origin+'/'},...(typeof steps==='function'?steps(origin):steps)],{origin,runtimeModule,...options.export}));
-  const child=spawn(process.execPath,[file],{env:{...process.env,MINIPERF_RUNTIME_PORT:new URL(host.origin).port,
+  const child=spawn(process.execPath,[file],{env:{...process.env,MINIPERF_RUNTIME_PROTOCOL:'3',MINIPERF_RUNTIME_PORT:new URL(host.origin).port,
     MINIPERF_RUNTIME_TOKEN:token,MINIPERF_RUNTIME_SAMPLES:'1',MINIPERF_TEST_CHROME:process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome'},
     stdio:['ignore','ignore','pipe','pipe','pipe'],detached:process.platform!=='win32'});
   t.after(()=>{if(child.pid&&child.exitCode===null&&child.signalCode===null){
@@ -102,10 +102,14 @@ test('Selenium refuses malformed decisions and failed acknowledgements before an
     const result=await run(t,[{if:{ai:'Ready?'},then:[click('save')],else:[click('stop')]}],[true],{
       reply:(frame,response)=>frame.kind===kind?{...response,value:'false'}:response,
     });
-    assert.notEqual(result.exit,0);
+    assert.equal(result.exit,1,result.error);
     assert.deepEqual(result.effects,[]);
-    assert.equal(result.ends.at(-1).outcome,'operational_failure');
-    assert.equal(result.ends.at(-1).observationId,result.checks[0].observationId);
+    assert.equal(result.starts.length,1,kind+' visit start: '+result.error);
+    assert.equal(result.checks.length,1,kind+' observation: '+result.error);
+    assert.equal(result.acks.length,kind==='acknowledgement'?1:0,result.error);
+    assert.equal(result.ends.length,1,kind+' terminal: '+result.error);
+    assert.equal(result.ends[0].outcome,'operational_failure');
+    assert.equal(result.ends[0].observationId,result.checks[0].observationId);
   }
 });
 
@@ -185,4 +189,39 @@ test('Selenium blocks a document redirect before loading the unreviewed destinat
   assert.deepEqual(result.navigations,['/']);
   assert.deepEqual(result.effects,[]);
   assert.equal(result.checks.length,0);
+});
+
+test('Selenium keeps document policy active for links opening a new tab',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
+  const {startSeleniumDriver}=await import(runtimeModule);
+  const externalRequests=[];
+  const outside=createServer((req,res)=>{externalRequests.push(req.url);res.end('Other shop');}).listen(0,'127.0.0.1');
+  await once(outside,'listening');
+  t.after(()=>{outside.closeAllConnections();outside.close();});
+  const page=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end(
+    '<a id="open" target="_blank" href="http://127.0.0.1:'+outside.address().port+'/shop">Open shop</a>')).listen(0,'127.0.0.1');
+  await once(page,'listening');
+  t.after(()=>{page.closeAllConnections();page.close();});
+  const origin='http://127.0.0.1:'+page.address().port;
+  const driver=await startSeleniumDriver(origin,[],t.signal);
+  try{
+    await driver.action({kind:'go',url:origin+'/'},{},t.signal);
+    await assert.rejects(driver.action({kind:'click',selector:'#open'},{},t.signal),/Unexpected window/);
+  }finally{await driver.close();}
+  assert.deepEqual(externalRequests,[]);
+});
+
+test('Selenium refuses to dispatch pixels from a boxless redaction wrapper',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
+  const {startSeleniumDriver}=await import(runtimeModule);
+  const page=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end(
+    '<h1>Order</h1><div data-runtime-ai-redact style="display:contents"><span style="background:red">private</span></div>')).listen(0,'127.0.0.1');
+  await once(page,'listening');
+  t.after(()=>{page.closeAllConnections();page.close();});
+  const origin='http://127.0.0.1:'+page.address().port;
+  const driver=await startSeleniumDriver(origin,[],t.signal);
+  let dispatches=0;
+  try{
+    await driver.action({kind:'go',url:origin+'/'},{},t.signal);
+    await assert.rejects(driver.observe({},async()=>{dispatches++;},async()=>{},t.signal),/RUNTIME_AI_EVIDENCE_UNAVAILABLE/);
+  }finally{await driver.close();}
+  assert.equal(dispatches,0);
 });
