@@ -1,0 +1,44 @@
+[
+  {
+    "id": "journey-native-control-map",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "executor": "playwright",
+      "scenario": "shop",
+      "requests": [],
+      "controls": [
+        {
+          "id": "steps[1]",
+          "kind": "if",
+          "yaml": [
+            "scenarios",
+            "shop",
+            "steps",
+            1
+          ]
+        }
+      ],
+      "capability": "aiControlV1",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pluginRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  {
+    "id": "journey-native-summary",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "executor": "playwright",
+      "scenario": "shop",
+      "users": 1,
+      "iterations": 1,
+      "requests": null,
+      "runtimeCalls": 1,
+      "files": [
+        "main-1-1.mjs",
+        "source-map.json"
+      ]
+    }
+  }
+]

@@ -4,7 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 
-const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','sdk','secret','tool','watch'];
+const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','runtime','sdk','secret','tool','watch'];
 
 async function main(argv: string[]): Promise<number> {
   if(argv.includes('--allow-unsigned-plugin')){
@@ -65,6 +65,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'init') return (await import('./journey/starter.js')).initCommand(argv.slice(1));
   if (argv[0] === 'record') return (await import('./journey/record.js')).recordCommand(argv.slice(1));
   if (argv[0] === 'browser') return (await import('./journey/session-cli.js')).browserCommand(argv.slice(1));
+  if (argv[0] === 'runtime') return (await import('./journey/runtime-serve.js')).runtimeCommand(argv.slice(1));
   if (argv[0] === 'doctor') return (await import('./journey/doctor.js')).doctorCommand(argv.slice(1));
   if (argv[0] === 'ai' && argv[1] === 'discover') return (await import('./journey/doctor.js')).discoverCommand(argv.slice(2));
   if (argv[0] === 'ai' && argv[1] === 'use') return (await import('./journey/provider-defaults.js')).useCommand(argv.slice(2));
@@ -153,7 +154,7 @@ try {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(wrapped(process.stderr, withErrorLink(`miniperf: ${message}`)) + '\n');
   // A --json caller reads stdout: give it the failure there too.
-  if (argv[0] === 'run' && argv.includes('--json')) {
+  if (argv[0] === 'run' && argv.includes('--json') || argv[0] === 'runtime' && (argv.includes('--json') || argv.includes('-json'))) {
     const {published} = await import('./schemas/index.js');
     process.stdout.write(JSON.stringify(published('run-error', {schemaVersion:'1.0.0', error:message})) + '\n');
   }

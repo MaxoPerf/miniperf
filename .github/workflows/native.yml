@@ -195,6 +195,19 @@ jobs:
           set -euo pipefail
           "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install-deps firefox
           bash scripts/ci/install-testng.sh
+      - name: Check installed HTTP control decisions and standalone exports
+        env:
+          MINIPERF_CONTROL_DRIVERS: k6,jmeter
+        run: node scripts/ci/qualify-controls.mjs
+      - name: Check installed browser control decisions and standalone exports
+        if: matrix.k6_arch == 'amd64'
+        env:
+          MINIPERF_CONTROL_DRIVERS: playwright,selenium,k6-browser
+        run: |
+          driver_bin=$(dirname "$MINIPERF_TEST_CHROMEDRIVER")
+          export PATH="$driver_bin:$PATH"
+          node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs test/control-{browser-launch,k6-evidence,native-browser,playwright,selenium,evidence,uncertainty}.test.mjs
+          node scripts/ci/qualify-controls.mjs
       - name: Run selected native suites without skips
         shell: bash
         run: |

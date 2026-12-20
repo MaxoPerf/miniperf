@@ -56,6 +56,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf secret set|list|rm NAME            Store local secret values for NAME references
   miniperf project.yaml [run options]        Run a versioned scenario steps project
   miniperf plan|compile|run [project.yaml]   Prepare and execute native journeys
+  miniperf runtime serve --frozen FILE      Host and run a reviewed native export
   miniperf connect [connect.yaml]          Expose explicitly allowed local apps and MCP tools
   miniperf check [project.yaml]             Report project problems with line and column
   miniperf watch [check|plan] [project.yaml] Repeat an offline check after each save

@@ -1,6 +1,6 @@
 import {addedProjectEvents} from '../journey/declarations.js';
 import {exactTemplate} from '../journey/header-template.js';
-import {isNativeApiEngine} from '../journey/project.js';
+import {isBrowserDriver,isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {journeyOutputs,controlJourneyOutputs} from './journey-output.js';
@@ -355,7 +355,8 @@ for(const [id,shape] of Object.entries(controlJourneyOutputs)){
   const schema={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.1.0'};
   entries.push({id,version:'1.1.0',owner:'miniperf',producers:[journeyOutputs[id as keyof typeof controlJourneyOutputs][0]+' CLI'],consumers:['local automation'],
     schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
-    changes:id==='journey-plan'?'Identify plans containing bounded AI controls.':'Represent case descendants in outcome positions.'});
+    changes:id==='journey-native-summary'?'Support reviewed browser exports with dynamic request counts.':
+      id==='journey-plan'?'Identify plans containing bounded AI controls.':'Represent case descendants in outcome positions.'});
 }
 for(const {id,title,producers,consumers,changes,shape} of dataFormats){
   const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':1.0.0',title,...shape};
@@ -549,10 +550,11 @@ export function inferVersion(id: string, value: unknown): Version {
 }
 export function minimumVersion(id: string, value: unknown): Version {
   if(Object.hasOwn(journeyOutputs,id)){
-    const numeric=id.startsWith('journey-correlation-');
+    const numeric=id.startsWith('journey-correlation-')||id==='journey-native-control-map';
     if(!value||typeof value!=='object'||Array.isArray(value)||
       (numeric? !('version' in value)||value.version!==1 : !('schemaVersion' in value)||value.schemaVersion!=='1.0.0'))
       throw Error('Unsupported '+id+' version');
+    if(id==='journey-native-summary'&&'executor' in value&&isBrowserDriver(value.executor))return '1.1.0';
     if(id==='journey-plan'&&'scenarios' in value&&Array.isArray(value.scenarios)&&value.scenarios.some(s=>
       s&&typeof s==='object'&&'runtimeAI' in s&&s.runtimeAI&&typeof s.runtimeAI==='object'&&
       ('hasControls' in s.runtimeAI||'controls' in s.runtimeAI)))return '1.1.0';

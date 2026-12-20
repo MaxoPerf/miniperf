@@ -25,16 +25,21 @@ import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,tak
 import {describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
-import {countSteps,fields,readProject} from './project.js';
+import {countSteps,fields,isBrowserDriver,readProject} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
-import {planJourney,compileJourney,runJourney} from './api.js';
+import {nativeControlExport} from './native-control-export.js';
+import {planJourney,compileJourney,runJourney,frozenControlProject,requireControlDriver} from './api.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
 import {applyAiDefaults} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
-  --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
+  --executor NAME       Plan, compile or run k6, jmeter, locust, gatling, playwright, selenium or k6-browser
+                        For AI control journeys, match execution.driver. Compile and review the lock first
+                        Export with compile --frozen --executor NAME --output DIR
+                        Start the reviewed export with runtime serve --frozen project.yaml --export DIR
+                        --runtime-provider NAME --allow-generated
   --portable            Package deterministic HTTP steps for a compatible load worker
   --correlate           With compile: probe the target twice and link a value an earlier response returns to the request that needs it
                         (compile does this by default when it generates HTTP requests; --no-correlate turns it off)
@@ -90,11 +95,11 @@ const help = `miniperf plan|compile|run [project.yaml]
   --secret NAME         Read this secret from the environment (repeatable). Names in \${secret.NAME} are found
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
-  --allow-generated      Execute model-generated actions without frozen replay
+  --allow-generated      Authorize native programs or model-generated actions
   --trust-tools         Allow the project's tools and hooks to execute
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
-  --output DIR          Save measured samples to this directory
+  --output DIR          Save run samples or write a new native export directory
   --plain               Stream outcomes instead of opening the terminal dashboard
   --json                Write machine-readable output (versioned for plan and compile)
 
@@ -108,6 +113,12 @@ function bindings(names:string[]=[]){
     if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw Error('Missing environment binding: '+name);
     return [name,process.env[name]!];
   }));
+}
+
+function writeNativeFiles(directory:string,files:Record<string,string>){
+  mkdirSync(directory,{mode:0o700});
+  for(const [name,text] of Object.entries(files))
+    writeFileSync(join(directory,name),text,{mode:0o600,flag:'wx'});
 }
 
 export async function journeyCommand(command:string,args:string[]) {
@@ -190,9 +201,38 @@ export async function journeyCommand(command:string,args:string[]) {
     // Defaults for repeated local runs. A flag always wins.
     v.frozen??=process.env.MINIPERF_FROZEN==='1'||undefined;
   }
+  if(v.executor!==undefined&&!canPackageApi(v.executor)&&!isBrowserDriver(v.executor))
+    throw Error('Choose --executor '+nativeApiExecutorList+', playwright, selenium or k6-browser');
+  // An explicit journey driver uses the reviewed lock. Keep driverless API
+  // projects on the independent intent, groups and portable export paths.
+  let expectedDriver:string|undefined;
+  let nativeSource:string|undefined;
+  if(v.executor!==undefined){
+    if(assignmentFromEnv())throw Error('Use --executor only with a local project');
+    nativeSource=await readApiFile(file,16*1024*1024);
+    const {parseDocument}=await import('yaml');
+    const doc=parseDocument(nativeSource,{prettyErrors:false});
+    if(isBrowserDriver(v.executor)||doc.hasIn(['execution',0,'driver'])){
+      expectedDriver=v.executor;
+      if(v.portable)throw Error('Do not use --portable with a native journey driver');
+      if(command==='compile'){
+        if(!v.frozen||!v.output?.trim()||Object.keys(v).some(k=>!['executor','output','frozen','json','plain'].includes(k)))
+          throw Error('Export a reviewed journey with compile --frozen --executor NAME --output DIR');
+        const bundle=await frozenControlProject(file,AbortSignal.timeout(30000),expectedDriver);
+        const {summary,files}=nativeControlExport(bundle);
+        writeNativeFiles(resolve(v.output),files);
+        console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary}):
+          summary.executor+' · '+summary.scenario+' · up to '+summary.runtimeCalls+' runtime decisions\nWrote '+summary.files.join(', '));
+        return 0;
+      }
+      if(v['runtime-budget']!==undefined)throw Error('Use --runtime-budget with driverless API projects. Reviewed native journeys use their frozen decision limit.');
+      if(v['check-free'])throw Error('Free evaluation does not support AI control journeys.');
+      if(command==='plan')requireControlDriver(readProject(file),expectedDriver);
+      if(command==='run'&&!v.frozen)throw Error('Review the native journey first and use run --executor with --frozen');
+      v.executor=undefined;
+    }
+  }
   if(v['strict-replay']&&(!v.frozen||command!=='run'||v.live||v['evaluate-runtime']||v.executor!==undefined))throw Error('--strict-replay requires journey run --frozen and cannot evaluate live');
-  if(v.executor!==undefined&&!canPackageApi(v.executor))
-    throw Error('Choose --executor '+nativeApiExecutorList);
   if(v.portable&&(!canPackageApi(v.executor)||!['plan','compile'].includes(command)))
     throw Error('Use --portable with plan or compile --executor '+nativeApiExecutorList);
   if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
@@ -234,7 +274,7 @@ export async function journeyCommand(command:string,args:string[]) {
       const freeRuntime=free?{origin:config.endpoint,maxCalls:Number(budget),onUsage}:undefined;
       const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
-      const source=await readApiFile(file,16*1024*1024);
+      const source=nativeSource!;
       const expandGroup=(text:string)=>expandNativeApi(text,dirname(file)).yaml;
       const runOptions={signal,allowGenerated:true,runtime,freeRuntime,onWarning:(message:string)=>console.error(message),
         ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
@@ -265,7 +305,7 @@ export async function journeyCommand(command:string,args:string[]) {
       const existing=await lstat(v.output).catch(error=>{if(error.code!=='ENOENT')throw error;});
       if(existing)throw Error('Use --output with a new directory');
     }
-    const source=await readApiFile(file,16*1024*1024);
+    const source=nativeSource!;
     if(command==='compile'&&apiExecutionCount(source)<=1){
       let needed=false;
       try{needed=(await import('./api-intent.js')).previewApiIntent(expandNativeApi(source,dirname(file)).yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
@@ -289,8 +329,7 @@ export async function journeyCommand(command:string,args:string[]) {
         mkdirSync(directory,{mode:0o700});
         for(const {group,files} of compiled){
           const folder=join(directory,group.name.replace(/[^A-Za-z0-9_.-]/g,'_'));
-          mkdirSync(folder,{mode:0o700});
-          for(const [name,text] of Object.entries(files))writeFileSync(join(folder,name),text,{mode:0o600,flag:'wx'});
+          writeNativeFiles(folder,files);
         }
       }
       if(command==='plan'){const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));if(warning)console.error(warning);}
@@ -339,10 +378,7 @@ export async function journeyCommand(command:string,args:string[]) {
       summary.files.push('reviewed.yaml');
     }
     if(v.output){
-      const directory=resolve(v.output);
-      mkdirSync(directory,{mode:0o700});
-      for(const [name,source] of Object.entries(files))
-        writeFileSync(join(directory,name),source,{mode:0o600,flag:'wx'});
+      writeNativeFiles(resolve(v.output),files);
       if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
     }
     if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
@@ -573,7 +609,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,expectedDriver,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
