@@ -29,7 +29,7 @@ import {resolveSecrets} from './secret-defaults.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
-import {applyAiDefaults} from './provider-defaults.js';
+import {applyAiDefaults,expandProfile} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
@@ -74,18 +74,17 @@ const help = `miniperf plan|compile|run [project.yaml]
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
   --project-revision SHA256  Check a local frozen project and pin its results for upload
-  --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
-  --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
-  --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --provider NAME       Kind or AI profile for both phases (miniperf ai use --help). Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
+  --compile-provider NAME  Kind or AI profile for the compiler
+  --runtime-provider NAME  Kind or AI profile for the evaluator
   --runtime-provider maxoperf  Use free accountless visual or API evaluation
+  --model NAME          Override for one run; per role --compile-model, --runtime-model
+  --endpoint URL        Override for one run; per role --compile-endpoint, --runtime-endpoint
+  --api-key-env NAME    Override for one run; per role --compile-api-key-env, --runtime-api-key-env
+  --api-key-header NAME Override for one run; per role --compile-api-key-header, --runtime-api-key-header
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
   --runtime-stream      Stream only the evaluator provider
-  --endpoint URL        Inference API base URL
-  --model NAME          Inference model
-  --api-key-env NAME    Read provider key from this environment variable
-  --api-key-header NAME Send that key verbatim in a gateway header instead of bearer authorization
-                        Use --compile-api-key-header or --runtime-api-key-header for one role
   --secret NAME         Read this secret from the environment (repeatable). Names in \${secret.NAME} are found
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
@@ -378,12 +377,15 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   function role(prefix:''|'compile-'|'runtime-'){
     if(prefix==='runtime-'&&v['check-free'])return;
-    const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
-    const apiKeyHeader=v[`${prefix}api-key-header`];
+    let provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
+    let apiKeyHeader=v[`${prefix}api-key-header`];
     const fields=[provider,model,endpoint,key,apiKeyHeader];
-    const stream=v[`${prefix}stream`];
+    let stream=v[`${prefix}stream`];
     if(!stream&&fields.every(value=>value===undefined)) return;
     if((command==='plan'&&!(v.correlate&&prefix==='compile-'))||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
+    // A saved AI profile name stands for its settings. Managed assignments use reviewed settings only.
+    if(!assignment&&provider?.trim())({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}=
+      expandProfile({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}));
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key,apiKeyHeader,stream};
