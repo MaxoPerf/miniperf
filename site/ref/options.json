@@ -163,5 +163,13 @@
   "steps": "With flow extract, the range of scenario steps, such as 2-4.",
   "write": "With project tools add, save the change. A method may also be declared as writing.",
   "http-port": "Serve the MCP server over Streamable HTTP on this loopback port. 0 picks a free port.",
-  "http-token-env": "Environment variable holding the bearer token of the loopback HTTP server."
+  "http-token-env": "Environment variable holding the bearer token of the loopback HTTP server.",
+  "baseline": "Compare with an earlier run. Informational: it never changes the exit code.",
+  "format": "Choose the report formats to write.",
+  "evidence": "Require this many consecutive recorded green runs before releasing a quarantined test.",
+  "no-quarantine": "Ignore the quarantine file for this run.",
+  "quarantine": "Read the quarantine list from this file. Quarantined failures do not change the exit code.",
+  "unquarantine": "Release a quarantined test by its ID once enough green runs are recorded.",
+  "since": "Run only the files a change since this git ref could affect.",
+  "tests": "Choose the project files to run."
 }

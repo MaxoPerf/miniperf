@@ -20,6 +20,7 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Pause a local run before a step | `run miniperf.yaml --break STEP` |
 | Call one declared tool method | `project tools try NAMESPACE.METHOD --args JSON --trust-tools` |
 | Declare a tool | `project tools add NAMESPACE --module FILE --function NAME` |
+| Run affected files in CI | `miniperf ci --since origin/main --format junit,sarif` ([guide](../../docs/ci.md)) |
 | Read results | `inspect DIR` |
 | List result readers | `inspect --formats --plain` for a terminal or `inspect --formats --json` for scripts |
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |

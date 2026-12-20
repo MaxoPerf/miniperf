@@ -197,7 +197,7 @@ def render(out,mp,tracked,pages,revision):
     notes={}
     for file in ('example-notes','extra-notes','monitor-notes'):
         notes.update(json.loads(Path(file+'.json').read_text()))
-    sources=sorted(f for f in tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'] if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith('docs/evidence/'))  # generated locks are not cookbook entries
+    sources=sorted(f for f in tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'] if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith(('docs/evidence/','examples/ci-demo/')))  # generated locks and the CI demo (documented in docs/ci.md) are not cookbook entries
     # Compatibility copies share the original public file with their canonical project.
     tracked_sources=set(sources)
     sources=[src for src in sources if (new:=remap(src,moves))==src or new not in tracked_sources]

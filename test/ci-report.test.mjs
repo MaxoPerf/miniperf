@@ -12,6 +12,7 @@ const fixture=()=>({exitCode:3,selection:{selected:['a.yml','b.yml','c.yml'],ski
 const tmp=t=>{const d=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ci-report-'));t.after(()=>rmSync(d,{recursive:true,force:true}));return d;};
 const parse=p=>new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_'}).parse(readFileSync(p,'utf8'));
 
+// feature: cliFlags/format
 test('JUnit counts match children and a quarantined failure is skipped with its real failure kept',async t=>{
   const out=tmp(t);
   const result=applyQuarantine(fixture(),[{id:'c.yml',reason:'flaky',since:'2026-12-01'}]);
@@ -50,6 +51,7 @@ test('annotations carry the SPEC shape and no fabricated line',async t=>{
   assert.equal(items[0].severity,'error');
 });
 
+// feature: cliFlags/baseline
 test('baseline comparison tolerates a missing baseline',()=>{
   const none=compareBaseline(fixture(),undefined);
   assert.deepEqual(none.map(d=>[d.testId,d.before,d.after]),[['a.yml',undefined,'pass'],['b.yml',undefined,'fail'],['c.yml',undefined,'fail']]);

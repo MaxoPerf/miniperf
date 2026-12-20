@@ -34,6 +34,7 @@ async function demoEnv(t){
   return {root,ci,git,read,origin};
 }
 
+// feature: commands/ci
 test('1 healthy control: full run exits 0 with well-formed reports',async t=>{
   const d=await demoEnv(t);
   const r=await d.ci(['--format','junit,sarif','--output','out']);
