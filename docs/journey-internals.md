@@ -83,6 +83,10 @@ When a user fails in a run with shared actions, the engine interrupts other sess
 
 ### Follow a browser session control
 
+For local WebDriver sessions, the launcher owns the driver until its status check succeeds. On cancellation or startup failure, the launcher waits for the driver to exit before returning the error. After startup, the session provider handles cleanup. It closes the relays and stops the driver and browser together. A driver that ignores the stop signal gets half a second before MiniPerf forces it to exit.
+
+The manager removes the endpoints from the session record as soon as the lease ends or a caller closes the session. Concurrent close calls share the pending cleanup, including any error. Once cleanup settles, another close returns without calling the provider again.
+
 The [browser session manager](../site/guides/browser-sessions.md#manage-browser-sessions-from-node) keeps a record for each lease. When a provider confirms a pause, takeover or resume, the manager checks that the original record still owns the ID and that its lease is live. This second check matters when a reply arrives before the expiry timer runs or after a provider reuses an ID. Close and expiry discard the endpoints before asking the provider to release the browser. A late reply cannot restore access or trigger a second release.
 
 ## Runtime AI and extensions
