@@ -484,8 +484,9 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
   const origins = new Map<string, string>();
   const cleanups = steps.some((step) => step.cleanup);
   const samplers = plan.control ? controlSamplers(plan) : steps.map(step => sampler(step, origins, plan, cleanups));
-  if (cleanups) {
-    // Cleanup runs even when a failed prerequisite skipped this iteration's producer.
+  if (cleanups || steps.some((step) => step.extract)) {
+    // A thread keeps its variables between loops. Start each iteration without the last one's bindings,
+    // so a skipped producer never feeds a stale value and dependent cleanup finds nothing to send.
     samplers.unshift(script('JSR223Sampler', 'Reset iteration state', `def keys = vars.entrySet().collect { it.key }.findAll { it.startsWith('mp_query_value_') }
 keys.each { vars.remove(it) }
 vars.put('mp_failed', 'false')

@@ -223,7 +223,10 @@ ${control||advanced?`${control?`    def run_steps(self, iteration):
         for step in plan["steps"]:
             # A failure skips the other steps. Cleanup steps still run.
             if failed and not step.get("cleanup"):
-                continue
+                continue${correlated?`
+            # A cleanup request never leaves with a binding its producer did not capture this iteration.
+            if step.get("cleanup") and any(name not in variables for name in step.get("query", {}).values()):
+                continue`:''}
             when = step.get("when")
             if when and (variables.get(when["var"]) == when["equals"]) == when.get("negate", False):
                 continue
