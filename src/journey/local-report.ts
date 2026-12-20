@@ -520,6 +520,7 @@ export function inspectControlReceipts(source:string){
   const receipts:z.infer<typeof controlReceipt>[]=[];
   const visits=new Map<string,(typeof receipts)[number]>();
   const observations=new Map<string,string>();
+  const charged=new Set<string>();
   for(const line of source.trimEnd().split('\n')){
     const raw=parseStrictJson(line);
     check(raw&&typeof raw==='object'&&'mode' in raw,'invalid AI receipt');
@@ -536,13 +537,15 @@ export function inspectControlReceipts(source:string){
     const failureReason=row.reasonCode!=='decided'&&row.reasonCode!=='RUNTIME_AI_CONTROL_PASSED';
     if(row.event==='decision'){
       check(row.attempt===(prior?.attempt??0)+1&&row.skippedSlots===undefined&&row.bodyCount===undefined&&
-        row.chargeStatus==='unknown'&&(passed?row.observationId&&row.decisions===1&&row.reasonCode==='decided':failureReason)&&
+        (row.chargeStatus==='unknown'||row.decisions===0&&row.aiMs===0)&&
+        (passed?row.observationId&&(row.chargeStatus==='unknown'?row.decisions===1:row.decisions===0)&&row.reasonCode==='decided':failureReason)&&
         passed===(row.value!==undefined)&&(!prior||prior.outcome==='passed'),'invalid decision');
+      if(row.chargeStatus==='unknown')charged.add(row.visitId);
       if(row.observationId)observations.set(row.visitId,row.observationId);
     }else{
       check(row.skippedSlots&&row.bodyCount!==undefined&&row.value===undefined&&!row.decisions&&!row.aiMs&&
         row.attempt>=(prior?.attempt??0)&&row.attempt<=(prior?.attempt??0)+1&&
-        row.chargeStatus===(row.attempt?'unknown':'unbilled')&&row.observationId===observations.get(row.visitId)&&
+        row.chargeStatus===(charged.has(row.visitId)?'unknown':'unbilled')&&row.observationId===observations.get(row.visitId)&&
         (passed?row.reasonCode==='RUNTIME_AI_CONTROL_PASSED'&&prior?.outcome==='passed'&&prior.attempt===row.attempt:failureReason),
         'invalid control terminal');
     }

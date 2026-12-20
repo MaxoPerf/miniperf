@@ -322,6 +322,13 @@ test('receipt inspection correlates attempts, observations and verdicts within e
   const inspect=(...rows)=>inspectControlReceipts(rows.map(r=>JSON.stringify(r)).join('\n')+'\n').receipts;
   const other=row=>({...row,visitId:'b',observationId:'obs-b'});
   assert.equal(inspect(first,other(first),failure,other(passed),terminal).length,5);
+  const compiled={...first,visitId:'compiled',chargeStatus:'unbilled',decisions:0,aiMs:0};
+  const compiledEnd={...passed,visitId:'compiled',chargeStatus:'unbilled'};
+  assert.equal(inspect(first,compiled,passed,compiledEnd).length,4);
+  assert.throws(()=>inspect({...first,decisions:0},passed),/decision/);
+  assert.throws(()=>inspect({...compiled,aiMs:1},compiledEnd),/decision/);
+  assert.throws(()=>inspect({...compiled,decisions:1},compiledEnd),/decision/);
+  assert.throws(()=>inspect(compiled,{...compiledEnd,chargeStatus:'unknown'}),/terminal/);
   assert.throws(()=>inspect(first,failure,{...terminal,observationId:'obs-b'}),/terminal/);
   for(const delta of [{decisions:0},{reasonCode:'RUNTIME_AI_TIMEOUT'},{reasonCode:'RUNTIME_AI_CONTROL_PASSED'}])
     assert.throws(()=>inspect({...first,...delta},passed),/decision/);
