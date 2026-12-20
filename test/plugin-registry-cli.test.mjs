@@ -31,6 +31,7 @@ async function pkg(root,name,{key,tamper}={}){
 const seedCache=async e=>{await mkdir(join(e.cache,'miniperf','plugin-registry'),{recursive:true});
   await writeFile(join(e.cache,'miniperf','plugin-registry','index.json'),JSON.stringify(index));};
 
+// feature: commands/plugin
 test('search matches name and summary case-insensitively, and --kind filters',async t=>{
   const e=await env(t);await seedCache(e);
   const r=run(['search','CHECKOUT','--offline'],e.dir,e.vars);

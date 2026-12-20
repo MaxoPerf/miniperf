@@ -372,4 +372,4 @@ miniperf plugin list
 
 Run `miniperf plugin update` to move an installed plugin to the latest compatible version. An update that asks for a new capability needs `--yes` again. Remove one with `miniperf plugin remove NAME`. Check a local package folder with `miniperf plugin verify PATH`. To install a package you built, use `miniperf plugin install --file PACKAGE.tgz`. Sign it first, as in [plugin trust](https://miniperf.io/library/ref-operator.html#plugin-trust).
 
-See the [CLI reference](../ref/cli.md#plugin-registry-commands) for every flag.
+See the [CLI reference](https://miniperf.io/library/ref-cli.html#plugin-registry-commands) for every flag.
