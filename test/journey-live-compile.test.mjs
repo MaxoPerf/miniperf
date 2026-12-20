@@ -626,3 +626,28 @@ live('a visual assertion needs no runtime flag, and a failed later round keeps t
   assert.equal(traffic.filter(row=>row==='GET /cart').length,1);
   assert.equal(await readFile(lock,'utf8'),reviewed);
 });
+
+live('page evidence includes a target below the first viewport and the provider can click it',async t=>{
+  const traffic=[];
+  const server=createServer((req,res)=>{
+    traffic.push(req.url);
+    res.setHeader('content-type','text/html');
+    // 20 rows of 100px put "Eco Handbook" far below the 800px viewport.
+    res.end(req.url==='/book'?'<h1>Book</h1>':'<h1>Shelf</h1>'+Array.from({length:20},(_,i)=>
+      `<div style="height:100px"><a href="${i===19?'/book':'/other'}">${i===19?'Eco Handbook':'Item '+i}</a></div>`).join(''));
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const root=await mkdtemp(join(process.cwd(),'.live-'));
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});});
+  const file=join(root,'miniperf.yaml');
+  await writeFile(file,stringify({scenarios:{shop:{browser:{executablePath:chrome,timeout:'4s',viewport:{width:1280,height:800}},
+    steps:[{go:'http://127.0.0.1:'+server.address().port+'/'},{ai:'Open Eco Handbook'}]}}}));
+  const calls=[];
+  const provider={async compile(prompt,tools,page){
+    calls.push(page);
+    return page.done?.length?[{done:true}]:[{click:{role:'link',name:'Eco Handbook'}},{done:true}];
+  }};
+  await compileJourney(file,{signal:AbortSignal.timeout(45000),live:true,trustTools:true,provider,sharePage:true,allowGenerated:true});
+  assert.ok(calls[0].targets.some(item=>item.name==='Eco Handbook'));
+  assert.equal(traffic.filter(url=>url==='/book').length,1);
+});

@@ -205,7 +205,17 @@ export function liveDriver(bundle:Project,options:Settings){
   // Everything a provider may see: no query, values, heading text or hidden fields.
   async function look(){
     const current=await observe();
+    // Runtime visibility is per viewport. Page through the document so lower targets are evidence too,
+    // then restore the scroll position. A click scrolls its own target into view.
     const visible=await visibleClickTargets(current.page);
+    const origin=await current.page.evaluate(()=>scrollY);
+    try{
+      for(let step=0;step<40;step++){
+        const moved=await current.page.evaluate(()=>{const before=scrollY;scrollBy(0,innerHeight-100);return scrollY>before;});
+        if(!moved)break;
+        visible.push(...await visibleClickTargets(current.page));
+      }
+    }finally{await current.page.evaluate(y=>scrollTo(0,y),origin);}
     current.targets=current.targets.filter(t=>visible.some(v=>isDeepStrictEqual(t,v)));
     const controls=await current.page.evaluate(()=>{
       const shown=(el:Element)=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&

@@ -616,12 +616,14 @@ export function createProvider(settings:JourneyProviderOptions) {
         'Return only the next actions for the current page, then exactly one final array element: {"continue":true} if the instruction '+
         'needs a later page, otherwise {"done":true}. If unresolved return {"steps":[{"done":true}]}.':''):'';
       const prompt=(access?.names.length?compiler:'Return JSON only: '+compiler)+observed+(visual?
-        '\nIf the instruction requires looking at an image or judging visible pixels at run time, return only {"steps":[{"runtime":"assert"}]}. Never substitute a selector or text check for that judgment.':'');
+        '\nIf the instruction requires looking at an image or judging visible pixels at run time, or only observes or waits for something no supplied selector can express (page text, a title, a photo), return only {"steps":[{"runtime":"assert"}]}. Never substitute a selector or text check for that judgment.':'');
       const output=await infer(prompt,JSON.stringify({instruction,page}),undefined,undefined,access,schema?{key:'steps',schema}:undefined);
       let result=Array.isArray(output)?output:output?.steps;
       let marker:unknown;
       if(rounds){
         if(!Array.isArray(result))throw invalid();
+        // The visual-assertion instruction asks for that step alone. It ends the line.
+        if(visual&&deferredAssertion.safeParse(result).success)return [{runtime:'assert'},{done:true}];
         marker=result.at(-1);
         if(!isDeepStrictEqual(marker,{continue:true})&&!isDeepStrictEqual(marker,{done:true}))throw invalid();
         result=result.slice(0,-1);

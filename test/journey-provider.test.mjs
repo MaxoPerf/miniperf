@@ -345,6 +345,18 @@ test('round replies end with one marker and have no fixed-length schema',async t
   assert.match(JSON.stringify(steps),/"continue".*"done"/);
 });
 
+test('a round reply of only the visual assertion, as the prompt asks, needs no marker',async t=>{
+  const {options}=await fixture(t,()=>({steps:[{runtime:'assert'}]}));
+  const provider=createProvider(options);
+  assert.deepEqual(await provider.compile('Verify the photo',undefined,{...observed,done:[]}),[{runtime:'assert'},{done:true}]);
+});
+
+test('the prompt routes observe-or-wait lines without a supplied selector to the visual assertion',async t=>{
+  const {options,calls}=await fixture(t,()=>({steps:[{runtime:'assert'}]}));
+  await createProvider(options).compile('Check the title and wait for the photo',undefined,observed);
+  assert.match(calls[0].messages[0].content,/only observes or waits for something no supplied selector can express.*\{"steps":\[\{"runtime":"assert"\}\]\}/);
+});
+
 test('a well-formed empty reply is unresolved, not invalid',async t=>{
   const {options}=await fixture(t,()=>({steps:[]}));
   const provider=createProvider(options);
