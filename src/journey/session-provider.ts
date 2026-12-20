@@ -86,10 +86,17 @@ export class BrowserSessionManager {
       ...(held.session.protocols?{protocols:held.session.protocols}:{}),state:held.state,
       ...(held.expiresAt!==undefined?{leaseExpiresAt:held.expiresAt}:{})};
   }
+  #retire(held:Held,state:'closed'|'expired'){
+    clearTimeout(held.timer);
+    held.timer=undefined;
+    held.state=state;
+    // Keep the terminal error and idempotent close without retaining endpoints.
+    const {id,browser}=held.session;
+    held.session={id,browser};
+  }
   async #expire(held:Held){
     if(held.state==='closed'||held.state==='expired') return;
-    held.state='expired';
-    clearTimeout(held.timer);
+    this.#retire(held,'expired');
     await held.provider.close(held.session.id).catch(()=>undefined);
   }
   #live(id:string):Held {
@@ -104,32 +111,38 @@ export class BrowserSessionManager {
     throw new SessionError('closed',`Session ${id} is closed`);
   }
   inspect(id:string):SessionInfo {return this.#info(this.#live(id));}
+  // A control reply can arrive after close, lease expiry or reuse of the ID.
+  // Check the original session and its clock again before publishing the reply.
+  #commit(held:Held,state:'paused'|'takenOver'|'running'){
+    const {id}=held.session;
+    if(this.#sessions.get(id)!==held) throw new SessionError('closed',`Session ${id} was replaced`);
+    this.#live(id).state=state;
+  }
   async pause(id:string){
     const held=this.#live(id);
     if(!held.provider.capabilities().pause||!held.provider.pause) throw new SessionError('unsupported',`Provider ${held.provider.id} cannot pause a session`);
     if(held.state!=='running') throw new SessionError('state',`Cannot pause a ${held.state} session`);
-    await held.provider.pause(id);held.state='paused';
+    await held.provider.pause(id);this.#commit(held,'paused');
   }
   async takeover(id:string){
     const held=this.#live(id);
     if(!held.provider.capabilities().takeover||!held.provider.takeover) throw new SessionError('unsupported',`Provider ${held.provider.id} does not support human takeover`);
     if(held.state!=='running'&&held.state!=='paused') throw new SessionError('state',`Cannot take over a ${held.state} session`);
-    await held.provider.takeover(id);held.state='takenOver';
+    await held.provider.takeover(id);this.#commit(held,'takenOver');
   }
   async resume(id:string){
     const held=this.#live(id);
     if(held.state!=='paused'&&held.state!=='takenOver') throw new SessionError('state',`Cannot resume a ${held.state} session`);
     if(!held.provider.resume) throw new SessionError('unsupported',`Provider ${held.provider.id} cannot resume a session`);
-    await held.provider.resume(id);held.state='running';
+    await held.provider.resume(id);this.#commit(held,'running');
   }
   /** Closing is idempotent and also closes an expired session. */
   async close(id:string){
     const held=this.#sessions.get(id);
     if(!held) throw new SessionError('unknown-session',`Unknown session ${id}`);
-    clearTimeout(held.timer);
     if(held.state==='closed') return;
     const wasExpired=held.state==='expired';
-    held.state='closed';
+    this.#retire(held,'closed');
     if(!wasExpired) await held.provider.close(id);
   }
   /** Close everything still open, for example on run cancellation. Errors do not stop the others. */
