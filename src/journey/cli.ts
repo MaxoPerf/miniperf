@@ -108,6 +108,10 @@ request.retry can set attempts, delayMs and statuses. See examples/api/journey/r
 For built-in HTTP steps, saved request KPIs show mean time to headers (Latency in ms)
 across all hops. Elapsed time also includes retry delays and response body reads.`;
 
+function runtimeDecisionCount(count:number){
+  return count+' runtime decision'+(count===1?'':'s');
+}
+
 function bindings(names:string[]=[]){
   return Object.fromEntries(names.map(name=>{
     if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw Error('Missing environment binding: '+name);
@@ -222,7 +226,7 @@ export async function journeyCommand(command:string,args:string[]) {
         const {summary,files}=nativeControlExport(bundle);
         writeNativeFiles(resolve(v.output),files);
         console.log(v.json?JSON.stringify({schemaVersion:isBrowserDriver(summary.executor)?'1.1.0':'1.0.0',...summary}):
-          summary.executor+' · '+safe(summary.scenario)+' · up to '+summary.runtimeCalls+' runtime decisions\nWrote '+summary.files.join(', '));
+          summary.executor+' · '+safe(summary.scenario)+' · up to '+runtimeDecisionCount(summary.runtimeCalls)+'\nWrote '+summary.files.join(', '));
         return 0;
       }
       if(v['runtime-budget']!==undefined)throw Error('Use --runtime-budget with driverless API projects. Reviewed native journeys use their frozen decision limit.');
@@ -336,7 +340,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(command==='plan'){const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));if(warning)console.error(warning);}
       console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-native-groups',{schemaVersion:'1.0.0',executor:v.executor,...preview})):[
         v.executor+' · '+preview.totals.groups+' groups started together · '+preview.totals.users+' users · '+
-          preview.totals.requests+' planned requests · up to '+preview.totals.runtimeCalls+' runtime decisions',
+          preview.totals.requests+' planned requests · up to '+runtimeDecisionCount(preview.totals.runtimeCalls),
         ...preview.groups.map(g=>'  '+safe(g.name)+' · '+g.users+' users × '+g.iterations+' iterations'+
           (g.rampUpMs?' · ramp '+g.rampUpMs+' ms':'')+' · '+g.requests+' requests'),
         command==='compile'?(v.output?'Wrote one folder per group':'Would write one folder per group'):'Plan only. No request is sent.'
@@ -394,7 +398,7 @@ export async function journeyCommand(command:string,args:string[]) {
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
       summary.executor+' · '+safe(summary.scenario)+' · '+summary.users+' users × '+summary.iterations+' iterations',
-      summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
+      summary.requests+' planned requests · up to '+runtimeDecisionCount(summary.runtimeCalls),
       (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
     ].join('\n'));
     if(!v.json&&freeRuntime)printAllowance(freeRuntime);
