@@ -48,6 +48,8 @@ function healFromStep(value:unknown){
 }
 
 interface RunOptions {
+  /** Run-level frozen replay: browser steps never enter the AI fallback rungs. */
+  frozen?:boolean;
   /** Plugin hook contributions resolved by the host. */
   pluginHooks?:import('../plugin-hooks.js').PluginHookRunner;
   debug?:{
@@ -649,7 +651,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
           const execute=()=>active.execute(resolved,scope,{
-            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen',
+            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,
             heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
             // A heal rides the receipt channel as a row with its own step and heal fields.
             onHeal:heal=>{
