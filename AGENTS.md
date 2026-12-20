@@ -60,3 +60,11 @@ Keep [the reference library](site/README.md#keep-the-reference-complete) synchro
 Maintain shared native runtime plugins in the public MaxoPerf/load-testing-plugins repository first. Follow the [plugin sync procedure](CONTRIBUTING.md#share-native-assertion-plugins) and verify the pinned copies, public examples and real engine tests before delivery.
 
 Always run an adversarial simplicity review of syntax, YAML and examples. Compare the shortest working path with full explicit behavior, including failure cases. Keep compatibility, advanced controls, approvals and budgets intact. Require before/after evidence under “Adversarial simplicity review” in CONTRIBUTING.md.
+
+## AI execution modes and prompt shorthand
+
+For every AI-capable test action, directive and control, offer compiled, compile-on-run, runtime and auto, honoring inherited settings and explicit overrides. Verify each mode and its failure behavior across applicable clients and local and managed execution.
+
+Natural prompt shorthand must match explicit ai with equivalent settings. Recognize natural prompts locally by default for every AI-capable test action and directive. The optional `ai:` form accepts settings. Preserve quoted and block scalar content exactly. Compiled predicates must be reusable and deterministic on fresh evidence with zero runtime model calls. Resolve native grammar first and reject malformed, ambiguous or unsafe inputs locally without model traffic. Preserve opaque data, interpolation, approvals and budgets. Verify equivalent plans and effects and rejection cases.
+
+Authors and reviewers must verify these obligations for new and changed features. Run `node scripts/ci/check-ai-contribution-policy.mjs` and its mutation tests.
