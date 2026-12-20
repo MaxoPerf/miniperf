@@ -36,7 +36,16 @@ import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
+import {healDefaults} from './flows.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
+
+// Step-level heal settings in authored snake_case; absent means the permissive default.
+function healFromStep(value:unknown){
+  const h=(value&&typeof value==='object'?value:{}) as Record<string,unknown>;
+  return {maxAttempts:typeof h.max_attempts==='number'?h.max_attempts:healDefaults.maxAttempts,
+    confidence:typeof h.confidence==='number'?h.confidence:healDefaults.confidence,
+    reviewDiff:typeof h.review_diff==='boolean'?h.review_diff:healDefaults.reviewDiff};
+}
 
 interface RunOptions {
   /** Plugin hook contributions resolved by the host. */
@@ -628,7 +637,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
         },
         async browser(s) {
-          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,...action}=s;
+          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
           const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
@@ -639,7 +648,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
-          const execute=()=>active.execute(resolved,scope);
+          const execute=()=>active.execute(resolved,scope,{
+            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen',
+            heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
+            // A heal rides the receipt channel as a row with its own step and heal fields.
+            onHeal:heal=>{
+              const row={scenario:name,stepId:id??label,iteration:iterationNumber,browser:browserName,step:label,heal};
+              receipts.push(JSON.stringify(row));
+            }});
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
         }
       };
