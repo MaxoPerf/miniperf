@@ -143,6 +143,7 @@ test('CLI plan, MCP tool and SDK function report the same allowance for the same
     const sdk=await freeRuntimeAllowance({origin});
     assert.deepEqual(pick(cli),pick(mcp));
     assert.deepEqual(pick(sdk),pick(mcp));
-    assert.equal(mcp.code,reply.freeRemaining===0?'exhausted':reply.code);
+    // Every door equals the fixture server's reply (an empty daily allowance reads as exhausted).
+    assert.deepEqual(pick(mcp),{...pick(reply),code:reply.freeRemaining===0?'exhausted':reply.code});
   }
 });

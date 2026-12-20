@@ -174,7 +174,7 @@ for(const [engine,binary] of Object.entries(engines)){
 test('executor plans ignore saved and environment settings and check only an explicit maxoperf provider',async t=>{
   const {calls,cli,origin,env,save}=await fixture(t);
   await save({runtime:{provider:'maxoperf',endpoint:origin},profiles:{mine:{provider:'maxoperf',endpoint:origin},
-    other:{provider:'openai',endpoint:origin,apiKeyEnv:'OPENAI_API_KEY'}}});
+    other:{provider:'openai',endpoint:'https://other.example/v1',apiKeyEnv:'OPENAI_API_KEY'}}});
   Object.assign(env,{MINIPERF_RUNTIME_PROVIDER:'maxoperf',MINIPERF_RUNTIME_ENDPOINT:origin});
   await assert.rejects(()=>cli('plan','k6','--check-free'),error=>error.code===88);
   assert.deepEqual(calls,[]);
@@ -182,15 +182,16 @@ test('executor plans ignore saved and environment settings and check only an exp
   assert.equal(plan.freeRuntime.code,'available');
   assert.deepEqual(calls.map(c=>[c.method,c.url]),[['GET',base+'allowance']]);
   calls.length=0;
-  for(const args of [['--runtime-provider','openai'],['--runtime-provider','other'],['--runtime-provider','other','--runtime-endpoint',origin],
-    ['--runtime-budget','6']]){
-    await assert.rejects(()=>cli('plan','k6','--check-free',...args),error=>error.code===1);
+  for(const [args,message] of [[['--runtime-provider','openai'],/needs a maxoperf runtime provider/],[['--runtime-provider','other'],/needs a maxoperf runtime provider/],
+    [['--runtime-provider','other','--runtime-endpoint',origin],/needs a maxoperf runtime provider/],
+    [['--runtime-budget','6'],/Use --check-free with a local journey plan/]]){
+    await assert.rejects(()=>cli('plan','k6','--check-free',...args),error=>message.test(error.stderr)&&error.code===1);
     assert.deepEqual(calls,[]);
   }
 });
 
 test('a free run above its runtime budget is rejected before any traffic',async t=>{
   const {calls,run}=await fixture(t,1,3);
-  await assert.rejects(run('k6','1'),error=>error.code===1);
+  await assert.rejects(run('k6','1'),error=>/exceed the authorized free --runtime-budget/.test(error.stderr)&&error.code===1);
   assert.deepEqual(calls,[]);
 });

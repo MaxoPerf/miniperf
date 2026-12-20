@@ -3,6 +3,7 @@ import {homedir} from 'node:os';
 import {delimiter,dirname,isAbsolute,join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {providerEndpoint} from '../assistant/provider.js';
+import {freeOrigin} from './free-runtime.js';
 import {agentCommands,pluginProvider} from './provider.js';
 
 export type AiRole='compile'|'runtime';
@@ -75,6 +76,7 @@ function checkProfile(row:AiSettings){
   if(provider==='maxoperf'&&(model||apiKeyEnv||apiKeyHeader||stream))throw Error('maxoperf free runtime takes no model, key or streaming');
   if(stream&&(provider==='anthropic'||pluginProvider(provider)))throw Error(provider+' does not support streaming');
   if(apiKeyHeader&&!apiKeyEnv)throw Error('--api-key-header needs --api-key-env');
+  if(provider==='maxoperf'&&endpoint)freeOrigin(endpoint);
   if(endpoint){
     const local=provider==='local'||!['byo','openai'].includes(provider)&&endpoint.startsWith('http:');
     providerEndpoint({mode:local?'local':'byo',endpoint});
@@ -257,6 +259,7 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     row={...found.row,profile:name};
   }else{
     if(name==='maxoperf'&&(values.model||values['api-key-env']||values.stream))throw Error('maxoperf free runtime takes no model, key or streaming');
+    if(!isKind(name))console.error('unknown provider or profile "'+name+'" saved as a legacy provider');
     row={provider:name,...settings};
   }
   if(row.profile&&row.provider==='maxoperf'&&targets.includes('compile'))

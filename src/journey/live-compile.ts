@@ -11,7 +11,7 @@ import {condition} from './conditions.js';
 import {redactEvidenceText} from '../evidence.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import type {ElementHandle} from 'playwright-core';
+import type {ElementHandle,Page} from 'playwright-core';
 import {eligibleClick,visibleClickTargets} from './runtime.js';
 import {checkQueryNames,checkedRequest} from './http.js';
 import {createTools} from './tools.js';
@@ -55,9 +55,11 @@ export function liveDriver(bundle:Project,options:Settings){
   const predicates=new Map<string,ReturnType<typeof condition>>();
   const headers=new Map<string,unknown[]>();
   const origins=new Set<string>();
-  function allowOrigin(url:string){const parsed=URL.parse(url);if(parsed)origins.add(parsed.origin);}
+  // An opaque origin ("null": about:blank, error pages, data:) names no destination and is never allowed.
+  function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
+  const farTabs:string[]=[];
   function checkOrigin(url:string){
-    if(url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
+    if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
   }
   const rules=[project,plan.scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
@@ -149,8 +151,24 @@ export function liveDriver(bundle:Project,options:Settings){
   function keep(marked:unknown,value:unknown){if(marked===true)mark(value);}
   const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
+  // A tab opened by a click is checked once it commits. One outside the named origins stops the compile.
+  const tabChecks:Promise<void>[]=[];
+  function watch(tab:Page){
+    const verify=()=>{
+      const url=tab.url();
+      if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
+      farTabs.push(url);
+      tab.close().catch(()=>{});
+    };
+    tab.on('framenavigated',frame=>{if(frame===tab.mainFrame())verify();});
+    tabChecks.push(tab.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{}).then(verify));
+  }
   async function session(){
-    return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
+    if(!browser){
+      browser=await launchBrowser(plan.browsers[0],config,options.signal);
+      browser.page.context().on('page',watch);
+    }
+    return browser;
   }
   const loop=createLoop(plan,options.signal,session);
   // A partial selector stops at its first actual visit, including inside nested loops.
@@ -187,6 +205,7 @@ export function liveDriver(bundle:Project,options:Settings){
   async function observe(){
     const active=await session();
     await active.settle();
+    await Promise.all(tabChecks);
     const page=active.page;
     checkOrigin(page.url());
     const tree=await page.locator('body').ariaSnapshot({timeout:5000}).catch(()=>{throw Error('Live page snapshot unavailable');});
@@ -211,11 +230,11 @@ export function liveDriver(bundle:Project,options:Settings){
     const origin=await current.page.evaluate(()=>scrollY);
     try{
       for(let step=0;step<40;step++){
-        const moved=await current.page.evaluate(()=>{const before=scrollY;scrollBy(0,innerHeight-100);return scrollY>before;});
+        const moved=await current.page.evaluate(()=>{const before=scrollY;scrollBy({top:innerHeight-100,behavior:'instant'});return scrollY>before;});
         if(!moved)break;
         visible.push(...await visibleClickTargets(current.page));
       }
-    }finally{await current.page.evaluate(y=>scrollTo(0,y),origin);}
+    }finally{await current.page.evaluate(y=>scrollTo({top:y,behavior:'instant'}),origin);}
     current.targets=current.targets.filter(t=>visible.some(v=>isDeepStrictEqual(t,v)));
     const controls=await current.page.evaluate(()=>{
       const shown=(el:Element)=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&
@@ -236,6 +255,10 @@ export function liveDriver(bundle:Project,options:Settings){
       });
       return {forms,headings};
     });
+    // The page may have moved while the controls were read. The packet describes one URL only.
+    const after=current.page.url();
+    checkOrigin(after);
+    if(after!==current.url)throw Error('Invalid or changed live target. Review the current page.');
     const url=new URL(current.url);
     const packet:LiveEvidence={
       url:url.origin+url.pathname.split('/').map(part=>secretSegment(part)?':redacted':part).join('/'),
@@ -384,7 +407,10 @@ export function liveDriver(bundle:Project,options:Settings){
         options.signal.throwIfAborted();
       }
       // A source "go" names an allowed origin. Generated ones are already in the instruction.
-      if(!generated&&typeof action.go==='string')allowOrigin(String(resolve(action.go)));
+      if(!generated){
+        const base=typeof config.baseURL==='string'?config.baseURL:undefined;
+        for(const named of [action.go,action.openWindow])if(typeof named==='string')allowOrigin(String(resolve(named)),base);
+      }
       const dispatch=async()=>{
         if(choice){
           const {page:before,target,id,element}=choice;
@@ -433,7 +459,7 @@ export function liveDriver(bundle:Project,options:Settings){
       };
       if(guarded)checkOrigin(active.page.url());
       await dispatch();
-      if(guarded){await active.settle();checkOrigin(active.page.url());}
+      if(guarded){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
     },
     async close(){
       await release();

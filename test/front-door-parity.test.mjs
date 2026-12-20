@@ -103,8 +103,10 @@ test('compile preview agrees on projects that need a provider, page evidence or 
   };
   for(const [label,steps] of Object.entries(projects)){
     const [a,b]=await previewDoors(await workspace(t,{'shop.yaml':JSON.stringify({scenarios:{shop:{steps}}})}));
-    assert.equal(a.ok,b.ok,label+': '+a.stderr+b.text);
-    if(!b.ok)assert.doesNotMatch(b.text,privateText,label);
+    assert.deepEqual([a.ok,b.ok],[false,false],label+': '+a.stderr+b.text);
+    assert.match(a.stderr,/requires a compile provider or an explicit action/,label);
+    assert.match(b.text,/Provider required\. Review this step with miniperf compile locally\./,label);
+    assert.doesNotMatch(b.text,privateText,label);
   }
 });
 

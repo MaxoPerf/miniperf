@@ -688,12 +688,15 @@ test('compile without consent names the step and the flags to add, and exits non
   await assert.rejects(readFile(join(cwd,'shop.lock.yaml')),{code:'ENOENT'});
 });
 
-test('a --live compile warns on stderr and keeps --json stdout one document',{skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+test('a --live compile warns on stderr and keeps --json stdout one document',{timeout:60000},async t=>{
+  assert.ok(process.env.MINIPERF_TEST_CHROME,'MINIPERF_TEST_CHROME must name a Chrome binary: this proof never skips');
   const {base,cli,put}=await fixture(t);
   await put('shop.yaml',{scenarios:{shop:{browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'4s'},
     steps:[{go:base+'/product'},{ai:'Does the shop look right?'}]}}});
-  const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json',
+  const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json','--progress',
     ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true}]}));
   assert.equal(JSON.parse(stdout).schemaVersion,'1.0.0');
-  assert.match(stderr,/not checked/);
+  // With --json --progress stderr is one JSON object per line, warnings included.
+  const lines=stderr.split('\n').filter(Boolean).map(line=>JSON.parse(line));
+  assert.ok(lines.some(line=>/not checked/.test(line.warning)),stderr);
 });

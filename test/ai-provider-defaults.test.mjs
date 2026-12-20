@@ -167,7 +167,7 @@ test('invalid profile names and fields are rejected and leave the file unchanged
     ['codex','--provider','codex'],['Bad','--provider','codex'],['-x','--provider','codex'],['a'.repeat(65),'--provider','codex'],
     ...['codex','claude','cursor','agy'].flatMap(kind=>[profile(kind,'--endpoint','https://h/v1'),profile(kind,'--stream'),profile(kind,'--api-key-env','K','--api-key-header','X')]),
     profile('agy','--api-key-env','K'),
-    profile('maxoperf','--model','m'),profile('maxoperf','--api-key-env','K'),profile('maxoperf','--stream'),profile('maxoperf','--api-key-header','X'),
+    profile('maxoperf','--model','m'),profile('maxoperf','--api-key-env','K'),profile('maxoperf','--stream'),profile('maxoperf','--endpoint','https://h/v1'),profile('maxoperf','--api-key-header','X'),
     profile('anthropic','--stream'),profile('plugin:pkg#a:b','--stream'),profile('byo','--api-key-header','X'),
     profile('byo','--api-key-env','sk-not-a-name'),profile('gateway'),profile('nosuch'),profile(' '),
     ...['https://u:p@h/v1','https://h/v1?k=1','https://h/v1#f','http://h/v1','nonsense'].map(url=>profile('byo','--endpoint',url)),
@@ -185,7 +185,10 @@ test('legacy saves keep profiles and write no marker',async t=>{
   await quiet(()=>useCommand(gatewayArgs,env));
   await quiet(()=>useCommand(['codex','--compile-only'],env));
   assert.deepEqual(await saved(env),{compile:{provider:'codex'},profiles:{gateway}});
-  await quiet(()=>useCommand(['unknown-thing','--runtime-only'],env));
+  const hints=[],error=console.error;
+  console.error=m=>hints.push(m);
+  try{await quiet(()=>useCommand(['unknown-thing','--runtime-only'],env));}finally{console.error=error;}
+  assert.deepEqual(hints,['unknown provider or profile "unknown-thing" saved as a legacy provider']);
   assert.deepEqual((await saved(env)).runtime,{provider:'unknown-thing'});
 });
 

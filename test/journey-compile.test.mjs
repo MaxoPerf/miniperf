@@ -403,6 +403,8 @@ test('generated selectors and expectations come from the evidence or are written
   await run('Show Total in `[data-testid="x"]`',[check('[data-testid="x"]','Total'),end]);
   await assert.rejects(run('Verify the total in css h1',[press,end]),/only assert or wait/);
   await assert.rejects(run('Buy the book',[press,end],{directives:['Verify $73.42 in #total']}),/no assertion checks "Verify \$73\.42/);
+  await assert.rejects(run('Buy the book',[press,end],{directives:['- Verify $73.42 in #total']}),/no assertion checks/);
+  await assert.rejects(run('Buy the book',[press,end],{directives:['1. Assert $73.42 in #total']}),/no assertion checks/);
   await assert.rejects(run('Click the Continue button. Verify Cart in h1.',[press]),/action: \[click, assertText\]/);
   const warnings=[];
   const {options}=setup(t);
@@ -480,7 +482,30 @@ test('a tool line gets no page, needs no --share-page and is reported', async t 
     onWarning:m=>warnings.push(m),toolAccess:()=>({names:['shop.find'],call:async()=>({})}),
     provider:async(_,__,page)=>{assert.equal(page,undefined);return [{click:{css:'#buy'}}];}});
   assert.deepEqual(seen.asked,[]);
-  assert.match(warnings.join(),/cart\.steps\[0\]: compiled without page evidence/);
+  assert.deepEqual(warnings,[]);
+});
+
+test('a deferred runtime pin is never executed in the browser pass, a source runtime step still is', async t => {
+  const {options}=setup(t);
+  const warnings=[];
+  const {live,seen}=driver();
+  await compileSteps([{ai:'Does the cart look right?'}],{...options,...consent,live,evaluateRuntime:true,
+    onWarning:m=>warnings.push(m),provider:async()=>[{runtime:'assert'},end]});
+  assert.deepEqual(seen.executed,[]);
+  assert.match(warnings.join(),/not checked/);
+  const source={driver:driver({paths:['steps[0]']})};
+  await compileSteps([{ai:{instruction:'Does it look right?',mode:'runtime',action:'assert'}}],
+    {...options,live:source.driver.live,evaluateRuntime:true});
+  assert.equal(source.driver.seen.executed.length,1);
+});
+
+test('a page-capable line the browser pass could not show is reported, assert-only lines are not', async t => {
+  const {options}=setup(t);
+  const warnings=[];
+  const {live}=driver({forced:false,paths:[]});
+  await compileSteps([{ai:'Buy with #buy'},{ai:{action:'assert',instruction:'Verify Cart in css h1'}}],{...options,...consent,live,
+    onWarning:m=>warnings.push(m),provider:async(_,__,page)=>page===undefined&&_.includes('Verify')?[{assertText:{css:'h1',expected:'Cart'}}]:[{click:{css:'#buy'}}]});
+  assert.equal(warnings.filter(m=>/without page evidence/.test(m)).length,1);
 });
 
 test('a visual assertion is pinned in a browser pass without being run', async t => {

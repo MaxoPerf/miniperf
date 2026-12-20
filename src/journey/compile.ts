@@ -468,7 +468,7 @@ function checkVerification(actions:Entry['actions'],own:string[],inherited:strin
   if('runtime' in actions[0])return;
   const expected=actions.flatMap(action=>'assertText' in action?[action.assertText.expected]:[]);
   const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value));
-  for(const sentence of own.flatMap(sentences).filter(unmet)){
+  for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
@@ -964,7 +964,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               .map(item=>item.text!):directives as string[];
             const verify=(list:Entry['actions'])=>checkVerification(list,[instruction,...ownDirectives],
               (directives as string[]).filter(text=>!ownDirectives.includes(text)),clickLine,where,options.onWarning);
-            if(options.live&&!allow&&!script&&!withPage)options.onWarning?.(where+': compiled without page evidence');
+            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
             progress('inferring');
             if(withPage&&!sequence&&!clickLine){
               const done:Entry['actions'][number][]=[];
@@ -1039,7 +1039,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
           options.onRuntimeStep?.(active,pathId,'assert');
           progress('runtime');
-          if(options.live&&!options.evaluateRuntime)options.onWarning?.(where+': runtime assertion was not checked during compile');
+          if(options.live)options.onWarning?.(where+': runtime assertion was not checked during compile');
           activeSteps.push(active);
           pins?.set(step,[{runtime:'assert'}]);
           resolvedEntry=compiled;
@@ -1068,7 +1068,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(execute&&!executed)for(const action of activeSteps){
           signal.throwIfAborted();
           session.checkSource();
-          if('ai' in action&&!options.evaluateRuntime)continue;
+          // A deferred runtime pin is never run during compile; a source runtime step has its own job.
+          if('ai' in action)continue;
           await options.live!.execute(action,pathId,generatedAction,true,resolvedEntry!.provider!=='native');
         }
       };

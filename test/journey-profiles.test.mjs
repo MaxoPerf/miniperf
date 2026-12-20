@@ -159,8 +159,12 @@ test('a free profile works only as the evaluator, and a plugin profile needs no 
     assert.ok(origin.seen.splice(0).length,out(result));
   }
   assert.deepEqual(f.requests(),[]);
-  // The plugin is loaded: an absent package is reported as such, not as an unknown provider.
-  assert.doesNotMatch(out(await f.cli(['compile','--provider','probe'])),/Unknown provider|unsupported_operation|invalid_request/);
+  // The profile resolves to its plugin: the absent package fails exactly like the same plugin named in full, and unlike an unknown profile.
+  const viaProfile=out(await f.cli(['compile','--provider','probe']));
+  const named=out(await f.cli(['compile','--provider','plugin:journey-probe#probe:chat','--model','m','--endpoint','http://127.0.0.1:1/v1']));
+  assert.match(viaProfile,/compile provider failed \(unavailable\)/);
+  assert.equal(viaProfile,named);
+  assert.match(out(await f.cli(['compile','--provider','nosuch'])),/Unknown provider or profile "nosuch"/);
 });
 
 test('an unknown profile or unset key variable fails before any request',async t=>{

@@ -627,13 +627,13 @@ live('a visual assertion needs no runtime flag, and a failed later round keeps t
   assert.equal(await readFile(lock,'utf8'),reviewed);
 });
 
-live('page evidence includes a target below the first viewport and the provider can click it',async t=>{
+const shelf=(name,css='')=>live(name,async t=>{
   const traffic=[];
   const server=createServer((req,res)=>{
     traffic.push(req.url);
     res.setHeader('content-type','text/html');
     // 20 rows of 100px put "Eco Handbook" far below the 800px viewport.
-    res.end(req.url==='/book'?'<h1>Book</h1>':'<h1>Shelf</h1>'+Array.from({length:20},(_,i)=>
+    res.end(req.url==='/book'?'<h1>Book</h1>':css+'<h1>Shelf</h1>'+Array.from({length:20},(_,i)=>
       `<div style="height:100px"><a href="${i===19?'/book':'/other'}">${i===19?'Eco Handbook':'Item '+i}</a></div>`).join(''));
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -650,4 +650,45 @@ live('page evidence includes a target below the first viewport and the provider 
   await compileJourney(file,{signal:AbortSignal.timeout(45000),live:true,trustTools:true,provider,sharePage:true,allowGenerated:true});
   assert.ok(calls[0].targets.some(item=>item.name==='Eco Handbook'));
   assert.equal(traffic.filter(url=>url==='/book').length,1);
+});
+shelf('page evidence includes a target below the first viewport and the provider can click it');
+shelf('smooth scrolling does not hide targets below the first viewport','<style>html{scroll-behavior:smooth}</style>');
+
+live('a relative go under baseURL names its origin for generated clicks',async t=>{
+  const {file,lock,options,url}=await shop(t);
+  await writeFile(file,stringify({scenarios:{shop:{browser:{executablePath:chrome,timeout:'10s',baseURL:url},steps:[{go:'/'},{ai:'Open the cart'}]}}}));
+  await compileJourney(file,{...options,provider:rounds([role('Open cart'),{done:true}])});
+  assert.equal(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions[0].click.name,'Open cart');
+});
+
+live('a popup that commits to another origin aborts the compile, a same-origin one is fine',async t=>{
+  const other=await shop(t);
+  const {file,lock,save,options,url}=await shop(t,{'/':'<h1>Shop</h1><button onclick="window.open(\''+other.url+'/popup\')">Pop</button>'});
+  await save([{ai:'Click the pop control'}]);
+  await assert.rejects(compileJourney(file,{...options,provider:rounds([role('Pop')])}),/left the origins/);
+  assert.equal(other.traffic.filter(row=>row==='GET /popup').length,1);
+  await noLock(lock);
+  const same=await shop(t,{'/':'<h1>Shop</h1><button onclick="window.open(\'/cart\')">Pop</button>'});
+  await same.save([{ai:'Click the pop control'}]);
+  await compileJourney(same.file,{...same.options,provider:rounds([role('Pop')])});
+});
+
+live('an opaque origin is never allowed, so an error page after a click aborts',async t=>{
+  const {file,lock,options,url}=await shop(t,{'/':'<h1>Shop</h1><button onclick="location.href=\'http://127.0.0.1:1/\'">Dead</button>'});
+  await writeFile(file,stringify({scenarios:{shop:{browser:{executablePath:chrome,timeout:'10s'},steps:[{go:'about:blank'},{go:url},{ai:'Click the dead control'}]}}}));
+  await assert.rejects(compileJourney(file,{...options,provider:rounds([role('Dead')])}),/left the origins/);
+  await noLock(lock);
+});
+
+live('secrets resolve only when a browser pass is built',async t=>{
+  const {file,options,url}=await shop(t);
+  let asked=0;
+  const secretSource=async()=>{asked++;return {PW:'pw-value'};};
+  const write=steps=>writeFile(file,stringify({scenarios:{shop:{browser:{executablePath:chrome,timeout:'10s'},steps:[{go:url},...steps]}}}));
+  await write([{click:{css:'button'}},{type:{css:'input',value:'${secret.PW}'}}]);
+  await compileJourney(file,{...options,secretSource});
+  assert.equal(asked,0);
+  await write([{ai:'Open the cart'}]);
+  await compileJourney(file,{...options,secretSource,provider:rounds([role('Open cart'),{done:true}])});
+  assert.equal(asked,1);
 });

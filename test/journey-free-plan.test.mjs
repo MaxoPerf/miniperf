@@ -208,3 +208,8 @@ test('check-free reads config.json only when no flag names the endpoint or provi
   await assert.rejects(()=>cli(...free([])),error=>/Cannot read/.test(error.stderr)&&error.code===1);
   assert.deepEqual(calls,[]);
 });
+
+test('--check-free help says --executor plans do not read saved or env settings',async t=>{
+  const {cli}=await fixture(t);
+  assert.match(await cli('plan','--help'),/--executor plans do not read them/);
+});

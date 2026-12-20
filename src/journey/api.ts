@@ -37,7 +37,7 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
+type CompileSettings=Settings & {secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;onWarning?:(message:string)=>void;
@@ -111,9 +111,10 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const drivers=new Map<string,ReturnType<typeof liveDriver>>();
   const driver=(plan:Project['plans'][number])=>liveDriver(
     {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
-    {...options,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider});
+    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider});
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
-  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
+  let secrets=options.secrets;
+  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
   const compile=({plans,inputs}:NonNullable<ReturnType<typeof targets.get>>,precheck?:boolean,nodes=new Map<object,ReturnType<typeof runtimeNode>>())=>{
     const [plan]=plans;
     signal.throwIfAborted();
@@ -137,6 +138,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const open=await compile(target,true);
         const [plan]=target.plans;
         if(forced||!open.length||plan.executor==='http') continue;
+        // Secrets are asked for only once a browser pass is actually needed.
+        if(options.secretSource&&secrets===options.secrets){
+          secrets=await options.secretSource();
+          sensitive.push(...Object.values(secrets));
+        }
         try {drivers.set(name,driver(plan));}
         catch(error){
           if(!(error instanceof LiveUnsupported)) throw error;
@@ -252,7 +258,7 @@ function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false)
 
 export async function compileJourney(path:string,options:CompileSettings) {
   if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
-  if(options.evaluateRuntime&&!browserPass(options))throw Error('Use --evaluate-runtime with compile --live');
+  if(options.evaluateRuntime&&!browserPass(options))throw Error('Use --evaluate-runtime with compile --live, or with --allow-generated --share-page');
   if((options.runtimeProvider||options.freeRuntime)&&!options.evaluateRuntime)
     throw Error('Runtime providers require run or compile --live --evaluate-runtime');
   if(options.provider&&options.runtimeProvider)throw Error('Choose a shared provider or separate providers');
