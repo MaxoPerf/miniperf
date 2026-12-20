@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 
-for(const driver of ['playwright','selenium'])test(driver+' evaluates frozen rules against the current browser and refuses incomplete evidence',
+for(const driver of ['playwright','selenium','k6-browser'])test(driver+' evaluates frozen rules against the current browser and refuses incomplete evidence',
   {skip:missingBrowserDriver(driver)||!process.env.MINIPERF_TEST_CHROME,timeout:90000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'browser-rule-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

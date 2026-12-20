@@ -286,3 +286,21 @@ test('mixed control visits charge only the live decision',async t=>{
   assert.equal(calls.length,1);
   assert.deepEqual(receipts.map(row=>row.decisions),[0,1]);
 });
+
+test('compiled host without provider credentials rejects replay and unacknowledged decisions',async t=>{
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:202},value:true}]};
+  const bridge=await startNativeControlBridge({control:[item],users:1,iterations:1,maxCalls:0,allowRuntime:false,
+    signal:t.signal,provider:{},compiledPredicates:new Map([[item.path,predicate]])});
+  t.after(()=>bridge.close());
+  const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
+  const send=frame=>fetch('http://127.0.0.1:'+port+'/v3/control',{method:'POST',
+    headers:{authorization:'Bearer '+token},body:JSON.stringify({schemaVersion:3,...frame})});
+  assert.equal((await send({kind:'handshake',capability:'aiControlV1'})).status,200);
+  assert.equal((await send(start)).status,200);
+  const decision=await send(observation);
+  assert.equal(decision.status,200);
+  assert.equal((await decision.json()).value,true);
+  assert.equal((await send(observation)).status,409);
+  assert.equal((await send({...ack,observationId:'stale'})).status,409);
+  assert.throws(()=>bridge.finish(),/incomplete/i);
+});
