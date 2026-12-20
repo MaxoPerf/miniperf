@@ -93,9 +93,10 @@ test('a tampered signed plugin is still rejected when unsigned plugins are allow
   await assert.rejects(load(dir,{publicKeys:[k.pem],allowUnsigned:true}),/does not match any trusted key/);
   assert.equal(await executed(marker),false);
 });
-test('the built-in root key slot is empty in a source checkout and read from the keys file when present',async t=>{
+test('the built-in public key loads from the package and missing files install no trust',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'miniperf-root-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
+  assert.deepEqual(builtinRootKeys(),[await readFile('keys/maxoperf-plugin-root.pub.pem','utf8')]);
   assert.deepEqual(builtinRootKeys(join(dir,'missing.pem')),[]);
   const k=keys();await writeFile(join(dir,'root.pem'),k.pem);
   assert.deepEqual(builtinRootKeys(join(dir,'root.pem')),[k.pem]);

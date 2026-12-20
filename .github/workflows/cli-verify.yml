@@ -9,6 +9,10 @@ on:
         options:
           - candidate
           - latest
+      manual_version:
+        description: Use the checked-in version for a manually promoted latest release
+        type: boolean
+        default: false
       sha256:
         description: SHA-256 of the independently reviewed scoped tarball
         required: true
@@ -31,9 +35,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
+      - &main-version
+        name: Reproduce the automatic main version
+        env:
+          TAG: ${{ inputs.tag }}
+          MANUAL_VERSION: ${{ inputs.manual_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$TAG" == latest && "$MANUAL_VERSION" != true ]]; then
+            node scripts/ci/main-version.mjs
+          fi
       - name: Install the public release without credentials and run it
         env:
           TAG: ${{ inputs.tag }}
@@ -68,10 +85,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
           cache: npm
+      - *main-version
       - run: test "$(npm --version)" = 10.9.4
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli

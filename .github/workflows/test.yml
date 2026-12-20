@@ -28,6 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MINIPERF_LANE: ${{ github.job }}:${{ strategy.job-index }}
+      - run: node scripts/ci/check-plugin-root.mjs
       - name: Compare bundled plugins with the pinned public source
         run: |
           set -euo pipefail
