@@ -29,6 +29,7 @@ import {resolveSecrets} from './secret-defaults.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
+import {resolveJudgeSettings} from './judge.js';
 import {applyAiDefaults} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
@@ -77,6 +78,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --judge-provider NAME    Default judge for judge: steps, with --judge-model, --judge-endpoint, --judge-api-key-env (or MINIPERF_JUDGE_PROVIDER, _MODEL, _ENDPOINT, _API_KEY_ENV)
   --runtime-provider maxoperf  Use free accountless visual or API evaluation
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
@@ -125,6 +127,7 @@ export async function journeyCommand(command:string,args:string[]) {
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
+    'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
     'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
@@ -504,7 +507,7 @@ export async function journeyCommand(command:string,args:string[]) {
         throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
       browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
     }
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,

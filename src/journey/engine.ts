@@ -11,7 +11,7 @@ import {traceSession} from './trace.js';
 import {brokerApiStep,brokerStep} from './broker.js';
 import {apiAllow,evaluateApiRuntime,type ApiRuntimeMode,type ApiRuntimeProvider} from './api-runtime.js';
 import {AssertionError} from 'node:assert';
-import type {JudgeContext} from './judge.js';
+import {resolveJudgeSettings,type JudgeContext} from './judge.js';
 import {judgeResponse,splitJudge} from './judge-step.js';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
@@ -422,7 +422,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         }:undefined;
       }
       const judgeRuntime=(position:string)=>({
-        ctx:{signal:userSignal,credentials:{},...options.judge},outcomesPath:outcomes.path,record:outcomes.record,
+        ctx:{signal:userSignal,credentials:{},...(options.judge??resolveJudgeSettings())},outcomesPath:outcomes.path,record:outcomes.record,
         key:{project:String(project.name??''),scenario:name,step:position},
         redact:(text:string)=>[...vars.sensitive].reduce((out:string,secret)=>secret?out.split(String(secret)).join('[redacted]'):out,text),
       });

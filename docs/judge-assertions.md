@@ -1,16 +1,12 @@
 # Judge assertions
 
-A `judge` block scores a response, a browser observation or a sampled load response against a rubric you write in plain language. It runs only after every deterministic key on the same step passed, so a status, `assert` or schema failure is always reported as such and never reaches a model. Use it for checks a fixed rule cannot make, such as "the summary names the order and a delivery date".
+A `judge` block scores an API response against a rubric you write in plain language. It runs only after every deterministic key on the same step passed, so a status, `assert` or schema failure is always reported as such and never reaches a model. Use it for checks a fixed rule cannot make, such as "the summary names the order and a delivery date".
 
-The block works on `request`, `websocket` and `grpc` steps in schema 1.25.0. The same pipeline handles three kinds of evidence, with no per-surface setting in the YAML:
+The block works on `request`, `websocket` and `grpc` steps in schema 1.25.0, with the status, headers and body of the response as evidence. Browser steps and native load drivers do not accept `judge:` yet: a `judge` there fails loudly. The scoring pipeline already accepts browser and load evidence shapes, but nothing feeds them at run time.
 
-| Evidence | Source |
-| --- | --- |
-| API | the status, headers and body of a response |
-| Browser | a redacted observation with its screenshot |
-| Load | one sampled response from a load run |
+Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`.
 
-[`examples/journey/judge.yaml`](../examples/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges`, and give its credential through the provider settings, never in the project.
+[`examples/journey/judge.yaml`](../examples/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
 
 ```yaml
 judge:

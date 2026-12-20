@@ -17,6 +17,17 @@ export interface JudgeContext {
   createProvider?:(options:Parameters<typeof createProvider>[0])=>{judge(rubric:string,evidence:string,image?:string,signal?:AbortSignal):Promise<Reply>};
 }
 
+/** Judge provider settings from `--judge-*` flags, falling back to `MINIPERF_JUDGE_*` so every run path (CLI, assistant, SDK) resolves the same way. */
+export function resolveJudgeSettings(flags:{provider?:string;model?:string;endpoint?:string;apiKeyEnv?:string}={},env:NodeJS.ProcessEnv=process.env):
+  Pick<JudgeContext,'credentials'|'defaultJudge'|'endpoint'>|undefined {
+  const provider=flags.provider??env.MINIPERF_JUDGE_PROVIDER,model=flags.model??env.MINIPERF_JUDGE_MODEL;
+  const endpoint=flags.endpoint??env.MINIPERF_JUDGE_ENDPOINT,keyName=flags.apiKeyEnv??env.MINIPERF_JUDGE_API_KEY_ENV;
+  if(!provider&&!endpoint&&!keyName)return undefined;
+  const apiKey=keyName?env[keyName]:undefined;
+  if(keyName&&!apiKey)throw new Error('Judge API key environment variable '+keyName+' is not set');
+  return {credentials:{...(apiKey&&{apiKey})},...(endpoint&&{endpoint}),...(provider&&{defaultJudge:{provider,...(model&&{model})}})};
+}
+
 const defaultThreshold=0.7;
 const maxReasoning=500;
 const maxEvidenceBytes=60000;

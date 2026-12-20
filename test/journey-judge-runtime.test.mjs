@@ -88,3 +88,22 @@ test('miniperf judge calibrate prints the disagreement report through the CLI',a
   assert.equal(report.cases,2);assert.equal(report.disagreements[0].case,'disagree');
   assert.equal(report.perJudgeDrift['local:m'].agreementRate,0.5);
 });
+
+const noJudges=(base)=>journey(base).replace('judges: [{provider: local, model: m}]\n','');
+
+test('miniperf run --judge-* flags configure the judge with no test seam',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t);
+  const file=join(dir,'j.yaml');await writeFile(file,noJudges(s.base));
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--judge-provider','local','--judge-model','m','--judge-endpoint',s.base+'/judge'],{encoding:'utf8',cwd:dir});
+  assert.equal(s.calls.judge,1);
+});
+
+test('MINIPERF_JUDGE_* environment configures the judge for runJourney callers',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t);
+  const file=join(dir,'j.yaml');await writeFile(file,noJudges(s.base));
+  const saved={...process.env};
+  Object.assign(process.env,{MINIPERF_JUDGE_PROVIDER:'local',MINIPERF_JUDGE_MODEL:'m',MINIPERF_JUDGE_ENDPOINT:s.base+'/judge'});
+  t.after(()=>{for(const k of ['MINIPERF_JUDGE_PROVIDER','MINIPERF_JUDGE_MODEL','MINIPERF_JUDGE_ENDPOINT'])delete process.env[k];Object.assign(process.env,saved);});
+  const result=await runJourney(file,{directory:join(dir,'out'),signal:t.signal});
+  assert.equal(result.failed,0);assert.equal(s.calls.judge,1);
+});
