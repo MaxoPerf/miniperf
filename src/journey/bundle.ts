@@ -13,6 +13,7 @@ import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} 
 import {basename,dirname,resolve,posix} from 'node:path';
 import {k6References} from '../executors/load/k6-modules.js';
 import {condition} from './conditions.js';
+import {childSlots} from './control.js';
 import {lockPath} from './compile.js';
 import {dependencyHashes,localFile} from './dependencies.js';
 import {fields,parseProject} from './project.js';
@@ -548,7 +549,7 @@ export function bundleJourney(file:string) {
           if(match)(match[1]==='secret'?secret:env).add(match[2]);
         });
       }
-      for(const key of ['then','else','steps','do'])if(Array.isArray(step[key]))inspectSteps(step[key]);
+      for(const slot of childSlots(step))inspectSteps(slot.steps);
     }
   }
   collect(project);

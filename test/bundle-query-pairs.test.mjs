@@ -12,8 +12,8 @@ function fixture(t) {
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   mkdirSync(join(root,'flows'));
   const file=join(root,'shop.yaml'),archive=join(root,'export.json');
-  function write(steps){
-    writeFileSync(file,JSON.stringify({scenarios:{shop:{steps}}}));
+  function write(steps,executor){
+    writeFileSync(file,JSON.stringify({execution:[{scenario:'shop',executor}],scenarios:{shop:{steps}}}));
   }
   return {file,archive,write,flow:join(root,'flows/search.yaml')};
 }
@@ -52,4 +52,35 @@ test('ordered bindings, escaped literal names and pair-shaped JSON data survive 
   const preview=previewJourneyBundle(file);
   assert.deepEqual(preview.bindings,{secret:['ACCESS','SECOND'],env:['SORT']});
   assert.deepEqual(await packJourney(file,archive,preview.revision),preview);
+});
+
+test('packing collects condition operands from every case of nested switches',async t=>{
+  const {file,archive,write}=fixture(t);
+  const request={request:{url}};
+  write([request,{switch:{ai:'Which route?'},cases:{
+    ready:[{if:'env.REGION == "env.LITERAL"',then:[{assert:'secret.SESSION != ""'}]}],
+    pending:[request,{switch:{ai:'What is the next route?'},cases:{
+      retry:[{repeat:2,do:[{assert:{expression:'env.RETRY == "yes"'}}]}],
+      finish:[{assert:{expression:'env.FINISH == "yes"'}}],
+    }}],
+  }}],'http');
+  const preview=previewJourneyBundle(file);
+  assert.deepEqual(preview.bindings,{secret:['SESSION'],env:['FINISH','REGION','RETRY']});
+  assert.deepEqual(await packJourney(file,archive,preview.revision),preview);
+});
+
+test('packing validates ordered query pairs in an expanded switch case',async t=>{
+  const {file,archive,write,flow}=fixture(t);
+  const request={request:{url}};
+  for(const key of ['params','query']){
+    writeFileSync(flow,JSON.stringify({steps:[{request:{url,[key]:[['${field}','${input}']]}}]}));
+    write([request,{switch:{ai:'Choose a route'},cases:{
+      ready:[],pending:[request,{switch:{ai:'Choose an action'},cases:{
+        continue:[],retry:[{use:'search',with:{field:'token',input:'sample'}}],
+      }}],
+    }}],'http');
+    assert.throws(()=>previewJourneyBundle(file),/Possible private material/);
+    await assert.rejects(packJourney(file,archive,'0'.repeat(64)),/Possible private material/);
+    assert.equal(existsSync(archive),false);
+  }
 });
