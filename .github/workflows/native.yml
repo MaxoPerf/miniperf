@@ -204,6 +204,9 @@ jobs:
           node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^k6 ' test/control-native-script.test.mjs
           node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(k6|jmeter) ' test/control-native-run.test.mjs
           node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs test/control-native-jmeter.test.mjs test/control-runtime-serve.test.mjs
+      - name: Install the Chromium that this package's Playwright selects
+        if: matrix.k6_arch == 'amd64'
+        run: node node_modules/playwright-core/cli.js install chromium
       - name: Check installed browser control decisions and standalone exports
         if: matrix.k6_arch == 'amd64'
         env:

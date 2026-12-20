@@ -371,7 +371,8 @@ export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide
 async function execute(invocationId:string,mode:string,instruction:string,input:unknown,page:Page,decide:Decide,stop:AbortSignal,options:RuntimeOptions,operation:unknown,local:Record<string,string>|undefined){
   function checkSource(){
     try {options.checkSource?.();}
-    catch {throw new RuntimeFailure('SOURCE_CHANGED');}
+    // A driver's own page guard reports a moved target; any other refusal means the source changed.
+    catch(error){throw new RuntimeFailure(error instanceof Error&&error.message==='RUNTIME_AI_TARGET_CHANGED'?'TARGET_CHANGED':'SOURCE_CHANGED');}
   }
   const clock=options.clock??decisionClock();
   const signal=AbortSignal.any([stop,clock.start(20000)]);
