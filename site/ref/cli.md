@@ -48,7 +48,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |
 | `miniperf swagger2yaml` | Convert a Swagger description to YAML. |
 | `miniperf init` | Write a browser or API starter project without replacing a file. |
-| `miniperf record` | Record a browser or API session into a project. |
+| `miniperf record` | Record a browser or API session into a project, or import a HAR capture with `--from har FILE`. |
 | `miniperf check` | Report problems with line and column. |
 | `miniperf watch` | Repeat the check or plan after each save. |
 | `miniperf flow` | Move scenario steps into a shared flow with `flow extract`. |

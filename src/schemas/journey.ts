@@ -732,7 +732,24 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
+function release125Schema(){
+  const schema=structuredClone(reportingSchema('1.24.0'));
+  schema.$id='urn:miniperf:journey-project:1.25.0';
+  const scenario=(schema.$defs as Record<string,Shape>).scenario;
+  const added=withYamlAliases({type:'object',properties:{recordedResponses:object({
+    sha256:{type:'string',pattern:'^[0-9a-f]{64}$',description:'SHA-256 of the sibling NAME.recordedResponses.json manifest.'},
+    count:{type:'integer',minimum:1,description:'Number of recorded responses in the manifest.'},
+  },['sha256','count'])}});
+  Object.assign(scenario.properties as Shape,added.properties);
+  scenario.allOf=[...(scenario.allOf as Shape[]??[]),...(added.allOf as Shape[]??[])];
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.25.0' as const,
+    changes:'Record captured HTTP responses for a scenario imported with miniperf record --from har.',
+    schema:release125Schema(),
+  },
   {
     kind:'project', version:'1.24.0' as const,
     changes:'Allow != to flag a transaction metric that differs from its threshold.',

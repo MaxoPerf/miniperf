@@ -1,14 +1,19 @@
 import {randomUUID} from 'node:crypto';
 import {lstat} from 'node:fs/promises';
 import {outputExists,publish,startURL} from './starter.js';
+import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {convertHarToSteps} from '../converters/record-har.js';
 import {parseArgs} from '../cli-options.js';
 import type {Frame,Page} from 'playwright-core';
 import {stringify} from 'yaml';
 import {z} from 'zod';
 import {launchBrowser,downloadName,journeyWindows} from './browser.js';
 
-const help = `miniperf record URL --output FILE [--browser NAME] [--executable PATH]
+const help = `miniperf record --from har FILE --output FILE
+  Import a HAR 1.2 capture as request steps. Writes OUTPUT's recordedResponses block and
+  a sibling NAME.recordedResponses.json manifest. Credentials and cookies are never kept.
+miniperf record URL --output FILE [--browser NAME] [--executable PATH]
   Record clicks, right clicks, typing, Enter, keys and shortcuts the page takes, selections, sliders, drag and drop,
   pointer drags, file picks, confirm and prompt answers, new tabs and downloads in
   open shadow roots and same-origin frames. Closed shadow roots prevent saving.
@@ -600,9 +605,10 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
 export async function recordCommand(args:string[]):Promise<number> {
   const {values,positionals}=parseArgs({args,allowPositionals:true,options:{
     output:{type:'string',short:'o'},browser:{type:'string'},executable:{type:'string'},
-    help:{type:'boolean',short:'h'},private:{type:'boolean'},'frame-origin':{type:'string'}
+    help:{type:'boolean',short:'h'},private:{type:'boolean'},'frame-origin':{type:'string'},from:{type:'string'}
   }});
   if (values.help) {console.log(help);return 0;}
+  if (values.from!==undefined) return importCommand(values.from,positionals,values.output);
   if (positionals.length!==1 || !values.output) throw Error(help);
   const url=startURL(positionals[0]);
   const trusted=values['frame-origin']===undefined ? undefined : childOrigin(values['frame-origin']);
@@ -642,4 +648,19 @@ export async function recordCommand(args:string[]):Promise<number> {
       process.off('SIGTERM',interrupt);
     }
   }
+}
+
+const importers=['har'];
+async function importCommand(kind:string,positionals:string[],output?:string) {
+  if (!importers.includes(kind)) throw Error('Unknown --from '+kind+'. Use one of: '+importers.join(', '));
+  if (positionals.length!==1 || !output) throw Error(help);
+  const target=resolve(output);
+  if (await lstat(target).catch(error=>{if(error.code!=='ENOENT') throw error;})) throw outputExists();
+  const {steps,manifest,recordedResponses}=convertHarToSteps(await readFile(resolve(positionals[0]),'utf8'));
+  const sidecar=target.replace(/\.ya?ml$/,'')+'.recordedResponses.json';
+  if (await lstat(sidecar).catch(error=>{if(error.code!=='ENOENT') throw error;})) throw outputExists();
+  await publish(sidecar,JSON.stringify(manifest,null,2));
+  await publish(target,stringify({version:1,scenarios:{recorded:{steps,recordedResponses}}},{lineWidth:0}));
+  console.error('Saved '+steps.length+(steps.length===1?' step':' steps')+' to '+target);
+  return 0;
 }

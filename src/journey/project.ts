@@ -179,7 +179,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
     }
     checkSourceActions(doc,file,lines,name);
-    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time'],name);
+    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time'],name);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');

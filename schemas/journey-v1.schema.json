@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.24.0",
+  "$id": "urn:miniperf:journey-project:1.25.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -956,6 +956,46 @@
             }
           ],
           "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
+        },
+        "recordedResponses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "recorded-responses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -992,6 +1032,14 @@
             "required": [
               "thinkTime",
               "think-time"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recordedResponses",
+              "recorded-responses"
             ]
           }
         }

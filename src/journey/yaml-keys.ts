@@ -49,7 +49,7 @@ steps.items={
   },
 };
 const scenario:Rule={
-  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime'),
+  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime','recordedResponses'),
   fields:{browser,steps,hooks},
 };
 const project:Rule={
