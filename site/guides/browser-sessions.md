@@ -72,7 +72,7 @@ Anyone who reaches an endpoint controls that browser. Do not log it on a shared 
 | `state` | The change is not allowed from the current state | Call `inspect` first |
 | `unknown-session` | This manager never launched the ID | Use the ID returned by `launch` |
 
-If you close a session while `pause`, `takeover` or `resume` is pending, a late success reply cannot reopen it. The pending call rejects with `closed`. A reply to an expired session rejects with `lease-expired` unless you have already closed it. Launch a new session and use its endpoint. Keep endpoint URLs private.
+A late success reply to `pause`, `takeover` or `resume` cannot reopen a session. If the session has expired, the pending call rejects with `lease-expired`. If you closed it or the provider reused its ID, the call rejects with `closed`. Provider failures pass through unchanged. Launch a new session if needed and keep endpoint URLs private.
 
 A journey whose session expires or closes fails with `browser disconnected`. Check its effects before retrying.
 
