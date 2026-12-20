@@ -9,6 +9,10 @@ Run API, browser and load tests from YAML on your machine. Check each response, 
 
 The local test starts 25 users over 20 seconds. Users stop on failure, so at most 11 run at once. The browser recording pauses with `--break` at each instruction. The guidance panel is an overlay. GPT-4o checks the product photo through OpenRouter. [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.png) · [Full-size video](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.mp4) · [Try the Lab](https://miniperf.io/#lab)
 
+<!-- release-notes -->
+
+[Release notes](https://miniperf.io/releases/) · [GitHub downloads](https://github.com/MaxoPerf/miniperf/releases)
+
 ## Install the MiniPerf CLI
 
 Use Node.js 22.12 or later and npm. This first check works with MiniPerf 0.1.0 and 0.1.1. It sends one request to localhost. You can skip browser setup, AI providers and accounts.

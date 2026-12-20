@@ -1,9 +1,16 @@
 name: Site
-# Builds the public site on every change to it. Publishing to GitHub Pages is a manual dispatch with
-# deploy=true, kept off until the owner releases the features (owner decision 2026-12-14: miniperf.io).
+# Manual site updates and verified CLI releases share the same Pages build.
 on:
+  workflow_call:
+    inputs:
+      deploy:
+        type: boolean
+        required: true
+      release:
+        type: string
+        required: true
   pull_request:
-    paths: ['site/**', 'docs/**', 'agent-skill/**', 'examples/**', '.github/workflows/site.yml']
+    paths: ['site/**', 'docs/**', 'agent-skill/**', 'examples/**', '.github/workflows/site.yml', 'scripts/ci/release-*']
   workflow_dispatch:
     inputs:
       deploy:
@@ -17,6 +24,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.release && 'main' || github.sha }}
+      - name: Require the published tag on main
+        if: inputs.release
+        env:
+          TAG: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          git merge-base --is-ancestor "refs/tags/$TAG" HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,6 +52,7 @@ jobs:
           "$RUNNER_TEMP/doc-tools/bin/pip" install -r site/requirements.txt
           "$RUNNER_TEMP/doc-tools/bin/python" site/build.py "$RUNNER_TEMP/public"
           cp site/CNAME "$RUNNER_TEMP/public/CNAME"
+          "$RUNNER_TEMP/doc-tools/bin/python" site/check_seo.py "$RUNNER_TEMP/public"
       - name: Documentation drift gates
         run: node --test test/docs-commands.test.mjs test/package-docs.test.mjs test/feature-matrix.test.mjs test/learning-paths.test.mjs test/schema-fields.test.mjs test/feature-reference.test.mjs test/config-precedence.test.mjs test/diagnosis-guides.test.mjs test/ai-negative-journeys.test.mjs
       - name: Check generated schema reference
@@ -41,7 +61,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/public
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    concurrency: miniperf-pages
+    if: github.ref == 'refs/heads/main' && inputs.deploy && (github.event_name == 'workflow_dispatch' || inputs.release != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:

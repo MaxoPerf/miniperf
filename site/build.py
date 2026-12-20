@@ -16,14 +16,16 @@ shutil.copytree('signal',out/'signal')
 lab=out/'signal/playground.html'
 revision=hashlib.sha256(lab.read_bytes()+b''.join(f.read_bytes() for f in [Path('assets/checkout.json'),*sorted(Path('assets/flows').glob('*.json'))])).hexdigest()[:12]
 lab.write_text(lab.read_text().replace("'../assets/'+sample.file",f"'../assets/'+sample.file+'?v={revision}'"))
+from releases import render_releases
+latest=render_releases(out,mp)
 home=Path('index.html').read_text()
 version=json.loads((mp/'package.json').read_text())['version']
-home=home.replace('<span data-build></span>',f'<span data-build>Docs build {html.escape(version)}</span>')
+home=home.replace('<span data-build></span>',f'<a data-build href="releases/">Releases · v{html.escape(latest)}</a>')
 home=re.sub(r'docs.html\?theme=signal#([a-z-]+)',lambda m:'library/examples.html' if m[1]=='examples' else 'library/guide-'+{'local-agent':'local-agents','agents':'mcp','start':'start'}.get(m[1],m[1])+'.html',home)
 home=home.replace('href="library/guide-start.html">Docs','href="docs.html">Docs').replace('href="library/guide-start.html">Get started','href="docs.html">Get started')
 home=home.replace('signal/playground.html',f'signal/playground.html?v={revision}')
 (out/'index.html').write_text(home)
-signal=home.replace('href="./"','href="../"').replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('="assets/','="../assets/')
+signal=home.replace('href="releases/','href="../releases/').replace('href="./"','href="../"').replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('="assets/','="../assets/')
 # The Signal prototype is a second view of / and keeps its canonical.
 (out/'signal/index.html').write_text(signal)
 (out/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: https://miniperf.io/sitemap.xml\n')

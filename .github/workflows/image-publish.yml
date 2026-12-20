@@ -30,13 +30,17 @@ jobs:
           node-version: 22.22.0
           cache: npm
       - name: Require the reviewed manual or automatic version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$VERSION" != "$(node -p 'require("./package.json").version')" ]]; then
             node scripts/ci/main-version.mjs
+            echo "automatic=true" >> "${GITHUB_OUTPUT:-/dev/null}"
           fi
           test "$VERSION" = "$(node -p 'require("./package.json").version')"
+      - if: steps.version.outputs.automatic == 'true'
+        run: node scripts/ci/release-notes.mjs prepare
       - run: test "$(npm --version)" = 10.9.4
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli
