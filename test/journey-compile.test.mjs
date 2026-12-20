@@ -69,7 +69,7 @@ test('unsafe outputs, literal credentials, aborts and provider failures cannot p
   await assert.rejects(compileSteps(source,options),/provider/i);
   for (const actions of [[],[{script:'oops'}],[{go:'https://unexpected.example'}],
     [{click:{css:'#ok'},call:'hidden'}],[{type:{css:'input',value:'${secret.ACCESS}'}}]]) {
-    await assert.rejects(compileSteps(source,{...options,provider:async()=>actions}),/invalid|unsafe/i);
+    await assert.rejects(compileSteps(source,{...options,provider:async()=>actions}),/invalid|unsafe|no actions/i);
   }
   await assert.rejects(compileSteps([{ai:'Type "private" into the password field'}],{...options,provider:async()=>assert.fail()}),/secret/i);
   await assert.rejects(compileSteps(source,{...options,provider:async()=>{throw Error('private');}}),e=>!e.message.includes('private'));
@@ -321,4 +321,186 @@ test('changed recompiles a line whose directives changed, and only from that lin
   await compileSteps(lines('Use the footer'),{...options,provider,changed:true});
   assert.equal(calls.length,1);
   assert.match(JSON.stringify(calls[0]),/Go shopping/);
+});
+
+// A browser pass with a scripted browser: the compiler decides, the driver only looks and acts.
+function driver({paths=['steps[0]'],forced=true,evidence={}}={}) {
+  const seen={traversed:0,asked:[],executed:[]};
+  return {seen,live:{forced,
+    async traverse(dispatch){seen.traversed++;for(const path of paths)await dispatch(path,{});},
+    async resolveClick(){},
+    async evidence(done){
+      seen.asked.push(done);
+      return {url:'http://shop.example/',targets:[{role:'button',name:'Continue'}],
+        forms:[{css:'#full-name',type:'text',label:'Full name'},{css:'#card',type:'text',label:'Card'}],
+        headings:[{css:'h1'}],...(done&&{done}),...evidence};
+    },
+    async execute(step){const {id:_,...action}=step;seen.executed.push(action);},
+  }};
+}
+const consent={allowGenerated:true,sharePage:true};
+const next={continue:true},end={done:true};
+const press={click:{role:'button',name:'Continue'}};
+const fill={type:{css:'#full-name',value:'Demo Reader'}};
+const script=(...replies)=>{
+  const calls=[];
+  return {calls,provider:async(prompt,tools,page,sequence)=>{calls.push({prompt,page,sequence});return replies[calls.length-1];}};
+};
+
+test('a browser pass needs both flags before any browser step, then runs synthetic and public forms', async t => {
+  for(const form of [{data:'synthetic'},{formInputs:{'#full-name':'Demo Reader'}}]){
+    const {options,lock}=setup(t);
+    const source=[{ai:{instruction:'Fill the checkout form',...form}}];
+    const {provider,calls}=script([fill,next],[press,end]);
+    for(const flags of [{},{allowGenerated:true},{sharePage:true}]){
+      const {live,seen}=driver();
+      await assert.rejects(compileSteps(source,{...options,...flags,live,provider}),/cart\.steps\[0\].*--share-page/);
+      assert.equal(seen.traversed,0);
+    }
+    assert.equal(calls.length,0);
+    assert.equal(existsSync(lock),false);
+    const {live,seen}=driver();
+    await compileSteps(source,{...options,...consent,live,provider});
+    assert.deepEqual(seen.executed,[fill,press]);
+    assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.steps[0].actions,[fill,press]);
+    assert.deepEqual(seen.asked,[[],[fill]]);
+  }
+  const {options}=setup(t);
+  await assert.rejects(compileSteps([{ai:{instruction:'Buy',data:'synthetic',allow:{origins:['http://a.example'],methods:['POST']}}}],
+    {...options,...consent,api:true,live:driver().live,provider:async()=>[]}),/synthetic|ai\.data/);
+});
+
+test('a later round with a real card number or a secret field is rejected before it runs', async t => {
+  for(const bad of [{type:{css:'#card',value:'4111111111111111'}},{type:{css:'#card',value:'123'}},{type:{css:'#password',value:'x'}}]){
+    const {options,lock}=setup(t);
+    const {live,seen}=driver();
+    const {provider}=script([fill,next],[bad,end]);
+    await assert.rejects(compileSteps([{ai:{instruction:'Pay now',data:'synthetic'}}],{...options,...consent,live,provider}),/unsafe/);
+    assert.deepEqual(seen.executed,[fill]);
+    assert.equal(existsSync(lock),false);
+  }
+});
+
+test('generated selectors and expectations come from the evidence or are written in the source', async t => {
+  const click={click:{css:'#buy'}};
+  const check=(css,expected)=>({assertText:{css,expected}});
+  const run=async(instruction,reply,extra={})=>{
+    const {options}=setup(t);
+    const {live,seen}=driver();
+    await compileSteps([{ai:{instruction,...extra}}],{...options,...consent,live,provider:async()=>reply});
+    return seen;
+  };
+  await assert.rejects(run('Buy the book',[click,end]),/selector/);
+  await run('Buy the book',[click,end],{directives:['The button is #buy.']});
+  await run('Buy the book',[{click:{locators:[{by:'id',value:'buy'}]}},end],{directives:['Use `#buy` here']});
+  for(const bad of [{click:{label:'Continue'}},{click:{text:'Continue'}},{click:{testId:'x'}},{click:{role:'button',name:'Missing'}}])
+    await assert.rejects(run('Buy the book with #buy',[bad,end]),/selector|unsafe/);
+  await assert.rejects(run('Show $73.42 in css output',[check('output','73.42'),end]),/text the source does not state/);
+  await assert.rejects(run('Show the total in css output',[check('output','$73.42'),end]),/text the source does not state/);
+  await assert.rejects(run('Show Total on the button',[check('button','Total'),end]),/selector/);
+  await assert.rejects(run('Show Total in my#total',[check('#total','Total'),end]),/selector/);
+  await run('Show $73.42 in css output.',[check('output','$73.42'),end]);
+  await run('Show Total in `[data-testid="x"]`',[check('[data-testid="x"]','Total'),end]);
+  await assert.rejects(run('Verify the total in css h1',[press,end]),/only assert or wait/);
+  await assert.rejects(run('Buy the book',[press,end],{directives:['Verify $73.42 in #total']}),/no assertion checks "Verify \$73\.42/);
+  await assert.rejects(run('Click the Continue button. Verify Cart in h1.',[press]),/action: \[click, assertText\]/);
+  const warnings=[];
+  const {options}=setup(t);
+  await compileSteps([{ai:{instruction:'Buy the book. Check the Cart',directives:['Verify Paid']}}],{...options,...consent,
+    live:driver().live,onWarning:m=>warnings.push(m),resolution:[{path:'steps[0]',guidance:[{scope:'temporary',text:'Verify Paid'}]}],
+    provider:async()=>[press,end]});
+  assert.equal(warnings.length,2);
+  // A declared check needs no page.
+  const assertOnly=setup(t);
+  const declared=driver();
+  await compileSteps([{ai:{action:'assert',instruction:'Verify Cart in css h1'}}],{...assertOnly.options,allowGenerated:true,
+    live:declared.live,provider:async(_,__,page)=>{assert.equal(page,undefined);return [check('h1','Cart')];}});
+  assert.deepEqual(declared.seen.asked,[]);
+});
+
+test('a line that verifies only in its last round passes', async t => {
+  const {options}=setup(t);
+  const {live,seen}=driver();
+  const {provider}=script([press,next],[{assertText:{css:'h1',expected:'Paid'}},end]);
+  await compileSteps([{ai:'Buy the book. Verify Paid in the heading'}],{...options,...consent,live,provider});
+  assert.equal(seen.executed.length,2);
+});
+
+test('cached, pinned, offline and frozen actions are not held to the browser pass rules', async t => {
+  const {options,lock}=setup(t);
+  const source=[{ai:'Buy the book. Verify Paid'},{ai:{instruction:'Verify it',compiled:{click:{css:'#unwritten'}}}}];
+  const reply=[{click:{css:'#unwritten'}}];
+  await compileSteps(source,{...options,provider:async()=>reply});
+  const before=readFileSync(lock,'utf8');
+  const {live,seen}=driver({paths:['steps[0]','steps[1]']});
+  await compileSteps(source,{...options,...consent,live,provider:async()=>assert.fail()});
+  await compileSteps(source,{...options,frozen:true});
+  assert.equal(seen.executed.length,2);
+  assert.deepEqual(seen.asked,[]);
+  assert.equal(readFileSync(lock,'utf8'),before);
+});
+
+test('round replies need exactly one marker and stay within ten rounds and forty actions', async t => {
+  const source=[{ai:'Buy the book'}];
+  const fails=async(replies,message,executed)=>{
+    const {options,lock}=setup(t);
+    const {live,seen}=driver();
+    let round=0;
+    await assert.rejects(compileSteps(source,{...options,...consent,live,provider:async()=>replies(round++)}),message);
+    assert.equal(seen.executed.length,executed);
+    assert.equal(existsSync(lock),false);
+  };
+  for(const reply of [[press],[press,next,end],[next],[],{steps:[press]}])await fails(()=>reply,/invalid_response|no actions/,0);
+  await fails(()=>[end],/compile provider returned no actions$/,0);
+  await fails(()=>[press,next],/10 rounds/,9);
+  await fails(round=>[...Array(round?21:20).fill(press),next],/more than 40 actions/,20);
+});
+
+test('click, tool and sequence lines take one call and one plain action list', async t => {
+  for(const [step,reply,message] of [
+    [{ai:'Click the continue control'},[press,press],/exactly one click or press/],
+    [{ai:'Click the continue control'},[press,end],/unsafe/],
+    [{ai:{instruction:'Buy with #buy',tools:['shop.find']}},[{click:{css:'#buy'}},end],/unsafe/],
+    [{ai:{instruction:'Buy',action:['click','click']}},[press,press,end],/unsafe/],
+  ]){
+    const {options}=setup(t);
+    const {provider,calls}=script(reply);
+    await assert.rejects(compileSteps([step],{...options,...consent,live:driver().live,provider,
+      toolAccess:()=>({names:['shop.find'],call:async()=>({})})}),message);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].page?.done,undefined);
+  }
+});
+
+test('a tool line gets no page, needs no --share-page and is reported', async t => {
+  const {options}=setup(t);
+  const warnings=[];
+  const {live,seen}=driver();
+  await compileSteps([{ai:{instruction:'Buy with #buy',tools:['shop.find']}}],{...options,allowGenerated:true,live,
+    onWarning:m=>warnings.push(m),toolAccess:()=>({names:['shop.find'],call:async()=>({})}),
+    provider:async(_,__,page)=>{assert.equal(page,undefined);return [{click:{css:'#buy'}}];}});
+  assert.deepEqual(seen.asked,[]);
+  assert.match(warnings.join(),/cart\.steps\[0\]: compiled without page evidence/);
+});
+
+test('a visual assertion is pinned in a browser pass without being run', async t => {
+  const {options,lock}=setup(t);
+  const source=[{ai:'Does the cart look right?'}];
+  const warnings=[];
+  const settings={...options,...consent,onWarning:m=>warnings.push(m)};
+  for(const reply of [[{runtime:'assert'},end],undefined]){
+    const {live,seen}=driver();
+    await compileSteps(source,{...settings,live,provider:async()=>reply??assert.fail()});
+    assert.deepEqual(seen.executed,[]);
+    assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.steps[0].actions,[{runtime:'assert'}]);
+  }
+  assert.equal(warnings.filter(m=>/not checked/.test(m)).length,2);
+});
+
+test('an empty reply names the step and says how to proceed without exposing the reply', async t => {
+  const {options}=setup(t);
+  await assert.rejects(compileSteps([{ai:'Buy the book'}],{...options,provider:async()=>[]}),
+    {message:'cart.steps[0]: compile provider returned no actions. Add explicit selectors to the line, or use --allow-generated --share-page so compile can read them from the page.'});
+  await assert.rejects(compileSteps([{ai:'Buy the book'}],{...options,...consent,live:driver().live,provider:async()=>[end]}),
+    {message:'cart.steps[0]: compile provider returned no actions'});
 });
