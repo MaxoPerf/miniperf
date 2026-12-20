@@ -52,14 +52,13 @@ const help = `miniperf plan|compile|run [project.yaml]
   --until ID            Compile through a leaf in one scenario
   --changed             Recompile changed steps
   --only ID             With compile --executor: recompile only this request intent (repeatable). Others keep their lock entry
-  --ask                 Resolve ambiguous live clicks locally via stdin
-  --live                Execute one browser scenario once during compilation
-  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during --live compilation
+  --ask                 Resolve ambiguous clicks locally via stdin during a browser pass
+  --live                Always run each scenario once in a browser during compile. Without it, compile runs a browser only for lines that need page evidence, and only with --allow-generated --share-page
+  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during a browser pass
   --suggest-pages       Preview local page maps with --live --json
-  --share-page          Send accessible button and link names to the compile provider
+  --share-page          Send the page URL path, heading selectors, form labels and button and link names to the compile provider
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
-  Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker
-                        For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
+  Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker. For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
@@ -133,9 +132,11 @@ export async function journeyCommand(command:string,args:string[]) {
       Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
     throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
   if(v.only&&(command!=='compile'||v.executor===undefined)) throw Error('Use --only with compile --executor');
-  if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
+  // Same rule as the SDK: --live forces a browser pass; consent flags allow one when a line needs evidence.
+  const browserPass=command==='compile'&&!v.preview&&!v.frozen&&(!!v.live||!!v['allow-generated']&&!!v['share-page']&&!(tunnelOrigins||v.tunnel||v.expose||v['tunnel-token']));
+  if(v['evaluate-runtime']&&!browserPass) throw Error('Use --evaluate-runtime with compile --live, or with --allow-generated --share-page');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
-  if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
+  if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated --share-page');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
@@ -504,7 +505,7 @@ export async function journeyCommand(command:string,args:string[]) {
         throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
       browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
     }
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||browserPass)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
@@ -522,7 +523,7 @@ export async function journeyCommand(command:string,args:string[]) {
         ...settings,correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
-        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
+        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live?true:undefined,onWarning:message=>console.error(message),sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
         preview:v.preview,step:v.step,until:v.until,changed:v.changed,
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined

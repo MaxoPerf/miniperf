@@ -20,7 +20,7 @@ The most specific explicit mode wins in the same scope order. The default is aut
 
 For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
 
-For a provider-generated text check during `compile --live`, set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing live targets. Unconstrained live provider steps require an explicit click instruction and permission to share the page and execute generated actions. Runtime visual checks still default to `assert`.
+For a provider-generated text check in a browser pass (`compile --live`, or `--allow-generated --share-page`), set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing page evidence. Other provider steps need permission to share the page and execute generated actions, and their selectors must come from the page or be written in the instruction. Runtime visual checks still default to `assert`.
 
 `plan --explain` also names the layer that set each `config` key, such as `config.shop · from profiles.ci`. It prints no values.
 
