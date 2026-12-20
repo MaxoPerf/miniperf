@@ -12,6 +12,7 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 | Measure queue lag or check prerequisites | [Add a monitor](#fail-the-replay-on-queue-lag) or [an installer](#check-a-prerequisite-before-running) |
 | Control setup or where work runs | [Run a service or command](#run-a-service-a-command-or-a-whole-workload) or [write a provisioner](#replace-local-execution-with-a-provisioner) |
 | Observe Journey events from a host program | [Subscribe to plugin hooks](#subscribe-to-journey-events-in-node) |
+| Find and install a published plugin | [Use the plugin registry](#find-and-install-a-published-plugin) |
 | Connect a model, browser or agent | [Inference providers](#connect-an-inference-provider), [browser sessions](#supply-a-browser-session) or [read-only MCP tools](#give-an-mcp-client-a-read-only-result-tool) |
 
 ## Measure a file read
@@ -348,3 +349,27 @@ Expect `p95Ms: 40` and `overBudget: true`. A negative budget fails input validat
 - Check [managed project restrictions](../../docs/maxoperf.md) before transfer. Local package installation, tool trust and workload permissions do not authorize a hosted run.
 
 For integrations outside a test, use the [Node execution API](project-tools.md#use-the-node-api), [editor and language server](../../docs/editor.md), [shared compiler](../../docs/ai-compiler.md#shared-compiler-pieces) or [read-only visual assertion host](../../docs/runtime-assertion.md).
+
+## Find and install a published plugin
+
+Search the curated registry, review what a plugin may do, then install it. Only signed packages install, and MiniPerf never runs a package's install scripts.
+
+```sh
+miniperf plugin search checkout
+```
+
+`search` prints each match with its summary and kinds. `install` first shows the package, its publisher, the capabilities it requests and what it contributes. Without `--yes` it stops after that preview and installs nothing, so a script or agent cannot grant capabilities silently.
+
+```sh
+miniperf plugin install checkout-asserts --yes
+```
+
+After the install, add the printed package name to `settings.plugins` in your Workload. `list` shows the plugins in the project and whether their signature verifies against a trusted key.
+
+```sh
+miniperf plugin list
+```
+
+Run `miniperf plugin update` to move an installed plugin to the latest compatible version. An update that asks for a new capability needs `--yes` again. Remove one with `miniperf plugin remove NAME`. Check a local package folder with `miniperf plugin verify PATH`. To install a package you built, use `miniperf plugin install --file PACKAGE.tgz`. Sign it first, as in [plugin trust](https://miniperf.io/library/ref-operator.html#plugin-trust).
+
+See the [CLI reference](../ref/cli.md#plugin-registry-commands) for every flag.
