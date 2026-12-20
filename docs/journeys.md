@@ -842,7 +842,7 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 
 ## Transaction budgets
 
-See [the runnable Books budget](../site/ref/journey.md#check-a-latency-budget-after-warm-up). Check the local and managed engine revisions before using journey `reporting`. Schema 1.24.0 adds `condition: "!="` for exact counts. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.
+See [the runnable Books budget](https://miniperf.io/library/ref-journey.html#check-a-latency-budget-after-warm-up). Check the local and managed engine revisions before using journey `reporting`. Schema 1.24.0 adds `condition: "!="` for exact counts. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.
 
 ## Monitors
 
