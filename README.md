@@ -1,8 +1,11 @@
-# <img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/miniperf.svg" width="40" height="40" align="center" alt=""> MiniPerf
+<h1 align="center"><img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/miniperf.svg" width="40" height="40" align="middle" alt=""> MiniPerf</h1>
+<p align="center"><sub>AI deterministic performance and functional tests for developers and agents</sub></p>
 
 Run API, browser and load tests from YAML on your machine. Check each response, watch timings in the terminal and inspect the evidence when a request fails.
 
-<a href="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.gif"><img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.gif" width="620" alt="The terminal shows a checkout error during a load ramp. Chrome then follows a guest checkout with the active instruction highlighted."></a>
+<p align="center">
+  <a href="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.gif"><img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.gif" width="620" alt="The terminal shows a checkout error during a load ramp. Chrome then follows a guest checkout with the active instruction highlighted."></a>
+</p>
 
 The local test starts 25 users over 20 seconds. Users stop on failure, so at most 11 run at once. The browser recording pauses with `--break` at each instruction. The guidance panel is an overlay. GPT-4o checks the product photo through OpenRouter. [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.png) · [Full-size video](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.mp4) · [Try the Lab](https://miniperf.io/#lab)
 
