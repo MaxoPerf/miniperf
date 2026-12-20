@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.25.0",
+  "$id": "urn:miniperf:journey-project:1.26.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2094,7 +2094,33 @@
               "type": "boolean",
               "description": "Mask the saved result in failure messages and runtime AI inputs."
             },
-            "download": {}
+            "download": {},
+            "intent": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400,
+                  "description": "What the step is for, in the source's own words."
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "summary"
+              ],
+              "additionalProperties": false,
+              "description": "Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it."
+            }
           },
           "oneOf": [
             {

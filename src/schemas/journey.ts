@@ -744,7 +744,22 @@ function release125Schema(){
   scenario.allOf=[...(scenario.allOf as Shape[]??[]),...(added.allOf as Shape[]??[])];
   return schema;
 }
+function release126Schema(){
+  const schema=structuredClone(release125Schema());
+  schema.$id='urn:miniperf:journey-project:1.26.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.intent={...object({
+    summary:{type:'string',minLength:1,maxLength:400,description:'What the step is for, in the source\'s own words.'},
+    role:{type:'string',minLength:1,maxLength:64},label:{type:'string',minLength:1,maxLength:200},
+  },['summary']),description:'Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it.'};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.26.0' as const,
+    changes:'Allow advisory step intent metadata from miniperf record --from session or openapi.',
+    schema:release126Schema(),
+  },
   {
     kind:'project', version:'1.25.0' as const,
     changes:'Record captured HTTP responses for a scenario imported with miniperf record --from har.',

@@ -4,13 +4,19 @@ import {outputExists,publish,startURL} from './starter.js';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {convertHarToSteps} from '../converters/record-har.js';
+import {convertOpenapiExampleToSteps} from '../converters/record-openapi.js';
+import {convertSessionToSteps,literal,literalSelector,recorded,target} from '../converters/record-session.js';
 import {parseArgs} from '../cli-options.js';
 import type {Frame,Page} from 'playwright-core';
 import {stringify} from 'yaml';
 import {z} from 'zod';
 import {launchBrowser,downloadName,journeyWindows} from './browser.js';
 
-const help = `miniperf record --from har FILE --output FILE
+const help = `miniperf record --from session FILE --output FILE
+  Import saved recorded events ({url, events[]}, optional intent per event) as the steps a live recording saves.
+miniperf record --from openapi FILE --example NAME --output FILE
+  Import the one OpenAPI 3.x operation that has an example called NAME as a request step with its intent.
+miniperf record --from har FILE --output FILE
   Import a HAR 1.2 capture as request steps. Writes OUTPUT's recordedResponses block and
   a sibling NAME.recordedResponses.json manifest. Credentials and cookies are never kept.
 miniperf record URL --output FILE [--browser NAME] [--executable PATH]
@@ -331,21 +337,6 @@ function install({binding,privateValues,frameOrigin}:{binding:string;privateValu
 }
 
 const text=z.string().min(1).max(2048);
-const target=z.union([z.strictObject({css:text}),z.strictObject({testId:text})]);
-const value=z.string().max(65536);
-const point=z.strictObject({x:z.number().int(),y:z.number().int()});
-const recorded=z.union([
-  z.strictObject({kind:z.enum(['click','doubleClick','contextClick']),target}),
-  z.strictObject({kind:z.literal('press'),target,key:z.string().min(1).max(64)}),
-  z.strictObject({kind:z.literal('drag'),source:target,target,sourcePosition:point.optional(),targetPosition:point.optional(),
-    points:z.array(point).min(2).max(2002).optional()}),
-  z.strictObject({kind:z.literal('select'),target,values:z.array(value).max(1000)}),
-  z.strictObject({kind:z.literal('upload'),target,count:z.number().int().min(0).max(100),chooser:z.literal(true).optional()}),
-  z.strictObject({kind:z.literal('dialog'),target,mode:z.enum(['accept','dismiss']),value:value.optional(),
-    secret:z.literal('PRIVATE_INPUT').optional()}),
-  z.strictObject({kind:z.enum(['type','editContent','select']),target,value}),
-  z.strictObject({kind:z.enum(['type','editContent']),target,secret:z.enum(['PASSWORD','PRIVATE_INPUT'])})
-]);
 const outgoing=z.strictObject({path:z.array(target).max(64),documentId:text,event:recorded});
 const bound=z.strictObject({documentId:text,event:recorded});
 const unsupportedFrame='Recording requires same-origin frames. Retry without interacting with the unsupported frame, or trust one child origin with --frame-origin.';
@@ -361,13 +352,6 @@ function childOrigin(value:string) {
     throw Error('Use a bare HTTP(S) origin such as https://pay.example.com for --frame-origin');
   return value;
 }
-// Treat page-controlled dollar expressions as literal text on replay.
-const literal=(s:string)=>s.replaceAll('${',()=> '$${');
-
-function literalSelector(selector:z.infer<typeof target>):Record<string,string> {
-  return 'css' in selector ? {css:literal(selector.css)} : {testId:literal(selector.testId)};
-}
-
 export async function recordPage(page:Page,url:string,privateValues=false,browser='chrome',trusted?:string) {
   const start=startURL(url);
   if (trusted!==undefined) childOrigin(trusted);
@@ -605,10 +589,10 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
 export async function recordCommand(args:string[]):Promise<number> {
   const {values,positionals}=parseArgs({args,allowPositionals:true,options:{
     output:{type:'string',short:'o'},browser:{type:'string'},executable:{type:'string'},
-    help:{type:'boolean',short:'h'},private:{type:'boolean'},'frame-origin':{type:'string'},from:{type:'string'}
+    help:{type:'boolean',short:'h'},private:{type:'boolean'},'frame-origin':{type:'string'},from:{type:'string'},example:{type:'string'}
   }});
   if (values.help) {console.log(help);return 0;}
-  if (values.from!==undefined) return importCommand(values.from,positionals,values.output);
+  if (values.from!==undefined) return importCommand(values.from,positionals,values.output,values.example);
   if (positionals.length!==1 || !values.output) throw Error(help);
   const url=startURL(positionals[0]);
   const trusted=values['frame-origin']===undefined ? undefined : childOrigin(values['frame-origin']);
@@ -650,13 +634,22 @@ export async function recordCommand(args:string[]):Promise<number> {
   }
 }
 
-const importers=['har'];
-async function importCommand(kind:string,positionals:string[],output?:string) {
+const importers=['har','session','openapi'];
+async function importCommand(kind:string,positionals:string[],output?:string,example?:string) {
   if (!importers.includes(kind)) throw Error('Unknown --from '+kind+'. Use one of: '+importers.join(', '));
   if (positionals.length!==1 || !output) throw Error(help);
   const target=resolve(output);
   if (await lstat(target).catch(error=>{if(error.code!=='ENOENT') throw error;})) throw outputExists();
-  const {steps,manifest,recordedResponses}=convertHarToSteps(await readFile(resolve(positionals[0]),'utf8'));
+  if (kind==='openapi' && !example) throw Error('--from openapi needs --example NAME');
+  if (kind!=='openapi' && example) throw Error('--example only applies to --from openapi');
+  const source=await readFile(resolve(positionals[0]),'utf8');
+  if (kind!=='har') {
+    const {steps}=kind==='session' ? convertSessionToSteps(source) : convertOpenapiExampleToSteps(source,example!);
+    await publish(target,stringify({version:1,scenarios:{recorded:{steps}}},{lineWidth:0}));
+    console.error('Saved '+steps.length+(steps.length===1?' step':' steps')+' to '+target);
+    return 0;
+  }
+  const {steps,manifest,recordedResponses}=convertHarToSteps(source);
   const sidecar=target.replace(/\.ya?ml$/,'')+'.recordedResponses.json';
   if (await lstat(sidecar).catch(error=>{if(error.code!=='ENOENT') throw error;})) throw outputExists();
   await publish(sidecar,JSON.stringify(manifest,null,2));
