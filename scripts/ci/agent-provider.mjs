@@ -143,8 +143,8 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
 `,
     { mode: 0o700 },
   );
-  for (const check of ['compile', 'tools', 'vision', 'runtime-tools', 'parallel']) {
-    const { stdout } = await exec(
+  const probe = (check) =>
+    exec(
       process.execPath,
       [
         cli,
@@ -162,6 +162,8 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
       ],
       { env, cwd: root, timeout: 30000 },
     );
+  for (const check of ['compile', 'tools', 'vision', 'runtime-tools', 'parallel']) {
+    const { stdout } = await probe(check);
     assert.equal(JSON.parse(stdout).status, 'passed');
     console.log(check, 'passed');
   }
@@ -169,13 +171,19 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
   if (claude) {
     // Unbounded client retries outlast the call deadline and report a lost connection as `timeout`.
     drop = true;
-    const failed = await exec(
-      process.execPath,
-      [cli, 'ai', 'probe', '--provider', provider, '--api-key-env', 'FIXTURE_KEY', '--model', model, '--check', 'compile', '--send', '--json'],
-      { env, cwd: root, timeout: 30000 },
-    ).catch((e) => e);
+    const failed = await probe('compile').catch((e) => e);
     assert.equal(JSON.parse(failed.stdout || '{}').status, 'unavailable');
     console.log('disconnect reported as unavailable');
+  } else {
+    // Refuse the connection before dispatch. Codex previously kept reconnecting even
+    // with both fixture retry limits at zero, hiding the cause until the deadline.
+    await new Promise((resolve) => server.close(resolve));
+    for (const check of ['compile', 'vision']) {
+      const failed = await probe(check).catch((e) => e);
+      assert.equal(failed.code, 1, check + ' must exit before the watchdog');
+      assert.equal(JSON.parse(failed.stdout).status, 'unavailable');
+      console.log(check, 'offline reported as unavailable');
+    }
   }
   assert.deepEqual(await readdir(join(root, '.cache/miniperf/agents')), []);
   assert.deepEqual(
@@ -183,7 +191,7 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
     [],
   );
 } finally {
-  server.close();
+  if (server.listening) server.close();
   server.closeAllConnections();
   await rm(root, { recursive: true, force: true });
 }
