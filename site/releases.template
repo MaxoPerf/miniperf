@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniPerf CLI release notes</title>
+<meta name="description" content="Compare MiniPerf CLI versions, review fixes and new features, and install a specific release from npm. Follow each change to its pull request.">
+<link rel="canonical" href="https://miniperf.io/releases/">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MiniPerf">
+<meta property="og:title" content="MiniPerf CLI release notes">
+<meta property="og:description" content="Compare MiniPerf CLI versions, review fixes and new features, and install a specific release from npm. Follow each change to its pull request.">
+<meta property="og:url" content="https://miniperf.io/releases/">
+<meta property="og:image" content="https://miniperf.io/assets/tours/hero.png">
+<meta property="og:image:alt" content="MiniPerf running an API load test in the terminal">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="../assets/miniperf.svg">
+<link rel="stylesheet" href="../assets/catppuccin.css">
+<link rel="stylesheet" href="../assets/brand.css">
+<link rel="stylesheet" href="../assets/releases.css">
+<script defer src="../assets/tag-manager.js"></script>
+</head>
+<body>
+{% macro brand() -%}
+<div class="brand" translate="no"><a href="../" aria-label="MiniPerf.io home"><img src="../assets/miniperf.svg" width="44" height="44" alt=""><b>MiniPerf<small>.io</small></b></a><a class="byline" href="https://maxoperf.com/">by MaxoPerf</a></div>
+{%- endmacro %}
+<a class="skip" href="#main">Skip to content</a>
+<header>{{ brand() }}<nav aria-label="Documentation"><a href="../">Home</a><a href="../docs.html">Get started</a><a href="../library/reference.html">Reference</a><a href="./" aria-current="page">Releases</a></nav><a href="https://maxoperf.com/">MaxoPerf ↗</a></header>
+<main id="main">
+<div class="intro">
+  <div><p class="eyebrow">MiniPerf CLI</p><h1>Release notes</h1></div>
+  <div class="install"><span>Install the latest version</span>{{ install|safe }}</div>
+</div>
+<div class="content">
+<nav class="versions" aria-label="Jump to version">
+  <p class="eyebrow">Versions</p>
+  {% for row in releases %}
+  <a href="#v{{ row.version }}">v{{ row.version }}{% if loop.first %}<small>Latest</small>{% endif %}</a>
+  {% endfor %}
+</nav>
+<div class="timeline">
+{% set github='https://github.com/MaxoPerf/miniperf' %}
+{% for row in releases %}
+  <article id="v{{ row.version }}" aria-labelledby="heading-{{ row.version }}">
+    <div class="title"><h2 id="heading-{{ row.version }}"><a href="#v{{ row.version }}">v{{ row.version }}</a></h2>
+      <time datetime="{{ row.date }}">{{ row.label }}</time></div>
+    {% if row.previous %}<p class="since">Changes since <a href="#v{{ row.previous }}">v{{ row.previous }}</a></p>{% else %}<p class="since">First stable release</p>{% endif %}
+    {% for group, items in row.groups.items() %}
+    <section>
+      <h3 data-group="{{ group }}">{{ group }}</h3>
+      <ul>{% for item in items %}
+        <li>{{ item.text }}
+          {% for pr in item.prs %}<a class="ref" href="{{ github }}/pull/{{ pr }}" aria-label="Pull request {{ pr }}">#{{ pr }}</a>{% endfor %}
+          {% if item.commit %}<a class="ref" href="{{ github }}/commit/{{ item.commit }}">{{ item.commit[:7] }}</a>{% endif %}
+        </li>
+      {% endfor %}</ul>
+    </section>
+    {% endfor %}
+    <div class="links">
+      <a href="https://www.npmjs.com/package/@maxoperf/miniperf/v/{{ row.version }}">npm package ↗</a>
+      <a href="{{ github }}/releases/tag/v{{ row.version }}">GitHub release ↗</a>
+      {% if row.previous %}<a href="{{ github }}/compare/v{{ row.previous }}...v{{ row.version }}">Compare versions ↗</a>{% endif %}
+    </div>
+    <details><summary>Install v{{ row.version }}</summary>{{ row.command|safe }}</details>
+  </article>
+{% endfor %}
+</div>
+</div>
+</main>
+<footer>{{ brand() }}<a href="../docs.html">Get started</a><a href="{{ github }}">GitHub</a><a href="https://maxoperf.com/">MaxoPerf ↗</a></footer>
+</body></html>

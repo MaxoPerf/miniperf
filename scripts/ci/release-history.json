@@ -1,0 +1,27 @@
+[
+  {
+    "version": "0.1.1",
+    "previous": "0.1.0",
+    "sha": "c3ca257b6310a37fa50c3258ad46d25ce3027841",
+    "date": "2026-12-20",
+    "changes": [
+      {"group":"Features","text":"Build TypeScript extensions with the bundled SDK. Install the CLI once and import @maxoperf/miniperf/sdk in your plugin.","prs":[1]},
+      {"group":"Features","text":"Control browser sessions and see when a tool request may have run even though its reply never arrived.","prs":[4]},
+      {"group":"Fixes","text":"Keep a closed browser session closed when a provider replies late. Wait for local WebDriver cleanup before finishing.","prs":[9,11]},
+      {"group":"Fixes","text":"See a Codex connection refusal as soon as it happens instead of waiting for the request deadline.","prs":[10]},
+      {"group":"Documentation","text":"Browse guides, reference pages and runnable examples by topic. The homepage and README now highlight the recorded checkout test.","prs":[2,3,7,8]},
+      {"group":"Testing","text":"Wait for form delivery in Selenium checks and measure JMeter ramps over a longer interval.","prs":[5,6]},
+      {"group":"Releases","text":"Publish verified CLI changes from main to npm with signed build provenance.","prs":[12]}
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "sha": "1929eb111715fe6be02c3dfc593844fd41a7fdc7",
+    "date": "2026-12-13",
+    "changes": [
+      {"group":"Features","text":"Run API, browser and load tests from YAML on your machine with npx or a global npm installation."},
+      {"group":"Features","text":"Follow scenarios in the terminal, compare transaction timings and inspect failed HTTP requests."},
+      {"group":"Features","text":"Compile browser instructions into replayable steps and connect coding agents through the local MCP server."}
+    ]
+  }
+]
