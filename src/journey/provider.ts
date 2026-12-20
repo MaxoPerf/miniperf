@@ -706,7 +706,17 @@ export function createProvider(settings:JourneyProviderOptions) {
       try {data=aiJson({domain:request.domain,question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels})},providerSecrets(),65536);}
       catch {throw new InferenceFailure('invalid_request');}
       const schema=z.strictObject({predicate:z.union([predicateSchema,z.null()])});
-      const prompt='Translate the question into a read-only predicate, never an answer. Return {"predicate":null} if it cannot be expressed safely. Otherwise return version 1, the requested domain and cases with tests: json path and scalar equals, HTTP status equals, text contains, or visible element role and name. Boolean questions have one case with value true; labels require one case per exact label. Do not invent fields or labels.';
+      const prompt=`Translate the supplied question and guidance into a reusable read-only predicate over current evidence, never an answer. Return JSON only with exactly one top-level key: {"predicate":null} if uncertain or unable to express the request safely. Otherwise the complete reply is:
+{"predicate":{"version":1,"domain":"http","cases":[{"test":{"kind":"json","path":"$.field","equals":"value"},"value":true}]}}
+Use the supplied domain exactly: "http" or "browser". The only test shapes are:
+{"kind":"json","path":"$.field","equals":"value"} (HTTP JSON field; equals is a string, number, or boolean),
+{"kind":"status","equals":202} (HTTP status integer 100–599),
+{"kind":"text","contains":"literal text"} (HTTP body or browser text),
+{"kind":"element","role":"button","name":"Continue"} (browser visible element by exact role and name).
+JSON and status tests are HTTP only; element tests are browser only. Use a valid concrete JSON field path and the exact scalar type. Examples illustrate structure only; do not copy their values unless the request supports them. Do not invent fields, values, roles, names, or labels. Do not return constants, code, prose, or additional keys.
+Without labels, cases must contain exactly one test with value true. With labels, cases must contain exactly one test for each supplied exact label, each value being that label string, for example:
+{"predicate":{"version":1,"domain":"browser","cases":[{"test":{"kind":"element","role":"button","name":"Buy"},"value":"available"},{"test":{"kind":"text","contains":"Sold out"},"value":"unavailable"}]}}
+Label tests must identify exactly one matching label from current evidence. If the intended test, field, value, or classification is unclear or cannot be expressed using these shapes, return {"predicate":null}.`;
       const reply=schema.safeParse(await infer(prompt,data,undefined,request.signal,undefined,{key:'predicate',schema}));
       if(!reply.success)throw invalid();
       if(reply.data.predicate===null) {if(request.mode!=='auto')throw new InferenceFailure('refused');return {kind:'needs-runtime' as const};}
