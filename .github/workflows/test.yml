@@ -12,6 +12,19 @@ permissions:
   actions: read
   contents: read
 jobs:
+  session-provider-conformance:
+    # Second, independently written sessions-collection implementation with two accounts. A fixture,
+    # not a separately deployed third-party provider.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node --test test/session-provider-conformance.test.mjs
   runner:
     # Playwright has no ffmpeg build for the newer image that ubuntu-latest moved to.
     runs-on: ubuntu-24.04
