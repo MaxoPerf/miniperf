@@ -48,8 +48,13 @@ const sessions = new BrowserSessionManager([downloadedSessionProvider()]);
 const signal = new AbortController().signal;
 console.log(await sessions.discover('downloaded', signal));
 const session = await sessions.launch('downloaded', {browser: 'firefox', leaseMs: 600_000}, signal);
-console.log(session.endpoint); // loopback only
-await sessions.close(session.id);
+try {
+  await sessions.pause(session.id);
+  console.log(sessions.inspect(session.id).state); // paused
+  await sessions.resume(session.id);
+} finally {
+  await sessions.close(session.id);
+}
 ```
 
 `installedSessionProvider()` starts the Chrome or Edge on this machine. `downloadedSessionProvider()` starts Playwright builds and can `install` them. `attachedSessionProvider(browser, endpoint)` uses a browser someone else runs and leaves it running on close. A session launched by either of the first two supports `pause`, `takeover` and `resume`. Pause holds everything clients send, so their commands wait until `resume` and can time out if the pause outlasts their timeout. The browser and its pages keep running. Takeover holds clients the same way while you use the window, so it needs `headless: false`. An attached browser refuses both, because MiniPerf does not own its connections.
@@ -66,6 +71,8 @@ Anyone who reaches an endpoint controls that browser. Do not log it on a shared 
 | `closed` | The session was closed | Launch a new session |
 | `state` | The change is not allowed from the current state | Call `inspect` first |
 | `unknown-session` | This manager never launched the ID | Use the ID returned by `launch` |
+
+A late success reply to `pause`, `takeover` or `resume` cannot reopen a session. If the session has expired, the pending call rejects with `lease-expired`. If you closed it or the provider reused its ID, the call rejects with `closed`. Provider failures pass through unchanged. Launch a new session if needed and keep endpoint URLs private.
 
 A journey whose session expires or closes fails with `browser disconnected`. Check its effects before retrying.
 
