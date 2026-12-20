@@ -709,6 +709,19 @@ live('a hash rewritten while the page is read does not abort',async t=>{
   await compileJourney(hash.file,{...hash.options,provider:rounds([role('Open cart'),{done:true}])});
 });
 
+const tall=script=>'<h1>Shop</h1><script>addEventListener("scroll",()=>{if(!window.f){f=1;'+script+'}},{capture:true})</script>'+
+  Array.from({length:20},(_,i)=>'<div style="height:100px">'+(i===19?'<button>Open cart</button>':'row '+i)+'</div>').join('');
+
+live('a query change or a move to another allowed origin while the page is read aborts',async t=>{
+  const query=await shop(t,{'/':tall('history.replaceState(null,"","?q=1")')});
+  await query.save([{ai:'Open the cart'}]);
+  await assert.rejects(compileJourney(query.file,{...query.options,provider:rounds([role('Open cart'),{done:true}])}),/Invalid or changed live target/);
+  const other=await shop(t);
+  const move=await shop(t,{'/':tall('location.href="'+other.url+'/"')});
+  await move.save([{go:other.url},{go:move.url},{ai:'Open the cart'}]);
+  await assert.rejects(compileJourney(move.file,{...move.options,provider:rounds([role('Open cart'),{done:true}])}),/Invalid or changed live target/);
+});
+
 live('more than 10 extra tabs abort the compile',async t=>{
   const many=await shop(t,{'/':'<h1>Shop</h1><button onclick="for(let i=0;i<12;i++)window.open(\'/cart\')">Pop</button>'});
   await many.save([{ai:'Click the pop control'}]);

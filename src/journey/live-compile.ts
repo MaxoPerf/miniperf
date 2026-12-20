@@ -157,6 +157,7 @@ export function liveDriver(bundle:Project,options:Settings){
   function watch(tab:Page){
     if(openTabs.add(tab).size>10)farTabs.push('more than 10 extra tabs');
     tab.on('close',()=>openTabs.delete(tab));
+    if(tab.isClosed())openTabs.delete(tab);
     const verify=()=>{
       const url=tab.url();
       if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
@@ -235,8 +236,17 @@ export function liveDriver(bundle:Project,options:Settings){
     return {all,targets,page,url:page.url()};
   }
   // Everything a provider may see: no query, values, heading text or hidden fields.
+  const bare=(href:string)=>{const u=new URL(href);u.hash='';return u.href;};
+  const moved=()=>Error('Invalid or changed live target. Review the current page.');
   async function look(){
     const current=await observe();
+    // A move during the read destroys the page context. Say so rather than surface the browser error.
+    return read(current).catch(error=>{
+      if(!current.page.isClosed()&&bare(current.page.url())!==bare(current.url))throw moved();
+      throw error;
+    });
+  }
+  async function read(current:Awaited<ReturnType<typeof observe>>){
     // Runtime visibility is per viewport. Page through the document so lower targets are evidence too,
     // then restore the scroll position. A click scrolls its own target into view.
     const visible=await visibleClickTargets(current.page);
@@ -269,11 +279,10 @@ export function liveDriver(bundle:Project,options:Settings){
       return {forms,headings};
     });
     // The page may have moved while the controls were read. The packet describes one URL only.
-    // A hash, query or history rewrite is not a move. A new origin or path is.
+    // Only a hash change is tolerated. A new query, path or origin is a move.
     const after=current.page.url();
     checkOrigin(after);
-    const [was,now]=[current.url,after].map(href=>{const u=new URL(href);return u.origin+u.pathname;});
-    if(was!==now)throw Error('Invalid or changed live target. Review the current page.');
+    if(bare(after)!==bare(current.url))throw moved();
     current.url=after;
     const url=new URL(current.url);
     const packet:LiveEvidence={
