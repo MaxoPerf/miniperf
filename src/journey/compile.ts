@@ -1,3 +1,4 @@
+import {runtimeRequestGrant} from './api-request-intent.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
@@ -59,8 +60,9 @@ export interface CompileOptions {
   until?: string;
   changed?: boolean;
   authorizeRuntimeControl?: (request:PredicateRequest,action?:'assert')=>boolean|Promise<boolean>;
-  compilePredicate?: (request:PredicateRequest)=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
-  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[]) => Promise<unknown[]>;
+  includeOwner?: boolean;
+  compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
+  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[],owner?:{scenario:string;path:string}) => Promise<unknown[]>;
   projectTools?: unknown;
   trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
@@ -794,7 +796,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   let seedIndex=0;
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
-  async function resolveRule(request:PredicateRequest,id:string,where:string,selected:boolean,
+  async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
     candidate?:ReviewedRule,action?:'assert'){
     const {mode}=request;
     let binding:PreparedControl,provenance='native';
@@ -819,7 +821,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         provenance=options.providerId??'provider';
         if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
         const compiler=options.compilePredicate;
-        const output=await infer(()=>compiler(request),signal,where);
+        const output=await infer(()=>options.includeOwner?compiler(request,{scenario:name,path}):compiler(request),signal,where);
         signal.throwIfAborted();
         session.checkSource();
         if(output?.kind==='needs-runtime'&&Object.keys(output).length===1){
@@ -899,7 +901,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             else {
               const request:PredicateRequest={domain,question:control.question,
                 guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
-              ({binding,provenance}=await resolveRule(request,control.id,where,selected,candidate));
+              ({binding,provenance}=await resolveRule(request,control.id,pathId,where,selected,candidate));
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
@@ -974,6 +976,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if(script&&Array.isArray(ai.tools)&&ai.tools.length)throw Error(where+': a page script cannot use AI tools');
       if(allow&&options.live&&options.sharePage)
         throw Error(where+': HTTP compilation does not share response data. Remove --share-page.');
+      if(options.api && mode==='runtime' && ai.action==='request'){
+        const active={...step,ai:{...ai,mode}};
+        runtimeRequestGrant(active,pathId);
+        runtimeSteps.set(active,{path:pathId,mode:'request'});
+        materialize.push(()=>result.push(active));
+        continue;
+      }
       const runtimeKind=mode==='runtime'?runtimeAction(ai,where):undefined;
 
       const pinnedAction=compiledTwin(runtimeKind?{...ai,action:runtimeKind}:ai,step.save,mode,where);
@@ -1076,7 +1085,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 {mode:'runtime',provider:cached.provider};
             }
             if(!candidate&&!localHttpAssertion(request)&&options.compilePredicate)progress('inferring');
-            const {binding,provenance}=await resolveRule(request,id,where,selected,candidate,'assert');
+            const {binding,provenance}=await resolveRule(request,id,pathId,where,selected,candidate,'assert');
             const actions=binding.mode==='compiled'?httpAssertionActions.parse([{httpAssert:binding.predicate}]):deferredAssertion.parse([{runtime:'assert'}]);
             const output={id,sourceHash:inputHash,provider:provenance,actions};
             record={...output,outputHash:actionDigest(output)};
@@ -1226,7 +1235,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
             }
             output=await infer(async()=>{
-              const reply=await provider(prompt,access,page,expected,allow,requiredResults.length?requiredResults:undefined);
+              const args=[prompt,access,page,expected,allow,requiredResults.length?requiredResults:undefined] as const;
+              const reply=options.includeOwner?await provider(...args,{scenario:name,path:pathId}):await provider(...args);
               return bindLocalInputs(reply,form,typeof localInput==='string'?localInput:undefined);
             },signal,where);
             signal.throwIfAborted();

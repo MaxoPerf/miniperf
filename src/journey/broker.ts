@@ -6,7 +6,8 @@ import {closeSync,constants,fstatSync,lstatSync,openSync} from 'node:fs';
 import {createConnection,type Socket} from 'node:net';
 import {isAbsolute} from 'node:path';
 import type {Page} from 'playwright-core';
-import type {RuntimeNode,RuntimeOperationBinding,Evaluator} from './runtime-step.js';
+import {runtimeNode,runtimeOperationBinding,type RuntimeNode,type RuntimeOperationBinding,type Evaluator} from './runtime-step.js';
+import {apiIntentRequest,type RequestGrant} from './api-request-intent.js';
 import {z} from 'zod';
 import type {ApiRuntimeProvider,ApiRuntimeReceipt} from './api-runtime.js';
 import {aiJson} from './ai-json.js';
@@ -247,6 +248,56 @@ export async function brokerApiStep(broker:Broker,runId:string,runnerId:string,n
     if(failure)throw new RuntimeFailure(failure);
     if(receipt.outcome==='assertion_failed')throw Object.assign(new RuntimeFailure('ASSERTION_FALSE'),{name:'AssertionError'});
   }finally{socket.destroy()}
+}
+
+/** Authorize exactly one reviewed native request and require its terminal acknowledgement. */
+export async function brokerRequestStep(broker:Broker,runId:string,runnerId:string,node:RuntimeNode,grant:RequestGrant,
+    visit:{scenario:string;user:number;iteration:number},signal:AbortSignal,record:(receipt:Receipt)=>void,
+    execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>):Promise<ApiRuntimeReceipt>{
+  const invalid=()=>new RuntimeFailure('NOT_AUTHORIZED');
+  let request:RequestGrant['request'];
+  try{request=apiIntentRequest(grant.instruction.split('\n').at(-1)!);}catch{throw invalid();}
+  const binding=runtimeOperationBinding('request',request)!;
+  if(!isDeepStrictEqual(request,grant.request)||!isDeepStrictEqual(node,runtimeNode(visit.scenario,grant.path,'request','http','request',request))||
+    !visit.scenario||![visit.user,visit.iteration].every(n=>Number.isSafeInteger(n)&&n>0))throw invalid();
+  if(signal.aborted)throw new RuntimeFailure(interrupted(signal));
+  const origin=new URL(request.url).origin,browserId=randomUUID(),invocationId=randomUUID();
+  const identity={runId,runnerId,browserId,stepId:node.stepId,invocationId};
+  const socket=createConnection(broker.path),lifetime=AbortSignal.timeout(20000),deadline=performance.now()+20000;
+  socket.on('error',()=>socket.destroy());
+  const active=AbortSignal.any([signal,lifetime]);
+  const remaining=()=>Math.max(1,Math.floor(deadline-performance.now()));
+  try{
+    const hello=await exchange(socket,{schemaVersion:5,capability:'httpRequestV1',operation:'request',
+      argumentsSha256:binding.argumentsSha256,stepId:node.stepId,browserId,...visit,handshake:broker.handshake},active,256*1024);
+    const expected={schemaVersion:5,capability:'httpRequestV1',runId,runnerId,...visit,browserId,
+      node:{id:node.stepId,mode:'request',op:'request',argumentsSha256:binding.argumentsSha256,origins:[origin],refs:[]}};
+    if(!isDeepStrictEqual(hello,expected))throw invalid();
+    let observationId:string|undefined,valid=false,failed=false;
+    const provider:ApiRuntimeProvider={async decideApi(){throw invalid();},async decideRequest(_instruction,evidence,stepSignal){
+      if(observationId||failed){failed=true;throw invalid();}
+      if(!z.string().uuid().safeParse(evidence.observationId).success||!isDeepStrictEqual(evidence,
+        {schemaVersion:2,observationId:evidence.observationId,mode:'request',request})) {failed=true;throw invalid();}
+      observationId=evidence.observationId;
+      const response=await exchange(socket,{operation:'evaluate',origin,remainingMs:remaining(),body:{...identity,
+        decisionIndex:0,attemptId:randomUUID(),observation:evidence,values:{}}},AbortSignal.any([active,stepSignal??active]));
+      const expectedDecision={schemaVersion:2,observationId,kind:'request',...request};
+      if(!isDeepStrictEqual(response,{decision:expectedDecision})){failed=true;throw invalid();}
+      valid=true;return expectedDecision;
+    }};
+    let result:ApiRuntimeReceipt|undefined;
+    try{result=await execute(provider);}catch{failed=true;}
+    if(signal.aborted||lifetime.aborted||failed||!valid||!result||result.decisions!==1||result.observationId!==observationId||
+      result.outcome!=='passed'||result.reasonCode!=='request_authorized')throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+    const receipt:Receipt={invocationId,decisions:1,actionMs:0,aiMs:Number.isSafeInteger(result.aiMs)?Math.max(0,Math.min(result.aiMs,20000)):0,
+      outcome:'passed',reasonCode:'request_authorized'};
+    try{
+      const ack=await exchange(socket,{operation:'complete',origin,remainingMs:remaining(),body:{...identity,
+        outcome:receipt.outcome,reasonCode:receipt.reasonCode,aiMs:receipt.aiMs,actionMs:0}},active);
+      if(!isDeepStrictEqual(ack,{accepted:true}))throw Error();
+    }catch{record({...receipt,outcome:'operational_failure',reasonCode:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
+    record(receipt);return result;
+  }finally{socket.destroy();}
 }
 
 async function controlGrant(socket:Socket,broker:Broker,runId:string,runnerId:string,revision:string,scenario:string|undefined,

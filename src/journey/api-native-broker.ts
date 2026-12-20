@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {brokerControlNode,type PlannedControl} from './control.js';
 import type {NativeApiHost} from '../executors/load/api-host.js';
-import {openControlVisit,brokerApiStep,type Broker} from './broker.js';
+import {openControlVisit,brokerApiStep,brokerRequestStep,type Broker} from './broker.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
 import {apiNativeBounds,type ApiNativePlan} from './api-native-plan.js';
 import type {ApiRuntimeReceipt} from './api-runtime.js';
@@ -55,11 +55,21 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun,com
       if(!assertion.predicate)grants.set(assertion.id,{node,origin});
     }
   }
-  const calls=plan.control?apiNativeBounds(plan,compiledPaths).runtimeCalls:grants.size;
-  if(!grants.size||calls*plan.users*plan.iterations!==options.maxCalls||
+  const requests=new Map(Array.from(plan.requestGrants??[],([id,grant])=>
+    [id,{grant,node:runtimeNode(scenario,grant.path,'request','http','request',grant.request)}] as const));
+  for(const id of requests.keys())if(grants.has(id))throw Error('Conflicting native API grant');
+  const calls=apiNativeBounds(plan,compiledPaths).runtimeCalls;
+  if(!(grants.size||requests.size)||calls*plan.users*plan.iterations!==options.maxCalls||
      !runId||!runnerId||!broker.path||!(/^[a-f0-9]{64}$/.test(broker.handshake)))
     throw Error('Invalid managed native API grant');
-  return async(identity,signal,execute)=>{
+  const scope:NonNullable<Parameters<typeof startScopedApiRuntimeBridge>[1]>=async(identity,signal,execute)=>{
+    const request=requests.get(identity.stepId);
+    if(request){
+      if(identity.scenario!==scenario)throw Error('Missing native API grant');
+      const user=index+1+(identity.vu-1)*count,iteration=identity.iteration+1;
+      return brokerRequestStep(broker,runId,runnerId,request.node,request.grant,{scenario,user,iteration},signal,
+        receipt=>onReceipt?.({...request.node,scenario,userId:user,iteration,browser:'http',...receipt}),execute);
+    }
     const grant=grants.get(identity.stepId);
     if(!grant||identity.scenario!==scenario)throw Error('Missing native API grant');
     const {node,origin}=grant;
@@ -79,6 +89,7 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun,com
     if(!verdict)throw Error('Missing native API verdict');
     return verdict;
   };
+  return requests.size?Object.assign(scope,{httpRequestV1:true as const}):scope;
 }
 
 

@@ -6,7 +6,7 @@ import {previewApiIntent,recompileApiIntent} from '../dist/journey/api-intent.js
 import {compileNativeApi,compilePortableApi,compileNativeShard} from '../dist/journey/api-native-export.js';
 import {compilePortableK6} from '../dist/journey/api-portable-k6.js';
 
-import {runNativeApi,runBrokeredNativeApi} from '../dist/journey/api-native-run.js';
+import {runNativeApi} from '../dist/journey/api-native-run.js';
 import {startScopedApiRuntimeBridge} from '../dist/journey/api-runtime-bridge.js';
 import {expandNativeApi} from '../dist/journey/api-native-flows.js';
 import {randomBytes} from 'node:crypto';
@@ -34,14 +34,12 @@ test('offline runtime request planning retains exactly one explicit decision per
   await assert.rejects(recompileApiIntent(source,undefined,{frozen:true}),/runtime request/i);
 });
 
-test('free sessions, assertion-only providers and managed v2 grants cannot authorize a request',async t=>{
+test('free sessions and assertion-only providers cannot authorize a request',async t=>{
   const {base,log}=await serve(t,(_,res)=>res.writeHead(201).end());
   const source=project(row,base);
   const local={allowGenerated:true,signal:t.signal};
   await assert.rejects(runNativeApi(source,'k6',{...local,freeRuntime:{maxCalls:1,origin:base}}),/local runtime provider/);
   await assert.rejects(runNativeApi(source,'k6',{...local,runtime:{allowRuntime:true,maxCalls:1,provider:{decideApi(){}}}}),/decideRequest/);
-  await assert.rejects(runBrokeredNativeApi(source,'k6',{runId:'run',runnerId:'worker',signal:t.signal,maxCalls:1,
-    broker:{path:'/unavailable.sock',handshake:'a'.repeat(64)}}),/local runtime provider/);
   assert.deepEqual(log,[]);
 });
 

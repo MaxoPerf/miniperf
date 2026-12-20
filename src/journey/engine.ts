@@ -1,3 +1,4 @@
+import {runtimeRequestGrant} from './api-request-intent.js';
 import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
@@ -211,7 +212,12 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           sharedSteps.set(s,action);
         } else if(kind==='ai') {
           const ai=fields(s.ai,'runtime action');
-          if(httpAssertion){
+          if(httpAssertion&&plan.driver&&ai.action==='request'){
+            runtimeRequestGrant(s,path);
+            if(!(options.apiEvaluator??options.evaluator))throw Error('HTTP runtime AI requires a provider with decideApi');
+            apiUsers.add(plan);
+            precedingRequest=true;
+          }else if(httpAssertion){
             checkStepTools(ai,options.trustTools);
             const granted=Array.isArray(ai.tools)&&ai.tools.length>0;
             if(granted)permissions.add('tools');

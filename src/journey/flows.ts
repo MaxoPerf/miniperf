@@ -25,6 +25,7 @@ export type Directive=string|{file:string};
 type Layer={instructions?:string[];directives?:Directive[];mode?:string};
 export interface FlowOptions {
   nativeApi?: boolean;
+  nativeRuntimeRequests?: boolean;
   workspace?:Layer;
   scenario?:Layer;
   /** External Git, package and workspace references must already be pinned or cached (see flow-sources.ts). */
@@ -688,7 +689,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
-          if(chosen?.mode==='runtime'&&!(options.nativeApi&&ai.action==='request')){
+          if(chosen?.mode==='runtime'&&!((options.nativeApi||options.nativeRuntimeRequests)&&ai.action==='request')){
             ai={...ai,action:runtimeAction(ai,output)};
             step.ai=ai;
           }

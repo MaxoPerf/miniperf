@@ -1,3 +1,4 @@
+import {runtimeRequestGrant} from './api-request-intent.js';
 import {readFileSync} from 'node:fs';
 import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
@@ -54,13 +55,14 @@ function resolvedLiveControls(plan:Project['plans'][number]){
 
 function generatedOperation(step:object){
   const ai=fields(fields(step,'runtime step').ai,'runtime action');
-  return runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments);
+  const grant=runtimeRequestGrant(fields(step,'runtime step'), 'runtime step');
+  return grant?runtimeOperationBinding('request',grant.request):runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments);
 }
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & Partial<Pick<ReturnType<typeof import('./provider.js').createProvider>,'compilePredicate'>> & {supportsVision?:boolean};
-type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Partial<Pick<Provider,'compile'|'compilePredicate'>>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
+type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
@@ -113,9 +115,10 @@ function checkAuthoredDrivers(bundle:Project,trustTools?:boolean){
           const mode=ai.mode??row.mode;
           if(mode==='runtime'){
             const {compiled,...runtime}=ai;
-            const action=runtimeAction(ai,sourcePath);
+            const action=plan.executor==='http'&&ai.action==='request'?'request':runtimeAction(ai,sourcePath);
             copy.ai={...runtime,mode,action};
-            runtimeNodes.set(copy,runtimeNode(plan.name,path,action,plan.executor,ai.runtimeOperation,ai.runtimeArguments));
+            const grant=action==='request'?runtimeRequestGrant(copy,path):undefined;
+            runtimeNodes.set(copy,runtimeNode(plan.name,path,action,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
           }else{
             const reviewed=mode==='compile-on-run'?undefined:cached.get(typeof row.id==='string'?row.id:sourcePath);
             // The final projection requires a verified host binding. Unverified
@@ -213,11 +216,12 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,
         onRuntimeStep:(step,path,mode)=>{
           const ai=fields(fields(step,'step').ai,'ai');
-          nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,ai.runtimeOperation,ai.runtimeArguments));
+          const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
+          nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
         },
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),
-        compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),providerId,
+        compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),includeOwner:options.compileProvider?.includeOwner,providerId,
         authorizeRuntimeControl:options.authorizeRuntimeControl,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
@@ -372,7 +376,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
       throw Error('Managed runtime AI requires 1–2000 characters including inherited instructions.');
     if(instruction.replaceAll('$$','').includes('${'))
       throw Error('Managed runtime AI requires static instructions and directives. Keep variable references in worker inputs.');
-    brokerNodes.push({id,mode,refs:[],instruction,...runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments),
+    brokerNodes.push({id,mode,refs:[],instruction,...generatedOperation(step),
       ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
   }
   const executions=plans.map((plan,index)=>({
@@ -394,7 +398,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   // Keep the independent limit for older callers. Only a certified shared
   // supervisor may use the additional capacity, never an unbound partition.
   const coordinated=requirement.coordination&&!localOnly&&ceiling>1&&!executions.some(e=>e.runtime);
-  const version=executions.some(row=>row.runtimeSteps?.some(step=>step.operation))?3 as const:1 as const;
+  const version=executions.some(row=>row.runtimeSteps?.some(step=>step.operation==='request'))?4 as const:executions.some(row=>row.runtimeSteps?.some(step=>step.operation))?3 as const:1 as const;
   return {version,...requirement,executions,users:total,permissions,...(mcpResources?{mcpResources}:{}),decisionBudget:sharedBudget(estimates),
     maxWorkers:localOnly||requirement.coordination?1:ceiling,
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};

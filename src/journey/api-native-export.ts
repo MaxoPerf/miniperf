@@ -64,7 +64,6 @@ export function compileNativeShard(yaml:string,executor:string,timeoutMs:number,
   const plan=bindNativePlan(yaml,reviewedAssertions);
   requireEmitted(plan,executor);
   if(partition!==undefined){
-    if(plan.requestGrants)throw Error('Runtime requests require an unpartitioned local run');
     const {index,count}=partition;
     if(!Number.isSafeInteger(index)||!Number.isSafeInteger(count)||index<0||index>=count||
         count<2||count>plan.users)throw Error('Invalid managed native API partition');

@@ -53,7 +53,10 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   }
   collect(plan.steps,'steps');
   const labels=new Map<string,string>();
-  for(const [index,step] of bindNativePlan(yaml,assertions).steps.entries()){
+  const nativePlan=bindNativePlan(yaml,assertions);
+  for(const [id,grant] of nativePlan.requestGrants??[])
+    nodes.set(id,runtimeNode(plan.name,grant.path,'request','http','request',grant.request));
+  for(const [index,step] of nativePlan.steps.entries()){
     const path=step.path?.slice(3)??[index];
     let source:unknown=plan.steps;
     for(const key of path)source=source&&typeof source==='object'?(source as Record<string|number,unknown>)[key]:undefined;

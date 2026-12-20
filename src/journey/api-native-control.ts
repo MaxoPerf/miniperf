@@ -170,7 +170,7 @@ export async function startNativeControlBridge(options:Options){
   const hasLive=(items:HostControlItem[]):boolean=>items.some(node=>node.kind==='repeat'?hasLive(node.steps):node.kind==='predicate'?hasLive(node.then)||hasLive(node.else):node.kind==='request'?false:node.kind==='ifValue'?Object.values(node.children).some(hasLive):!compiledPredicates.has(node.path)||Object.values(node.children).some(hasLive));
   const live=hasLive(options.control);
   const requestGrants=new Map(structuredClone([...options.requestGrants??[]]));
-  if(requestGrants.size&&(options.allowRuntime!==true||!options.scenario||options.scope||options.openVisit||options.evidence==='page'||typeof provider.decideRequest!=='function'))throw Error('Invalid native request grant');
+  if(requestGrants.size&&(options.allowRuntime!==true||!options.scenario||(scope?scope.httpRequestV1!==true:typeof provider.decideRequest!=='function')||options.openVisit||options.evidence==='page'))throw Error('Invalid native request grant');
   if((live&&(options.allowRuntime!==true||(!options.openVisit&&typeof provider?.decideControl!=='function')))||
     !positive.safeParse(users).success||!positive.safeParse(iterations).success||
     !z.int().nonnegative().safeParse(maxCalls).success||maxCalls>decisionsPerRun||
@@ -305,7 +305,10 @@ export async function startNativeControlBridge(options:Options){
     nonces.add(nonce);
     try{
       const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
-      const receipt=await withProvider(active,deadline,timeoutMs=>confirmRuntimeRequest(grant,provider,active,timeoutMs,budget,{remaining:maxCalls},[...secrets,nonce]));
+      const identity={stepId,scenario,vu,iteration};
+      const receipt=await withProvider(active,deadline,timeoutMs=>scope
+        ?scopedDecision(scope,identity,active,timeoutMs,(scoped,signal)=>confirmRuntimeRequest(grant,scoped,signal,timeoutMs,budget,{remaining:maxCalls},[...secrets,nonce]))
+        :confirmRuntimeRequest(grant,provider,active,timeoutMs,budget,{remaining:maxCalls},[...secrets,nonce]));
       options.onAssertion?.({stepId,scenario,vu,iteration,...receipt});
       if(active.aborted||failed||performance.now()>=next.deadline||receipt.outcome!=='passed')throw conflict();
       session.next=session.trace.next();

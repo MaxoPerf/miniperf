@@ -171,7 +171,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       (release!==undefined&&(!Number.isSafeInteger(release)||release<=0||release>Date.now()+60000)))
     throw Error('Invalid managed native API partition');
   const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition,runtime?.timeoutMs===undefined?20000:undefined,reviewedAssertions);
-  if(plan.requestGrants&&(managed||freeRuntime||verifiedFiles))
+  if(plan.requestGrants&&(freeRuntime||verifiedFiles))
     throw Error('Runtime requests require an explicitly authorized local runtime provider');
   const assertions=new Map(plan.steps.flatMap(step=>step.assertions.flatMap(check=>check.predicate?[[check.id,check.predicate] as const]:[])));
   const checkVisits=steps.length*summary.users*summary.iterations;

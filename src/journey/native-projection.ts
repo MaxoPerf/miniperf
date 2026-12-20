@@ -1,3 +1,4 @@
+import {runtimeRequestGrant} from './api-request-intent.js';
 import {isDeepStrictEqual} from 'node:util';
 import {childSlots,controlTree,controlInstruction,preparedHttpAssertion} from './control.js';
 import {checkOrigin} from './api-native-plan.js';
@@ -67,6 +68,14 @@ export function nativeProjection({project,plans}:Project,reviewedAssertions=new 
           ?step.id.replace(/(^|\.)steps\[(\d{1,4})\](?=\.)/g,(_,prefix,n)=>prefix+'call-'+(Number(n)+1))
           :step.id===undefined&&base==='steps'?'step-'+(index+1):step.id;
         return {id,request:step.request};
+      }
+      const grant=runtimeRequestGrant(step,path);
+      if(grant){
+        const node=runtimeNodes?.get(step);
+        const expected=runtimeNode(name,path,'request','http','request',grant.request);
+        if(!node||!isDeepStrictEqual(node,expected))throw Error('Invalid native HTTP request identity at '+path);
+        assertions++;
+        return {id:node.stepId,ai:step.ai};
       }
       only(step,['id','label','ai','mode','save',...guidance],path);
       const ai=fields(step.ai,'native HTTP runtime step');

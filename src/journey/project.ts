@@ -230,7 +230,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
     const {steps,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,read:typeof upstream==='function'?upstream:undefined,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
-      pages:project.pages as Record<string,string>|undefined
+      pages:project.pages as Record<string,string>|undefined,nativeRuntimeRequests:!!driver
     });
     const executor=String(row.executor??'journey');
     const evidenceOrigins=new Map<string,string>();

@@ -30,8 +30,8 @@ export function nativeRedaction(req:IncomingMessage):boolean {
   return values!==undefined;
 }
 type Identity=Omit<z.infer<typeof requestSchema>,'status'|'body'>;
-type Scope=(identity:Readonly<Identity>,signal:AbortSignal,
-  execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>;
+type Scope=((identity:Readonly<Identity>,signal:AbortSignal,
+  execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>) & {httpRequestV1?:true};
 const scheduleSchema=z.strictObject({users:z.int().positive(),iterations:z.int().positive()});
 export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'budget'> {
   /** v2 requires a fresh attempt header. Each listener speaks just one version. */
@@ -98,7 +98,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
   const parsed=scheduleSchema.optional().safeParse(options.schedule);
   if(!parsed.success)throw Error('Invalid runtime schedule');
   const schedule=parsed.data;
-  if(requests.size&&(protocol!==2||!schedule||scope||typeof options.provider?.decideRequest!=='function'))
+  if(requests.size&&(protocol!==2||!schedule||(scope?scope.httpRequestV1!==true:typeof options.provider?.decideRequest!=='function')))
     throw Error('Invalid runtime request grant');
   if(compiled.size&&(!schedule||protocol!==2||schedule.users*schedule.iterations*options.steps.length>100000||
     [...compiled.keys()].some(id=>!options.steps.some(step=>step.stepId===id&&!step.action&&!step.tools))))
@@ -266,7 +266,9 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     };
     let receipt:ApiRuntimeReceipt;
     try{
-      if(request)receipt=await confirmRuntimeRequest(request,policy.provider!,lifetime,timeoutMs,budget,userBudget,secrets);
+      if(request)receipt=scope
+        ?await scopedDecision(scope,identity,lifetime,timeoutMs,(provider,active)=>confirmRuntimeRequest(request,provider,active,timeoutMs,budget,userBudget,secrets))
+        :await confirmRuntimeRequest(request,policy.provider!,lifetime,timeoutMs,budget,userBudget,secrets);
       else if(scope)receipt=await scopedDecision(scope,identity,lifetime,timeoutMs,evaluate);
       else if(hasApiProvider(policy.provider))receipt=await evaluate(policy.provider,lifetime);
       else throw Error('Missing API runtime provider');
@@ -350,6 +352,11 @@ export async function scopedDecision(scope:Scope,identity:Identity,lifetime:Abor
       decideApi(instruction,evidence,active){
         observationId=evidence.observationId;
         return provider.decideApi(instruction,evidence,active);
+      },
+      decideRequest(instruction,evidence,active){
+        observationId=evidence.observationId;
+        if(!provider.decideRequest)throw Error('Missing request provider');
+        return provider.decideRequest(instruction,evidence,active);
       }
     },signal));
     return receipt;
