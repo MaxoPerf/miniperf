@@ -595,6 +595,8 @@ async function verify(browser,reduced){
     };
     for(const home of ['/','/signal/']){
       await visit(home);
+      // The headline lost the AI intent qualifier. Keep it visible for both test types.
+      assert.match(await page.locator('h1').innerText(),/^AI intent-driven API and browser tests\./);
       for(const tag of ['header','footer']){
         const start=page.locator(tag).getByRole('link',{name:'Get started',exact:true});
         assert.ok(await start.isVisible(),home+' '+tag);
