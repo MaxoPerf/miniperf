@@ -1,0 +1,1 @@
+{"schema_version":"1.0.0","artifact_id":"0e05745e-ee86-44f5-9362-3b4855e1bda2","kind":"final","streams":{"kpi":"91f67a95c01cb3515368f0a17bd98ac116c1459c8cc7b648854ada22d8403be8","error":"0b52932b1cc360cfde18f997834104a677a0865c0f5743c07fe337920fe3fe80"},"verdict":{"status":"failed","exit_code":1,"reason":"run_error"}}

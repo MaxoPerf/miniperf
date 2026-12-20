@@ -1,0 +1,6 @@
+# Passes until CI_DEMO_FAIL=1 (bound with `ci --env CI_DEMO_FAIL`); the demo server then answers 500.
+version: 1
+scenarios:
+  seeded:
+    steps:
+      - request: {url: "${env.CI_DEMO_ORIGIN}/item?fail=${env.CI_DEMO_FAIL}", status: 200}
