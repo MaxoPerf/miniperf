@@ -131,7 +131,7 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     const name=node.getAttribute('aria-label') || (field ? node.getAttribute('placeholder') || node.getAttribute('name')
       : node.getAttribute('alt') || node.innerText);
     const element={ref:'e-'+(targets.length+1),role:Object.values(roles).includes(role)||['heading','text'].includes(role)?role:'generic',
-      name:Array.from((holds(name||'')?'[REDACTED]':name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ')).slice(0,128).join(''),bounds:[x,y,w,h],clickable,editable};
+      name:(holds(name||'')?'[REDACTED]':name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,128).replace(/[\uD800-\uDBFF]$/u,''),bounds:[x,y,w,h],clickable,editable};
     // Targets and destinations stay aligned with the elements that are sent.
     if(maxBytes && new TextEncoder().encode(JSON.stringify([...elements,element])).length>maxBytes) break;
     targets.push(node);
@@ -222,9 +222,21 @@ export async function capture(page:Page,url:string,deadline:number,signal:AbortS
   }
 }
 
-/** Map only known decision failures into receipts. Never include a provider diagnostic. */
+// Keep the worker's bounded failure vocabulary across the broker and receipt boundary.
+// Never copy provider diagnostics or any other untrusted text into a result.
+const controlFailures=new Set([
+  'NOT_AUTHORIZED','PROVIDER_UNAVAILABLE','TIMEOUT','CANCELLED','BUDGET_EXCEEDED',
+  'PROVIDER_REFUSED','TARGET_CHANGED','TARGET_UNCERTAIN','EVIDENCE_UNAVAILABLE',
+  'DECISION_INVALID','DECISION_UNCERTAIN','ATTEMPTS_EXHAUSTED'
+].map(reason=>'RUNTIME_AI_'+reason));
+
+export function controlFailure(code:unknown):RuntimeFailure|undefined {
+  if(typeof code==='string'&&controlFailures.has(code))
+    return new RuntimeFailure(code.slice('RUNTIME_AI_'.length));
+}
+
 export function decisionFailure(error:unknown):RuntimeFailure {
-  if(error instanceof RuntimeFailure&&/^RUNTIME_AI_(DECISION_UNCERTAIN|DECISION_INVALID|NOT_AUTHORIZED|TARGET_CHANGED|RECEIPT_UNCONFIRMED|CANCELLED|TIMEOUT|PROVIDER_REFUSED)$/.test(error.message))
+  if(error instanceof RuntimeFailure&&(controlFailures.has(error.message)||error.message==='RUNTIME_AI_RECEIPT_UNCONFIRMED'))
     return error;
   const code=error instanceof Error&&'code' in error?error.code:undefined;
   switch(code){

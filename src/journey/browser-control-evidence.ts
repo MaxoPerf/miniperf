@@ -8,8 +8,10 @@ const dimension=z.int().min(1).max(2048),coordinate=z.int().min(0).max(2048);
 export const pageEvidence=z.strictObject({
   schemaVersion:z.literal(2),observationId:z.string().min(1).max(64),mode:z.literal('decide'),
   viewport:z.strictObject({width:dimension,height:dimension}),
-  elements:z.array(z.strictObject({ref:z.string().regex(/^e-[1-9][0-9]?$/),role:z.string().max(64),name:z.string().max(256),
-    bounds:z.tuple([coordinate,coordinate,dimension,dimension]),clickable:z.boolean(),editable:z.boolean()})).max(99)
+  elements:z.array(z.strictObject({ref:z.string().regex(/^e-[1-9][0-9]?$/),role:z.enum([
+    'button','link','img','heading','text','listitem','article','region','generic','textbox','combobox'
+  ]),name:z.string().max(128),
+    bounds:z.tuple([coordinate,coordinate,dimension,dimension]),clickable:z.boolean(),editable:z.boolean()})).max(96)
     .refine(rows=>Buffer.byteLength(JSON.stringify(rows))<=10240),
   maskBounds:z.array(z.tuple([z.number(),z.number(),z.number().nonnegative(),z.number().nonnegative()])).max(128).optional(),
   pngBase64:z.string().max(2796204),labels:z.array(z.string().max(64)).optional()

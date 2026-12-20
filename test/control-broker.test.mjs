@@ -27,7 +27,7 @@ test('managed visit confirms each decision and terminal before returning', async
   const path=join(dir,'s');
   const node={controlVersion:1,id:'a',path:'steps[0]',kind:'if',question:'Ready?',evidence:'page',children:['then','else']};
   const events=[];
-  let denyStart=false;
+  let denyStart=false,errorReply;
   const server=createServer(socket=>{
     let buffer='';
     socket.on('data',chunk=>{
@@ -37,7 +37,7 @@ test('managed visit confirms each decision and terminal before returning', async
         const frame=JSON.parse(buffer.slice(0,i));buffer=buffer.slice(i+1);events.push(frame.kind??'hello');
         let reply;
         if(!frame.kind)reply={schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision:'a'.repeat(64),node,grant:{modes:['decide'],origins:['https://example.com'],maxDecisions:4,shareEvidence:true}};
-        else if(frame.kind==='observation')reply={schemaVersion:3,kind:'decision',observationId:frame.observationId,value:false};
+        else if(frame.kind==='observation')reply=errorReply??{schemaVersion:3,kind:'decision',observationId:frame.observationId,value:false};
         else reply={schemaVersion:3,kind:'acknowledgement',visitId:frame.visitId,observationId:frame.kind==='complete'?frame.observationId:null,accepted:true,...(frame.kind==='visit-start'?{fresh:!denyStart}:{})};
         socket.write(JSON.stringify(reply)+'\n');
       }
@@ -58,6 +58,23 @@ test('managed visit confirms each decision and terminal before returning', async
   assert.deepEqual(events,['hello','visit-start','hello','observation','complete']);
   await visit.finish('passed',0,['then']);
   assert.equal(events.at(-1),'terminal');
+  const {decisionFailure}=await import('../dist/journey/runtime.js');
+  for(const [sent,expected] of [
+    [{code:'RUNTIME_AI_PROVIDER_REFUSED'},'PROVIDER_REFUSED'],
+    [{code:'RUNTIME_AI_DECISION_UNCERTAIN'},'DECISION_UNCERTAIN'],
+    [{code:'RUNTIME_AI_BUDGET_EXCEEDED'},'BUDGET_EXCEEDED'],
+    [{code:'RUNTIME_AI_EVIDENCE_UNAVAILABLE'},'EVIDENCE_UNAVAILABLE'],
+    [{code:'RUNTIME_AI_PRIVATE_TEXT'},'DECISION_INVALID'],
+    [{code:'RUNTIME_AI_TIMEOUT',text:'private'},'DECISION_INVALID'],
+  ]){
+    errorReply=sent;
+    const failure=await openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),node,
+      {nodeId:'a',path:'steps[0]',user:0,iteration:events.length,loop:[],attempt:1},'https://example.com',t.signal);
+    try{
+      await assert.rejects(failure.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:answer.observationId},t.signal),
+        err=>decisionFailure(err).message==='RUNTIME_AI_'+expected);
+    }finally{failure.close();}
+  }
   denyStart=true;
   await assert.rejects(openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),node,
     {nodeId:'a',path:'steps[0]',user:0,iteration:1,loop:[],attempt:1},'https://example.com',t.signal),/RECEIPT_UNCONFIRMED/);
@@ -92,4 +109,14 @@ test('managed preflight must reject an insufficient grant before opening any vis
   await check();
   assert.equal(events.length,3);
   assert.ok(events.every(e=>e.capability==='aiControlV1'&&e.scenario==='shop'&&!e.kind));
+});
+
+test('native observations use managed viewport role and name bounds',async()=>{
+  const {pageEvidence}=await import('../dist/journey/browser-control-evidence.js');
+  const element={ref:'e-1',role:'textbox',name:'A'.repeat(128),bounds:[0,0,1,1],clickable:false,editable:true};
+  const parse=override=>pageEvidence.safeParse({schemaVersion:2,mode:'decide',observationId:'one',pngBase64:'AA==',
+    viewport:{width:10,height:10},elements:[{...element,...override}]}).success;
+  assert.equal(parse({}),true);
+  assert.equal(parse({role:'custom'}),false);
+  assert.equal(parse({name:'A'.repeat(129)}),false);
 });

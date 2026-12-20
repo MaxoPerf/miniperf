@@ -10,7 +10,7 @@ import {z} from 'zod';
 import type {ApiRuntimeProvider,ApiRuntimeReceipt} from './api-runtime.js';
 import {aiJson} from './ai-json.js';
 import {parseStrictJson} from './strict-json.js';
-import {decision,RuntimeFailure,type RuntimeOptions} from './runtime.js';
+import {controlFailure,decision,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 
 export interface Broker {path:string;handshake:string;revision?:string}
 
@@ -339,6 +339,8 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         const current=stepSignal?AbortSignal.any([signal,stepSignal]):signal;
         await connectOperation(current);
         const reply=await send({schemaVersion:3,kind:'observation',visitId,observationId,attempt:++attempt,evidence:observation,origin},current);
+        if(Object.keys(reply).length===1&&Object.hasOwn(reply,'code'))
+          throw controlFailure(reply.code)??new RuntimeFailure('DECISION_INVALID');
         const valid=z.strictObject({schemaVersion:z.literal(3),kind:z.literal('decision'),observationId:z.literal(observationId),
           value:z.union([z.boolean(),z.string()])}).safeParse(reply);
         if(!valid.success||(node.labels?!node.labels.includes(String(valid.data.value))||typeof valid.data.value!=='string':typeof valid.data.value!=='boolean'))
