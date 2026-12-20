@@ -232,7 +232,7 @@ For a local phase with no explicit provider settings, the first available source
 | `openai` | Defaults to `https://api.openai.com/v1`. Requires a model. | Bind an API key explicitly. Select a model supporting the requested structured output and images. |
 | `maxoperf` | Accountless evaluation only via `--runtime-provider maxoperf` | Subject to service admission, remaining allowance, and reset time. No key, model override, streaming, or runtime tools. Up to 256 distinct action/instruction pairs. |
 
-Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. Daily session limits can block new runs even with decisions left. The check sends no project and reserves nothing. Ordinary planning stays offline.
+Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. The check sends no project and reserves nothing; [the allowance rules](guide-choose-provider.html#use-maxoperf-runtime-ai-without-an-account) are in one place. Ordinary planning stays offline.
 
 ### Provider isolation and cancellation
 
@@ -366,7 +366,7 @@ Use the [native API guide’s `api.yaml` and local bookstore](guide-native-api.h
 miniperf plan api.yaml --executor k6 --check-free --json
 ```
 
-The check sends an anonymous GET without project data and reserves nothing. Require `freeRuntime.code` to be `available` and at least six free decisions. Browser and API checks share daily capacity. Set `--runtime-budget` to cover the full `runtimeCalls` count. Both must fit within 30 decisions.
+Require `freeRuntime.code` to be `available` and at least six free decisions. Set `--runtime-budget` to cover the full `runtimeCalls` count. See the [allowance and budget rules](guide-choose-provider.html#check-http-responses-with-the-same-free-allowance).
 
 Approve the target and data sharing before running. The evaluator receives the instruction, response status and redacted body. Use only public data. The load engine runs locally without launching a fleet. Omit API keys, model overrides and AI tools.
 

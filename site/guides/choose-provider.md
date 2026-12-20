@@ -103,15 +103,15 @@ miniperf plan examples/api/journey/free-runtime.yaml --explain
 miniperf plan examples/api/journey/free-runtime.yaml --check-free --runtime-endpoint http://127.0.0.1:3000 --json
 ```
 
-The example has one visual step, so expect one initial decision and at most three including follow-ups. For other projects, `null` means demand is unknown. A check sends one anonymous GET to `/v1/miniperf/runtime/allowance`. The server sees your network address. The YAML, targets, credentials and images stay local. The check creates no session and reserves no capacity.
+The example has one visual step, so expect one initial decision and at most three including follow-ups. For other projects, `null` means demand is unknown. A check sends one anonymous GET to `/v1/miniperf/runtime/allowance`. The server sees your network address. The YAML, targets, credentials and images stay local. The check creates no session and reserves no capacity. A journey plan uses the MaxoPerf origin that `run` would use, read from `--runtime-endpoint`, the environment or saved `maxoperf` settings. A plan with `--executor` reads neither environment nor saved settings: pass `--runtime-endpoint`, or the same `--runtime-provider` profile as `run`, to both commands. CLI, MCP and SDK return the same fields.
 
 Read `freeRuntime` in the JSON before deciding whether to run.
 
 | Field | How to use it |
 | --- | --- |
-| `code` | Proceed only if `available`. A daily session cap can return `exhausted` even with unused decisions. |
+| `code` | Proceed only if `available`. `exhausted` is a stop even with unused decisions left: do not switch providers or start a run. |
 | `freeRemaining` | Decisions left under the network and global daily limits. |
-| `remaining` | Maximum decisions for a new run. Compare demand against the smaller of this and `freeRemaining`. |
+| `remaining` | Maximum decisions for a new run (30). Compare demand against the smaller of this and `freeRemaining`. |
 | `initialDecisions`, `peakDemand` | Local estimates across selected scenarios, browsers, users and iterations. |
 | `resetAt` | Next daily reset in UTC. |
 
@@ -156,7 +156,7 @@ Use the [native API guide’s `api.yaml` and loopback bookstore](native-api.md).
 miniperf plan api.yaml --executor k6 --check-free --json
 ```
 
-Expect six requests and six potential runtime calls. The allowance check sends only an anonymous GET. Browser and API decisions share the same daily allowance. Check that `freeRuntime.code` is `available` and `freeRemaining` covers the plan. The check reserves nothing. Set a positive integer budget that covers **all** planned runtime calls across users and iterations. Both the budget and the call count must be at most 30.
+Expect six requests and six potential runtime calls. The allowance check sends only an anonymous GET. Browser and API decisions share the same daily allowance. Check that `freeRuntime.code` is `available` and `freeRemaining` covers the plan. The check reserves nothing. `--runtime-budget` applies to `run --executor`. Set a positive integer that covers **all** planned runtime calls across users and iterations, at most 30. The run is admitted only if those calls fit within the smaller of `remaining` and `freeRemaining`.
 
 Start the bookstore and approve the target, generated traffic and evidence sharing before running. The evaluator receives the instruction, HTTP status and redacted response body. The evaluator receives no response headers. Redaction can miss sensitive content, so use public test data. This runs locally without a fleet launch. Omit keys, model overrides and AI tools.
 
@@ -165,7 +165,7 @@ miniperf run api.yaml --executor k6 --allow-generated \
   --runtime-provider maxoperf --runtime-budget 6 --json
 ```
 
-Both commands use `https://app.maxoperf.com` by default. To select a different trusted API, add `--runtime-endpoint ORIGIN` to **both** commands. Use HTTPS or loopback HTTP. For the SDK equivalent, run this alternative once after the same review. Running both versions consumes another six decisions if all checks execute.
+Both commands use `https://app.maxoperf.com` by default; `--executor` plans ignore saved and environment settings. To select a different trusted API, add `--runtime-endpoint ORIGIN` (or the same `--runtime-provider` profile) to **both** commands. Use HTTPS or loopback HTTP. For the SDK equivalent, run this alternative once after the same review. Running both versions consumes another six decisions if all checks execute.
 
 ```js
 import {readFile} from 'node:fs/promises';

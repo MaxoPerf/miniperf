@@ -171,7 +171,6 @@ for(const [engine,binary] of Object.entries(engines)){
   });
 }
 
-// feature: commands/plan
 test('executor plans ignore saved and environment settings and check only an explicit maxoperf provider',async t=>{
   const {calls,cli,origin,env,save}=await fixture(t);
   await save({runtime:{provider:'maxoperf',endpoint:origin},profiles:{mine:{provider:'maxoperf',endpoint:origin},
@@ -190,7 +189,6 @@ test('executor plans ignore saved and environment settings and check only an exp
   }
 });
 
-// feature: cliFlags/runtime-budget
 test('a free run above its runtime budget is rejected before any traffic',async t=>{
   const {calls,run}=await fixture(t,1,3);
   await assert.rejects(run('k6','1'),error=>error.code===1);
