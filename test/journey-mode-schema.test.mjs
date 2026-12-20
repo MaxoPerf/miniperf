@@ -14,11 +14,11 @@ const cases={pending:[],confirmed:[]};
 const bounds={timeout:'2s','max-attempts':2};
 const modes=['runtime','auto','compiled','compile-on-run'];
 const id='journey-project';
-const errors=value=>validate(id,'1.24.0',value);
+const errors=value=>validate(id,'1.26.0',value);
 function requiresNewReader(value){
-  assert.equal(minimumVersion(id,value),'1.24.0');
-  assert.equal(inferVersion(id,value),'1.24.0');
-  assert.ok(validate(id,'1.23.0',value).length);
+  assert.equal(minimumVersion(id,value),'1.26.0');
+  assert.equal(inferVersion(id,value),'1.26.0');
+  assert.ok(validate(id,'1.25.0',value).length);
   assert.deepEqual(errors(value),[]);
 }
 
@@ -45,7 +45,7 @@ test('modes and shorthand select the project reader in nested step slots',async(
     {request:{url:'https://shop.example/',json:{steps:['Click an item'],mode:'invalid'}}},'Use Checkout']){
     const legacy=project([row]);
     assert.deepEqual(errors(legacy),[]);
-    assert.notEqual(minimumVersion(id,legacy),'1.24.0');
+    assert.notEqual(minimumVersion(id,legacy),'1.26.0');
   }
 });
 
@@ -126,12 +126,12 @@ test('the compiled shop rule decodes from the lock with no provider and rejects 
 
 test('compatibility still detects narrowing a published control',()=>{
   const schema=v=>catalog.find(e=>e.id===id&&e.version===v).schema;
-  const before=schema('1.23.0'),after=structuredClone(schema('1.24.0'));
-  assert.deepEqual(checkCompatibility(before,after,'1.23.0','1.24.0','Add modes'),[]);
+  const before=schema('1.25.0'),after=structuredClone(schema('1.26.0'));
+  assert.deepEqual(checkCompatibility(before,after,'1.25.0','1.26.0','Add modes'),[]);
   let row=after.$defs.step;
   while(row.else)row=row.else;
   row.anyOf[1].properties.assert={type:'boolean'};
-  assert.ok(checkCompatibility(before,after,'1.23.0','1.24.0','Add modes').length);
+  assert.ok(checkCompatibility(before,after,'1.25.0','1.26.0','Add modes').length);
 });
 
 test('active and inactive lock entries use the same domain and output checks',()=>{

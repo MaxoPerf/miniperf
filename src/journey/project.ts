@@ -1,4 +1,5 @@
 import {condition} from './conditions.js';
+import {journeyCriteria} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
 import {browserActions,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
@@ -182,7 +183,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
   checkGuidance(doc,file,lines,doc.contents,'project','project');
   checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
-  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors'],'project');
+  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting'],'project');
+  const criteria=journeyCriteria(project.reporting);
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
   const workspace=fields(project.workspace??{},'workspace');
@@ -299,7 +301,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(browsers)plan.scenario={...plan.scenario,browsers};
     }
   }
-  return {project,root,plans,file,dependencies,monitors:readMonitors(project.monitors,root)};
+  if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
+  return {project,root,plans,file,dependencies,...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
 }
 export type Project=ReturnType<typeof readProject>;
 

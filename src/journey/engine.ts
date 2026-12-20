@@ -295,6 +295,11 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',managedRuntime:!!assignment?.broker,
     apiEvaluator:!!assignment?.broker||typeof provider?.decideApi==='function',controlEvaluator:!!assignment?.broker||typeof provider?.decideControl==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
+  const transactionOnly=(steps:unknown[]):boolean=>steps.length>0 && steps.every(step=>{
+    const s=fields(step,'step'), kind=actions.get(s);
+    return kind==='transaction' || (kind==='loop' && typeof s.repeat==='number' && s.repeat>0 && transactionOnly(list(s.steps??s.do,'steps')));
+  });
+  const explicitTransactions=new Set(plans.filter(plan=>transactionOnly(plan.steps)));
   // A connection the plan cannot use must stop the run before any browser in the matrix opens.
   if(options.browserEndpoint) for(const plan of browserUsers) for(const browser of plan.browsers)
     validateBrowser(browser,{...browserConfiguration(project,plan.scenario).options,...options.browserEndpoint});
@@ -1016,7 +1021,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           try {
             await hooks.phase('Iteration',()=>hooks.phase('Scenario',()=>hooks.local(scenario.hooks,'scenario',async()=>{
               const headers=[project.headers,scenario.headers];
-              if(plan.steps.every(s=>actions.get(fields(s,'step'))==='transaction')) await walk(plan.steps,name,headers);
+              if(explicitTransactions.has(plan)) await walk(plan.steps,name,headers);
               else await measure('root','transaction',name,undefined,()=>hooks.phase('Transaction',()=>walk(plan.steps,name,headers)));
             })));
             completed++;

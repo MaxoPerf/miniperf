@@ -114,6 +114,8 @@ For any [AI flow control](journey.md#ai-flow-control) journey, `miniperf run jou
 | `scenarios.<name>.steps` with actions like `request` or `assertText` | [Journey YAML for the Books API](journey.md#smallest-useful-api-journey) | Classic settings such as `settings.defaultExecutor` and `modules.jmeter`. |
 | An executor in `execution` that runs a script or a request list | [Workload YAML for JMeter](workload.md#smallest-useful-workload) | Journey actions inside a workload HTTP request. Keep the external engine's script in its own language. |
 
+Use [native transaction budgets](journey.md#check-a-latency-budget-after-warm-up) to exclude warm-up and check the final sample count on one worker. A repeated block of explicit transactions now has the same transaction count as its expanded form when every repeat is a positive integer literal.
+
 Both formats can have an `execution` list. A Journey schedule selects `journey`, `http` or `browser`. A Workload can select a [registered executor](../../docs/executors.md). Check one project at a time with `miniperf plan books.yaml` for the journey or `miniperf -lint catalog.yaml` for the workload.
 
 ## Workload options

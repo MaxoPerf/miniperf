@@ -432,6 +432,10 @@
      "doc": "site/guides/login-session.md",
      "test": "test/journey-header-rules.test.mjs"
     },
+    "reporting": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-criteria.test.mjs"
+    },
     "monitors": {
      "doc": "docs/journeys.md",
      "test": "test/journey-monitors.test.mjs"

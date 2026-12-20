@@ -112,7 +112,7 @@ Attach each provider at most once and keep each attachment to ten queries. New R
 | `req/s`, `rps` | `req/s`, `rps` | Requests per second. |
 | Empty string or `count` | `null` | Compare the raw number. |
 
-The backend reads the frozen query directly for the interval from run start through the last worker stop, including both endpoints. Rules sharing a query reuse one read per evaluation attempt. The check compares all series and timestamps in the criterion unit. It uses the maximum for `>` and `>=`, the minimum for `<` and `<=`, and the first matching point for `=` or `==` (absolute difference below `1e-9`).
+The backend reads the frozen query directly for the interval from run start through the last worker stop, including both endpoints. Rules sharing a query reuse one read per evaluation attempt. The check compares all series and timestamps in the criterion unit. It uses the maximum for `>` and `>=`, the minimum for `<` and `<=`, and the first point that meets the failure condition for `=`, `==` or `!=`. Values are equal when the absolute difference is below `1e-9`. A single point outside that tolerance breaches `!=`.
 
 For this example, 999 and 1,000 ms pass. One 1,001 ms point produces `breached` and a combined breach event. **Missing evidence fails an otherwise successful run.** An empty result, expired credentials, timeout, detected partial response, duplicate series/timestamp pair or out-of-window point produces `no-data` with zero matched samples and no fabricated breach event. Check the criterion in the run details and the executive summary. Only `ok` satisfies the rule. An unsettled check at the deadline also prevents a pass.
 

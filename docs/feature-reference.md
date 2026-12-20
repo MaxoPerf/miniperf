@@ -126,6 +126,7 @@ Failure recovery: `docs/errors.md`.
 | `name` | `site/guides/correlation.md` | `test/journey-live-compile.test.mjs` | a replacement with the same accessible name invalidates the provider reply |
 | `pages` | `site/guides/page-map.md` | `test/assistant-mcp.test.mjs` | agent refreshes only the reviewed element and sees stamps without locator text |
 | `profiles` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | configuration sets can be layered, profiled, overridden and explained |
+| `reporting` | `site/ref/journey.md` | `test/journey-criteria.test.mjs` | native run evaluates the final criterion verdict |
 | `scenarios` | `site/ref/workload.md` | `test/http-journey-compile.test.mjs` | HTTP allow is rejected with pins, tools, browser scenarios and runtime fields |
 | `tools` | `docs/native-tools.md` | `test/journey-tools-external.test.mjs` | Python timeout and closing a live executable leave no active user process |
 | `variables` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | user-specific variables support dependencies in either declaration order |

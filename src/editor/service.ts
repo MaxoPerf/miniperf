@@ -267,8 +267,10 @@ export function createEditor(schema:Schema){
       if(current==='use')return flows.map(label=>({label,kind:'value'}));
       if(current==='scenario'&&path.includes('execution'))
         return symbols(text).filter(value=>value.kind==='scenario'&&value.definition).map(value=>({label:value.name,kind:'value'}));
+      // YAML reads a leading ! as a tag and > as a block scalar.
+      const quoteOperator=current==='condition'&&path.includes('criteria')&&!/:\s*['"]/.test(line);
       return unique(child(nodes,current).flatMap(node=>[...node.enum??[],...node.const===undefined?[]:[node.const],
-        ...node.type==='boolean'?[true,false]:[]]).map(value=>({label:String(value),kind:'value' as const})));
+        ...node.type==='boolean'?[true,false]:[]]).map(value=>({label:quoteOperator?JSON.stringify(value):String(value),kind:'value' as const})));
     }
     return unique(nodes.flatMap(node=>Object.entries(node.properties??{}).map(([label,value])=>(
       {label,kind:'key' as const,detail:deref(value as Schema).description}))))

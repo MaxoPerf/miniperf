@@ -172,6 +172,39 @@ test('native journeys bind approval to flow contents and expose offline compilat
   assert.equal(body(await call('project_preview',{content:unsafe})).valid,false);
 });
 
+test('a journey budget survives MCP validation and library execution', async t=>{
+  const {client,dir}=await setup(t);
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const path='reads.yaml', file=join(dir,path);
+  const call=async (name,args={})=>body(await client.callTool({name,arguments:{path,...args}}));
+  const content=`version: 1
+scenarios:
+  reads:
+    steps:
+      - transaction: Warm up
+        steps: [{assert: true}]
+      - repeat: 5
+        steps:
+          - transaction: List
+            steps: [{assert: true}]
+reporting:
+  - module: passfail
+    criteria:
+      - {subject: hits, label: List, condition: '!=', threshold: 5, stop: false}
+`;
+  await writeFile(file,content);
+  assert.equal((await call('project_validate')).valid,true);
+  assert.equal((await call('project_preview',{content:content.replace('hits','unknown')})).valid,false);
+  const run=directory=>runJourney(file,{directory:join(dir,directory),signal:t.signal});
+  await run('ok');
+  const summary=await call('results_export_preview',{path:'ok'});
+  assert.equal(summary.transaction.passed,6);
+  for (const count of [4,6]) {
+    await writeFile(file,content.replace('repeat: 5','repeat: '+count));
+    await assert.rejects(run('count-'+count),{exitCode:3});
+  }
+});
+
 test('preview and validate reject a browser action with empty arguments', async t=>{
   const {client,dir}=await setup(t);
   const content='version: 1\nscenarios:\n  main:\n    steps:\n      - maximizeWindow: {}\n      - click: {}\n';

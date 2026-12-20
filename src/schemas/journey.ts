@@ -172,7 +172,7 @@ type ToolDefinition={properties:{functions:{additionalProperties:{properties:Rec
 const methodFields=(tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
 const resourceField=methodFields.resource;
 delete methodFields.resource;
-// The read-only declaration was introduced with 1.24; freeze prior readers.
+// The read-only declaration was introduced with 1.26; freeze prior readers.
 delete methodFields.readOnly;
 delete methodFields['read-only'];
 const execution = object(
@@ -756,8 +756,8 @@ export const scalarSelectors=['decide','switch','while','until','if','waitFor'].
   ]});
 });
 function controlProject(scoped=false){
-  const schema=structuredClone(release122Schema());
-  schema.$id='urn:miniperf:journey-project:1.23.0';
+  const schema=structuredClone(reportingSchema('1.24.0'));
+  schema.$id='urn:miniperf:journey-project:1.25.0';
   const executions=(schema.properties as {execution:{anyOf:Shape[]}}).execution;
   executions.anyOf.push({...list(object({
     executor:{const:'browser'},driver:values('playwright','selenium','k6-browser'),
@@ -794,10 +794,10 @@ function controlProject(scoped=false){
   }
   const defs=schema.$defs as Record<string,Shape>;
   if(scoped){
-    schema.$id='urn:miniperf:journey-project:1.24.0';
+    schema.$id='urn:miniperf:journey-project:1.26.0';
     (defs.step.anyOf as Shape[]).push({...string,maxLength:2000,pattern:'^\\s*\\S+\\s+[\\s\\S]*\\S',
       description:'A natural instruction. Use an explicit ai mapping for options.'});
-    // Retain the complete 1.23 AI grammar as an alternative. The new
+    // Retain the complete 1.25 AI grammar as an alternative. The new
     // branch widens runtime form support without altering published guards.
     const previousAi=structuredClone(defs.ai);
     const toolFields=(defs.tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
@@ -823,16 +823,53 @@ function controlProject(scoped=false){
   }
   return schema;
 }
+function reportingSchema(version:'1.23.0'|'1.24.0'){
+  const schema=structuredClone(release122Schema());
+  schema.$id='urn:miniperf:journey-project:'+version;
+  const criterion:Shape=object({
+    subject:values('p100','hits','fail'),
+    condition:values('=','==','<','>','<=','>=',...(version==='1.24.0'?['!=']:[])),
+    threshold:{anyOf:[{type:'string',pattern:'^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$',maxLength:128},{type:'number',minimum:0}]},
+    tier:{const:'transaction'}, label:string,
+    logic:values('for','within','over'), timeframe:{const:0},
+    stop:{const:false}, fail:{const:true}, message:string,
+  },['subject','condition','threshold','stop']);
+  criterion.allOf=[{
+    if:{properties:{subject:{enum:['p100','hits']}},required:['subject']},
+    then:{properties:{threshold:{not:{type:'string',pattern:'%$'}}}},
+  },...(version==='1.24.0'?[{
+    if:{properties:{subject:{const:'hits'},condition:{const:'!='}},required:['subject','condition']},
+    then:{properties:{threshold:{anyOf:[{type:'number'},{type:'string',pattern:'^[0-9]+(?:\\.[0-9]+)?$'}]}}},
+  }]:[])];
+  (schema.properties as Shape).reporting={
+    type:'array', minItems:1,
+    items:object({
+      module:{const:'passfail'},
+      criteria:{type:'array',minItems:1,items:criterion},
+    },['module','criteria']),
+  };
+  return schema;
+}
 export const journeyContracts = [
   {
-    kind:'project', version:'1.24.0' as const,
+    kind:'project', version:'1.26.0' as const,
     changes:'Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests.',
     schema:controlProject(true),
   },
   {
-    kind:'project', version:'1.23.0' as const,
+    kind:'project', version:'1.25.0' as const,
     changes:'Add bounded AI decision, branch and loop controls.',
     schema:controlProject(),
+  },
+  {
+    kind:'project', version:'1.24.0' as const,
+    changes:'Allow != to flag a transaction metric that differs from its threshold.',
+    schema:reportingSchema('1.24.0'),
+  },
+  {
+    kind:'project', version:'1.23.0' as const,
+    changes:'Add cumulative transaction failure criteria for native journeys.',
+    schema:reportingSchema('1.23.0'),
   },
   {
     kind:'project', version:'1.22.0' as const,

@@ -285,11 +285,11 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     for (const part of typeof check.contains === 'string' ? [check.contains] : check.contains ?? [])
       if (text.includes(part) === !!check.not) fail('unexpected '+(check.subject ?? 'body'));
   }
-  for (const check of spec['assert-jsonpath'] ?? []) {
+  for (const [index,check] of (spec['assert-jsonpath'] ?? []).entries()) {
     const found = lookup(check.jsonpath), expected = check['expected-value'];
     const matched = found !== undefined && (expected === undefined ||
       (typeof expected === 'string' && !check.jsonpath.project ? String(found) === expected : isDeepStrictEqual(found,expected)));
-    if (matched !== (check.validate ?? true)) fail('JSONPath did not match');
+    if (matched !== (check.validate ?? true)) fail('JSONPath did not match (assert-jsonpath['+index+'])');
   }
   function extracted(name:string,selector:Selector):[string,unknown][] {
     if ('find' in selector) {

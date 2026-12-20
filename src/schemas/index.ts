@@ -449,9 +449,9 @@ export function validate(id: string, version: string, value: unknown): string[] 
     return ['AI control output requires '+id+' '+modes];
   if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
     return ['Invalid control summary'];
-  if(id==='journey-project'&&version!=='1.24.0'&&hasJourneyFeature(value,'release124'))
-    return ['AI modes and prompt shorthand require journey-project 1.24.0'];
-  if(id==='journey-project'&&(version==='1.24.0'||version==='1.23.0'&&hasJourneyFeature(value,'release123'))){
+  if(id==='journey-project'&&version!=='1.26.0'&&hasJourneyFeature(value,'release126'))
+    return ['AI modes and prompt shorthand require journey-project 1.26.0'];
+  if(id==='journey-project'&&(version==='1.26.0'||version==='1.25.0'&&hasJourneyFeature(value,'release125'))){
     // Unit conversion, URL interpretation and public text rules are also used
     // by the planner. Validate only authored step slots, never request bodies.
     try{
@@ -460,11 +460,11 @@ export function validate(id: string, version: string, value: unknown): string[] 
       function visit(steps:unknown[],base:string,inherited?:string){
         for(const [index,raw] of steps.entries()){
           const path=base+'['+index+']';
-          const step=version==='1.24.0'?normalizePromptStep(raw,path):raw;
+          const step=version==='1.26.0'?normalizePromptStep(raw,path):raw;
           if(typeof step==='string'&&/^\s*use\s+\S/i.test(step))continue;
           if(!record(step))throw Error(path+': expected a step or an unambiguous instruction');
           const node=controlNode(step,path);
-          if(version==='1.24.0'){
+          if(version==='1.26.0'){
             if(!node&&typeof step.if==='string')condition(step.if);
             if(record(step.ai)){
               const ai=step.ai,mode=ai.mode??step.mode??inherited;
@@ -578,8 +578,8 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
 const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
-function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
-  if(field==='release123'&&record(project)&&Array.isArray(project.execution)&&
+function hasJourneyFeature(project:unknown,field:'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+  if(field==='release125'&&record(project)&&Array.isArray(project.execution)&&
      project.execution.some(row=>record(row)&&(row.driver==='selenium'||row.driver==='k6-browser')))return true;
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
@@ -594,12 +594,15 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
   }
   if(field==='rampWorkers')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&(Object.hasOwn(row,'rampWorkers')||Object.hasOwn(row,'ramp-workers')));
+  if(field==='release124')return record(project)&&Array.isArray(project.reporting)&&project.reporting.some(
+    entry=>record(entry)&&Array.isArray(entry.criteria)&&entry.criteria.some(rule=>record(rule)&&rule.condition==='!='));
+  if(field==='release123')return record(project)&&project.reporting!==undefined;
   if(field==='release122')return record(project)&&(project.driverVersion!==undefined||project['driver-version']!==undefined);
   if(field==='driver')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&isNativeApiEngine(row.driver));
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
     Object.values(project.mcp.servers).some(server=>record(server)&&Object.hasOwn(server,'tunnel'));
-  if(field==='release124'&&record(project)&&record(project.tools)&&Object.values(project.tools).some(
+  if(field==='release126'&&record(project)&&record(project.tools)&&Object.values(project.tools).some(
     tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
       spec=>record(spec)&&('readOnly' in spec||'read-only' in spec))))return true;
   if(field==='resource')return record(project)&&record(project.tools)&&Object.values(project.tools).some(
@@ -616,8 +619,8 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
   function visit(steps:unknown,scope:Scope):boolean {
     const {inherited,guidance,http}=scope;
     return Array.isArray(steps)&&steps.some(step=>{
-      if(!record(step))return field==='release124'&&typeof step==='string'&&!/^\s*use\s+\S/i.test(step);
-      if(field==='release124'){
+      if(!record(step))return field==='release126'&&typeof step==='string'&&!/^\s*use\s+\S/i.test(step);
+      if(field==='release126'){
         const runtime=(aiMode(step)??step.mode??inherited)==='runtime';
         if(record(step.ai)){
           const {action,allow,compiled,input}=step.ai;
@@ -636,7 +639,7 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
             [step,owner].some(scope=>guided(scope)||record(scope)&&'mode' in scope)))return true;
         }
       }
-      if(field==='release123'&&(['decide','switch','while','until'].some(k=>Object.hasOwn(step,k))||
+      if(field==='release125'&&(['decide','switch','while','until'].some(k=>Object.hasOwn(step,k))||
         record(step.if)&&Object.hasOwn(step.if,'ai')||
         [step.waitFor,step['wait-for']].some(wait=>record(wait)&&Object.hasOwn(wait,'ai'))))return true;
       if(files(step)||files(step.ai))return true;
@@ -659,7 +662,7 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
   }
   if(!record(project)||!record(project.scenarios))return false;
   const inherited = aiMode(project) ?? aiMode(project.workspace);
-  const http=new Set(field==='release124'&&Array.isArray(project.execution)?
+  const http=new Set(field==='release126'&&Array.isArray(project.execution)?
     project.execution.flatMap(row=>record(row)&&row.executor==='http'?[row.scenario]:[]):[]);
   return Object.entries(project.scenarios).some(([name,s])=>record(s)&&(added(s)||files(s)||visit(s.steps,{
     inherited:aiMode(s)??inherited,guidance:guided(s)||guided(project)||guided(project.workspace),http:http.has(name)
@@ -744,6 +747,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release126'))return '1.26.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'release125'))return '1.25.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release124'))return '1.24.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release123'))return '1.23.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release122'))return '1.22.0';
@@ -807,8 +812,8 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     // Compare across the published alias expansion in two verified steps.
     // Later additions must still preserve every spelling and conflict guard.
     if(source.id==='journey-project'&&old[0]===1&&next[0]===1&&
-       (old[1]<3&&next[1]>3||old[1]<23&&next[1]===24)){
-      const bridge=entryFor('journey-project',old[1]<3?'1.3.0':'1.23.0');
+       (old[1]<3&&next[1]>3||old[1]<25&&next[1]===26)){
+      const bridge=entryFor('journey-project',old[1]<3?'1.3.0':'1.25.0');
       return [
         ...checkCompatibility(before,bridge.schema,oldVersion,bridge.version,bridge.changes),
         ...checkCompatibility(bridge.schema,after,bridge.version,newVersion,change)
@@ -824,8 +829,8 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   const walk = (a: Schema, b: Schema, path: string) => {
     // Compare the entire historical step grammar after peeling off exactly the
     // newly claimed action forms. Narrowing a legacy branch still fails.
-    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.23.0','1.24.0'].includes(newVersion)){
-      for(const selector of [...(newVersion==='1.24.0'?scalarSelectors:[]),...controlSelectors]){
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.25.0','1.26.0'].includes(newVersion)){
+      for(const selector of [...(newVersion==='1.26.0'?scalarSelectors:[]),...controlSelectors]){
         if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
         if(same(a.if,selector)&&a.then&&a.else&&Object.keys(a).length===3){
           walk(a.then as Schema,b.then as Schema,path+'/control');
@@ -886,6 +891,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
           same(a.then, {required:['action']}) && same(b.then, runtimeAssertion)) additive = true;
       else if(key==='then'&&source?.id==='journey-project'&&path==='$/$defs/ai'&&same(a.then,runtimeAssertion)&&b.then)
         walk(a.then as Schema,b.then as Schema,path+'/then');
+      // A threshold guard cannot affect an older criterion if its required
+      // operator was outside the old enum. Retain every prior guard and reject else.
+      else if (key==='allOf' && source?.id==='journey-project' && path==='$/reporting/*/criteria/*' &&
+          Array.isArray(oldProps.condition?.enum) && !oldProps.condition.enum.includes('!=') &&
+          Array.isArray(newProps.condition?.enum) && newProps.condition.enum.includes('!=') &&
+          Array.isArray(a.allOf) && Array.isArray(b.allOf) && same(b.allOf,[...a.allOf,{
+            if:{properties:{subject:{const:'hits'},condition:{const:'!='}},required:['subject','condition']},
+            then:b.allOf.at(-1)?.then,
+          }])) additive=true;
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&

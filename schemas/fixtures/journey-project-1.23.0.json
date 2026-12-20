@@ -1,1 +1,1 @@
-[{"id":"journey-project","version":"1.23.0","value":{"version":1,"scenarios":{"shop":{"steps":[{"decide":{"ai":"Ready?"},"save":"ready"}]}}}}]
+[{"id":"journey-project","version":"1.23.0","value":{"version":1,"execution":[{"executor":"http","scenario":"s"}],"scenarios":{"s":{"steps":[{"request":{"url":"https://example.test/"}}]}},"reporting":[{"module":"passfail","criteria":[{"subject":"hits","label":"s","condition":"<","threshold":5,"stop":false}]}]}}]
