@@ -220,9 +220,16 @@ const version=z.object({
 function workspaceCalls(flow:z.infer<typeof version>){
   const calls=new Map<string,z.infer<typeof marker>>();
   const pending=flow.steps?.slice()??[];
+  function enqueue(body:unknown){
+    if(Array.isArray(body))for(const child of body)pending.push(child);
+  }
   for(const step of pending){
     if(!step||typeof step!=='object'||Array.isArray(step))throw Error('Invalid workspace flow step');
-    for(const slot of childSlots(step))for(const child of slot.steps)pending.push(child as Record<string,unknown>);
+    // Compiled workspace containers identify their action separately from the
+    // child lists. Authored controls use the action itself as the YAML key.
+    if(step.action==='if'){enqueue(step.then);enqueue(step.else);}
+    else if(step.action==='loop'||step.action==='foreach'||step.action==='loopOverData'||step.action==='repeat')enqueue(step.do);
+    else if(step.action===undefined)for(const slot of childSlots(step))enqueue(slot.steps);
     const source=step.source as {lineId?:unknown;flow?:unknown}|undefined;
     if(source?.flow==null||step.action==='drag')continue;
     const parsed=marker.safeParse(source.flow);

@@ -370,6 +370,24 @@ test('sibling workspace calls follow their own immutable version in either pin o
     const {file}=await fixture();
     await assert.rejects(sdk.fetchFlowSources(file,'main',{tokens}),/ambiguous|invalid workspace flow pin/i);
   }
+
+  parent.source=[{lineId:'gate',text:'If ready?:',executionMode:'runtime'},
+    {lineId:'a',text:'Use form',depth:1},{lineId:'fallback',text:'Otherwise:'},{lineId:'b',text:'Use form',depth:1}];
+  const gate={action:'if',condition:{ai:'ready?'},then:[{action:'loop',do:[marker('a',1)]}],
+    else:[{action:'foreach',do:[{action:'loopOverData',do:[marker('b',2)]}]}]};
+  const choice={switch:{ai:'Status?'},cases:{ready:[marker('a',1)],
+    pending:[{while:{ai:'More?'},maxAttempts:2,timeout:'1s',steps:[marker('b',2)]}]}};
+  for(const root of [gate,choice]){
+    parent.steps=[root];
+    const plan=await pinAndReplay(await fixture(),undefined,{tokens});
+    const [branch]=plan.steps;
+    assert.deepEqual(branch.if,{ai:'ready?'});
+    assert.deepEqual([branch.then[0].ai.instruction,branch.else[0].ai.instruction],['Click version 1','Click version 2']);
+  }
+  // A stale marker in the other arm must never fall back to a unique name.
+  parent.flowPins=[pin(1)];
+  parent.steps=[gate];
+  await assert.rejects(sdk.fetchFlowSources((await fixture()).file,'main',{tokens}),/invalid workspace flow pin/i);
 });
 
 test('source line identity wins when two workspace flows exchange names',async t=>{
