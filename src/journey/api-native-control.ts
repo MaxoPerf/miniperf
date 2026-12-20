@@ -59,6 +59,8 @@ interface Options {
   handshakeScope?:'setup'|'user';
   users:number;iterations:number;shard?:{index:number;count:number};
   maxCalls:number;signal:AbortSignal;allowRuntime:boolean;
+  /** Caller cancellation, when the bridge lifetime also includes internal driver failures. */
+  cancellationSignal?:AbortSignal;
   concurrency?:number;queueLimit?:number;
   provider:Partial<ApiRuntimeProvider>;
   scenario?:string;
@@ -198,10 +200,18 @@ export async function startNativeControlBridge(options:Options){
   const sessions=new Map<number,Session>();
   type Visit={deadline:number;finishHook?:FinishHook;captureFailure?:TerminalReason;parentDeadline?:number;start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;staleObservationId?:string;verifier?:BrowserVerifier};
   const visits=new Map<string,Visit>();
-  function unconfirmedDecision(visit:Visit){
+  const cancellation=options.cancellationSignal??signal;
+  type End=Extract<Frame,{kind:'terminal'}>;
+  const rejectedTerminals=new Map<string,End>();
+  function interrupted(visit:Visit):End{
+    return {schemaVersion:3,kind:'terminal',visitId:visit.start.visitId,observationId:visit.last??null,
+      outcome:cancellation.aborted?'cancelled':'operational_failure',...visit.progress};
+  }
+  function unconfirmedDecision(visit:Visit,cancelled:boolean,expired:boolean){
     if(!visit.receipt||(!visit.pendingAck&&!visit.staleObservationId))return;
     visit.receipt={...visit.receipt,value:undefined,outcome:'operational_failure',
-      reasonCode:visit.staleObservationId?'RUNTIME_AI_TARGET_CHANGED':'RUNTIME_AI_RECEIPT_UNCONFIRMED'};
+      reasonCode:cancelled?'RUNTIME_AI_CANCELLED':expired?'RUNTIME_AI_TIMEOUT':
+        visit.staleObservationId?'RUNTIME_AI_TARGET_CHANGED':'RUNTIME_AI_RECEIPT_UNCONFIRMED'};
     if(visit.pendingAck)options.onReceipt?.(visit.managed?{...visit.start,visitId:visit.managed.visitId}:visit.start,visit.attempt,visit.receipt);
     visit.pendingAck=false;
   }
@@ -248,7 +258,7 @@ export async function startNativeControlBridge(options:Options){
       row.outcome='operational_failure';
     }finally{visit.managed?.close();}
     if(visit.parentDeadline!==undefined)options.onBrowserDeadline?.({user:visit.start.user,iteration:visit.start.iteration},visit.parentDeadline);
-    unconfirmedDecision(visit);
+    unconfirmedDecision(visit,frame.outcome==='cancelled',expired);
     terminals.push(row);
     options.onTerminal?.(row,visit.attempt,visit.receipt,unconfirmed,reason);
     if((unconfirmed||hookFailed)&&!settlement)throw conflict();
@@ -296,7 +306,15 @@ export async function startNativeControlBridge(options:Options){
   }
   async function handle(f:Frame,active:AbortSignal){
     active.throwIfAborted();
-    if(failed)throw conflict();
+    if(failed){
+      // A rejected confirmation already settled this visit. Acknowledge the
+      // adapter's matching cleanup frame without issuing another broker call.
+      if(f.kind==='terminal'&&isDeepStrictEqual(f,rejectedTerminals.get(f.visitId))){
+        rejectedTerminals.delete(f.visitId);
+        return ok;
+      }
+      throw conflict();
+    }
     if(f.kind==='handshake'){
       if(++handshakes>limit)throw conflict();
       return ok;
@@ -327,7 +345,7 @@ export async function startNativeControlBridge(options:Options){
           hookSignal.throwIfAborted();
         }
         active.throwIfAborted();
-        if(performance.now()>=deadline)throw conflict();
+        if(failed||performance.now()>=deadline)throw conflict();
         session.next=session.trace.next();
       }finally{session.busy=false;}
       return ok;
@@ -404,7 +422,16 @@ export async function startNativeControlBridge(options:Options){
         const confirmSignal=AbortSignal.any([active,AbortSignal.timeout(Math.min(options.timeoutMs??18000,
           Math.max(0,Math.ceil(next.deadline-performance.now()))))]);
         await visit.verifier?.confirm(f.observationId,confirmSignal);
-        await visit.managed?.confirm(receipt.observationId,receipt.value,confirmSignal);
+        try{await visit.managed?.confirm(receipt.observationId,receipt.value,confirmSignal);}
+        catch(error){
+          // Settle from the host's pre-branch progress before the driver sees
+          // the rejection and stops its process or abandons its cleanup frame.
+          failed=true;
+          const terminal=interrupted(visit);
+          await settle(visit,terminal);
+          rejectedTerminals.set(f.visitId,terminal);
+          throw error;
+        }
         await visit.verifier?.confirm(f.observationId,confirmSignal);
         confirmSignal.throwIfAborted();
         active.throwIfAborted();
@@ -412,7 +439,7 @@ export async function startNativeControlBridge(options:Options){
       }catch(error){
         if(visit.verifier&&error instanceof RuntimeFailure&&error.message==='RUNTIME_AI_TARGET_CHANGED')
           visit.staleObservationId=f.observationId;
-        unconfirmedDecision(visit);
+        unconfirmedDecision(visit,cancellation.aborted,performance.now()>=visit.deadline);
         throw error;
       }finally{session.busy=false;}
       visit.pendingAck=false;
@@ -477,8 +504,7 @@ export async function startNativeControlBridge(options:Options){
       const settlement=AbortSignal.timeout(options.timeoutMs??18000);
       for(const visit of [...visits.values()].reverse()){
         failed=true;
-        await settle(visit,{schemaVersion:3,kind:'terminal',visitId:visit.start.visitId,observationId:visit.last??null,
-          outcome:signal.aborted?'cancelled':'operational_failure',...visit.progress},settlement);
+        await settle(visit,interrupted(visit),settlement);
       }
     })();
   }

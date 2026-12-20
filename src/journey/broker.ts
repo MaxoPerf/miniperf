@@ -349,12 +349,13 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         return valid.data;
       },
       async confirm(observationId:string,value:boolean|string,stepSignal?:AbortSignal){
-        if(closed||!pending||pending.observationId!==observationId||pending.value!==value)throw invalid();
+        if(closed||inFlight||!pending||pending.observationId!==observationId||pending.value!==value)throw invalid();
         const current=stepSignal?AbortSignal.any([signal,stepSignal]):signal;
+        inFlight=true;
         try{ack(await send({schemaVersion:3,kind:'complete',visitId,observationId,value},current),observationId);}
         catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
         finally{disconnect();}
-        pending=undefined;lastConfirmed=observationId;
+        inFlight=false;pending=undefined;lastConfirmed=observationId;
       },
       async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal,staleObservationId?:string,
           failure?:'exhausted'|'timedOut'){
@@ -371,6 +372,7 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         try{
           await connectOperation(current);
           ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:staleObservationId||failure==='timedOut'||outcome==='cancelled'?lastConfirmed:latest,
+            ...(pending&&outcome==='operational_failure'&&!failure&&!staleObservationId&&{unconfirmed:true}),
             ...(staleObservationId&&{staleObservationId}),...(failure&&{[failure]:true}),outcome,bodyCount,skippedSlots},current),null);
         }catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
         finally{disconnect();}

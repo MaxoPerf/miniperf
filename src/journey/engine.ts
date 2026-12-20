@@ -793,8 +793,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   if(visit&&result.outcome==='passed'&&result.value!==undefined){
                     try{await brokerTime(()=>visit!.confirm(result.observationId,result.value!,controlSignal));}
                     catch(error){
+                      const reason=userSignal.aborted?'CANCELLED':timedOut()?'TIMEOUT':'RECEIPT_UNCONFIRMED';
                       recordControl({...result,invocationId:result.observationId,actionMs:0,value:undefined,
-                        outcome:'operational_failure',reasonCode:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});
+                        outcome:'operational_failure',reasonCode:'RUNTIME_AI_'+reason});
+                      if(controlSignal.aborted)throw new RuntimeFailure(reason);
                       throw error;
                     }
                   }

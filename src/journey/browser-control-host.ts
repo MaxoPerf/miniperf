@@ -155,8 +155,9 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
     if(browser==='chromium'&&process.env.MINIPERF_CHROMIUM_DRIVER_PATH)
       driverEnvironment.MINIPERF_CHROMIUM_DRIVER_PATH=process.env.MINIPERF_CHROMIUM_DRIVER_PATH;
   }
-  const stop=new AbortController();
-  const signal=AbortSignal.any([options.signal,stop.signal]);
+  const stop=new AbortController(),drainStop=new AbortController();
+  const cancellationSignal=AbortSignal.any([options.signal,drainStop.signal]);
+  const signal=AbortSignal.any([cancellationSignal,stop.signal]);
   const scenario=plan.name;
   const publish=(row:ReplayReceipt)=>{
     receipts.push(JSON.stringify({...row,step:row.path}));
@@ -164,7 +165,7 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
   };
   const observers=new Map<string,Awaited<ReturnType<typeof startK6Evidence>>>();
   const deadlines=new Map<string,ReturnType<typeof setTimeout>>();
-  const host=await startNativeControlBridge({control,users,iterations,shard,signal,evidence:'page',
+  const host=await startNativeControlBridge({control,users,iterations,shard,signal,cancellationSignal,evidence:'page',
     onBrowserDeadline({user,iteration},deadline){
       if(driver!=='k6-browser')return;
       const key=user+':'+iteration;
@@ -195,7 +196,7 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
         loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:attempt?'unknown':'unbilled',
         outcome:ok?'passed':'operational_failure',decisions:0,aiMs:0,actionMs:0,observationId:receipt?.observationId,
         reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':
-          outcome==='cancelled'&&options.signal.aborted?'RUNTIME_AI_CANCELLED':
+          outcome==='cancelled'&&cancellationSignal.aborted?'RUNTIME_AI_CANCELLED':
           receipt?.outcome==='operational_failure'?receipt.reasonCode:reason??'RUNTIME_AI_CONTROL_FAILED'});
     }});
   let written=Promise.resolve(),failure:unknown;
@@ -209,7 +210,7 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
     options.sample?.(data);
   }
   let timer:ReturnType<typeof setTimeout>|undefined;
-  const drain=()=>{timer=setTimeout(()=>stop.abort(),options.drainGraceMs??30000);};
+  const drain=()=>{timer=setTimeout(()=>drainStop.abort(),options.drainGraceMs??30000);};
   options.drainSignal?.addEventListener('abort',drain,{once:true});
   try{
     const release=assignment?.releasedAtUnixMs;

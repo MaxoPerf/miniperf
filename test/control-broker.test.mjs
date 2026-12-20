@@ -27,7 +27,7 @@ test('managed visit confirms each decision and terminal before returning', async
   const path=join(dir,'s');
   const node={controlVersion:1,id:'a',path:'steps[0]',kind:'if',question:'Ready?',evidence:'page',children:['then','else']};
   const events=[];
-  let denyStart=false,errorReply,terminal;
+  let denyStart=false,errorReply,completionFault,terminal,grantedNode=node;
   const server=createServer(socket=>{
     let buffer='';
     socket.on('data',chunk=>{
@@ -37,9 +37,10 @@ test('managed visit confirms each decision and terminal before returning', async
         const frame=JSON.parse(buffer.slice(0,i));buffer=buffer.slice(i+1);events.push(frame.kind??'hello');
         let reply;
         if(frame.kind==='terminal')terminal=frame;
-        if(!frame.kind)reply={schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision:'a'.repeat(64),node,grant:{modes:['decide'],origins:['https://example.com'],maxDecisions:4,shareEvidence:true}};
+        if(frame.kind==='complete'&&completionFault==='disconnect'){socket.destroy();return;}
+        if(!frame.kind)reply={schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'runner',revision:'a'.repeat(64),node:grantedNode,grant:{modes:['decide'],origins:['https://example.com'],maxDecisions:4,shareEvidence:true}};
         else if(frame.kind==='observation')reply=errorReply??{schemaVersion:3,kind:'decision',observationId:frame.observationId,value:false};
-        else reply={schemaVersion:3,kind:'acknowledgement',visitId:frame.visitId,observationId:frame.kind==='complete'?frame.observationId:null,accepted:true,...(frame.kind==='visit-start'?{fresh:!denyStart}:{})};
+        else reply={schemaVersion:3,kind:'acknowledgement',visitId:frame.visitId,observationId:frame.kind==='complete'?frame.observationId:null,accepted:!(frame.kind==='complete'&&completionFault==='reject'),...(frame.kind==='visit-start'?{fresh:!denyStart}:{})};
         socket.write(JSON.stringify(reply)+'\n');
       }
     });
@@ -80,6 +81,33 @@ test('managed visit confirms each decision and terminal before returning', async
     assert.equal(terminal.observationId,null);
     assert.equal(terminal.timedOut,failure?true:undefined);
   }
+  const abandoned=await openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),node,
+    {nodeId:'a',path:'steps[0]',user:0,iteration:events.length,loop:[],attempt:1},'https://example.com',t.signal);
+  await abandoned.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:answer.observationId});
+  await abandoned.finish('operational_failure',0,node.children);
+  assert.deepEqual(terminal,{schemaVersion:3,kind:'terminal',visitId:abandoned.visitId,observationId:answer.observationId,
+    unconfirmed:true,outcome:'operational_failure',bodyCount:0,skippedSlots:node.children});
+  for(const fault of ['reject','disconnect']){
+    const polling={...node,kind:'waitFor',children:[],maxAttempts:2,timeoutMs:1000,intervalMs:10};
+    grantedNode=polling;
+    const interrupted=await openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),polling,
+      {nodeId:'a',path:'steps[0]',user:0,iteration:events.length,loop:[],attempt:1},'https://example.com',t.signal);
+    await interrupted.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:answer.observationId});
+    await interrupted.confirm(answer.observationId,false);
+    const id='00000000-0000-4000-8000-000000000002';
+    await interrupted.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:id});
+    completionFault=fault;
+    await assert.rejects(interrupted.confirm(id,false),/RECEIPT_UNCONFIRMED/);
+    const sent=events.length;
+    await assert.rejects(interrupted.confirm(id,false));
+    await assert.rejects(interrupted.finish('passed',0,[]));
+    assert.equal(events.length,sent);
+    await interrupted.finish('operational_failure',0,[]);
+    assert.deepEqual(terminal,{schemaVersion:3,kind:'terminal',visitId:interrupted.visitId,observationId:id,
+      unconfirmed:true,outcome:'operational_failure',bodyCount:0,skippedSlots:[]});
+    completionFault=undefined;
+  }
+  grantedNode=node;
   const {decisionFailure}=await import('../dist/journey/runtime.js');
   for(const [sent,expected] of [
     [{code:'RUNTIME_AI_PROVIDER_REFUSED'},'PROVIDER_REFUSED'],

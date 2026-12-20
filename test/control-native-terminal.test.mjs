@@ -152,3 +152,55 @@ test('native managed grant latency consumes the visit deadline before any observ
   assert.equal(finishes.length,1);
   assert.equal(finishes[0][5],'timedOut');
 });
+
+for(const evidence of ['http','page'])test(evidence+' rejected confirmation settles before the adapter stops',async t=>{
+  const finishes=[],receipts=[],rows=[];
+  const stop=new AbortController();
+  const control={id:'gate',path:'gate',kind:'if',question:'Ready?',children:{then:[{kind:'request',stepId:'effect'}],else:[]}};
+  const bridge=await startNativeControlBridge({users:1,iterations:1,maxCalls:1,signal:stop.signal,cancellationSignal:t.signal,
+    control:[control],evidence,allowRuntime:true,provider:{},
+    async openVisit(){
+      return {visitId:'managed',close(){},async decideControl(_,e){
+        return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:true};
+      },async confirm(){throw Error('rejected');},async finish(...args){finishes.push(args);}};
+    },onReceipt:(_start,_attempt,r)=>receipts.push(r),onTerminal:(row,_attempt,r)=>rows.push({...row,reason:r.reasonCode})});
+  t.after(()=>bridge.close());
+  const send=sender(bridge);
+  await send('handshake',{capability:'aiControlV1'});
+  await send('visit-start',{visitId:'native',nodeId:'gate',path:'gate',user:1,iteration:1,loop:[]});
+  const {PNG}=await import('pngjs');
+  const observationId='00000000-0000-4000-8000-000000000001';
+  await send('observation',{visitId:'native',observationId,attempt:1,evidence:evidence==='http'?{status:200,body:'ok'}:{
+    schemaVersion:2,mode:'decide',observationId,viewport:{width:1,height:1},elements:[],
+    pngBase64:PNG.sync.write(new PNG({width:1,height:1})).toString('base64')}});
+  await send('acknowledgement',{visitId:'native',observationId},409);
+  assert.deepEqual(finishes.map(args=>args.slice(0,3)),[['operational_failure',0,['then','else']]]);
+  assert.equal(rows[0].visitId,'managed');
+  assert.equal(rows[0].reason,'RUNTIME_AI_RECEIPT_UNCONFIRMED');
+  assert.equal(receipts[0].value,undefined);
+  await send('acknowledgement',{visitId:'native',observationId},409);
+  await send('terminal',{visitId:'native',observationId,outcome:'operational_failure',bodyCount:0,skippedSlots:['then','else']});
+  stop.abort();
+  await bridge.close();
+  assert.equal(finishes.length,1);
+  assert.equal(bridge.requests().has('effect'),false);
+});
+
+for(const external of [false,true])test('pending native visit on '+(external?'caller cancellation':'driver failure'),async t=>{
+  const caller=new AbortController(),driver=new AbortController(),finishes=[],receipts=[];
+  const bridge=await startNativeControlBridge({users:1,iterations:1,maxCalls:1,
+    signal:AbortSignal.any([caller.signal,driver.signal]),cancellationSignal:caller.signal,
+    control:[{id:'gate',path:'gate',kind:'if',question:'Ready?',children:{then:[],else:[]}}],
+    allowRuntime:true,provider:{},async openVisit(){return {visitId:'managed',close(){},
+      async decideControl(_,e){return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};},
+      async finish(...args){finishes.push(args);}};},onReceipt:(_start,_attempt,r)=>receipts.push(r)});
+  t.after(()=>bridge.close());
+  const send=sender(bridge);
+  await send('handshake',{capability:'aiControlV1'});
+  await send('visit-start',{visitId:'native',nodeId:'gate',path:'gate',user:1,iteration:1,loop:[]});
+  await send('observation',{visitId:'native',observationId:'obs',attempt:1,evidence:{status:200,body:'awaiting approval'}});
+  (external?caller:driver).abort();
+  await bridge.close();
+  assert.deepEqual(finishes.map(args=>args.slice(0,3)),[[external?'cancelled':'operational_failure',0,['then','else']]]);
+  assert.deepEqual(receipts.map(r=>r.reasonCode),[external?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_RECEIPT_UNCONFIRMED']);
+});

@@ -102,8 +102,13 @@ test('iteration initialization restores reached decision writes and keeps dorman
   assert.equal(f.requests.length,2);
 });
 
-for(const cancel of [true,false]){
-  test(cancel?'cancelled visit settles once with a fresh signal':'broker acknowledgements are excluded from application time',async t=>{
+for(const [mode,title] of [
+  ['cancel-observation','cancelled visit settles once with a fresh signal'],
+  ['cancel-complete','external cancellation during confirmation settles as cancelled'],
+  ['reject-complete','a rejected completion settles the attempted observation without running the next step'],
+  ['pass','broker acknowledgements are excluded from application time']
+]){
+  test(title,async t=>{
     const f=await fixture(t);
     const stop=new AbortController();
     const bundle=f.project([f.wait({refresh:{url:f.origin+'/slow'}}),{request:{url:f.origin+'/after'}}]);
@@ -121,12 +126,13 @@ for(const cancel of [true,false]){
         if(!frame.kind)reply={schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'worker',revision,node,
           grant:{modes:['decide'],origins:[f.origin],maxDecisions:3,shareEvidence:true}};
         else if(frame.kind==='observation'){
-          if(cancel){stop.abort();return;}
+          if(mode==='cancel-observation'){stop.abort();return;}
           reply={schemaVersion:3,kind:'decision',observationId:frame.observationId,value:true};
         }else{
-          if(!cancel)await delay(60);
+          if(mode==='cancel-complete'&&frame.kind==='complete'){stop.abort();return;}
+          if(mode==='pass')await delay(60);
           reply={schemaVersion:3,kind:'acknowledgement',visitId:frame.visitId,observationId:frame.kind==='complete'?frame.observationId:null,
-            accepted:true,...(frame.kind==='visit-start'&&{fresh:true})};
+            accepted:mode!=='reject-complete'||frame.kind!=='complete',...(frame.kind==='visit-start'&&{fresh:true})};
         }
         socket.write(JSON.stringify(reply)+'\n');
       });
@@ -134,10 +140,18 @@ for(const cancel of [true,false]){
     await once(server,'listening');
     t.after(()=>server.close());
     const work=f.invoke(bundle,{signal:stop.signal},{broker:{path,revision,handshake:'b'.repeat(64)},runId:'run',runnerId:'worker'});
-    if(cancel){
+    if(mode!=='pass'){
       await assert.rejects(work);
-      assert.deepEqual(frames.filter(r=>r.kind==='terminal').map(r=>r.outcome),['cancelled']);
-      assert.equal(f.receipts.at(-1).reasonCode,'RUNTIME_AI_CANCELLED');
+      const rejected=mode==='reject-complete',observation=frames.find(r=>r.kind==='observation');
+      const terminal=frames.filter(r=>r.kind==='terminal');
+      assert.equal(terminal.length,1);
+      assert.equal(terminal[0].visitId,observation.visitId);
+      assert.equal(terminal[0].observationId,rejected?observation.observationId:null);
+      assert.equal(terminal[0].outcome,rejected?'operational_failure':'cancelled');
+      assert.equal(terminal[0].unconfirmed,rejected?true:undefined);
+      assert.equal(terminal[0].bodyCount,0);
+      assert.deepEqual(f.receipts.filter(r=>['decision','terminal'].includes(r.event)).map(r=>r.reasonCode),
+        Array(2).fill(rejected?'RUNTIME_AI_RECEIPT_UNCONFIRMED':'RUNTIME_AI_CANCELLED'));
       assert.deepEqual(f.requests.map(r=>r.url),['/slow']);
     }else{
       await work;
