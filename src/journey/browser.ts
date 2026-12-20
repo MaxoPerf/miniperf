@@ -14,6 +14,7 @@ import {optionsSchema,browserActions} from './declarations.js';
 import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
 import {isObject} from '../plan.js';
+import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -327,7 +328,7 @@ export function playwrightInstallCommand(id:string):string {
   return `npx playwright-core@${resolveModule('playwright-core/package.json').version} install ${id}`;
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun) {
   signal.throwIfAborted();
   const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
   const recording=config.recording;
@@ -438,6 +439,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       tracing = true;
     }
     context.on('page',answerDialogs);
+    if(deterministic) await installDeterminism(context,deterministic);
     page = await context.newPage();
     if(fixture) await fixture(page);
     signal.throwIfAborted();
@@ -454,6 +456,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   let firstOrigin: string | undefined;
   let layers:HeaderLayer[] = [];
   let intercepting = false;
+  const stubbing = !!deterministic?.recordedResponses;
   // Unscoped headers reach the first navigated origin. headerRules reach the URLs they name.
   function overrides(current:HeaderLayer[],url:URL,first:boolean) {
     const set:Record<string,string> = Object.create(null), drop:string[] = [];
@@ -519,13 +522,19 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       session.on('page',tab => { followRedirects(tab).catch(() => { /* closed popup */ }); });
       await Promise.all((await journeyWindows(session.pages())).map(followRedirects));
     }
-    if (intercepting || (!apmTrace && !active)) return;
+    if (intercepting || (!apmTrace && !active && !stubbing)) return;
     await blockServiceWorkers();
     await session.route('**/*',async route => {
       const request = route.request();
       const current = layers;
       try {
         const url = new URL(request.url());
+        if (stubbing && /^https?:$/.test(url.protocol)) {
+          // Deterministic replay: the manifest answers, and an unrecorded request never reaches the network.
+          const answer = recordedAnswer(deterministic!,request.method(),request.url());
+          if (answer) await route.fulfill(answer); else await route.abort();
+          return;
+        }
         const first = !!firstOrigin && url.origin === firstOrigin;
         const change = overrides(current,url,first);
         const traced = first ? apmTrace : undefined;
@@ -1024,5 +1033,6 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     try {await element.click({timeout});await waitForEffects(frame,'click');}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
+  if (stubbing) await setHeaders([]);
   return {get page() { return page; }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

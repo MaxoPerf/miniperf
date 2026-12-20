@@ -37,6 +37,7 @@ import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
+import {afterStep} from './deterministic-replay.js';
 
 interface RunOptions {
   /** Plugin hook contributions resolved by the host. */
@@ -60,6 +61,8 @@ interface RunOptions {
   /** How long a stopped, drained or resized-away user may finish before its own work is cancelled. */
   drainGraceMs?:number;
   maxResponseBytes?:number;
+  /** `run --deterministic`: recorded network, frozen clock and randomness, baseline screenshots. */
+  deterministic?:import('./deterministic-replay.js').DeterministicRun;
   signal:AbortSignal;
   profile?:string;
   secrets?:Record<string,string>;
@@ -350,7 +353,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         return await hooks.phase('Browser',async()=>{
           browser=await openPage(()=>launchBrowser(browserName,
             {...browserConfiguration(project,scenario).options,...options.browserEndpoint},userSignal,
-            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace));
+            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic));
           options.debug?.opened?.(browser.page);
           return browser;
         });
@@ -639,7 +642,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
-          const execute=()=>active.execute(resolved,scope);
+          const det=options.deterministic;
+          const execute=det?async()=>{
+            const result=await active.execute(resolved,scope);
+            await afterStep(det,active.page,name,next,Number(browserConfiguration(project,scenario).options.timeout??30000));
+            return result;
+          }:()=>active.execute(resolved,scope);
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
         }
       };
