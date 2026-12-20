@@ -42,7 +42,31 @@ export function estimateRuntime(plan:Project['plans'][number]){
   const perIteration=count(plan.steps);
   const initialDecisions=multiply(multiply(perIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
   const limit=plan.executor==='http'?1:decisionsPerStep;
-  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand:multiply(initialDecisions,limit)};
+  const sampling=(plan.scenario.runtimeAi as {sampling?:{strategy:string;users?:number;iterationsEvery?:number}}|undefined)?.sampling;
+  // Only a sampled scenario gains the field, so every other estimate keeps its shape.
+  const vus=plan.concurrency*plan.browsers.length,iterations=plan.pacing.iterations;
+  const sampled=sampling&&{sampledDecisions:multiply(perIteration,sampling.strategy==='cohort'
+    ?multiply(Math.min(sampling.users??1,vus),iterations)
+    :multiply(vus,iterations===null?null:Math.ceil(iterations/(sampling.iterationsEvery??1))))};
+  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand:multiply(initialDecisions,limit),...sampled};
+}
+
+/** One run's decision accounting from the receipts, for the result envelope. Cost is not reported by receipts. */
+export function aiAccount(budget:{remaining:number},limit=budget.remaining){
+  let count=0,sampled=0,sampledOut=0,latency=0;
+  const outcomes:Record<string,number>={};
+  return {
+    add(r:{outcome:string;reasonCode?:string;decisions:number;aiMs:number}){
+      count++;
+      if(r.reasonCode==='RUNTIME_AI_SAMPLED_OUT')sampledOut++;else sampled++;
+      latency+=r.aiMs;
+      outcomes[r.outcome]=(outcomes[r.outcome]??0)+1;
+    },
+    summary(){
+      return {aiDecisions:{count,sampled,sampledOut,latency,cost:0,outcomes},
+        budget:{limit,spent:limit-budget.remaining,exhausted:budget.remaining<1}};
+    }
+  };
 }
 
 export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){

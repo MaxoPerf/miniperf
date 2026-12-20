@@ -14,7 +14,7 @@ import {AssertionError} from 'node:assert';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
-import {decisionClock,decisionsPerRun} from './decision-budget.js';
+import {aiAccount,decisionClock,decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
@@ -240,6 +240,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
   const mixed=new MixedState();
+  const account=aiAccount(budget);
   const count=(kind:'protocol'|'browser')=>plans.filter(plan=>plan.mixed===kind).reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0);
   const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{})];
@@ -507,6 +508,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
           const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
             const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
+            account.add(receipt);
             overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
             receipts.push(JSON.stringify({...row,step:label}));
             options.onRuntimeReceipt?.(row);
@@ -841,7 +843,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(participants?.signal.aborted)throw participantError;
         const rejected=results.find(r=>r.status==='rejected');
         if(rejected) throw rejected.reason;
-        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus}));
+        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus,...(plans.some(plan=>plan.scenario.runtimeAi)||account.summary().aiDecisions.count?account.summary():{})}));
       });} finally {
         if(plugins)try {await aggregate();} finally {await exportEvidence();}
       }
