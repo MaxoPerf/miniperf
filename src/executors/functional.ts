@@ -230,6 +230,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               }
             }
             const journey = seleniumScenario(execution.scenario, hostAction, settings['generate-flow-markers'], settings['skip-on-failure']);
+            const remoteUrl = settings.remoteUrl, remoteCapabilities = settings.remoteCapabilities;
+            if (remoteUrl !== undefined && (typeof remoteUrl !== 'string' || !/^https?:\/\//.test(remoteUrl))) throw new Error('Invalid remoteUrl');
+            if (remoteCapabilities !== undefined && (typeof remoteCapabilities !== 'object' || remoteCapabilities === null || Array.isArray(remoteCapabilities))) throw new Error('Invalid remoteCapabilities');
             for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
             let driverPath = settings.driverPath;
             if (settings.chromedriver !== undefined) {
@@ -263,7 +266,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             if (usesPublisher) publishEnvironment = {MINIPERF_SELENIUM_PUBLISH_ENDPOINT:typeof execution.publishUrl === 'string' ? execution.publishUrl : ''};
             const publisherCommand=usesPublisher ? [process.execPath,fileURLToPath(new URL('./functional/selenium-publisher-worker.js',import.meta.url))] : undefined;
             const templateVariables = Object.keys(journey.variables).filter(key => !Object.hasOwn(execution[seleniumRow]?.variables ?? {}, key));
-            const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:(firefox ? geckodriverPath : driverPath) ?? null, firefoxBinary:settings.firefoxBinary ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
+            const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, remoteUrl:remoteUrl ?? null, capabilities:{...(journey as {capabilities?:object}).capabilities,...remoteCapabilities}, driverPath:(firefox ? geckodriverPath : driverPath) ?? null, firefoxBinary:settings.firefoxBinary ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
             apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));
