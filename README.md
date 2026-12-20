@@ -1,4 +1,4 @@
-<h1 align="center"><img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/miniperf.svg" width="40" height="40" align="middle" alt=""> MiniPerf</h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/miniperf.svg" width="40" height="40" align="absmiddle" alt=""> MiniPerf</h1>
 <p align="center"><sub>AI deterministic performance and functional tests for developers and agents</sub></p>
 
 Run API, browser and load tests from YAML on your machine. Check each response, watch timings in the terminal and inspect the evidence when a request fails.
