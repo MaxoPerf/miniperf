@@ -65,6 +65,8 @@ Use a service entry for options marked **Entry**. Put **Module** options under `
 
 ## Monitoring sources
 
+[Browse YAML examples for every monitoring source](../../docs/monitoring-sources.md), including both InfluxDB dialects, SDK plugins and workspace connections.
+
 The three sources in this table use a nonempty `metrics` list. The query and command sources below use one `metric` per entry. Set `logging: true` on a source to retain CSV measurements in the artifacts directory. CSV logging defaults to off. Local entries combine into one client, with later fields taking precedence. Remote entries use separate clients.
 
 | Entry key | Inputs and defaults | Data and failure behavior |
@@ -115,7 +117,7 @@ Elasticsearch accepts one Query DSL filter object under `query`, for example `{t
 
 #### Datadog, Dynatrace and New Relic
 
-Each requires `query` (up to 8,192 characters) and `queryKeyEnv`. Use a provider `site` or override the API base with `endpoint`. Never specify both. The `window` defaults to 5m and accepts 1s through 24h. `maxAge` defaults to the window and can be shortened to 1ms. MiniPerf takes the latest numeric point from **each** series before reducing. A missing or stale series invalidates the poll. The complete poll shares a 15s ceiling, 2 MiB response budget, 1,024 series and 50,000 points.
+Each requires `queryKeyEnv` and either a `query` (up to 8,192 characters) or a [`preset` with `service`](../../docs/monitoring-sources.md#apm-presets). Use a provider `site` or override the API base with `endpoint`. Never specify both. The `window` defaults to 5m and accepts 1s through 24h. `maxAge` defaults to the window and can be shortened to 1ms. MiniPerf takes the latest numeric point from **each** series before reducing. A missing or stale series invalidates the poll. The complete poll shares a 15s ceiling, 2 MiB response budget, 1,024 series and 50,000 points.
 
 | Source | Settings | Protocol |
 | --- | --- | --- |
