@@ -273,6 +273,18 @@ test('a worker denial of the first evaluate completes as capture_failed with no 
   assert.deepEqual([frames.at(-1).operation,end.reasonCode,end.aiMs,end.actionMs],['complete','capture_failed',0,0]);
 });
 
+test('an evaluate whose reply cannot be read is RECEIPT_UNCONFIRMED, never capture_failed',linux,async t=>{
+  const {state,run,frames,records}=await fixture(t);
+  // The worker may have stored the decision: the broker cannot claim that none exists.
+  state.reply=frame=>frame.operation==='evaluate'?{decision:{kind:'wait',ms:1},extra:1}:frame.operation==='complete'?state.ack:state.hello;
+  await assert.rejects(run(async(provider,options)=>{
+    await assert.rejects(provider.decide('p',{mode:'act',observationId:'o'}),/PROVIDER_UNAVAILABLE/);
+    failed('RUNTIME_AI_PROVIDER_UNAVAILABLE',options);
+  }),{message:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});
+  assert.equal(frames.some(f=>f.operation==='complete'),false);
+  assert.deepEqual(records.map(r=>[r.outcome,r.reasonCode]),[['operational_failure','RUNTIME_AI_RECEIPT_UNCONFIRMED']]);
+});
+
 test('a denial after a stored decision keeps the receipt reason and timings, and reuses no index',linux,async t=>{
   const {state,run,frames}=await fixture(t);
   let n=0;

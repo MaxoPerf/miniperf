@@ -105,12 +105,15 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
        grant.variable!==(mode==='read'?'worker':undefined)||
        !grant.origins.includes(origin)||grant.origins.includes('*'))
       throw new RuntimeFailure('NOT_AUTHORIZED');
-    let index=0,stored=false;
+    let index=0,stored=false,unread=false;
     async function evaluate(observation:unknown,stepSignal?:AbortSignal){
       const body={...identity,decisionIndex:index,attemptId:randomUUID(),observation,values:{}};
+      // Until one well-formed reply arrives, the worker may have stored this decision.
+      unread=true;
       const response=await exchange(socket,{operation:'evaluate',origin,remainingMs:remaining(),body},
         AbortSignal.any([signal,stepSignal??signal,lifetime]));
       if(Object.keys(response).length!==1)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+      unread=false;
       stored=!Object.hasOwn(response,'code');
       // Only a stored decision advances the index. A denied evaluate leaves nothing for the receipt to claim.
       if(stored)index++;
@@ -129,6 +132,12 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
       if((socket.destroyed||lifetime.aborted)&&/^RUNTIME_AI_(CANCELLED|TIMEOUT)$/.test(receipt.reasonCode)||
           socket.destroyed&&receipt.reasonCode==='RUNTIME_AI_ACTION_UNCERTAIN')return record(receipt);
       const {outcome,aiMs,actionMs}=receipt;
+      if(unread&&!index){
+        // No reply was read, so capture_failed would claim no decision exists. Report the receipt as unconfirmed.
+        const failure=new RuntimeFailure('RECEIPT_UNCONFIRMED');
+        record({...receipt,outcome:'operational_failure',reasonCode:failure.message});
+        throw failure;
+      }
       let reasonCode=receipt.reasonCode==='RUNTIME_AI_ASSERTION_UNCERTAIN'?'RUNTIME_AI_TARGET_UNCERTAIN':receipt.reasonCode;
       // After a stored click, pass, fail, scroll or wait reply MaxoPerf accepts only these failures. Any other local
       // failure (a failed freshness capture, a hook) means the evidence could not be confirmed current.
