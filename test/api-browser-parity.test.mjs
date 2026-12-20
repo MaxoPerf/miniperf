@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {apiNativePlan} from '../dist/journey/api-native-plan.js';
+import {browserControlSteps} from '../dist/executors/functional/playwright-control-export.js';
+import {condition} from '../dist/journey/conditions.js';
 
 // Every key the native API plan accepts needs a recorded browser-parity decision.
 const accepted=source=>{
@@ -23,7 +26,38 @@ test('every accepted native API key has a browser-parity decision, and no decisi
 });
 
 test('a new capability without a decision fails the gate',()=>{
-  const added=source.replace("'retry','upload','cleanup'","'retry','upload','cleanup','auth'");
-  assert.notEqual(added,source);
-  assert.notDeepEqual(accepted(added),decided());
+  for(const list of ["'retry','upload','cleanup'","'actual','equals'","'method','url','headers'"]){
+    const added=source.replace(list,list+",'auth'");
+    assert.notEqual(added,source);
+    assert.notDeepEqual(accepted(added),decided());
+  }
+});
+
+const origin='https://shop.example';
+const native=steps=>apiNativePlan(JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop'}],
+  headers:{Accept:'application/json'},scenarios:{shop:{steps}}})).control;
+
+test('HTTP and browser plans compare the same saved label with either condition form',()=>{
+  const decide={decide:{ai:'State?',choices:['ready','pending']},save:'state'};
+  for(const predicate of [{actual:'${state}',equals:'ready'},{expression:'${state} == "ready"'}]){
+    for(const key of Object.keys(predicate))assert.equal(decisions.spec[key],'shared',key);
+    const steps=[decide,{if:predicate,then:[]}];
+    const api=native([{request:{url:origin,status:200}},...steps]).at(-1);
+    const browser=browserControlSteps(steps,origin,'values').at(-1);
+    const full=browserControlSteps(steps,origin,'full').at(-1);
+    for(const plan of [api,browser])assert.deepEqual([plan.kind,plan.variable,plan.equals],['ifValue','state','ready']);
+    for(const state of decide.decide.choices)assert.equal(condition(full.condition)({state}),state===api.equals);
+  }
+});
+
+test('only HTTP waits issue refresh requests and their headers come from defaults',()=>{
+  const waitFor={ai:'Ready?',timeout:'2s',maxAttempts:2};
+  const refresh={method:'HEAD',url:origin+'/status'};
+  const steps=[{waitFor:{...waitFor,refresh}}];
+  const [http]=native(steps);
+  assert.deepEqual(http.refresh,{...refresh,headers:{accept:'application/json'}});
+  for(const key of Object.keys(http.refresh))assert.equal(decisions.refresh[key],'api-only',key);
+  assert.throws(()=>native([{waitFor:{...waitFor,refresh:http.refresh}}]),/bodyless GET or HEAD refresh/);
+  assert.throws(()=>browserControlSteps(steps,origin,'full'),/refresh requires an HTTP executor/);
+  assert.equal(browserControlSteps([{waitFor}],origin,'full')[0].node.evidence,'page');
 });
