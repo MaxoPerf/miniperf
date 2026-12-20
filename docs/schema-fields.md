@@ -539,7 +539,8 @@ Version 1.24.0, owner miniperf. Unknown fields are rejected.
 
 Defaults declared anywhere in the schema:
 
-- `$defs/ai/then/properties/action[0]` = `"assert"`
+- `$defs/ai[0]/then/properties/action` = `"assert"`
+- `$defs/ai[1]/then/properties/action[0]` = `"assert"`
 
 Changes:
 
@@ -569,7 +570,7 @@ Changes:
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 - 1.23.0: Add bounded AI decision, branch and loop controls. Migrating from 1.22.0: check the value of `execution`, `#step`.
-- 1.24.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.23.0: check the value of `#ai.action`.
+- 1.24.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.23.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`; check the value of `#ai`.
 
 ## `journey-run-result`
 

@@ -16,6 +16,7 @@ function aliases(...keys:string[]) {
 }
 const literal:Rule={};
 const timeout:Rule={aliases:aliases('timeoutMs')};
+const tool:Rule={...timeout,fields:{functions:{values:{aliases:aliases('readOnly')}}}};
 const server:Rule={aliases:aliases('expectedVersion')};
 const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin')};
 const hooks:Rule={aliases:aliases(...projectEvents,...addedProjectEvents,...loopEvents)};
@@ -57,7 +58,7 @@ const scenario:Rule={
 const project:Rule={
   aliases:aliases('variablesLifetime','headerRules','driverVersion'),
   fields:{
-    browser,hooks,scenarios:{values:scenario},tools:{values:timeout},
+    browser,hooks,scenarios:{values:scenario},tools:{values:tool},
     mcp:{fields:{servers:{values:server}}},
   },
 };
@@ -98,5 +99,5 @@ function normalize(value:unknown,root:Rule):unknown {
 
 export function normalizeProjectKeys(value:unknown):unknown {return normalize(value,project);}
 export function normalizeFlowKeys(value:unknown):unknown {return normalize(value,flow);}
-export function normalizeToolKeys(value:unknown):unknown {return normalize(value,timeout);}
+export function normalizeToolKeys(value:unknown):unknown {return normalize(value,tool);}
 export function normalizeServerKeys(value:unknown):unknown {return normalize(value,server);}

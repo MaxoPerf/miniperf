@@ -470,7 +470,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
               const ai=step.ai,mode=ai.mode??step.mode??inherited;
               if(['runtimeOperation','runtimeArguments','runtime-operation','runtime-arguments'].some(key=>key in ai))throw Error(path+': runtime operation metadata cannot be authored');
               if(mode==='runtime'){
-                if(Array.isArray(ai.action))runtimeSequence(step,mode,path,path);
+                if(Array.isArray(ai.action)||Object.hasOwn(ai,'formInputs'))runtimeSequence(step,mode,path,path);
                 else if(ai.action==='request'){
                   // Files resolve only during preparation. Check literal grants
                   // here without opening a path or substituting any variables.
@@ -599,6 +599,9 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
     project.execution.some(row=>record(row)&&isNativeApiEngine(row.driver));
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
     Object.values(project.mcp.servers).some(server=>record(server)&&Object.hasOwn(server,'tunnel'));
+  if(field==='release124'&&record(project)&&record(project.tools)&&Object.values(project.tools).some(
+    tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
+      spec=>record(spec)&&('readOnly' in spec||'read-only' in spec))))return true;
   if(field==='resource')return record(project)&&record(project.tools)&&Object.values(project.tools).some(
     tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
       spec=>record(spec)&&Object.hasOwn(spec,'resource')));
@@ -618,6 +621,8 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
         const runtime=(aiMode(step)??step.mode??inherited)==='runtime';
         if(record(step.ai)){
           const {action,allow,compiled,input}=step.ai;
+          if(!runtime&&Array.isArray(step.ai.tools)&&step.ai.tools.some(record))return true;
+          if(runtime&&('formInputs' in step.ai||'form-inputs' in step.ai))return true;
           if(action==='click'||action==='request'&&(runtime||allow===undefined))return true;
           if(runtime&&Array.isArray(action))return true;
           if(!runtime&&compiled===undefined&&allow===undefined&&
@@ -884,7 +889,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&
-          (path==='$' || path==='$/$defs/scenario' || path==='$/$defs/ai' || path==='$/$defs/step/mapping/request' || path==='$/$defs/execution' || path==='$/$defs/browser/mapping' || path==='$/$defs/projectHooks') &&
+          (path==='$/$defs/tool/functions/*' || path==='$' || path==='$/$defs/scenario' || path==='$/$defs/ai' || path==='$/$defs/step/mapping/request' || path==='$/$defs/execution' || path==='$/$defs/browser/mapping' || path==='$/$defs/projectHooks') &&
           Array.isArray(b.allOf) && (a.allOf===undefined || Array.isArray(a.allOf)) &&
           ((a.allOf??[]) as unknown[]).every((item,i)=>same(item,(b.allOf as unknown[])[i])) &&
           b.allOf.slice((a.allOf as unknown[]|undefined)?.length??0).every(guard=>{

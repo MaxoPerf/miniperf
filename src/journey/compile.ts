@@ -1,3 +1,4 @@
+import {sensitiveField,publicFixture} from './form-fixture.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import {localHttpAssertion,localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
@@ -59,7 +60,7 @@ export interface CompileOptions {
   changed?: boolean;
   authorizeRuntimeControl?: (request:PredicateRequest,action?:'assert')=>boolean|Promise<boolean>;
   compilePredicate?: (request:PredicateRequest)=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
-  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations) => Promise<unknown[]>;
+  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[]) => Promise<unknown[]>;
   projectTools?: unknown;
   trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
@@ -234,7 +235,6 @@ function scheduledCall(instruction:string, grants:unknown, definitions:unknown, 
   }catch{throw Error(where+': use a JSON object with the declared scalar tool arguments');}
 }
 
-const sensitiveField=/password|passwd|passcode|passphrase|one[- ]time[- ]code|credential|secret|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id|(?:^|[^a-z0-9])(?:pwd|otp|pin)(?:$|[^a-z0-9])/i;
 
 const secretReference=/\$\{secret\.[a-zA-Z_]\w*\}/;
 
@@ -312,12 +312,6 @@ async function infer<T>(work:()=>Promise<T>,signal:AbortSignal,where:string) {
 type Form = ReadonlyMap<string,string> | 'synthetic';
 
 // Both fixture sources produce public literals that remain in the reviewed lock.
-function publicFixture(css:string,value:unknown):value is string {
-  return /^#[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(css)&&
-    !sensitiveField.test(css)&&
-    typeof value==='string'&&value.length>0&&value.length<=8192&&!/[\p{Cc}\u2028\u2029]/u.test(value)&&
-    !value.includes('${');
-}
 
 function syntheticFixture(css:string,value:string) {
   // Reject long digit sequences even when grouped with spaces or punctuation.
@@ -956,18 +950,34 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       ids.add(id);
       let inputHash:string|undefined,oldInputHash:string|undefined;
       chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
-      if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,mode);
+      const lookupSpec=runtimeTools(ai.tools,mode);
+      const lookups=mode==='runtime'?[]:lookupSpec.required;
+      if(lookups.length&&(lookupSpec.optional.length||options.api||options.live))
+        throw Error(where+': required compile lookups require an offline browser compilation without optional tools');
+      for(const item of lookups){
+        const [namespace,...parts]=item.call.split('.'), method=parts.join('.');
+        const definitions=options.projectTools;
+        const declaration=isMap(definitions)&&Object.hasOwn(definitions,namespace)?toolSchema.safeParse(definitions[namespace]):undefined;
+        const grant=declaration?.success&&declaration.data.functions&&Object.hasOwn(declaration.data.functions,method)?declaration.data.functions[method]:undefined;
+        if(!grant||grant.ai!==true||grant.readOnly!==true||Object.hasOwn(Object.prototype,method))
+          throw Error(where+': required compile lookup needs an explicitly approved read-only AI tool');
+        const keys=Object.keys(item.with??{}), params=grant.resource?[]:grant.parameters;
+        if(keys.some(key=>Object.hasOwn(Object.prototype,key))||params&&(params.length!==keys.length||params.some(key=>!keys.includes(key))))
+          throw Error(where+': invalid required lookup arguments');
+      }
       const assertion=options.api&&mode!=='runtime'&&isHttpAssertion(ai);
       const allow=mode==='runtime'||assertion?undefined:compiledDestinations(ai,step,!!options.api,where);
       const form=authorizedForm(ai,mode,!!options.live,where,!!allow);
       const sequence=actionSequence(ai,mode,where);
       const script=sequence?.[0]==='scriptEval';
+      if(lookups.length&&script)throw Error(where+': required compile lookups cannot be used with scripts');
       if(script&&Array.isArray(ai.tools)&&ai.tools.length)throw Error(where+': a page script cannot use AI tools');
       if(allow&&options.live&&options.sharePage)
         throw Error(where+': HTTP compilation does not share response data. Remove --share-page.');
       const runtimeKind=mode==='runtime'?runtimeAction(ai,where):undefined;
 
       const pinnedAction=compiledTwin(runtimeKind?{...ai,action:runtimeKind}:ai,step.save,mode,where);
+      if(lookups.length&&pinnedAction)throw Error(where+': required compile lookups cannot use a pinned action');
       const cached=prior.get(id);
       const generatingBrowser=!options.api&&!runtimeKind&&!pinnedAction;
       if(generatingBrowser&&ai.action!==undefined&&!sequence&&!['act','assert','type','read'].some(action=>action===ai.action))
@@ -1161,7 +1171,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         } else {
           if (frozen) throw stale(where);
           if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-          let output = native;
+          let output = lookups.length?undefined:native;
           let provenance = 'native';
           let answer:SelectionAnswer|undefined;
           if(!output&&options.live&&!execute)
@@ -1191,7 +1201,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               JSON.stringify([...form.keys()])
             ]:(typeof localInput==='string'?['Return one type action. For its value return '+localInputMarker+'.']:[]);
             const prompt = [...required,localInputGuidance(guidance,form,typeof localInput==='string'?localInput:undefined),...fixture].join('\n');
-            const names=ai.tools??[];
+            const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             const access=names.length?options.toolAccess!(names):undefined;
@@ -1202,8 +1212,21 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             progress('inferring');
             session.checkSource();
             const expected=readOp?[readOp]:ai.action==='type'?['type']:sequence?.slice();
+            const requiredResults:{call:string,result:unknown}[]=[];
+            if(lookups.length){
+              if(!options.trustTools||!options.toolAccess)throw Error(where+': review AI tools before enabling --trust-tools');
+              const lookupAccess=options.toolAccess(lookups.map(item=>item.call));
+              for(const item of lookups){
+                signal.throwIfAborted();
+                session.checkSource();
+                const result=await lookupAccess.call(item.call,item.with??{});
+                signal.throwIfAborted();
+                session.checkSource();
+                requiredResults.push({call:item.call,result:JSON.parse(aiJson(result,new Set(),16384))});
+              }
+            }
             output=await infer(async()=>{
-              const reply=await provider(prompt,access,page,expected,allow);
+              const reply=await provider(prompt,access,page,expected,allow,requiredResults.length?requiredResults:undefined);
               return bindLocalInputs(reply,form,typeof localInput==='string'?localInput:undefined);
             },signal,where);
             signal.throwIfAborted();

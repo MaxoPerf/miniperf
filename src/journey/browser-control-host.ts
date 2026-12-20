@@ -79,14 +79,14 @@ export function browserControlFile(driver:string,user:number,iteration:number){
 
 type Timing={label:string;timestampMs:number;elapsedMs:number;passed:boolean};
 async function launch(program:ReturnType<typeof browserControlProgram>,user:number,iteration:number,
-    environment:Record<string,string>,signal:AbortSignal,sample:(data:Timing)=>void){
+    environment:Record<string,string>,signal:AbortSignal,sample:(data:Timing)=>void,secrets:string[]){
   const k6=program.driver==='k6-browser';
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-browser-'));
   try{
     const script=join(cwd,k6?'main.js':'main.mjs');
     await writeFile(script,program.generate(user,iteration),{flag:'wx',mode:0o600,signal});
     const masks=join(cwd,'masks');
-    await writeFile(masks,'[]',{flag:'wx',mode:0o600,signal});
+    await writeFile(masks,JSON.stringify(secrets),{flag:'wx',mode:0o600,signal});
     const fd=await open(masks,'r');
     try{
       if(process.platform!=='win32')await unlink(masks);
@@ -141,7 +141,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
   }finally{await rm(cwd,{recursive:true,force:true});}
 }
 
-export const executeBrowserControls:BrowserControlExecutor=async(plan,options,assignment,runId,writer,receipts,verifiedFiles)=>{
+export const executeBrowserControls:BrowserControlExecutor=async(plan,options,assignment,runId,writer,receipts,verifiedFiles,formSecrets=[])=>{
   const program=browserControlProgram(plan,options.trustTools);
   const {driver,browser,origin,nodes,control,generate,compiledPredicates}=program;
   if(verifiedFiles)program.generate=(user,iteration)=>{
@@ -228,16 +228,16 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
         try{
           host.beginBrowserIteration(user,iteration);
           if(!program.hostCapture){
-            await launch(program,user,iteration,{...host.environment,...driverEnvironment},signal,sample);
+            await launch(program,user,iteration,{...host.environment,...driverEnvironment},signal,sample,formSecrets);
             continue;
           }
-          const observer=await startK6Evidence({origin,signal,secrets:[],browser,driver,seleniumNoSandbox:driverEnvironment.MINIPERF_SELENIUM_NO_SANDBOX==='1',
+          const observer=await startK6Evidence({origin,signal,secrets:formSecrets,browser,driver,seleniumNoSandbox:driverEnvironment.MINIPERF_SELENIUM_NO_SANDBOX==='1',
             executablePath:browser==='chrome'?process.env.MINIPERF_TEST_CHROME:undefined});
           const identity=user+':'+iteration;
           observers.set(identity,observer);
           try{
             await launch(program,user,iteration,{...host.environment,...driverEnvironment,...observer.environment},
-              AbortSignal.any([signal,observer.denied]),sample);
+              AbortSignal.any([signal,observer.denied]),sample,formSecrets);
           }finally{
             clearTimeout(deadlines.get(identity));
             deadlines.delete(identity);

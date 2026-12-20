@@ -1,3 +1,4 @@
+import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
@@ -257,7 +258,7 @@ type VerifiedFiles=Readonly<Record<string,string>>;
 
 // Only callers that authorize native browser programs supply the driver host.
 export type BrowserControlExecutor=(plan:Journey,options:RunOptions,assignment:Assignment|undefined,
-  runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:VerifiedFiles)=>
+  runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:VerifiedFiles,formSecrets?:string[])=>
   Promise<{users:number;completed:number;failed:number;directory:string;drained?:boolean}>;
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
@@ -274,7 +275,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
-  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{})];
+  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{}),...formMasks(plans)];
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
@@ -1031,7 +1032,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     if(plans[0].browserDriver){
       if(!executeBrowserControls)throw Error('Missing native browser control executor');
       options.onExecutionStart?.();
-      return await executeBrowserControls(plans[0],{...options,signal},assignment,run.id,writer,receipts,verifiedFiles);
+      return await executeBrowserControls(plans[0],{...options,signal},assignment,run.id,writer,receipts,verifiedFiles,formMasks(plans));
     }
     if(native){
       options.onExecutionStart?.();

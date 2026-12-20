@@ -172,6 +172,9 @@ type ToolDefinition={properties:{functions:{additionalProperties:{properties:Rec
 const methodFields=(tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
 const resourceField=methodFields.resource;
 delete methodFields.resource;
+// The read-only declaration was introduced with 1.24; freeze prior readers.
+delete methodFields.readOnly;
+delete methodFields['read-only'];
 const execution = object(
   {
     scenario: string,
@@ -794,11 +797,24 @@ function controlProject(scoped=false){
     schema.$id='urn:miniperf:journey-project:1.24.0';
     (defs.step.anyOf as Shape[]).push({...string,maxLength:2000,pattern:'^\\s*\\S+\\s+[\\s\\S]*\\S',
       description:'A natural instruction. Use an explicit ai mapping for options.'});
+    // Retain the complete 1.23 AI grammar as an alternative. The new
+    // branch widens runtime form support without altering published guards.
+    const previousAi=structuredClone(defs.ai);
+    const toolFields=(defs.tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
+    toolFields.readOnly={type:'boolean',description:'Declare a tool method read-only for required compile lookups.'};
+    toolFields['read-only']=toolFields.readOnly;
+    const method=(defs.tool as unknown as ToolDefinition).properties.functions.additionalProperties;
+    Object.assign(method,{allOf:[{not:{required:['readOnly','read-only']}}]});
     const owner=defs.ai as {properties:{action:{anyOf:Shape[];description:string}};then:Shape};
+    const formRule=(owner as unknown as {allOf:Array<{if?:{anyOf?:Array<{required?:string[]}>};then?:{not?:{anyOf:Shape[]}}}>}).allOf.find(rule=>
+      rule.if?.anyOf?.some(item=>item.required?.includes('formInputs')));
+    if(!formRule?.then?.not)throw Error('Missing form input schema');
+    formRule.then.not.anyOf=formRule.then.not.anyOf.filter(rule=>!('properties' in rule));
     const {$schema,...sequence}=z.toJSONSchema(runtimeSequenceSchema);
     owner.properties.action.anyOf.push({const:'click'},sequence);
     owner.properties.action.description='Ordered operations constrain generation or explicitly grant runtime effects. An omitted runtime action means assert.';
     owner.then={properties:{action:{anyOf:[runtimeAssertion.properties.action,{const:'request'},sequence]}}};
+    defs.ai={anyOf:[previousAi,owner]};
   }
   for(const selectors of scoped?[controlSelectors,scalarSelectors]:[controlSelectors]){
     defs.step=forms(selectors===scalarSelectors).reduceRight<Shape>((fallback,form,i)=>({

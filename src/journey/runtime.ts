@@ -322,14 +322,16 @@ export function validateRuntimeOperation(ai:Record<string,unknown>){
   if(operation!==undefined && !((['click','go','press','wait'].includes(String(operation))&&mode==='act') || (operation==='assertText'&&mode==='assert') || (operation==='type'&&mode==='type')))
     throw new RuntimeFailure('INVALID_STEP');
   let local:Record<string,string>|undefined;
-  if(operation==='go'||operation==='press'||operation==='wait'){
+  if(operation==='go'||operation==='press'||operation==='wait'||(operation==='type'&&args!==undefined)){
     if(!args||typeof args!=='object'||Array.isArray(args))throw new RuntimeFailure('INVALID_STEP');
-    const values=args as Record<string,unknown>, key=operation==='go'?'url':operation==='press'?'key':'timeout';
+    const values=args as Record<string,unknown>, key=operation==='go'?'url':operation==='press'?'key':operation==='type'?'css':'timeout';
     if(Object.keys(values).length!==1||typeof values[key]!=='string')throw new RuntimeFailure('INVALID_STEP');
     const value=values[key] as string;
     if(operation==='go'){
       const url=URL.parse(value);
       if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new RuntimeFailure('INVALID_STEP');
+    }else if(operation==='type'){
+      if(!/^#[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(value))throw new RuntimeFailure('INVALID_STEP');
     }else if(operation==='press'){
       if(!/^[A-Za-z0-9+_-]{1,128}$/.test(value))throw new RuntimeFailure('INVALID_STEP');
     }else {
@@ -504,7 +506,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             throw new RuntimeFailure('TARGET_CHANGED');
           const target=await before.handle.evaluateHandle((s,i)=>s.targets[i],index);
           try {
-            if(page.url()!==url || !await target.evaluate(el=>el.isConnected))throw new RuntimeFailure('TARGET_CHANGED');
+            if(page.url()!==url || !await target.evaluate((el,css)=>el.isConnected&&(!css||el.matches(css)),local?.css))throw new RuntimeFailure('TARGET_CHANGED');
             signal.throwIfAborted();
             checkSource();
             const release=options.acquire?.();

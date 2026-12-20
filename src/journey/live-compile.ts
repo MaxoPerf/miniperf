@@ -1,3 +1,4 @@
+import {formMasks} from './form-masks.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -148,7 +149,7 @@ export function liveDriver(bundle:Project,options:Settings){
     sensitive.push(...vars.marksIn(value).filter(item=>!sensitive.includes(item)));
   }
   function keep(marked:unknown,value:unknown){if(marked===true)mark(value);}
-  const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);
+  const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...formMasks(plans)].filter(Boolean);
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
   async function session(){
     return browser??=await launchBrowser(plan.browsers[0],config,options.signal);

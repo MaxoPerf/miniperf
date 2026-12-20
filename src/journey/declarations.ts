@@ -144,6 +144,7 @@ export const toolSchema = z
           parameters: z.array(z.string()).optional(),
           description: z.string().optional(),
           ai: z.boolean().optional(),
+          readOnly: z.boolean().optional(),
           resource: z.string().min(1).max(2048).refine(value=>{
             if(/[\s{}?#\\]/.test(value)||!URL.canParse(value))return false;
             const uri=new URL(value);

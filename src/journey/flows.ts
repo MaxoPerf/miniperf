@@ -647,6 +647,11 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         if (record(step.ai)) {
           if (!generatedSequence && (Object.hasOwn(step.ai,'runtimeOperation') || Object.hasOwn(step.ai,'runtimeArguments'))) throw Error('Runtime operation metadata cannot be authored');
           const sequenceMode=choose(choose(mode,step.mode,'step'),step.ai.mode,'ai');
+          if(sequenceMode?.mode==='runtime' && record(step.ai.formInputs)) {
+            const values=Object.values(step.ai.formInputs).filter((value):value is string=>typeof value==='string' && value.length>0);
+            const outer=[...directives,...guidance(step,file,'step',local),...temporary];
+            if(outer.some(item=>values.some(value=>item.text.includes(value))))throw new InvalidActionSequence(output);
+          }
           const lowered=runtimeSequence(step,sequenceMode?.mode,output,'sequence-'+createHash('sha256').update(file+'\0'+path).digest('hex').slice(0,16));
           if(lowered){
             const first=resolution.length;
