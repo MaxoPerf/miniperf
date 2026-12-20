@@ -60,3 +60,7 @@ browser:
 `credentialsRef` points to a variable holding the `http(s)` server URL. Errors name only the variable, never its value. MiniPerf creates the session with `POST /session` and ends it with `DELETE /session/<id>` on close.
 
 Native apps are out of scope. Any `app`, `bundleId`, `appPackage` or `appActivity` capability (with or without the `appium:` prefix) is refused with `capability-unsupported` before any call to the server. MiniPerf does not run a device farm.
+
+## Selenium functional tests
+
+Set `provider` and `credentialsRef` under `modules.selenium` to run a generated Selenium functional test on a Sauce Labs or Appium session. MiniPerf allocates the session when the test config is built, passes its endpoint and capabilities to `webdriver.Remote`, and releases it after the run. `provider` and `remoteUrl` are mutually exclusive. Vendor endpoints and capability keys are not verified against the live vendors.

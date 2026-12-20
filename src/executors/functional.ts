@@ -27,6 +27,7 @@ import { apiritifCases, prepareApiritif } from './functional/apiritif-iterations
 import { withSeleniumIdentity, seleniumRunner, seleniumRunnerSettings, type SeleniumRunner } from './functional/selenium-dispatch.js';
 import { checkSafariCapabilities, seleniumScenario } from './functional/selenium-actions.js';
 import { seleniumScript } from './functional/selenium-runtime.js';
+import {allocateSeleniumSession, type SeleniumSession} from './functional/selenium-provider.js';
 import { readSeleniumTransactions, seleniumRequestLabel, type SeleniumResult } from './functional/selenium-results.js';
 import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
@@ -177,6 +178,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let publishEnvironment:Record<string,string>|undefined;
     let missingCaptureBrowser: 'Firefox' | 'Safari' | undefined;
       let seleniumTransactions: {path: string; labels: string[]} | undefined;
+    let providerSession: SeleniumSession | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let stdout=()=>'', stderr=()=>'', processed = false, done = false;
     let launchError: Error | undefined;
@@ -230,7 +232,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               }
             }
             const journey = seleniumScenario(execution.scenario, hostAction, settings['generate-flow-markers'], settings['skip-on-failure']);
-            const remoteUrl = settings.remoteUrl, remoteCapabilities = settings.remoteCapabilities;
+            providerSession = await allocateSeleniumSession(settings, journey.browser, context.signal);
+            const remoteUrl = providerSession?.remoteUrl ?? settings.remoteUrl, remoteCapabilities = providerSession ? {...(settings.remoteCapabilities as object | undefined), ...providerSession.remoteCapabilities} : settings.remoteCapabilities;
             if (remoteUrl !== undefined && (typeof remoteUrl !== 'string' || !/^https?:\/\//.test(remoteUrl))) throw new Error('Invalid remoteUrl');
             if (remoteCapabilities !== undefined && (typeof remoteCapabilities !== 'object' || remoteCapabilities === null || Array.isArray(remoteCapabilities))) throw new Error('Invalid remoteCapabilities');
             for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
@@ -490,7 +493,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         try { await captureDone; await dotnet?.drain(context); await mochaIterations?.drain(context,true); await robotIterations?.drain(context); }
         finally {
           try { await robotIterations?.releaseEmptyFiles(); }
-          finally { if (dir) await rm(dir, { recursive: true, force: true }); }
+          finally { try { await providerSession?.release(); } finally { if (dir) await rm(dir, { recursive: true, force: true }); } }
         }
       },
     };

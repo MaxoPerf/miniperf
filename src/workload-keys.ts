@@ -101,7 +101,7 @@ const modules:Rule={fields:{
   locust:pythonLoad,molotov:pythonLoad,
   mocha:{keys:[...cacheKeys,'caseIsolation']},newman:cachedTool,pytest:{keys:[...cacheKeys,'caseIsolation']},robot:cachedTool,
   playwright:{keys:['caseIsolation']},apiritif:{keys:['caseIsolation','skip-on-failure']},
-  selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers','skip-on-failure','firefoxBinary','geckodriverPath','remoteUrl','remoteCapabilities']},
+  selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers','skip-on-failure','firefoxBinary','geckodriverPath','remoteUrl','remoteCapabilities','provider','credentialsRef']},
   junit:{keys:[...jvmCompiler,'consoleJar','junit-version']},testng:{keys:[...jvmCompiler,'testngClasspath','autodetect-xml']},
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};
