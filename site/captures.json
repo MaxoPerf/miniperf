@@ -1869,13 +1869,13 @@
     ]
   },
   "native-control-export": {
-    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "build": "cdffd10aed95e5227e60a3888289c45518fed5be",
     "caption": "Export both order branches to k6 from the reviewed lock.",
     "command": "miniperf compile --frozen journey.yaml --executor k6 --output scripts",
     "exit": 0,
-    "gif": "6f5a4386b705fd9d521a2802319faf7d20750c1ec9a99ebfb4e26411ddef972f",
-    "output": "k6 · shop · up to 1 runtime decisions\nWrote main.js, runtime.js, source-map.json",
-    "png": "62b23e113b370117c56dff3aa28eda51e7e3f6c83442da7448de0ac11cb2008e",
+    "gif": "9c36de81ffd120722943444a776bc6ce78fb968bc134418cb76663801a2fb427",
+    "output": "k6 · shop · up to 1 runtime decision\nWrote main.js, runtime.js, source-map.json",
+    "png": "aeec577db6f86b778dc635d25b3bb53e83fec16f25e8ee2ca717954d5eda9524",
     "size": [
       1146,
       438
