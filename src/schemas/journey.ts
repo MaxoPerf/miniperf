@@ -754,7 +754,20 @@ function release126Schema(){
   },['summary']),description:'Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it.'};
   return schema;
 }
+function release127Schema(){
+  const schema=structuredClone(release126Schema());
+  schema.$id='urn:miniperf:journey-project:1.27.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.visualIgnore=step.properties['visual-ignore']={type:'array',items:{type:'string',minLength:1,maxLength:400},maxItems:50,
+    description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.27.0' as const,
+    changes:'Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot.',
+    schema:release127Schema(),
+  },
   {
     kind:'project', version:'1.26.0' as const,
     changes:'Allow advisory step intent metadata from miniperf record --from session or openapi.',

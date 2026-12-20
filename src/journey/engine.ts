@@ -631,7 +631,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
         },
         async browser(s) {
-          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,...action}=s;
+          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,intent:_intent,visualIgnore,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
           const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
@@ -645,7 +645,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const det=options.deterministic;
           const execute=det?async()=>{
             const result=await active.execute(resolved,scope);
-            await afterStep(det,active.page,name,next,Number(browserConfiguration(project,scenario).options.timeout??30000));
+            await afterStep(det,active.page,name,next,Number(browserConfiguration(project,scenario).options.timeout??30000),Array.isArray(visualIgnore)?visualIgnore.map(String):[]);
             return result;
           }:()=>active.execute(resolved,scope);
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();

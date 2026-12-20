@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.26.0",
+  "$id": "urn:miniperf:journey-project:1.27.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2120,6 +2120,26 @@
               ],
               "additionalProperties": false,
               "description": "Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it."
+            },
+            "visual-ignore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
+            },
+            "visualIgnore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
             }
           },
           "oneOf": [

@@ -676,7 +676,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       }
 
       hasAi = true;
-      if (Object.keys(step).some(k=>!['ai','id','mode','label','save','sensitive','intent','hooks','directives','instructions'].includes(k))) {
+      if (Object.keys(step).some(k=>!['ai','id','mode','label','save','sensitive','intent','visualIgnore','hooks','directives','instructions'].includes(k))) {
         throw Error(where+': unsupported field alongside AI instruction');
       }
       const ai = typeof step.ai === 'string' ? {instruction:step.ai} : step.ai;

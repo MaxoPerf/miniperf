@@ -469,7 +469,7 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 ];
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
@@ -484,6 +484,11 @@ function hasJourneyFeature(project:unknown,field:'release126'|'release125'|'rele
   }
   if(field==='rampWorkers')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&(Object.hasOwn(row,'rampWorkers')||Object.hasOwn(row,'ramp-workers')));
+  if(field==='release127'){
+    const tagged=(node:unknown,depth=0):boolean=>depth<16&&(Array.isArray(node)?node.some(n=>tagged(n,depth+1)):
+      record(node)&&(Array.isArray(node.visualIgnore)||Object.values(node).some(n=>tagged(n,depth+1))));
+    return record(project)&&record(project.scenarios)&&Object.values(project.scenarios).some(s=>record(s)&&tagged(s.steps));
+  }
   if(field==='release126'){
     const tagged=(node:unknown,depth=0):boolean=>depth<16&&(Array.isArray(node)?node.some(n=>tagged(n,depth+1)):
       record(node)&&(Object.hasOwn(node,'intent')&&record(node.intent)&&typeof node.intent.summary==='string'||
@@ -592,6 +597,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release127'))return '1.27.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release126'))return '1.26.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release125'))return '1.25.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release124'))return '1.24.0';

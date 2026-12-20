@@ -481,7 +481,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.26.0, owner miniperf. Unknown fields are rejected.
+Version 1.27.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -547,6 +547,7 @@ Changes:
 - 1.24.0: Allow != to flag a transaction metric that differs from its threshold. Migrating from 1.23.0: no declared field was removed, newly required or retyped.
 - 1.25.0: Record captured HTTP responses for a scenario imported with miniperf record --from har. Migrating from 1.24.0: no declared field was removed, newly required or retyped.
 - 1.26.0: Allow advisory step intent metadata from miniperf record --from session or openapi. Migrating from 1.25.0: no declared field was removed, newly required or retyped.
+- 1.27.0: Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. Migrating from 1.26.0: no declared field was removed, newly required or retyped.
 
 ## `journey-run-result`
 

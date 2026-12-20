@@ -64,4 +64,23 @@ miniperf run recorded.yaml --frozen --trust-tools --json
 
 Check for one completed iteration and zero failures. If you change a file, review it and compile again before replay.
 
+## Replay deterministically and diff the screen
+
+Compare a recording against a named baseline without a model call. Run it once to write the baseline, then again to check it.
+
+```sh
+miniperf run recorded.yaml --deterministic --baseline main
+```
+
+The run answers browser requests from the project's `recordedResponses` (an unrecorded request fails the run and names `METHOD URL`), freezes `Date`, `Math.random` and `crypto.randomUUID`, waits for `aria-busy` and skeleton markers to clear, and compares a masked screenshot per step with `.miniperf/baselines/main`. It exits 3 and names the changed regions when a step drifts. Pass `--update-baseline` to accept the change. A project with no `recordedResponses` prints a notice and keeps the live network.
+
+To keep a volatile area out of the diff, add selectors to the step (journey-project 1.27.0):
+
+```yaml
+- click: {css: '#place-order'}
+  visualIgnore: ['.clock', '#ad-slot']
+```
+
+Add `.miniperf/baselines/` to `.gitignore` unless the team reviews baselines in the repository.
+
 [MiniPerf browser reference](https://miniperf.io/library/ref-browser.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

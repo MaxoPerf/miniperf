@@ -40,7 +40,7 @@ const formInputs:Rule={};
 const compiled:Rule={aliases:aliases(...browserActions),fields:actions};
 const steps:Rule={};
 steps.items={
-  aliases:aliases(...browserActions,...controlActions,...actionOptions),
+  aliases:aliases(...browserActions,...controlActions,...actionOptions,'visualIgnore'),
   fields:{
     ...actions,...targets,steps,then:steps,else:steps,do:steps,hooks,request,websocket:protocol,grpc:protocol,
     if:condition,assert:condition,await:timeout,pop:timeout,barrier:timeout,
