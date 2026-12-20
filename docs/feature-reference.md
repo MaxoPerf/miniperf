@@ -14,6 +14,7 @@ Failure recovery: `docs/errors.md`.
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/cli-spellings.test.mjs` | CLI dispatch and nested commands agree for single and double dashes |
 | `assistant` | `docs/assistants.md` | `test/assistant-comparison.test.mjs` | comparison context is aggregate-only, distinct from selected summary and bound to approval |
+| `bench` | `docs/bench.md` | `test/bench-run-cli.test.mjs` | H1 corpusHash is stable and tracks file contents only for the selected suites |
 | `browser` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | browser list reports each local browser and bad usage exits 2 |
 | `check` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | check reports position and exit status for CI |
 | `cloud` | `site/guides/cloud-monitoring.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
