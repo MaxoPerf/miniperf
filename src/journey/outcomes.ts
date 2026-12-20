@@ -39,6 +39,7 @@ export function outcomeWriter(kpiPath:string,observe?:(event:JourneyOutcome)=>vo
     return writing;
   }
   return {
+    path,
     async record(event:JourneyOutcome|JudgeScoreRow) {
       pending+=JSON.stringify(event)+'\n';
       if(!('kind' in event))observe?.(event);

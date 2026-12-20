@@ -36,7 +36,7 @@ import {coordination,fields,explainProject,readProject,summarizeProject,type Pro
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
-type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
+type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
