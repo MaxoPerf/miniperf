@@ -105,3 +105,7 @@ CLIP_DISPLAY=:99 python3 site/record_hero.py
 Document user installation with `npx @maxoperf/miniperf --help` or `npm install -g @maxoperf/miniperf`. Use the installed `miniperf` command for subsequent examples. State minimum versions for new features. Keep dry-run options and response field names literal.
 
 The build reads the option declarations in MiniPerf's journey commands and the registered executor maps from the local build. Update `site/options.mjs`, `site/ref/options.json` and the relevant manual parser references together when adding commands. Record new configuration, native capability boundaries and controls in `site/ref/`. Each executor requires an entry in `executors.json` and its own terminal capture. Check the directory, command filter, Markdown index and search links. Use a fresh build before running the website checks.
+
+## Release notes
+
+Build from a full checkout with tags. The [release history](https://miniperf.io/releases/) uses the same data as GitHub Releases and the npm README. Inspect it with `node scripts/ci/release-notes.mjs history`. A shallow local checkout only shows the two backfilled versions. Verify links, version dates and install commands after the automatic Pages deployment for a CLI release. Site-only deployments still use the manual Site workflow.

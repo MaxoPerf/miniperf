@@ -42,6 +42,14 @@ export async function packCli(out,alias=false){
     }
     includeDependencies(sdk);
     if(pkg.name!=='@maxoperf/miniperf') throw Error('Unexpected package scope');
+    // Release builds embed the reviewed notes before packing. Ship a readable offline copy too.
+    const readme=readFileSync(join(stage,'README.md'),'utf8');
+    const notes=readme.split('<!-- begin-changelog -->')[1]?.split('<!-- end-changelog -->')[0];
+    if(notes){
+      if(!readme.includes('<!-- end-changelog -->'))throw Error('Incomplete release notes');
+      writeFileSync(join(stage,'CHANGELOG.md'),notes.trim()+'\n');
+      pkg.files.push('CHANGELOG.md');
+    }
     pkg.bundleDependencies=[local.name];
     pkg.publishConfig={access:'public',registry:'https://registry.npmjs.org/'};
     for(const field of ['workspaces','scripts','devDependencies']) delete pkg[field];

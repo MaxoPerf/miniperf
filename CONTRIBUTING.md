@@ -28,7 +28,7 @@ After editing an input with an existing compatibility copy, run `node scripts/ci
 
 Use a public branch of [MiniPerf](https://github.com/MaxoPerf/miniperf) for the engine, local clients, docs, examples and site. Keep managed integration in the private MaxoPerf repository. Develop shared runtime plugins in the [public plugin repository first](#share-native-assertion-plugins). Keep secrets and internal evidence off all public branches and out of PRs.
 
-Publishing the website requires a manual [Site workflow](.github/workflows/site.yml) dispatch with `deploy=true`. A qualifying push to `main` [publishes the CLI](#release-the-cli) to npm automatically. For a manually staged release, obtain approval and [verify the public candidate](#verify-each-public-installation) before [manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` after either release path. Check each channel independently before recommending a new command or download.
+A qualifying push to `main` [publishes the CLI](#release-the-cli) to npm, creates a GitHub Release and refreshes MiniPerf.io. For a site-only update, dispatch the [Site workflow](.github/workflows/site.yml) with `deploy=true`. For a manually staged release, obtain approval and [verify the public candidate](#verify-each-public-installation) before [manual promotion](#promote-a-release-and-roll-it-back). Verify `latest` after either release path. Check each channel independently before recommending a new command or download.
 
 ## THE BIG 6
 
@@ -179,6 +179,13 @@ Before release, verify the existing [plugin public key](keys/README.md) is commi
 1. **Publish MiniPerf to npm** waits up to 180 minutes for all six main push workflows and their retries. All 26 required jobs must succeed on the same commit in the latest attempts. Re-run the entire affected suite if it fails.
 2. Two independent clean builds use Node 22.22.0 and npm 10.9.4. Each computes the version from the full first-parent history. The first commit after the anchor uses the checked-in version. Each further first-parent commit adds one patch. Skipped pushes leave gaps. Keep the base version stable within a release line. The second archive must match the first by SHA-256.
 3. The publish job checks the release attempt, archive and latest suite results before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/distribution.md#inspect-the-release-inventory) before publishing. A read-only job then downloads the public package, checks its SHA-256, installs it and checks the CLI version.
+4. After the public install passes, the workflow creates a GitHub Release at the exact commit, attaches the verified npm archive and deploys [release notes](https://miniperf.io/releases/) with the site. If GitHub or Pages fails, re-run the failed jobs. A retry checks the existing tag, notes and archive before continuing.
+
+### Write release notes
+
+Use a PR title that describes the user-visible change. Keep the PR number in the squash title. To supply a clearer summary, add a final paragraph such as `Release-Note: fix: Keep the browser open when a check times out.` to the merge commit. Use `feat`, `fix`, `docs`, `test` or `ci` to group related changes. Review the title and note for public use.
+
+Each release includes all first-parent changes since the previous stable release tag, including intervening docs and test merges. Run `node scripts/ci/release-notes.mjs history` in a full checkout with tags to inspect the published history. The npm README shows the current release and up to three earlier releases. GitHub and MiniPerf.io keep the full history. The first two releases use verified entries in `scripts/ci/release-history.json`. Published npm archives stay unchanged.
 
 Record the commit, run ID, attempt, version, digest and tag. Inspect the matching run and [verify the signatures](docs/distribution.md#verify-release-signatures).
 
@@ -196,7 +203,7 @@ Package verification alone cannot establish managed support. Before claiming clo
 
 ### Reproduce a release locally
 
-Use a fresh full checkout of the exact reviewed commit and the build versions above. For an automatic release, run `GITHUB_SHA="$RELEASE_SHA" node scripts/ci/main-version.mjs` once before the commands below. It updates the local manifest and lock. Leave both files unchanged for a manual candidate.
+Use a fresh full checkout of the exact reviewed commit and the build versions above. For an automatic release, fetch tags and run the [version and README preparation commands](docs/distribution.md#inspect-the-release-inventory) once before the commands below. Skip preparation for a manual candidate.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

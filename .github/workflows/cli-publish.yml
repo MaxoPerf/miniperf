@@ -14,6 +14,10 @@ on:
         type: string
 permissions:
   contents: read
+# Keep the release range stable from the first build through creation of its tag.
+concurrency:
+  group: miniperf-release-history
+  queue: max
 jobs:
   changes:
     if: github.repository == 'MaxoPerf/miniperf' && github.ref == 'refs/heads/main'
@@ -72,6 +76,7 @@ jobs:
   qualify:
     needs: prerequisite
     outputs:
+      artifact: reviewed-cli-${{ github.run_attempt }}
       version: ${{ steps.package.outputs.version }}
       sha256: ${{ steps.package.outputs.sha256 }}
       repository: ${{ needs.prerequisite.outputs.repository }}
@@ -94,6 +99,8 @@ jobs:
       - name: Allocate this main commit's npm version
         if: github.event_name == 'push'
         run: node scripts/ci/main-version.mjs
+      - if: github.event_name == 'push'
+        run: node scripts/ci/release-notes.mjs prepare
       - name: Require the reviewed version
         if: github.event_name == 'workflow_dispatch'
         run: test "$VERSION" = "$(node -p 'require("./package.json").version')"
@@ -224,6 +231,7 @@ jobs:
         with:
           node-version: 22.22.0
       - run: node scripts/ci/main-version.mjs
+      - run: node scripts/ci/release-notes.mjs prepare
       - run: test "$(npm --version)" = 10.9.4
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli
@@ -359,3 +367,40 @@ jobs:
           printf '%s  %s\n' "$SHA" "$archive" | sha256sum --check
           npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund "./$archive"
           test "$("$RUNNER_TEMP/cli/bin/miniperf" --version)" = "miniperf $VERSION"
+
+  github:
+    needs: [qualify, verify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: v${{ needs.qualify.outputs.version }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.qualify.outputs.artifact }}
+      - name: Publish the matching GitHub Release and npm archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.qualify.outputs.version }}
+          SHA: ${{ needs.qualify.outputs.sha256 }}
+        run: node scripts/ci/github-release.mjs
+
+  site:
+    needs: github
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml
+    with:
+      deploy: true
+      release: ${{ needs.github.outputs.tag }}

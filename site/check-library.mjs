@@ -537,7 +537,7 @@ async function tagManager(browser){
   const page=await browser.newPage({reducedMotion:'reduce'});
   const src='https://www.googletagmanager.com/gtm.js?id=GTM-WLGCCJ62';
   const tags=[];
-  const paths=['/','/docs.html','/library/guide-extending.html','/signal/','/signal/playground.html'];
+  const paths=['/','/releases/','/docs.html','/library/guide-extending.html','/signal/','/signal/playground.html'];
   // Read only the documents and the real loader before navigating. Routing
   // unrelated images or video via page.request races page teardown.
   const fixtures=new Map();
@@ -590,6 +590,15 @@ async function verify(browser,reduced){
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' '+path);
     };
+    await page.goto(new URL('/releases/',base).href);
+    const latest=await page.locator('.versions a').first().getAttribute('href');
+    assert.match(latest,/^#v[0-9]+[.][0-9]+[.][0-9]+$/);
+    const release=page.locator('article').first();
+    assert.equal(await release.getAttribute('id'),latest.slice(1));
+    assert.equal(await release.getByText('GitHub release ↗').getAttribute('href'),'https://github.com/MaxoPerf/miniperf/releases/tag/'+latest.slice(1));
+    await release.locator('summary').click();
+    assert.equal(await release.locator('details[open] code').innerText(),'npm install -g @maxoperf/miniperf@'+latest.slice(2));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' releases');
     for(const home of ['/','/signal/']){
       await visit(home);
       // The headline lost the AI intent qualifier. Keep it visible for both test types.

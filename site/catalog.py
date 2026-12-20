@@ -439,7 +439,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         key={'CLI':'commands','Executor':'executors'}.get(row['kind'],row['group'])
         reference_menu[key].append(row)
         reference_pages[row['href']]=key
-    sitemap=[origin]
+    sitemap=[origin,origin+'releases/']
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
         row=by_path.get(path,{})
         download=Path(row.get('source','')).name
@@ -544,6 +544,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                 href=row['href']
                 index.append(f"- [{row['title']}]({href}) · [Markdown]({href[:-5]}.md) · {row['source']}")
     index+=['','## Direct reference entries','']+[f"- [{r['title']}]({r['href']}) · [Markdown]({r['href'].partition('#')[0][:-5]}.md)" for r in subentries]
+    index.append('- [Release notes](releases/)')
     (out/'llms.txt').write_text('\n'.join(index)+'\n')
     full=[article['plain'] for article in content.values()]
     (out/'llms-full.txt').write_text('# MiniPerf handbook\n\nLinks in each article resolve relative to library/.\n\n'+'\n\n---\n\n'.join(full))
