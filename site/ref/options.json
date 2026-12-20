@@ -152,7 +152,7 @@
   "explain": "With editor commands, explain the result.",
   "function": "With project tools add, a method to expose, as NAME[:PARAMETER,...]. Repeatable.",
   "http": "With project tools add, the URL of a remote MCP server.",
-  "live": "Execute one browser scenario once during compilation.",
+  "live": "Force a browser pass during compilation: run every selected scenario once, one after another.",
   "module": "With project tools add, a local module file that provides the tool.",
   "package": "With project tools add, an installed package that provides the tool.",
   "plain": "Print plain text without terminal styling.",

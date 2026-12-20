@@ -161,7 +161,7 @@ Give the agent permission to read an allowance at one trusted API origin. The pe
 miniperf mcp --allow-free-check https://app.maxoperf.com
 ```
 
-Call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Discovery is offline. Each call sends a GET to the configured host, which sees your network address. It returns `startsTest: false` and the same fields as `plan --check-free` ([allowance rules](../site/guides/choose-provider.md#use-maxoperf-runtime-ai-without-an-account)); Use [the plan comparison](../site/guides/choose-provider.md#use-maxoperf-runtime-ai-without-an-account) for the demand side. Never start a run based on an allowance check alone.
+Call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Discovery is offline. Each call sends a GET to the configured host, which sees your network address. It returns `startsTest: false` and the same fields as `plan --check-free`; the [allowance rules](../site/guides/choose-provider.md#use-maxoperf-runtime-ai-without-an-account) cover the demand side. An `exhausted` status is a stop even when decisions remain: show the UTC reset time and offer a user-selected alternative. Never start a run based on an allowance check alone.
 
 ### Exchange projects with MaxoPerf
 

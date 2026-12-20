@@ -87,7 +87,7 @@ Use `instruction` for the goal and `directives` for optional guidance. A short s
 
 Compiling from page evidence works with an empty store guide only if the directive names the selector, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. The shipped `maxomart.md` already names it. Use a journey 1.8.0 reader for file directives. Use `ai.data: synthetic` with a journey 1.7.0 or newer reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. Compile reads the form fields from the page when you pass `--allow-generated --share-page` (or `--live`), or from the provider offline, so the source does not need a field map. Tools are not supported.
 
-For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, browser passes, tools and runtime AI.
+For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, tools and runtime AI. In a browser pass the mapping is accepted with `--allow-generated`.
 
 ### Compile an instruction on every run
 

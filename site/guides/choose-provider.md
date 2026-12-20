@@ -36,9 +36,9 @@ When one is needed, MiniPerf takes one source for each phase, highest first, and
 
 Project files carry no provider. Managed runs ignore 2 to 4 and use the reviewed assignment, and never expand an AI profile. Local and bring-your-own endpoints and API providers are never detected, because they need an endpoint or a key. A saved AI profile is checked only when selected.
 
-An override that changes `endpoint` drops the profile's saved key variable and header, so a saved key is not sent to another server. Pass `--api-key-env` again if that server needs one. The free `maxoperf` runtime works only as `--runtime-provider` or the runtime default, never for compilation.
+An override that changes `endpoint` drops the profile's saved key variable and header, so a saved key is not sent to another server. Pass `--api-key-env` again if that server needs one. For an `anthropic` profile this is an error until you pass `--api-key-env`. The free `maxoperf` runtime works only as `--runtime-provider` or the runtime default, never for compilation.
 
-The file stores only the name of the environment variable that holds a key, never the key. Saving rejects endpoints with a user name, query or fragment. Reports and the lock record the provider kind and model, never the AI profile name. `miniperf ai discover` lists the installed agents. A CLI older than this release ignores `profiles` and drops them if it rewrites the file with `ai use`, so use one version per config directory.
+The file stores only the name of the environment variable that holds a key, never the key. Saving rejects endpoints with a user name, query or fragment. Reports and the lock record the provider kind and model, never the AI profile name. `miniperf ai discover` lists the installed agents. A CLI older than this release ignores `profiles` and drops them if it rewrites the file with `ai use`, so use one version per config directory. The additive `ai use --json` fields `profiles`, a per-role `profile` marker and `reset.profile` are optional and do not change the `ai-settings` schema version.
 
 ## Choose separate models for compilation and runtime
 [Connect Codex, Claude Code, Cursor or agy and try the forest example](../../docs/local-agents.md).
