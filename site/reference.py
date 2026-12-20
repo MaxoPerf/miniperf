@@ -370,13 +370,6 @@ def schema_fields(node,definitions,scopes,prefix='',visited=()):
         ref=node['$ref'].split('/')[-1]
         if ref not in scopes and ref not in visited:
             yield from schema_fields(definitions[ref],definitions,scopes,prefix,(*visited,ref))
-    for union in ('anyOf','oneOf','allOf'):
-        for choice in node.get(union,[]):
-            yield from schema_fields(choice,definitions,scopes,prefix,visited)
-    if 'items' in node:
-        yield from schema_fields(node['items'],definitions,scopes,prefix,visited)
-    if 'additionalProperties' in node:
-        yield from schema_fields(node['additionalProperties'],definitions,scopes,prefix+'<name>.',visited)
     for name,field in node.get('properties',{}).items():
         if '-' in name:continue
         kebab=re.sub(r'([a-z0-9])([A-Z])',r'\1-\2',name).lower()
@@ -386,6 +379,17 @@ def schema_fields(node,definitions,scopes,prefix='',visited=()):
             for rule in node.get('allOf',[]))
         yield prefix+name,field,alt,required
         yield from schema_fields(field,definitions,scopes,prefix+name+'.',visited)
+    for union in ('anyOf','oneOf','allOf','prefixItems'):
+        for choice in node.get(union,[]):
+            yield from schema_fields(choice,definitions,scopes,prefix,visited)
+    if 'items' in node:
+        yield from schema_fields(node['items'],definitions,scopes,prefix,visited)
+    if 'additionalProperties' in node:
+        yield from schema_fields(node['additionalProperties'],definitions,scopes,prefix+'<name>.',visited)
+    # A predicate selects a form. Only the two results declare its fields.
+    # Visit the fallback first to preserve the existing entries for shared keys.
+    for branch in ('else','then'):
+        yield from schema_fields(node.get(branch),definitions,scopes,prefix,visited)
 
 
 def schema_entries(key,text,schema,items,actions):

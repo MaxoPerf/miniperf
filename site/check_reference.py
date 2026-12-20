@@ -180,6 +180,8 @@ def declared_fields(schema):
         for choice in ('anyOf', 'oneOf', 'allOf', 'prefixItems'):
             for branch in node.get(choice, []):
                 yield from walk(branch, prefix)
+        for branch in ('else', 'then'):
+            yield from walk(node.get(branch), prefix)
         yield from walk(node.get('items'), prefix)
         yield from walk(node.get('additionalProperties'), prefix + '<name>.')
 

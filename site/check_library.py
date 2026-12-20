@@ -131,9 +131,11 @@ def action_keys(node):
         yield from node.get('required',[])
         for choice in ('anyOf','oneOf','allOf'):
             for child in node.get(choice,[]):yield from action_keys(child)
+        for branch in ('then','else'):
+            yield from action_keys(node.get(branch))
 
 actions=set(action_keys(schema['$defs']['step']))
-assert 'assertText' in actions and 'assert-text' in actions
+assert {'assertText','assert-text','decide','switch','while','until','waitFor','wait-for'} <= actions
 def labels(fmt):
     return {term for row in search if 'parent' in row and row['format']==fmt for term in [row['title'],*row['aliases']]}
 
