@@ -25,7 +25,7 @@ import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,tak
 import {describeAction,describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,safe,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
-import {countSteps,fields,isBrowserDriver,readProject} from './project.js';
+import {countSteps,fields,isBrowserDriver,readProject,summarizeControls} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
 import {nativeControlExport} from './native-control-export.js';
 import {planJourney,compileJourney,runJourney,frozenControlProject,requireControlDriver} from './api.js';
@@ -82,6 +82,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  AI rules              Use a configured compiler or --compile-provider for rules that cannot be translated locally. Installed agents are never selected automatically for rules.
   AI controls           Pass --runtime-provider or --provider explicitly for live decisions. Saved defaults do not grant access.
   AI modes              compiled reuses a reviewed rule, compile-on-run prepares one per run
                         runtime asks on each visit, auto prefers a rule and requires approval for live use
@@ -453,9 +454,10 @@ export async function journeyCommand(command:string,args:string[]) {
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key,apiKeyHeader,stream};
   }
+  let detectedCompiler=false;
   if(command!=='plan'&&!assignment){
     // Settings from the environment, `miniperf ai use` or an installed agent apply only when a step needs them.
-    let compile=false,runtimeAi=false;
+    let compile=false,rule=false,runtimeAi=false;
     try{
       const plans=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans;
       const modes=plans.flatMap(plan=>plan.resolution.map(row=>row.mode));
@@ -466,11 +468,14 @@ export async function journeyCommand(command:string,args:string[]) {
         if(ai.compiled===undefined&&(typeof ai.instruction!=='string'||!deterministic(ai.instruction.trim())))ambiguous=true;
       });
       compile=!v.frozen&&modes.includes('compile-on-run')||command==='compile'&&!v.frozen&&ambiguous&&modes.some(m=>m!=='runtime');
+      rule=!v.frozen&&plans.some(plan=>summarizeControls(plan).some(control=>
+        control.resolution==='unresolved'&&(command==='compile'||control.executionMode==='compile-on-run')));
       // A legacy assertion must not silently authorize a decision in the same project.
       runtimeAi=!plans.some(plan=>plan.controls?.length)&&modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
     }catch{/* the command reports an invalid project */}
     if(!v['check-free']){
-      applyAiDefaults(v,{role:'compile',needed:compile,managed:false,detect:true});
+      applyAiDefaults(v,{role:'compile',needed:!v.preview&&(compile||rule),managed:false,
+        detect:compile,onDetected:()=>{detectedCompiler=true;}});
       applyAiDefaults(v,{role:'runtime',needed:runtimeAi,managed:false,detect:true});
     }
   }
@@ -561,7 +566,8 @@ export async function journeyCommand(command:string,args:string[]) {
       const apiKey=key?(v.preview?'preview':bindings([key])[key]):undefined;
       if(key&&!apiKey) throw Error('Empty provider key binding');
       const client=createProvider({...options,signal,apiKey,inheritAgentKey:config===shared});
-      if(!v.preview) return client;
+      // A discovered action compiler has no authority to translate questions.
+      if(!v.preview)return config===compiler&&detectedCompiler?{...client,compilePredicate:undefined}:client;
     };
     const free=runtime?.provider==='maxoperf';
     if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');

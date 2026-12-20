@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {parse} from 'yaml';
@@ -156,7 +156,6 @@ test('JSON review only includes raw rule content on request and keeps nested cal
   const {validate}=await import('../dist/schemas/index.js');
   assert.deepEqual(validate('journey-compile',compiled.schemaVersion,compiled),[]);
   assert.deepEqual(validate('journey-plan',shown.schemaVersion,shown),[]);
-  const {dirname}=await import('node:path');
   await writeFile(join(dirname(file),'inner.yaml'),'mode: runtime\nsteps:\n'+text.split('steps:\n')[1].replace('          mode: auto\n',''));
   await writeFile(file,text.split('steps:\n')[0]+'steps:\n      - use: ./inner.yaml\n        mode: auto\n');
   const nested=JSON.parse((await cli('plan',file,'--json')).stdout);
@@ -251,13 +250,60 @@ test('all question owners have equivalent scalar and structured plans, including
 
 test('editor diagnostics reject unsafe inherited control guidance without exposing its contents',async t=>{
   const {file,text,log}=await fixture(t);
-  const source=text.replace('Compare the JSON field $.status to the string confirmed.','token=DUMMY');
-  for(const mode of modes){
+  const direct=text.replace('Compare the JSON field $.status to the string confirmed.','token=DUMMY');
+  const inherited=text.replace('scenarios:', 'directives: ["token=DUMMY"]\nscenarios:');
+  for(const source of [direct,inherited])for(const mode of modes){
     const yaml=source.replace('mode: auto','mode: '+mode);
     const issues=diagnoseProject(yaml,file);
     assert.ok(issues.length,mode);
     assert.doesNotMatch(JSON.stringify(issues),/DUMMY/);
     assert.equal(controlHover(yaml,file,at(yaml,'if:')),null);
   }
+  assert.deepEqual(log,[]);
+});
+
+test('extraction expands a prompt alias whose anchor stays in the source',async t=>{
+  const {file}=await fixture(t,`      - request: {url: BASE/order}
+      - if: &Q "Is the order ready?"
+        then: []
+      - request: {url: BASE/order}
+      - if: *Q # prompt alias
+        then: []
+`);
+  const change=extractFlow(file,{scenario:'s',from:3,to:4,name:'check'});
+  assert.equal(parse(change.content).steps[1].if,'Is the order ready?');
+  assert.match(change.content,/if: "Is the order ready\?" # prompt alias/);
+});
+
+const providerCli=(file,settings={})=>{
+  const root=dirname(file);
+  return promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json'],{
+    timeout:20000,env:{PATH:root,HOME:root,TMPDIR:root,XDG_CONFIG_HOME:root,...settings}
+  });
+};
+const compiledQuestion=order.replace(/          directives:.*\n/,'').replace('mode: auto','mode: compiled');
+
+test('configured compilers may prepare a question even without a separate AI action',{timeout:30000},async t=>{
+  const {file,log}=await fixture(t,compiledQuestion);
+  const compiler=await serve(t,(_,res)=>{
+    const content=JSON.stringify({predicate:{version:1,domain:'http',cases:[{test:{kind:'status',equals:201},value:true}]}});
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content}}]}));
+  });
+  const result=await providerCli(file,{MINIPERF_COMPILE_PROVIDER:'local',MINIPERF_COMPILE_MODEL:'fixture',MINIPERF_COMPILE_ENDPOINT:compiler.base+'/v1'});
+  assert.equal(JSON.parse(result.stdout).scenarios[0].controls[0].resolution,'prepared');
+  assert.deepEqual(compiler.log,[['POST','/v1/chat/completions',200]]);
+  assert.deepEqual(log,[]);
+});
+
+test('installed agents do not receive questions through discovery for another action',{timeout:30000},async t=>{
+  const {file,log}=await fixture(t,compiledQuestion+'      - ai: {mode: compiled, action: request, instruction: GET BASE/review and expect 200}\n');
+  const root=dirname(file);
+  await writeFile(join(root,'codex'),'#!/bin/sh\necho called > "$HOME/agent-call"\nexit 1\n',{mode:0o700});
+  await assert.rejects(providerCli(file),error=>{
+    assert.match(error.stderr,/detected on PATH as codex/);
+    assert.match(error.stderr,/predicate requires a compile provider/);
+    return true;
+  });
+  await assert.rejects(readFile(join(root,'agent-call')),{code:'ENOENT'});
   assert.deepEqual(log,[]);
 });
