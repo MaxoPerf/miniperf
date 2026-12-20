@@ -24,6 +24,13 @@ const resolution=object({
   source:object({file:text,path:text,calls:strings}),
   guidance:z.array(object({scope:z.enum(scopes),index:count,file:text.optional(),text:text.optional()}))
 });
+// Declaration only: published output schemas are frozen at 1.0.0 and already
+// loose, so these optional fields join a versioned output when an engine emits them.
+export const mixedResult={
+  mixedVus:object({protocol:count,browser:count}).optional(),
+  aiDecisions:object({count,sampled:count,sampledOut:count,latency:z.number().nonnegative(),cost:z.number().nonnegative(),outcomes:z.record(text,count)}).optional(),
+  budget:object({limit:count.nullable(),spent:z.number().nonnegative(),exhausted:z.boolean()}).optional()
+};
 const planned=scenario.extend({
   flowSnapshot:text.optional(),pageUses:z.array(object({file:text,target:text,path:text,stamp:text})).optional(),
   tunnels:strings.optional(),resolution:z.array(resolution).optional(),

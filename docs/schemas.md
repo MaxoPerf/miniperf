@@ -100,6 +100,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.25.0 | miniperf | `sha256:61462e5ac16e76b2096b1927e2179f37eddbb3669ed8d2bfee92d200b93454e6` | Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario. |
 | journey-project | 1.24.0 | miniperf | `sha256:b424fd0970d7aa606a1b26c704c6edaf70103de754de9bc0f9770d1c817e5d3b` | Allow != to flag a transaction metric that differs from its threshold. |
 | journey-project | 1.23.0 | miniperf | `sha256:a10cc23ca2738e3dbea21ddc81c289e30e405cf540f9c98067be6a6a7d1de20a` | Add cumulative transaction failure criteria for native journeys. |
 | journey-project | 1.22.0 | miniperf | `sha256:5b2d35b7aa85858a0749bd7638b42054aa5f5ed98a6fb4e1f87bb03ec93c25eb` | Pin the exact engine version of a native API run with execution driverVersion. |

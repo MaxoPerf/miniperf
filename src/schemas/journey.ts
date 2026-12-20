@@ -732,7 +732,24 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
+function mixedLoadSchema(){
+  const schema=structuredClone(reportingSchema('1.24.0'));
+  schema.$id='urn:miniperf:journey-project:1.25.0';
+  const count={type:'integer',minimum:0};
+  const sampling=object({strategy:values('cohort','iterationsEvery'),users:integer,iterationsEvery:integer},['strategy']);
+  const budget=object({max_decisions:count,max_cost_usd:{type:'number',minimum:0},stop_on_exhaust:{const:'hard'}});
+  Object.assign((schema.$defs as Record<string,any>).scenario.properties,{
+    load:object({protocolVus:count,browserVus:count,duration:string,regions:{...list(string),minItems:1}}),
+    runtimeAi:object({sampling,budget,compile_majority:{type:'boolean'}}),
+  });
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.25.0' as const,
+    changes:'Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario.',
+    schema:mixedLoadSchema(),
+  },
   {
     kind:'project', version:'1.24.0' as const,
     changes:'Allow != to flag a transaction metric that differs from its threshold.',
