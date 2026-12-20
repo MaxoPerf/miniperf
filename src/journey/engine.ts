@@ -19,6 +19,7 @@ import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
+import {MixedState} from './mixed-load.js';
 import {createPacer,parseThinkTime} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -238,6 +239,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
+  const mixed=new MixedState();
+  const count=(kind:'protocol'|'browser')=>plans.filter(plan=>plan.mixed===kind).reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0);
+  const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{})];
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
@@ -318,7 +322,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       // Preserve the shared object captured by variable defaults.
       Object.assign(vars.shared.values,snapshot);
     }
-    const cookies=new Map<string,string>();
+    const cookies=plan.mixed?mixed.cookies:new Map<string,string>();
     // A later response can echo an earlier request. Keep the masks per user
     // across iterations, but never carry the response across step lists.
     const masks=apiUsers.has(plan)?new Set(sensitive.filter(Boolean)):undefined;
@@ -652,6 +656,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       for(const [index,raw] of steps.entries()) try {
         userSignal.throwIfAborted();
         if(coordinator)await refresh();
+        if(plan.mixed)mixed.sync(scope);
         scope.step={};
         const s=fields(raw,'step');
         const kind=actions.get(s);
@@ -682,6 +687,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         throw error;
       }
       await rest();
+      if(plan.mixed)mixed.sync(scope);
     }
     // A failed assertion or cleanup is still a failure after this user was cancelled.
     function drained(error:unknown){
@@ -835,7 +841,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(participants?.signal.aborted)throw participantError;
         const rejected=results.find(r=>r.status==='rejected');
         if(rejected) throw rejected.reason;
-        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{})}));
+        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus}));
       });} finally {
         if(plugins)try {await aggregate();} finally {await exportEvidence();}
       }

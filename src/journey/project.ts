@@ -47,6 +47,7 @@ export interface Journey {
   loopFiles?:LoopFiles;
   sources?:ReturnType<typeof resolveFlows>['sources'];
   runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
+  mixed?:'protocol'|'browser';
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
@@ -179,7 +180,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
     }
     checkSourceActions(doc,file,lines,name);
-    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time'],name);
+    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time','load','runtimeAi'],name);
+    const load=mixedLoad(scenario.load,name);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
@@ -216,7 +218,13 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+    const base={...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
+    // A load block splits one scenario into a protocol pool and a browser pool of one run.
+    if(load){
+      if(driver||row.executor==='http')throw new InvalidJourney(name+': load needs a journey execution, not a native API driver or executor: http');
+      if(load.protocolVus)plans.push({...base,executor:'http',mixed:'protocol',concurrency:load.protocolVus});
+      if(load.browserVus)plans.push({...base,mixed:'browser',concurrency:load.browserVus});
+    }else plans.push(base);
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
   // One reviewed decision is shared by every row of a scenario. Pin its
@@ -231,6 +239,19 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   }
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   return {project,root,plans,file,dependencies,...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
+}
+function mixedLoad(value:unknown,where:string){
+  if(value===undefined)return undefined;
+  const load=fields(value,where+'.load');
+  only(load,['protocolVus','browserVus','duration','regions'],where+'.load');
+  const count=(key:string)=>{
+    const n=load[key]??0;
+    if(!Number.isSafeInteger(n)||Number(n)<0||Number(n)>10000)throw new InvalidJourney(where+'.load.'+key+' must be between 0 and 10000');
+    return Number(n);
+  };
+  const protocolVus=count('protocolVus'),browserVus=count('browserVus');
+  if(protocolVus+browserVus<1)throw new InvalidJourney(where+'.load needs protocolVus or browserVus above 0');
+  return {protocolVus,browserVus};
 }
 export type Project=ReturnType<typeof readProject>;
 
