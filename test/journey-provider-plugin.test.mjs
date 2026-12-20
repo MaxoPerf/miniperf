@@ -145,3 +145,15 @@ test('HTTP and browser decisions require a runtime-capable plugin before sharing
   assert.equal((await vision.decideControl('Confirmed?',page,t.signal)).value,false);
   assert.deepEqual(calls.map(({body})=>[body.operation,body.image]),[['runtime',undefined],['runtime',pngBase64]]);
 });
+
+test('plugin predicate translation validates structured and duplicate-key replies',async t=>{
+  const pluginDir=await plugin(t,all);
+  let reply=JSON.stringify({predicate:{version:1,domain:'http',cases:[{test:{kind:'status',equals:202},value:true}]}});
+  const {calls,endpoint}=await server(t,()=>({reply}));
+  const provider=createProvider({...base,endpoint,pluginDir});
+  const request={domain:'http',question:'Is the status 202?',guidance:[],mode:'compiled',signal:base.signal};
+  assert.equal((await provider.compilePredicate(request)).predicate.cases[0].test.equals,202);
+  assert.equal(calls[0].body.operation,'compile');
+  reply='{"predicate":null,"predicate":null}';
+  await assert.rejects(provider.compilePredicate(request),/invalid_response/);
+});

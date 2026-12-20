@@ -1,0 +1,61 @@
+import {z} from 'zod';
+import {apiCorrelationPath} from './api-native-plan.js';
+import {validControlLabels} from './control.js';
+import {parseStrictJson} from './strict-json.js';
+
+const scalar=z.union([z.string().max(512),z.number().finite(),z.boolean()]);
+const test=z.union([
+  z.strictObject({kind:z.literal('json'),path:z.string().refine(p=>!!apiCorrelationPath(p)),equals:scalar}),
+  z.strictObject({kind:z.literal('status'),equals:z.number().int().min(100).max(599)}),
+  z.strictObject({kind:z.literal('text'),contains:z.string().min(1).max(512)}),
+  z.strictObject({kind:z.literal('element'),role:z.string().min(1).max(64),name:z.string().min(1).max(128)}),
+]);
+export const predicateSchema=z.strictObject({
+  version:z.literal(1),domain:z.enum(['http','browser']),
+  cases:z.array(z.strictObject({test,value:z.union([z.boolean(),z.string().max(64)])})).min(1).max(100),
+});
+export type Predicate=z.infer<typeof predicateSchema>;
+export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal};
+export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[]};
+
+export function validatePredicateRequest(request:PredicateRequest):void {
+  if(!request || !['http','browser'].includes(request.domain) || !['auto','compiled','compile-on-run'].includes(request.mode) || typeof request.question!=='string' || !request.question.trim() || request.question.length>2000 || !Array.isArray(request.guidance) || request.guidance.length>32 || request.guidance.some(x=>typeof x!=='string'||x.length>2000) || (request.labels!==undefined&&!validControlLabels(request.labels))) throw Error('Invalid predicate binding');
+}
+export function validatePredicate(raw:unknown,request:PredicateRequest):Predicate {
+  validatePredicateRequest(request);
+  const result=predicateSchema.parse(raw);
+  if(result.domain!==request.domain) throw Error('Invalid predicate binding');
+  if(result.cases.some(c=>request.domain==='browser' ? !['element','text'].includes(c.test.kind) : c.test.kind==='element')) throw Error('Invalid predicate domain');
+  if(request.labels ? result.cases.length!==request.labels.length || result.cases.some(c=>typeof c.value!=='string'||!request.labels!.includes(c.value)) || new Set(result.cases.map(c=>c.value)).size!==request.labels.length : result.cases.length!==1||result.cases[0].value!==true) throw Error('Invalid predicate output');
+  return result;
+}
+
+/** A narrow, explicit instruction can be translated without a provider. */
+export function localPredicate(request:PredicateRequest):Predicate|undefined {
+  if(request.domain!=='http'||request.labels||request.guidance.length!==1)return;
+  const match=/^Compare the JSON field (\$[\w.\[\]]+) to the string ([\w -]+)\.?$/i.exec(request.guidance[0].trim());
+  if(!match)return;
+  return validatePredicate({version:1,domain:'http',cases:[{test:{kind:'json',path:match[1],equals:match[2]},value:true}]},request);
+}
+
+/** Evaluate only complete, unredacted, fresh evidence; never infer a missing value. */
+export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,observationId:string):boolean|string {
+  if(!evidence||evidence.fresh!==true||evidence.complete!==true||evidence.redacted!==false||typeof observationId!=='string'||!observationId||observationId.length>64||evidence.observationId!==observationId||rule.domain!==evidence.domain)throw Error('Predicate evidence unavailable');
+  const parsed=predicateSchema.parse(rule);
+  const matches=parsed.cases.filter(({test})=>{
+    if(test.kind==='status') {if(!Number.isInteger(evidence.status)||evidence.status!<100||evidence.status!>599)throw Error('Missing status');return evidence.status===test.equals;}
+    if(test.kind==='element') {if(!Array.isArray(evidence.elements)||evidence.elements.length>10000||evidence.elements.some(e=>!e||typeof e.role!=='string'||e.role.length>64||typeof e.name!=='string'||e.name.length>128))throw Error('Missing elements');const count=evidence.elements.filter(e=>e.role===test.role&&e.name===test.name).length;if(count>1)throw Error('Ambiguous element');return count===1;}
+    if(typeof evidence.body!=='string'||Buffer.byteLength(evidence.body)>32768)throw Error('Missing body');
+    if(test.kind==='text')return evidence.body.includes(test.contains);
+    let value:unknown=parseStrictJson(evidence.body);
+    for(const key of apiCorrelationPath(test.path)!) {
+      if(!value||typeof value!=='object'||(typeof key==='number'?!Array.isArray(value):Array.isArray(value))||!Object.hasOwn(value,key))throw Error('Missing field');
+      value=(value as Record<string|number,unknown>)[key];
+    }
+    if(typeof value!==typeof test.equals||value===null||typeof value==='object')throw Error('Invalid field type');
+    return value===test.equals;
+  });
+  if(parsed.cases.length===1&&parsed.cases[0].value===true)return matches.length===1;
+  if(matches.length!==1)throw Error('Ambiguous classification');
+  return matches[0].value;
+}
