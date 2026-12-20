@@ -208,11 +208,9 @@ jobs:
         if: matrix.k6_arch == 'amd64'
         env:
           MINIPERF_CONTROL_DRIVERS: playwright,selenium,k6-browser
-          # The unzipped Chrome has no setuid helper. These are the documented worker exceptions.
-          MINIPERF_ALLOW_K6_BROWSER: '1'
-          K6_BROWSER_ARGS: no-sandbox
-          MINIPERF_SELENIUM_NO_SANDBOX: '1'
         run: |
+          # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           driver_bin=$(dirname "$MINIPERF_TEST_CHROMEDRIVER")
           export PATH="$driver_bin:$PATH"
           node scripts/test-affected.mjs run node --test --test-concurrency=1 --test-reporter=./scripts/ci/require-all-tests.mjs test/control-{browser-launch,k6-evidence,native-browser,playwright,selenium,evidence,uncertainty}.test.mjs

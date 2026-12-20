@@ -32,7 +32,7 @@ Failure recovery: `docs/errors.md`.
 | `project` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `record` | `agent-skill/SKILL.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
 | `run` | `packages/sdk/README.md` | `test/journey-cli.test.mjs` | native run ramps a finite cohort, bounds admission rate and drains users |
-| `runtime` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, explicit provider consent and local authority |
+| `runtime` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, generated-code consent and local authority |
 | `sdk` | `packages/sdk/README.md` | `packages/sdk/test/monitor-conformance.test.mjs` | monitor scaffold rejects duplicate and unknown flags before creating files |
 | `secret` | `site/guides/bind-project.md` | `test/journey-secret-defaults.test.mjs` | secret set stores 0600, never prints, and a run uses it without --secret |
 | `soapui2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts a SoapUI interface and writes default output |
@@ -772,7 +772,7 @@ Failure recovery: `docs/errors.md`.
 | `executor` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | native CLI rejects changed flow contents before planning or writing an export |
 | `expiry` | `docs/maxoperf.md` | `test/journey-cloud-review.test.mjs` | cloud share --expiry sets the lifetime of the public link and rejects an unknown one |
 | `explain` | `site/guides/pinned-flows.md` | `test/http-journey-compile.test.mjs` | plan --explain lists the allowed destinations offline |
-| `export` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, explicit provider consent and local authority |
+| `export` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, generated-code consent and local authority |
 | `expose` | `docs/assistants.md` | `test/journey-tunnels.test.mjs` | offline plans expose names only and CLI binds reviewed origins from the environment |
 | `frame-origin` | `site/guides/record-browser.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
 | `from` | `site/guides/project-tools.md` | `test/journey-import-mcp.test.mjs` | reject unsafe imports, credential forwarding, duplicate declarations and file aliases |

@@ -117,7 +117,7 @@ For journeys without AI flow controls, the k6 HTTP, JMeter, Locust and Gatling d
 - A refused choice stops the k6 or Gatling run, stops that user in JMeter, and records a failed result in Locust. None of them passes.
 - The JMeter export keeps no cookies between requests, follow-ups included.
 
-When a native HTTP journey contains an AI branch, decision, wait or loop, its other runtime AI steps can only assert without tools. Combining a control with `act`, `type`, `read` or assertion tools fails before export. [Reviewed local lifecycle hooks](../ref/cli.md#native-ai-control-exports) have separate permissions.
+When a native HTTP journey contains an AI branch, decision, wait or loop, its other runtime AI steps can only assert without tools. Combining a control with `act`, `type`, `read` or assertion tools fails before export. [Reviewed local lifecycle hooks](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) have separate permissions.
 
 Managed and free evaluation support `assert` without tools. They reject the other actions.
 

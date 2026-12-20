@@ -19,11 +19,11 @@ What an `executor: http` plan supports when k6, JMeter, Locust or Gatling runs i
 | `request.upload`: one multipart file part from literal content | Yes on all four engines. POST, PUT or PATCH without `body`, `json` or a content type | `api-native-upload`, `api-intent-engines` |
 | `request.cleanup: true`: runs after the other steps, even after a failure | Yes on all four engines. The failed step still fails the run. A Gatling plan with `if`, `retry` or `cleanup` asserts zero failed requests but no fixed request count | `api-intent-branches`, `api-intent-engines` |
 | Auth refresh on a declared status, loops over data and transactions | No | `api-native-unsupported` |
-| Lifecycle hooks, profiles, plugins and custom code | [Frozen local HTTP control plans](../site/ref/cli.md#native-ai-control-exports) accept reviewed project and control hooks with trusted local code. Other hooks, profiles and plugins have no native translation here | `control-native-extensions`, `api-native-unsupported` |
+| Lifecycle hooks, profiles, plugins and custom code | [Frozen local HTTP control plans](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) accept reviewed project and control hooks with trusted local code. Other hooks, profiles and plugins have no native translation here | `control-native-extensions`, `api-native-unsupported` |
 | Several `executor: http` executions, each with its own scenario, users, iterations and `rampUp` | Yes with `run`, `plan` and `compile --executor`. Groups start together and each runs as its own native program. The preview adds users and requests per group and in total, capped at 16 groups and 10,000 users. An identical repeat, an unknown scenario or an unused dataset or tool is refused before traffic. Labels are `group/step`. Staged starts, portable projects and managed drivers are not offered | `api-native-groups` |
 | Mixed API and browser phases in one plan | No. Run each phase as its own project | `api-native-groups`, `api-native-unsupported` |
 | `duration`, `holdFor`, `arrivalRate`, `rampWorkers` | No | `api-native-ramp`, `journey-native-assignment` |
-| AI branches, decisions and bounded loops | See [native AI control exports](../site/ref/cli.md#native-ai-control-exports) for setup, limits and approval | `control-native-http` |
+| AI branches, decisions and bounded loops | See [native AI control exports](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) for setup, limits and approval | `control-native-http` |
 | Resizing a running journey | No | `api-native-unsupported` |
 | Browser steps, screenshots and traces | No. Use the browser executor | |
 
