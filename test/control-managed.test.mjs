@@ -39,15 +39,18 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
       {executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
     ]}));
     const nodes=[];
-    const {decisionBudget}=await inspectFrozenPlan(file,t.signal,nodes);
+    const {decisionBudget,executions}=await inspectFrozenPlan(file,t.signal,nodes);
+    assert.deepEqual(executions[0].evidenceOrigins,[origin]);
     const revision=previewJourneyBundle(file).revision;
     const supervisor=createServer(socket=>{
+      let observations=0;
       let buffer='';
       socket.on('data',data=>{
         buffer+=data;
         while(buffer.includes('\n')){
           const split=buffer.indexOf('\n');
           const f=JSON.parse(buffer.slice(0,split));buffer=buffer.slice(split+1);
+          if(f.kind==='observation')assert.equal(++observations,1,'each observation needs its own connection');
           events.push(f.kind??f.operation??f.stepId??'hello');
           const reply=f.schemaVersion===1?{schemaVersion:2,runId:'run',runnerId:'runner',
             node:{id:nodes[fault==='wrongAssertion'?0:1].id,mode:'assert',op:'assert',refs:[],origins:[origin]}}:
@@ -71,10 +74,10 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
       assert.equal(decisionBudget.maxDecisions,2);
       if(fault==='mixed')await run();
       else await assert.rejects(run());
-      const expected=['hello','/order','hello','visit-start','observation','complete','/wait',nodes[1].id];
+      const expected=['hello','/order','hello','visit-start','hello','observation','complete','/wait',nodes[1].id];
       if(fault!=='wrongAssertion')expected.push('evaluate','complete');
       if(fault==='mixed')expected.push('/done');
-      expected.push('terminal');
+      expected.push('hello','terminal');
       assert.deepEqual(events,expected);
       const rows=receipts.filter(r=>r.mode==='assert');
       assert.deepEqual(rows.map(r=>[r.stepId,r.path,r.outcome]),fault==='wrongAssertion'?[]:[
@@ -84,7 +87,7 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
         [[fault==='mixed'?'passed':'operational_failure',['cases.paid','cases.refunded']]]);
     }else if(fault==='refresh'){
       await run();
-      assert.deepEqual(events,['hello','hello','visit-start','/status','observation','complete','/status','observation','complete','terminal']);
+      assert.deepEqual(events,['hello','hello','visit-start','/status','hello','observation','complete','/status','hello','observation','complete','hello','terminal']);
     }else if(fault==='permission'||fault==='origin'){
       await assert.rejects(run(),/NOT_AUTHORIZED/);
       assert.deepEqual(events,['hello']);
@@ -94,7 +97,7 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
       assert.deepEqual(events.filter(e=>e.startsWith('/')),['/order']);
     }else{
       await run();
-      assert.deepEqual(events,['hello','/order','hello','visit-start','observation','complete','/wait','terminal']);
+      assert.deepEqual(events,['hello','/order','hello','visit-start','hello','observation','complete','/wait','hello','terminal']);
     }
   });
 }

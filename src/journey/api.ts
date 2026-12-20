@@ -1,5 +1,5 @@
 import {existsSync,readFileSync} from 'node:fs';
-import type {PlannedControl} from './control.js';
+import {childSlots,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram} from './browser-control-host.js';
 import {nativeProjection} from './native-projection.js';
@@ -185,6 +185,30 @@ export async function frozenControlProject(file:string,signal:AbortSignal,expect
 }
 
 export type BrokerNode={control?:PlannedControl;scenario?:string;id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
+// Review only origins, never paths, query strings, credentials or evidence.
+// Walk expanded flow and branch bodies. Dynamic bindings and redirects still
+// require a matching grant at the actual observation.
+function controlOrigins(plan:Project['plans'][number]){
+  const origins=new Set<string>();
+  function add(raw:unknown){
+    if(typeof raw!=='string')return;
+    const url=URL.parse(raw);
+    if(url&&['http:','https:'].includes(url.protocol)&&!url.origin.includes('${'))origins.add(url.origin);
+  }
+  function visit(steps:unknown[]){
+    for(const entry of steps){
+      if(!entry||typeof entry!=='object'||Array.isArray(entry))continue;
+      const row=entry as Record<string,unknown>;
+      add(row.go);
+      if(row.request&&typeof row.request==='object'&&'url' in row.request)add(row.request.url);
+      for(const slot of childSlots(row))visit(slot.steps);
+    }
+  }
+  visit(plan.steps);
+  for(const node of plan.controls??[])add(node.refresh?.url);
+  return [...origins].sort();
+}
+
 export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
   const bundle=readProject(file);
   const {plans,project}=bundle;
@@ -221,7 +245,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
     runtime:!!(plan.controls?.length||plan.runtimeNodes?.size),decisions:estimates[index],
-    ...(plan.controls?.length?{controls:plan.controls.map(({question,refresh,...node})=>node)}:{}),
+    ...(plan.controls?.length?{...(brokerNodes&&{evidenceOrigins:controlOrigins(plan)}),controls:plan.controls.map(({question,refresh,...node})=>node)}:{}),
     ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));

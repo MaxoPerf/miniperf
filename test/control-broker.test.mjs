@@ -47,14 +47,15 @@ test('managed visit confirms each decision and terminal before returning', async
   t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true});});
   const visit=await openControlVisit({path,handshake:'b'.repeat(64)},'run','runner','a'.repeat(64),node,
     {nodeId:'a',path:'steps[0]',user:0,iteration:0,loop:[],attempt:1},'https://example.com',t.signal);
+  t.after(()=>visit.close());
   assert.deepEqual(events,['hello','visit-start']);
   const answer=await visit.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:'00000000-0000-4000-8000-000000000001'},t.signal);
   assert.equal(answer.value,false);
-  assert.deepEqual(events,['hello','visit-start','observation']);
+  assert.deepEqual(events,['hello','visit-start','hello','observation']);
   await visit.confirm(answer.observationId,answer.value,t.signal);
-  assert.deepEqual(events,['hello','visit-start','observation','complete']);
+  assert.deepEqual(events,['hello','visit-start','hello','observation','complete']);
   await assert.rejects(visit.decideControl('Ready?',{schemaVersion:2,mode:'decide',observationId:answer.observationId},t.signal));
-  assert.deepEqual(events,['hello','visit-start','observation','complete']);
+  assert.deepEqual(events,['hello','visit-start','hello','observation','complete']);
   await visit.finish('passed',0,['then']);
   assert.equal(events.at(-1),'terminal');
   denyStart=true;

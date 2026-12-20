@@ -74,7 +74,8 @@ test('managed browser requires the reviewed driver and origin before navigation,
     {executor:'browser',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
   ]}));
   const nodes=[];
-  await inspectFrozenPlan(file,t.signal,nodes);
+  const inspected=await inspectFrozenPlan(file,t.signal,nodes);
+  assert.deepEqual(inspected.executions[0].evidenceOrigins,[origin]);
   const revision=previewJourneyBundle(file).revision;
   let approved=false;
   const supervisor=socketServer(socket=>{
@@ -107,7 +108,7 @@ test('managed browser requires the reviewed driver and origin before navigation,
   approved=true;
   const report=await run('playwright');
   assert.equal(report.completed,1);
-  assert.deepEqual(events,['hello','/','hello','visit-start','observation','complete','/hold','terminal']);
+  assert.deepEqual(events,['hello','/','hello','visit-start','hello','observation','complete','/hold','hello','terminal']);
 });
 
 test('changing a frozen browser driver invalidates the lock before starting the browser',async t=>{
