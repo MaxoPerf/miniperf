@@ -532,7 +532,7 @@ The plan shows one runtime AI check per user. **100 users need 100 decisions, ab
 
 ### Review traffic and data sharing before compiling
 
-Use only an authorized test service and disposable data. The compiler sends real GET and POST probes, which create orders on the local server. It writes `shop.lock.yaml` beside the project. A run creates more orders and writes local results under `.miniperf/results/`.
+Use only an authorized test service and disposable data. Compilation is traffic-free by default. With explicit `--correlate`, it sends real GET and POST probes, which create orders on the local server. It writes `shop.lock.yaml` beside the project. A run creates more orders and writes local results under `.miniperf/results/`.
 
 Check [both AI providers](choose-provider.md#set-your-ai-provider-once) and approve the data transfer and possible charges first. MiniPerf can select a provider automatically from environment variables, saved settings or an installed agent. The compiler can send instructions, full URLs including query values, statuses and filtered response excerpts. Even with `--frozen`, each user asks the runtime provider to judge the order response.
 
@@ -549,7 +549,7 @@ node examples/performance/api-load/server.mjs
 In a second terminal, compile the edited project. Before probing, MiniPerf prints the methods and paths to standard error. It skips link-local and cloud metadata addresses, never follows redirects and discards response bodies over 32 KiB.
 
 ```sh
-miniperf compile examples/performance/api-load/shop.yaml
+miniperf compile examples/performance/api-load/shop.yaml --correlate
 ```
 
 Compile writes one request per sentence to the lock, taking the status from "expect 201". When a request needs a value an earlier response returned, compile looks for the link on the first run.
@@ -566,7 +566,7 @@ Linked steps[0] → steps[1]: $.orders[0].id → query ref
 
 The lock records the link on the requests themselves (`extract` on the producer, `query: {ref: '${orders}'}` on the consumer), so the frozen run sends a fresh id each iteration. Probing sends real GET and POST requests, at most two passes plus one retry per linked step. A step that is not GET or POST, or sends form data, is not probed.
 
-- `--correlate` (no value) forces this on a project whose lock is already compiled. `--no-correlate` turns off probes for this project. Compilation can still use a provider.
+- `--correlate` (no value) opts in to live probing, including for a project whose lock is already compiled. `--no-correlate` turns off probes for this project. Compilation can still use a provider.
 - `--correlate visits.json` links from recordings you supply instead of probing. Each visit is an array of `{id, url, status, body}` in step order. Use the compiled step id (`steps[0]`, `steps[1]`) or the default `step-1`, `step-2`.
 - `--save-recordings FILE` keeps the recordings compile made, in that same format.
 - To review a link before accepting it, use `miniperf plan` and `compile --approve-correlation` above on explicit `request` steps.

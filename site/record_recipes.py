@@ -27,6 +27,8 @@ def recipe(key, row):
             setup.append('miniperf compile --frozen journey.yaml --executor k6 --output scripts')
             return dict(lab=dict(setup=setup, servers=[['node', 'examples/ai/flow-control/shop.mjs']]))
         return dict(lab=dict(setup=setup))
+    if key == 'compiled-order-replay':
+        return dict(lab=dict(files={'record-compiled-branch.mjs': (SITE / 'record-compiled-branch.mjs').read_text()}), timeout=150)
     if key == 'example-ai-flow-control-branch-yaml':
         return dict(lab=dict(servers=[['node', 'examples/ai/flow-control/shop.mjs']],
                              setup=['miniperf compile examples/ai/flow-control/branch.yaml']))

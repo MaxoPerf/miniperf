@@ -257,7 +257,9 @@ Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form
 
 ## AI flow control
 
-Use a **static question** when a response or page needs interpretation. MiniPerf asks the model for a boolean or one of your labels. The model cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. These controls require a development build with `--strict-replay` in `miniperf run --help`. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
+Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. These controls require a development build with `--strict-replay` in `miniperf run --help`. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
+
+A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. The effective mode defaults to `auto`; set `mode: compiled`, `compile-on-run`, `runtime`, or `auto` on the control to override an inherited mode. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
 
 ### Fields in AI conditions
 
@@ -354,9 +356,9 @@ Exhaustion, timeout and cancellation stop further work. Check earlier effects be
 
 ### Review demand and permission
 
-Run `miniperf plan journey.yaml --explain` to validate all paths offline, including skipped alternatives. A question costs one check. For branches add the most expensive arm. A wait costs at most its attempt limit. For each loop, budget `limit × (1 + checks in the body)`. Add sequential costs and multiply by users, iterations and browser count. A question with alternatives costing one and three checks needs up to 16 checks for two users and two iterations. Unknown demand or demand above 30 decisions per run fails before traffic. Skipped steps spend nothing. Do not sample decisions.
+Run `miniperf plan journey.yaml --explain` to validate all paths offline, including skipped alternatives. A live question costs one check; a compiled rule makes no runtime model call. For branches add the most expensive arm. A wait costs at most its attempt limit. For each loop, budget `limit × (1 + checks in the body)`. Add sequential costs and multiply by users, iterations and browser count. A question with alternatives costing one and three checks needs up to 16 checks for two users and two iterations. Unknown demand or demand above 30 decisions per run fails before traffic. Skipped steps spend nothing. Do not sample decisions.
 
-Review the question, both the selected and unselected actions, every origin, masked evidence and provider cost. Masking cannot identify all private information. Use `--runtime-provider NAME` or an explicit shared `--provider NAME` to consent locally. Saved defaults and free assertion access cannot authorize decisions. Planning, import and ordinary compilation never answer a control. Live compilation needs explicit runtime evaluation with `--evaluate-runtime`. A frozen run still evaluates questions. For zero inference, use `run --frozen --strict-replay`, which refuses live controls before traffic.
+Review the question, both the selected and unselected actions, every origin, masked evidence and provider cost. Masking cannot identify all private information. Use `--runtime-provider NAME` or an explicit shared `--provider NAME` to consent locally. Saved defaults and free assertion access cannot authorize decisions. Planning and import do not answer controls. Compilation can produce a reusable rule without evaluating the current observation; live evaluation during compilation requires `--evaluate-runtime`. A frozen run evaluates the reviewed rule against fresh evidence, or invokes the evaluator for a live control. For zero inference, use `run --frozen --strict-replay`, which refuses live controls before traffic.
 
 [HTTP and browser plans](../../examples/ai/flow-control/README.md#review-a-larger-project) · [Native driver restrictions](cli.md#native-ai-control-exports) · [Managed approval](../guides/approve-runtime.md#approve-managed-runtime-ai)
 

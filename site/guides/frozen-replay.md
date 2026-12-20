@@ -9,7 +9,7 @@ Commit the YAML, its dependencies and the reviewed lock together. Compilation re
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
-In a development build with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), freezing preserves the question. Each visit still requires an explicitly authorized evaluator. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference. A question in any path, even one you expect to skip, prevents the run from starting.
+In a development build with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a compiled decision evaluates its reviewed rule on fresh evidence. A runtime decision still requires an explicitly authorized evaluator on each visit. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference; a runtime question in any path, even one you expect to skip, prevents the run from starting.
 
 ## Keep a reviewed action when switching to Runtime AI
 
@@ -89,7 +89,7 @@ Use `instruction` for the goal and `directives` for optional guidance. A short s
 
 Use a journey 1.8.0 reader for file directives. Use `ai.data: synthetic` with a journey 1.7.0 or newer reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. This option is for offline compilation without tools. The source does not need a field map.
 
-For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
+For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler receives local input markers instead of these values; the lock binds the values locally. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
 
 ### Compile an instruction on every run
 
@@ -108,7 +108,7 @@ MiniPerf asks the compiler once for the list. It checks the number, order and ki
 
 The list accepts 1–40 entries from `click`, `type`, `assertText` (also `assert-text`), `press`, `wait` and `go`. Use a reader supporting journey project schema 1.4.0. Generated values and targets can still change. Review them separately, especially when two checks share a kind. For exact targets and text, use a reviewed `compiled` list. Keep the scalar `action: assert` when the compiler may decide how many text checks to generate.
 
-Use the action list in auto, compiled or compile-on-run mode without `ai.input` or `ai.compiled`. Runtime decisions use a single action. With `--live`, a list can contain text checks alone or start with one click followed by up to 39 text checks. Split additional clicks into separate instructions so each one uses a fresh observation. Compile other sequences without `--live`.
+Use the action list in auto, compiled or compile-on-run mode without `ai.input` or `ai.compiled`. Runtime mode also supports explicitly authorized ordered actions: `click`, `assertText`, `type`, and typed `go`, `press` or `wait` entries with their arguments. Each action needs its own fresh observation and the exact operation and arguments must be authorized. With `--live`, a list can contain text checks alone or start with one click followed by up to 39 text checks. Split additional clicks into separate instructions so each one uses a fresh observation. Compile other sequences without `--live`.
 
 For a live run against the example server, replace the AI step in the example with this one. Start the instruction with an explicit click and supply the selectors and expected text for the checks.
 

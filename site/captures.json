@@ -165,6 +165,19 @@
       438
     ]
   },
+  "compiled-order-replay": {
+    "build": "d4efdfc0b40c3674e3989ddfe3dfc4f1928ab831",
+    "caption": "A reviewed rule evaluates fresh order statuses without runtime model calls. Strict replay refuses the runtime-only alternative before traffic.",
+    "command": "node record-compiled-branch.mjs",
+    "exit": 0,
+    "gif": "dcaa5426b110b178114549dbdb628800ac7405a39995d5718e750bcdf0f549d9",
+    "output": "Reviewed rule from compiled-branch.lock.yaml:\nversion: 1\ndomain: http\ncases:\n  - test:\n      kind: json\n      path: $.status\n      equals: confirmed\n    value: true\nPOST /orders/17/notify\nPOST /orders/17/notify\nPOST /orders/17/receipt\nPending → notify; confirmed → receipt\nRuntime evaluator calls: 0\nStrict replay refuses the runtime decision before traffic.",
+    "png": "cc9947d87a4f7eb2b806a55241a32d233adce62621b983c5c2e45054a95ac284",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "convert-jmx": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Convert a JMeter test plan into YAML",

@@ -3,6 +3,45 @@
 
 To choose between two requests at run time, put a question in `if.ai` and write both paths yourself. Only the matching path runs. Use an ordinary comparison if a field already gives you an exact answer.
 
+## Compile a reusable decision
+
+Use a short question and tell the compiler which field to compare. The [complete example](../../examples/ai/flow-control/compiled-branch.yaml) includes the request and both effects:
+
+```yaml
+- if: 'Is the order confirmed?'
+  mode: compiled
+  directives: ['Compare the JSON field $.status to the string confirmed.']
+  then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+  else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
+
+With the synthetic shop running, compile and inspect the lock before running.
+
+```sh
+miniperf compile compiled-branch.yaml
+```
+
+ The rule compares the **current** response, not a saved answer. Its predicate contains this rule:
+
+```yaml
+version: 1
+domain: http
+cases:
+  - test: {kind: json, path: '$.status', equals: confirmed}
+    value: true
+```
+
+On the synthetic shop, pending selects `notify` and confirmed selects `receipt`. The compiled decision needs no runtime model calls. `--frozen --strict-replay` requires a valid reviewed lock and refuses live inference. A changed question, guidance or preceding compiled output can make a lock stale: recompile and review it. Never edit a lock to bypass verification. A frozen copy pins reviewed behavior; review it again after changing the source.
+
+Choose a mode at project (`ai.mode`), scenario, flow or call scope, or override it on the control. More local settings win; an explicit `auto` is an override too. The explicit form `if: {ai: 'Is the order confirmed?', mode: compiled, directives: ['Compare the JSON field $.status to the string confirmed.']}` expresses the same question and guidance.
+
+- `compiled` resolves a reusable rule during compilation.
+- `compile-on-run` resolves it again at the start of each run.
+- `runtime` asks an evaluator at each visit.
+- `auto` attempts compilation and may select runtime only when authorized.
+
+Review compiler data sharing and charges before using a provider. Runtime decisions additionally require explicit consent, evidence sharing, permitted origins and a decision budget where applicable; freezing alone does not grant these. A refusal, invalid reply or insufficient evidence stops the decision without choosing a branch. Review both possible effects and use authorized synthetic data. The same control syntax applies to browser journeys and HTTP journeys; browser evidence and HTTP responses are different. See the [seven-target comparison](../../examples/engines/load-lab/README.md#compare-the-seven-targets) for k6 HTTP, k6 browser, JMeter, Gatling, Locust, Selenium and Playwright prerequisites and execution examples. Verify each target and compatible worker before relying on managed execution.
+
 ## Choose a branch with AI
 
 This example requires a development build with AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
@@ -125,7 +164,7 @@ miniperf run orders.yaml --frozen
 - The provider receives the instruction and `allow`. It never receives responses. MiniPerf writes the ordered requests to the lock and sends nothing.
 - Every URL needs an allowed origin and method, on compile and on replay. User information, fragments, variables and recognized secrets are rejected. Add `calls` to runtime steps only.
 - `action` is optional. Use a list of `request` entries to require that count.
-- `formInputs` sends each value once as a urlencoded field. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
+- `formInputs` binds each value locally to a urlencoded field. The compiler sees a marker rather than the value; the eventual request sends it once. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
 - A literal instruction such as `GET http://127.0.0.1:8787/orders and expect 200` compiles without a provider.
 - `--step`, `--until` and `--changed` compile part of the scenario, as for browser steps.
 - `--live --allow-generated` sends each request while compiling and keeps no lock if one fails. It does not share response data, so `--share-page` is rejected.

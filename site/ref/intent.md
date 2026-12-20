@@ -91,7 +91,7 @@ Single selectors use one of `css`, `role` plus `name`, `label`, `testId`, or `te
 
 Timed waits accept `visible`, `notvisible`, `present`, `notpresent`, or `clickable`. Supply a positive integer of up to five digits followed by `ms` or `s`. Native waits default to visible and 30s. Generated timeouts other than `30s` must appear in the instruction. Generated variable references must also appear verbatim there. Most generated text fields accept 1–8,192 characters.
 
-An ordered intent has 1–40 entries and excludes `input`, `compiled`, and runtime mode. A provider cannot emit arbitrary tools, JavaScript, or HTTP steps in its generated action list.
+A compiled ordered intent has 1–40 entries and excludes `input` and `compiled`. Runtime also accepts an explicit ordered list of bounded operations; review each operation and its arguments before granting it. Runtime operation metadata is generated, not author-supplied. A provider cannot emit arbitrary tools, JavaScript, or HTTP steps in its generated action list.
 
 ## Reviewed actions in YAML
 

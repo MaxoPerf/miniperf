@@ -19,6 +19,18 @@ miniperf run branch.yaml --frozen --runtime-provider local --runtime-model fixtu
 
 Expect `false`, a skipped `then` and only `POST /orders/17/notify`. Repeat the run twice. The second check still sees pending. The third sees confirmed and sends only `POST /orders/17/receipt`. Run `miniperf run branch.yaml --frozen --strict-replay` to see the refusal before any traffic. Stop the shop with Ctrl+C. Restart it for a fresh order.
 
+## Compile the decision once
+
+With the shop running, inspect [compiled-branch.yaml](compiled-branch.yaml). It uses the same effects but compares the current JSON status with `confirmed` using a reusable rule. From this directory:
+
+```sh
+miniperf plan compiled-branch.yaml --explain
+miniperf compile compiled-branch.yaml
+miniperf run compiled-branch.yaml --frozen --strict-replay --plain
+```
+
+Inspect `compiled-branch.lock.yaml` before running. Restart the shop for a pending order: the first two runs send `notify`, and the third sends `receipt`. Strict replay uses the compiled rule without runtime inference. Recompile and review after changing the question or guidance. For mode overrides, provider consent, failure behavior and the predicate, see [Turn an API response into a decision](../../../site/guides/http-decisions.md#compile-a-reusable-decision).
+
 ## Review a larger project
 
 Inspect [the HTTP journey](v1.yaml) and [the browser journey](browser-v1.yaml) offline in the same directory.

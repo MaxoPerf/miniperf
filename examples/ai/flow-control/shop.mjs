@@ -7,8 +7,10 @@ export async function startShop(port = 0) {
   const routes = new Map();
   const events = [];
   let checks = 0;
+  let providerCalls = 0;
   const server = createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      providerCalls++;
       return evaluate(req, res);
     }
     const route = routes.get(req.url);
@@ -60,7 +62,7 @@ export async function startShop(port = 0) {
     return origin + path;
   }
   for (const action of ['ship','hold']) bind('effect',action);
-  return {origin, effects, events,
+  return {origin, effects, events, get checks() { return checks; }, get providerCalls() { return providerCalls; },
     http: (state, {name}) => bind('http',name,state),
     page: (state, {name}) => bind('page',name,state),
     effect: name => bind('effect',name),

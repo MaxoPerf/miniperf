@@ -297,7 +297,8 @@ BAD = r'known failures [1-9]|\b[1-9][0-9]* failed, |Done performing with code: [
 
 
 # Lines a clip must show: an exit code alone cannot tell a verdict from a broken setup.
-EXPECT = {'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
+EXPECT = {'compiled-order-replay': ('$.status', 'confirmed', 'Pending → notify', 'Runtime evaluator calls: 0', 'Strict replay refuses'),
+          'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
           'native-control-export': ('k6 · shop', 'Wrote '),
           'native-control-launch': ('value false', 'skipped then', 'Completed 1 iteration on k6.'),
           'native-verdict': ('6 passed out of 6 decisions', '0 passed out of 6 decisions')}
@@ -458,7 +459,7 @@ def main():
         return
     for var in ('MAXOPERF_API_KEY', 'MAXOPERF_ACCOUNT_ID', 'MAXOPERF_API_URL'):
         os.environ.pop(var, None)
-    if not (ROOT / 'dist/cli.js').is_file():
+    if args != ['compiled-order-replay'] and not (ROOT / 'dist/cli.js').is_file():
         sys.exit('Run npm run build first')
     free_port_check([8787, 8789, 41417])
     WORK.mkdir(parents=True, exist_ok=True)

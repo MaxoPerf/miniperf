@@ -50,6 +50,7 @@ To see a failure, remove both `headers:` and `X-Reader: guest` from the YAML and
 
 [Get started](https://github.com/MaxoPerf/miniperf/blob/main/examples/api/first-run/README.md) · [Guides](https://github.com/MaxoPerf/miniperf/blob/main/docs/journeys.md) · [Reference](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/cli.md) · [Examples](https://github.com/MaxoPerf/miniperf/blob/main/examples/README.md) · [Integrations](https://github.com/MaxoPerf/miniperf/blob/main/docs/maxoperf.md)
 
+- [Compile a reusable order decision](https://github.com/MaxoPerf/miniperf/blob/main/examples/ai/flow-control/README.md#compile-the-decision-once) and replay it without runtime inference.
 - [Choose a branch with AI](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/http-decisions.md#choose-a-branch-with-ai) using a synthetic order and a local evaluator. Requires a development build with AI flow control.
 - [Replay a failed checkout offline](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/results.md#replay-a-recorded-run-offline) or [run a live HTTP test](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/workload.md#run-a-live-http-test).
 - Check [logs](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/cli.md#logging), [package defaults](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/workload.md#defaults-from-an-installed-package) and [plugin trust](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/operator.md#plugin-trust).
