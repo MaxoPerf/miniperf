@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.22.0",
+  "$id": "urn:miniperf:journey-project:1.24.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -335,6 +335,158 @@
       "type": "string",
       "pattern": "^\\d+\\.\\d+(\\.\\d+)?$",
       "description": "Exact engine version a native API run requires. A different or unreadable version fails before traffic."
+    },
+    "reporting": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "const": "passfail"
+          },
+          "criteria": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string",
+                  "enum": [
+                    "p100",
+                    "hits",
+                    "fail"
+                  ]
+                },
+                "condition": {
+                  "type": "string",
+                  "enum": [
+                    "=",
+                    "==",
+                    "<",
+                    ">",
+                    "<=",
+                    ">=",
+                    "!="
+                  ]
+                },
+                "threshold": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$",
+                      "maxLength": 128
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "tier": {
+                  "const": "transaction"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "logic": {
+                  "type": "string",
+                  "enum": [
+                    "for",
+                    "within",
+                    "over"
+                  ]
+                },
+                "timeframe": {
+                  "const": 0
+                },
+                "stop": {
+                  "const": false
+                },
+                "fail": {
+                  "const": true
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "subject",
+                "condition",
+                "threshold",
+                "stop"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "subject": {
+                        "enum": [
+                          "p100",
+                          "hits"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "subject"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "threshold": {
+                        "not": {
+                          "type": "string",
+                          "pattern": "%$"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "subject": {
+                        "const": "hits"
+                      },
+                      "condition": {
+                        "const": "!="
+                      }
+                    },
+                    "required": [
+                      "subject",
+                      "condition"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "threshold": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "module",
+          "criteria"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

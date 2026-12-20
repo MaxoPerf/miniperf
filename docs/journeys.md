@@ -840,6 +840,10 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 
 [Replay a reviewed set of actions](../site/guides/frozen-replay.md#check-generated-locks-and-bundles)
 
+## Transaction budgets
+
+See [the runnable Books budget](https://miniperf.io/library/ref-journey.html#check-a-latency-budget-after-warm-up). Check the local and managed engine revisions before using journey `reporting`. Schema 1.24.0 adds `condition: "!="` for exact counts. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.
+
 ## Monitors
 
 A top-level `monitors` mapping polls signal sources while the journey runs and fails it with exit 3 on their criteria. It takes the source lists, `criteria`, `replay` and `include` described in [Check a queue from a journey](../site/guides/monitoring.md#check-a-queue-from-a-journey). The SDK `runJourney` options `monitorPermissions`, `monitorSources` and `onMonitorWarning` correspond to the CLI grant and messages. Native script exports do not carry monitors.

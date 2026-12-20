@@ -15,8 +15,10 @@ import * as mp from '@maxoperf/miniperf';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const runId='run-0123456789',id='session-42',token='fixture-secret',accountId='acc-12345';
-const record={id,runId,browser:'chromium',state:'running',viewport:{width:1278,height:631},
-  leaseExpiresAt:Date.now()+600000,protocols:{playwright:true,cdp:false,webdriver:true},version:4};
+// The qualification suite can run for longer than a lease before these tests start.
+// Give each test its own session while keeping expiry fixed throughout its requests.
+const runningSession=()=>({id,runId,browser:'chromium',state:'running',viewport:{width:1278,height:631},
+  leaseExpiresAt:Date.now()+600000,protocols:{playwright:true,cdp:false,webdriver:true},version:4});
 const hidden={endpoint:'wss://private.invalid/?key=sentinel',webdriver:{endpoint:'sensitive'},token};
 const safe=value=>assert.doesNotMatch(JSON.stringify(value),/private\.invalid|sentinel|sensitive|fixture-secret/);
 
@@ -45,6 +47,7 @@ async function fixture(t,respond){
 }
 
 test('browser sessions list and control existing fleet sessions with no credentials or endpoints',async t=>{
+  const record=runningSession();
   let row=record;
   const {command,calls}=await fixture(t,({method,url})=>{
     if(method==='GET')return {sessions:[{...row,...hidden,viewport:{...hidden,...row.viewport},protocols:{...hidden,...row.protocols}}]};
@@ -65,6 +68,7 @@ test('browser sessions list and control existing fleet sessions with no credenti
 });
 
 test('remote discovery refuses expired leases before listing any sessions',async t=>{
+  const record=runningSession();
   const {options,calls}=await fixture(t,()=>({sessions:[record,{...record,id:'expired',leaseExpiresAt:1}]}));
   for(const provider of ['fleet','third-party']){
     await assert.rejects(mp.remoteBrowserSessions(provider,options).discover(),{code:'lease-expired'});
@@ -73,6 +77,7 @@ test('remote discovery refuses expired leases before listing any sessions',async
 });
 
 test('fleet discovery requires a positive viewport and a lease before control',async t=>{
+  const record=runningSession();
   let current;
   const {options,calls}=await fixture(t,()=>({sessions:[current]}));
   const client=mp.remoteBrowserSessions('fleet',options);
@@ -84,6 +89,7 @@ test('fleet discovery requires a positive viewport and a lease before control',a
 });
 
 test('remote controls reject expired nonterminal receipts but allow confirmed closure after expiry',async t=>{
+  const record=runningSession();
   let response;
   const {options}=await fixture(t,({method})=>method==='GET'?{sessions:[record]}:response);
   for(const provider of ['fleet','third-party']){
@@ -98,6 +104,7 @@ test('remote controls reject expired nonterminal receipts but allow confirmed cl
 // Bug: a renewed lease hid expiry of the lease used to authorize a write.
 // Fix: only a terminal close can be confirmed after the discovered lease ends.
 test('a renewed lease cannot confirm a delayed pause after discovery expires',async t=>{
+  const record=runningSession();
   let now=100;
   t.mock.method(Date,'now',()=>now);
   const {options,calls}=await fixture(t,({method,url})=>{
@@ -127,6 +134,7 @@ test('third-party sessions report their own protocols and only offer commands th
 });
 
 test('fleet controls bind approval to the discovered version and never replay a stale write',async t=>{
+  const record=runningSession();
   let current={...record,version:0};
   const {options,calls}=await fixture(t,({method,body},res)=>{
     if(method==='GET')return {sessions:[current]};
@@ -149,6 +157,7 @@ test('fleet controls bind approval to the discovered version and never replay a 
 });
 
 test('third-party browser sessions fail closed on mismatched owners, stale state and unsupported operations',async t=>{
+  const record=runningSession();
   let rows;
   const {options,calls}=await fixture(t,()=>({sessions:rows}));
   const client=mp.remoteBrowserSessions('third-party',options);
@@ -170,6 +179,7 @@ test('third-party browser sessions fail closed on mismatched owners, stale state
 });
 
 test('third-party provider reports only confirmed changes and refuses unsafe destinations',async t=>{
+  const record=runningSession();
   let status=200;
   let reply;
   const {options,calls}=await fixture(t,({method},res)=>{
@@ -196,6 +206,7 @@ test('third-party provider reports only confirmed changes and refuses unsafe des
 });
 
 test('MCP remote browser control requires the configured provider, write permission and approval',async t=>{
+  const record=runningSession();
   const dir=await mkdtemp(join(tmpdir(),'mp-remote-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const {env,calls}=await fixture(t,({method})=>method==='GET'?{sessions:[{...record,...hidden}]}:{...record,state:'paused',version:5});

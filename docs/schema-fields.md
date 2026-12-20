@@ -481,7 +481,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.22.0, owner miniperf. Unknown fields are rejected.
+Version 1.24.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -510,6 +510,7 @@ Version 1.22.0, owner miniperf. Unknown fields are rejected.
 | `monitors` | object | no | none | Signals polled by one worker during the run, with failure criteria on them. |
 | `driverVersion` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 | `driver-version` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
+| `reporting` | array of object | no | none |  |
 
 Defaults declared anywhere in the schema:
 
@@ -542,6 +543,8 @@ Changes:
 - 1.21.1: Select several options with a list value in select, and drag from and to exact points with sourcePosition and targetPosition. Migrating from 1.21.0: no declared field was removed, newly required or retyped.
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
+- 1.23.0: Add cumulative transaction failure criteria for native journeys. Migrating from 1.22.0: no declared field was removed, newly required or retyped.
+- 1.24.0: Allow != to flag a transaction metric that differs from its threshold. Migrating from 1.23.0: no declared field was removed, newly required or retyped.
 
 ## `journey-run-result`
 

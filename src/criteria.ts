@@ -2,7 +2,7 @@ import {defaultPercentiles, histogramPercentiles} from './consolidator-percentil
 import { ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
 
 export interface Criterion {
-  subject: string; condition: '=' | '==' | '>' | '>=' | '<' | '<=';
+  subject: string; condition: '=' | '==' | '!=' | '>' | '>=' | '<' | '<=';
   threshold: number; percentage: boolean; tier: SampleKind; label: string; logic: 'for' | 'within' | 'over';
   timeframeSeconds: number; stop: boolean; fail: boolean; message?: string;
 }
@@ -29,19 +29,25 @@ function byteCount(text: string): number {
   const units: Record<string, number> = { b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2 };
   return Number(match[1]) * (match[2] ? units[match[2].toLowerCase()]! : 1);
 }
+function hitCount(value: string | number): number {
+  if (typeof value === 'number' && value >= 0 && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)) return Number(value);
+  throw new TypeError('hits != requires a unitless numeric threshold');
+}
 function normalizeCriterion(config: CriterionConfig): Criterion {
   if (!config || config.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
   const { subject, condition, tier = 'transaction', label = '', logic = 'for', stop = true, fail = true, message } = config;
   if (typeof subject !== 'string' || !(validSubject(subject) || (subject.startsWith('rc') && subject.length > 2))) throw new TypeError('unsupported criterion subject');
   if (!sampleKinds.includes(tier)) throw new TypeError('Invalid criterion tier. Choose transaction, step or request.');
-  if (typeof label !== 'string' || !['=', '==', '<', '>', '<=', '>='].includes(condition)) throw new TypeError('invalid criterion label or condition');
+  if (typeof label !== 'string' || !['=', '==', '!=', '<', '>', '<=', '>='].includes(condition)) throw new TypeError('invalid criterion label or condition');
   if (typeof stop !== 'boolean' || typeof fail !== 'boolean') throw new TypeError('invalid criterion action');
   if (!['for', 'within', 'over'].includes(logic)) throw new TypeError('invalid criterion logic');
   const text = String(config.threshold);
-  const percentage = text.endsWith('%');
+  const exactHits = subject === 'hits' && condition === '!=';
+  const percentage = !exactHits && text.endsWith('%');
   if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
   const raw = percentage ? text.slice(0, -1) : text;
-  const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
+  const threshold = exactHits ? hitCount(config.threshold) : subject === 'bytes' ? byteCount(raw) : duration(raw);
   const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
   return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message };
@@ -53,9 +59,9 @@ function criterionConfig(input: string | CriterionConfig): CriterionConfig {
   if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
   const parts = text.split(',');
   if (parts.length > 2) throw new TypeError('invalid criterion action');
-  // The reference short form greedily consumes label text up to the last operator character.
-  // Mapping fields bypass that grammar and preserve both the label and the whole operator.
-  const match = /^([\w?*.-]+)(?:\s*of\s*([\S ]+))?\s*(<=|>=|==|=|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
+  // Keep the legacy greedy label spelling for old operators. Never split !=
+  // into a trailing ! in the label and an equality test, even in malformed !==.
+  const match = /^([\w?*.-]+)(?:\s*of\s*([\S ]+))?\s*(<=|>=|!=|(?<!!|!=)==?|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
   if (!match) throw new TypeError('invalid criterion');
   let stop = true, fail = true;
   if (parts[1] !== undefined) {
@@ -63,7 +69,7 @@ function criterionConfig(input: string | CriterionConfig): CriterionConfig {
     if (!action) throw new TypeError('invalid criterion action');
     stop = action[1] === 'stop'; fail = action[2] !== 'non-failed';
   }
-  return { subject: match[1]!, label: match[2], condition: match[3] as Criterion['condition'],
+  return { subject: match[1]!, label: match[3] === '!=' ? match[2]?.trimEnd() : match[2], condition: match[3] as Criterion['condition'],
     threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message };
 }
 export function parseCriterion(input: string | CriterionConfig): Criterion {
@@ -114,9 +120,12 @@ function responseCodeMatcher(glob: string): (code: string) => boolean {
   };
 }
 function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[], data:ResultAggregator, second?:number, fromMs?:number): number | null {
-  if (s.selectionUnavailable || s.count === 0) return null;
+  if (s.selectionUnavailable) return null;
   const c = entry.criterion;
   const subject = c.subject;
+  // A final exact-count check must catch a missing label. Empty windows
+  // and existing conditions retain the original no-data behavior.
+  if (s.count === 0) return subject === 'hits' && c.condition === '!=' && !c.timeframeSeconds ? 0 : null;
   if (subject === 'avg-rt') return s.avgRtSeconds;
   if (subject === 'avg-lt') return s.avgLatencySeconds;
   if (subject === 'avg-ct') return s.avgConnectSeconds;
@@ -140,7 +149,8 @@ function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[], dat
   return c.percentage ? 100 * count / s.count : count;
 }
 function matches(value: number, condition: Criterion['condition'], threshold: number): boolean {
-  switch (condition) { case '=': case '==': return value === threshold; case '>': return value > threshold;
+  switch (condition) { case '=': case '==': return value === threshold; case '!=': return value !== threshold;
+    case '>': return value > threshold;
     case '>=': return value >= threshold; case '<': return value < threshold; case '<=': return value <= threshold; }
 }
 
