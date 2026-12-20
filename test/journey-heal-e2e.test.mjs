@@ -6,10 +6,10 @@ import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {chromium} from 'playwright-core';
+import {run as runProvider,opts as providerOpts,pinnedStep} from './helpers-heal-run.mjs';
 
-// Policy, heal event, receipt and inspect output composed against a real browser. No provider is configured:
-// the narrow_llm and full_agent rungs are not wired into the run, so these cases prove the deterministic
-// rungs, the ai_fallback and frozen short-circuits and the assert step never carrying a heal.
+// Policy, heal event, receipt and inspect output composed against a real browser. CLI cases prove the
+// deterministic rung and frozen exhaustion; the provider cases at the bottom prove rungs 3-4 and the short-circuits.
 const fixtures=resolve('test/fixtures/heal-e2e-project');
 const cli=resolve('dist/cli.js');
 const miniperf=(args,env={})=>new Promise(done=>execFile(process.execPath,[cli,...args],{env:{...process.env,...env},timeout:90000},
@@ -65,4 +65,36 @@ test('renamed element under --frozen fails with no heal event',opts,async()=>{
   assert.notEqual(r.code,0,r.text);
   assert.match(r.text,/Errors|failed/i);
   assert.deepEqual(r.rows.filter(row=>row.heal),[]);
+});
+
+// Rung 3 and the policy short-circuits, through a scripted decision provider standing in for narrow_llm.
+// Needs no vendor key; the live paid-provider run stays DEFERRED (external credential).
+test('broken locator heals via the provider; receipt and inspect heal agree',providerOpts,async t=>{
+  const r=await runProvider(t,{});
+  assert.ok(r.ok,String(r.error));
+  assert.equal(r.calls.length,1);
+  const heals=r.rows.filter(row=>row.heal);
+  assert.equal(heals.length,1);
+  assert.equal(heals[0].heal.axis,'ai');
+  assert.ok(!r.rows.some(row=>row.step==='Order confirmation is visible'&&row.heal));
+  const inspect=await miniperf(['inspect','heal',r.directory,'--json']);
+  assert.equal(inspect.code,0,inspect.text);
+  assert.deepEqual(JSON.parse(inspect.text).map(e=>e.axis),['ai']);
+});
+
+test('broken locator with ai_fallback false or heal forbidden fails fast with zero provider calls',providerOpts,async t=>{
+  for(const extra of [{ai_fallback:false},{heal:'forbidden'}]){
+    const r=await runProvider(t,{scenario:{steps:[pinnedStep(extra,true)]}});
+    assert.equal(r.ok,false);
+    assert.match(String(r.error),/ai_fallback forbidden|heal forbidden/);
+    assert.equal(r.calls.length,0);
+    assert.equal(r.rows.filter(row=>row.heal).length,0);
+  }
+});
+
+test('broken locator under frozen mode fails before any provider call',providerOpts,async t=>{
+  const r=await runProvider(t,{scenario:{ai:{mode:'frozen'}}});
+  assert.equal(r.ok,false);
+  assert.match(String(r.error),/\(frozen\)/);
+  assert.equal(r.calls.length,0);
 });
