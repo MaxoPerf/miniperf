@@ -15,6 +15,7 @@ const all=['browser','api','load','runtime-ai'];
 const cli=(args,env={})=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{env:{...process.env,...env},timeout:100000});
 const scratch=async t=>{const dir=await mkdtemp(join(tmpdir(),'bench-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));return dir;};
 
+// feature: commands/bench
 test('H1 corpusHash is stable and tracks file contents only for the selected suites',async t=>{
   const root=await scratch(t);
   await cp('examples/bench-corpus',join(root,'examples','bench-corpus'),{recursive:true});

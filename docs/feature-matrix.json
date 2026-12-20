@@ -14,6 +14,10 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "bench": {
+     "doc": "docs/bench.md",
+     "test": "test/bench-run-cli.test.mjs"
+    },
     "monitor": {
      "doc": "site/guides/monitor-extension.md",
      "test": "test/monitor-extension-guide.test.mjs"
