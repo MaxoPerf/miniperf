@@ -719,7 +719,10 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   criterion.allOf=[{
     if:{properties:{subject:{enum:['p100','hits']}},required:['subject']},
     then:{properties:{threshold:{not:{type:'string',pattern:'%$'}}}},
-  }];
+  },...(version==='1.24.0'?[{
+    if:{properties:{subject:{const:'hits'},condition:{const:'!='}},required:['subject','condition']},
+    then:{properties:{threshold:{anyOf:[{type:'number'},{type:'string',pattern:'^[0-9]+(?:\\.[0-9]+)?$'}]}}},
+  }]:[])];
   (schema.properties as Shape).reporting={
     type:'array', minItems:1,
     items:object({

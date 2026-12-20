@@ -12,7 +12,7 @@ import {ResultAggregator} from '../dist/results.js';
 import {journeyCriteria} from '../dist/journey/criteria.js';
 import {inspectFrozenPlan,runJourney} from '../dist/journey/api.js';
 import {previewJourneyBundle} from '../dist/journey/exchange.js';
-import {inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
+import {catalog,checkCompatibility,inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
 
 const reporting=[{module:'passfail',criteria:[
   {subject:'p100',label:'Run list',condition:'>=',threshold:'600ms',stop:false},
@@ -50,7 +50,14 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
   assert.notDeepEqual(validate('journey-project','1.22.0',project),[]);
   assert.equal(inferVersion('journey-project',project),'1.24.0');
   assert.equal(minimumVersion('journey-project',project),'1.24.0');
+  const exact=reporting[0].criteria[1];
+  for(const threshold of ['5','5.0']){
+    const valid=[{module:'passfail',criteria:[{...exact,threshold}]}];
+    assert.deepEqual(validate('journey-project','1.24.0',{...prior,reporting:valid}),[]);
+    assert.doesNotThrow(()=>journeyCriteria(valid));
+  }
   for(const criterion of [
+    ...['5000ms','5ms','5s','5%'].map(threshold=>({...exact,threshold})),
     {subject:'hits',condition:'!==',threshold:5,stop:false},
     {subject:'hits',condition:'<',threshold:5},
     {subject:'hits',condition:'<',threshold:5,stop:true},
@@ -95,20 +102,41 @@ test('native run evaluates the final criterion verdict',async t=>{
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,{directory:join(dir,'short'),signal:t.signal}),
     e=>e.exitCode===3&&e.position.rule===2&&/criterion 2.*Run list.*hits!=5/.test(e.message));
-  project.reporting=[{module:'passfail',criteria:[
-    {subject:'hits',label:'absent',condition:'!=',threshold:5,stop:false},
-  ]}];
-  await writeFile(file,stringify(project));
-  await assert.rejects(runJourney(file,{directory:join(dir,'fail'),signal:t.signal}),
-    e=>e.exitCode===3&&e.position.rule===1);
-  const saved=JSON.parse(await readFile(join(dir,'fail','miniperf-verdict.json'),'utf8'));
-  assert.equal(saved.verdict.exit_code,3);
-  assert.equal(saved.verdict.criterion.rule,1);
   const cli=promisify(execFile);
-  await assert.rejects(cli(process.execPath,[join(process.cwd(),'dist/cli.js'),'run',file,
-    '--frozen','--output',join(dir,'cli'),'--json']),e=>{
-    assert.equal(e.code,3);
-    assert.match(JSON.parse(e.stdout).error,/criterion 1/i);
-    return true;
-  });
+  for(const [condition,output,problem] of [
+    ['<','unavailable',/criterion 1.*absent.*has unavailable transaction evidence .*hits<5/],
+    ['!=','failed',/criterion 1.*absent.*failed .*hits!=5/],
+  ]){
+    project.reporting=[{module:'passfail',criteria:[
+      {subject:'hits',label:'absent',condition,threshold:5,stop:false},
+    ]}];
+    await writeFile(file,stringify(project));
+    await assert.rejects(runJourney(file,{directory:join(dir,output),signal:t.signal}),
+      e=>e.exitCode===3&&e.position.rule===1&&problem.test(e.message));
+    const saved=JSON.parse(await readFile(join(dir,output,'miniperf-verdict.json'),'utf8'));
+    assert.deepEqual(saved.verdict,{status:'failed',exit_code:3,reason:'criterion_failed',criterion:{rule:1}});
+    await assert.rejects(cli(process.execPath,[join(process.cwd(),'dist/cli.js'),'run',file,
+      '--frozen','--output',join(dir,'cli-'+output),'--json']),e=>{
+      assert.equal(e.code,3);
+      assert.match(JSON.parse(e.stdout).error,problem);
+      return true;
+    });
+  }
+});
+
+test('only a new condition can gain a stricter threshold without changing old criteria',()=>{
+  const schema=version=>catalog.find(e=>e.id==='journey-project'&&e.version===version).schema;
+  const before=schema('1.23.0'),after=structuredClone(schema('1.24.0'));
+  const check=()=>checkCompatibility(before,after,'1.23.0','1.24.0','Add !=');
+  assert.deepEqual(check(),[]);
+  const guards=after.properties.reporting.items.properties.criteria.items.allOf;
+  const added=guards.at(-1);
+  added.if.properties.condition.const='=';
+  assert.ok(check().some(error=>error.includes('allOf changed')));
+  added.if.properties.condition.const='!=';
+  added.else=false;
+  assert.ok(check().some(error=>error.includes('allOf changed')));
+  delete added.else;
+  guards.shift();
+  assert.ok(check().some(error=>error.includes('allOf changed')));
 });

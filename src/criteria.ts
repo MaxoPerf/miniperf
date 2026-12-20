@@ -29,6 +29,11 @@ function byteCount(text: string): number {
   const units: Record<string, number> = { b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2 };
   return Number(match[1]) * (match[2] ? units[match[2].toLowerCase()]! : 1);
 }
+function hitCount(value: string | number): number {
+  if (typeof value === 'number' && value >= 0 && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)) return Number(value);
+  throw new TypeError('hits != requires a unitless numeric threshold');
+}
 function normalizeCriterion(config: CriterionConfig): Criterion {
   if (!config || config.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
   const { subject, condition, tier = 'transaction', label = '', logic = 'for', stop = true, fail = true, message } = config;
@@ -38,10 +43,11 @@ function normalizeCriterion(config: CriterionConfig): Criterion {
   if (typeof stop !== 'boolean' || typeof fail !== 'boolean') throw new TypeError('invalid criterion action');
   if (!['for', 'within', 'over'].includes(logic)) throw new TypeError('invalid criterion logic');
   const text = String(config.threshold);
-  const percentage = text.endsWith('%');
+  const exactHits = subject === 'hits' && condition === '!=';
+  const percentage = !exactHits && text.endsWith('%');
   if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
   const raw = percentage ? text.slice(0, -1) : text;
-  const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
+  const threshold = exactHits ? hitCount(config.threshold) : subject === 'bytes' ? byteCount(raw) : duration(raw);
   const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
   return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message };

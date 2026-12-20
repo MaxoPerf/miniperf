@@ -699,6 +699,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // transition from a required action to an assertion default is additive.
       else if (key === 'then' && source?.id === 'journey-project' && path === '$/$defs/ai' &&
           same(a.then, {required:['action']}) && same(b.then, runtimeAssertion)) additive = true;
+      // A threshold guard cannot affect an older criterion if its required
+      // operator was outside the old enum. Retain every prior guard and reject else.
+      else if (key==='allOf' && source?.id==='journey-project' && path==='$/reporting/*/criteria/*' &&
+          Array.isArray(oldProps.condition?.enum) && !oldProps.condition.enum.includes('!=') &&
+          Array.isArray(newProps.condition?.enum) && newProps.condition.enum.includes('!=') &&
+          Array.isArray(a.allOf) && Array.isArray(b.allOf) && same(b.allOf,[...a.allOf,{
+            if:{properties:{subject:{const:'hits'},condition:{const:'!='}},required:['subject','condition']},
+            then:b.allOf.at(-1)?.then,
+          }])) additive=true;
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&

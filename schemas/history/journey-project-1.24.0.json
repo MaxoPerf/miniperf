@@ -459,6 +459,37 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "subject": {
+                            "const": "hits"
+                          },
+                          "condition": {
+                            "const": "!="
+                          }
+                        },
+                        "required": [
+                          "subject",
+                          "condition"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "threshold": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   ]
                 }
@@ -6831,7 +6862,7 @@
         }
       ]
     },
-    "digest": "sha256:3ea6b064eac36c226b198b5afa5184263dabb7a8cf71cd744a8dacced540c7fe",
+    "digest": "sha256:b424fd0970d7aa606a1b26c704c6edaf70103de754de9bc0f9770d1c817e5d3b",
     "changes": "Allow != to flag a transaction metric that differs from its threshold."
   }
 ]

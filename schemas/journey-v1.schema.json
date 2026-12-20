@@ -445,6 +445,37 @@
                       }
                     }
                   }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "subject": {
+                        "const": "hits"
+                      },
+                      "condition": {
+                        "const": "!="
+                      }
+                    },
+                    "required": [
+                      "subject",
+                      "condition"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "threshold": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               ]
             }

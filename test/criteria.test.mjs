@@ -183,3 +183,17 @@ test('a known empty final hit count is zero only for the new comparison',()=>{
   assert.equal(live.state().shouldStop,false);
   assert.equal(live.state().failed,false);
 });
+
+test('hits != accepts numbers and unitless numeric strings only',()=>{
+  const counts={subject:'hits',condition:'!='};
+  for(const threshold of ['5000ms','5ms','5s','5m','5h','5d','1m5s','5%']){
+    assert.throws(()=>parseCriterion({...counts,threshold}),/unitless/);
+    assert.throws(()=>parseCriterion('hits of Run list != '+threshold),/unitless/);
+  }
+  for(const threshold of [5,'5','5.0'])
+    assert.equal(parseCriterion({...counts,threshold}).threshold,5);
+  assert.throws(()=>parseCriterion({...counts,threshold:[5]}));
+  assert.equal(parseCriterion('hits!=5 for 5s').timeframeSeconds,5);
+  assert.equal(parseCriterion('hits<5000ms').threshold,5);
+  assert.equal(parseCriterion('p100!=5000ms').threshold,5);
+});
