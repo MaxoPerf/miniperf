@@ -196,9 +196,9 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   const timeout=runDeadline(plan,bridgeTimeout,options.timeoutMs);
   const openVisit=managed&&plan.control&&liveControls?nativeControlScope(plan,managed):undefined;
   if(managed&&(!managed.runId||!managed.runnerId||
-      ((managed.broker||summary.runtimeCalls||!reviewedAssertions?.size&&!compiledPredicates?.size)&&
+      ((managed.broker||summary.runtimeCalls)&&
         (!managed.broker?.path||!(/^[a-f0-9]{64}$/.test(managed.broker.handshake))))||
-      !steps.length&&!plan.control||managed.maxCalls!==summary.runtimeCalls))throw Error('Invalid managed native API grant');
+      managed.maxCalls!==summary.runtimeCalls))throw Error('Invalid managed native API grant');
   const scope=managed&&liveSteps.length?nativeBrokerScope(plan,managed,compiledPaths):undefined;
   let provider=runtime?.provider;
   if(summary.runtimeCalls){
@@ -308,7 +308,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
         compiledPredicates,openHook:hooks?.open,handshakeScope:executor==='jmeter'?'setup':executor==='gatling'?'user':undefined,
         concurrency:runtime?.concurrency,queueLimit:runtime?.queueLimit,openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,requestGrants:plan.requestGrants,
         onAssertion:r=>{
-          if(!plan.requestGrants?.has(r.stepId))assertionReceipt(r);
+          if(!plan.requestGrants?.has(r.stepId)||!managed)assertionReceipt(r);
           if(r.outcome==='passed')passed++;
           else if(r.outcome==='assertion_failed')failed++;
           else errors++;
@@ -341,7 +341,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       concurrency:runtime?.concurrency===undefined?undefined:Math.min(runtime.concurrency,summary.users),
       queueLimit:runtime?.queueLimit,sampleRate:runtime?.sampleRate,dedupe:runtime?.dedupe,
       onReceipt:r=>{
-        if(!plan.requestGrants?.has(r.stepId))assertionReceipt(r);
+        if(!plan.requestGrants?.has(r.stepId)||!managed)assertionReceipt(r);
         if(r.outcome==='skipped'){skipped++;runtime?.onReceipt?.(r);return;}
         if(r.outcome==='passed')passed++;
         else if(r.outcome==='assertion_failed')failed++;

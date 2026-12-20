@@ -113,3 +113,29 @@ test('compiled native HTTP branches use fresh status without provider calls',
     assert.ok(receipts.some(r=>r.event==='decision'&&r.decisions===0));
   }
 });
+
+for(const engine of ['k6','locust','jmeter','gatling']){
+  test(engine+' managed shard executes compiled HTTP control without a broker and rejects live control before traffic',
+    {skip:!process.env['MINIPERF_'+engine.toUpperCase()+'_PATH']&&'Requires native '+engine,timeout:120000},async t=>{
+    const {runBrokeredNativeApi}=await import('../dist/journey/api-native-run.js');
+    const seen=[];
+    const server=createServer((req,res)=>{seen.push(req.url);res.writeHead(200,{'content-type':'application/json'}).end('{}');}).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(()=>{server.closeAllConnections();server.close();});
+    const origin=`http://127.0.0.1:${server.address().port}`;
+    const request=path=>({request:{url:origin+path,status:200}});
+    const yaml=JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop',concurrency:2,iterations:1}],scenarios:{shop:{steps:[
+      request('/status'),{if:{ai:'OK?'},then:[request('/yes')],else:[request('/no')]}
+    ]}}});
+    const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+    const options={signal:t.signal,runId:'run',runnerId:'worker',partition:{index:0,count:2},releasedAtUnixMs:Date.now(),maxCalls:0};
+    await assert.rejects(runBrokeredNativeApi(yaml,engine,{...options,maxCalls:1}),/broker|grant/i);
+    assert.deepEqual(seen,[]);
+    const receipts=[];
+    const result=await runBrokeredNativeApi(yaml,engine,{...options,onReceipt:r=>receipts.push(r)},new Map([['steps[1]',predicate]]));
+    assert.equal(result.ok,true);
+    assert.equal(result.summary.runtimeCalls,0);
+    assert.deepEqual(seen,['/status','/yes']);
+    assert.ok(receipts.some(r=>r.event==='decision'&&r.decisions===0&&r.chargeStatus==='unbilled'));
+  });
+}

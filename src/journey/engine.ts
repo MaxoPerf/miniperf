@@ -1,3 +1,6 @@
+import {controlEffects} from './owner-review.js';
+import {compiledOperation} from './compile.js';
+import {managedOperations} from './managed-operations.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
@@ -323,6 +326,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     ?journeyEvidence(options.directory,assignment?.runnerId??run.id):undefined;
   const outcomes=outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
   const receipts:string[]=[];
+  const operations=assignment?managedOperations():undefined;
   // Appended as calls finish, so a long load run holds none of them in memory.
   function registry(toolSignal:AbortSignal,origin:()=>Fields,currentSignal?:()=>AbortSignal){
     return createTools(project,root,toolSignal,options.tunnel,assignment?undefined:receipt=>
@@ -405,6 +409,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       } finally {opening=false;}
     }
     const execution=plans.indexOf(plan);
+    function observeOperation(step:object, status:'passed'|'skipped'|'operational_failure'){
+      const operation=operations&&compiledOperation(step);
+      if(operation)operations!.observe(name,operation,status);
+    }
+    const skipped=(steps:unknown[],prefix:string,record:Parameters<typeof skipSteps>[2],start=0)=>
+      skipSteps(steps,prefix,record,start,step=>observeOperation(step,'skipped'));
     function record(sampleKind:JourneyOutcome['sampleKind'],position:string,outcome:JourneyOutcome['outcome']='skipped',timestampMs=Date.now()){
       return outcomes.record({schemaVersion:position.includes('.cases.')?'1.1.0':'1.0.0',execution,userId:id,iteration:iterationNumber,sampleKind,position,outcome,timestampMs});
     }
@@ -447,7 +457,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     const layersFor=(plain:unknown[])=>headerLayers(plain.map(resolve),rules.map(resolve));
     // A branch or loop starts a new list. Preserve its structural position so
     // unrelated steps never merge merely because each was first in its list.
-    async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[]) {
+    async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[],onChildSuccess?:(index:number)=>void) {
       const loop=createLoop(plan,stepSignal,session);
       let knownOrigin=inheritedOrigin;
       let evidence:HttpRuntimeEvidence|undefined;
@@ -506,7 +516,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             })));
           if(!visited){
             await hooks.event('onSkip');
-            await skipSteps(list(s.steps??s.do,'steps'),position+'.',record);
+            await skipped(list(s.steps??s.do,'steps'),position+'.',record);
           }
         },
         async branch(s,position) {
@@ -514,7 +524,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             const branch=predicates.get(s)!(scope)?'then':'else';
             const other=branch==='then'?'else':'then';
             if(list(s[other]??[],'branch').length)await hooks.event('onSkip');
-            await skipSteps(list(s[other]??[],'branch'),position+'.'+other+'.',record);
+            await skipped(list(s[other]??[],'branch'),position+'.'+other+'.',record);
             return walk(list(s[branch]??[],'branch'),transaction,headers,position+'.'+branch+'.',stepSignal,knownOrigin,occurrence);
           }));
         },
@@ -732,11 +742,17 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           let controlVisitId:string=randomUUID(),lastObservationId:string|undefined,staleObservationId:string|undefined;
           const controlIdentity=controlReceiptIdentity(name,control.path,plan.executor,plan.executor==='http'?'http':browserName,
             run.id,id,iterationNumber,occurrence);
+          const executedEffects:number[]=[];
+          const reviewedEffects=assignment?controlEffects(s,browserConfiguration(project,scenario).options.baseURL):[];
+          const observed=(slot:string)=>(childIndex:number)=>{
+            const effectIndex=reviewedEffects.findIndex(item=>item.slot===slot&&item.index===childIndex);
+            if(effectIndex>=0)executedEffects.push(effectIndex);
+          };
           const terminal=(outcome:'passed'|'operational_failure',reasonCode:string)=>{
             if(terminalEmitted)return;
             terminalEmitted=true;
             const row=controlTerminal(controlIdentity,controlVisitId,attempt,bodyCount,skippedSlots,lastObservationId,outcome,reasonCode,charged);
-            receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
+            receipts.push(JSON.stringify({...row,...(assignment&&{executedEffects}),step:String(s.label??s.id??('Step '+position))}));
             options.onRuntimeReceipt?.(row);
           };
           const skippedSlots:string[]=[];
@@ -842,7 +858,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   return evaluate(deadline);
                 };
                 const body=()=>withLoopScope(scope,bodyCount++,control.maxAttempts!,()=>hooks.phase('LoopItem',
-                  ()=>hooks.item(s.hooks,()=>walk(list(s.steps??s.do,'steps'),transaction,headers,position+'.',deadline,knownOrigin,[...occurrence,bodyCount]))));
+                  ()=>hooks.item(s.hooks,()=>walk(list(s.steps??s.do,'steps'),transaction,headers,position+'.',deadline,knownOrigin,[...occurrence,bodyCount],observed(childSlots(s)[0]?.key??'')))));
 
                 value=false;
                 for(let attempt=0;attempt<control.maxAttempts;attempt++){
@@ -867,7 +883,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 if((control.kind==='while'||control.kind==='until')&&!bodyCount){
                   skippedSlots.push(...childSlots(s).map(slot=>slot.key));
                   await hooks.event('onSkip');
-                  await skipSteps(list(s.steps??s.do,'steps'),position+'.',record);
+                  await skipped(list(s.steps??s.do,'steps'),position+'.',record);
                 }
               }else value=await evaluate(deadline);
               currentSignal().throwIfAborted();
@@ -882,10 +898,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   if(slot===selected)continue;
                   skippedSlots.push(slot.key);
                   if(slot.steps.length)await hooks.event('onSkip');
-                  await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
+                  await skipped(slot.steps,position+'.'+slot.key+'.',record);
                 }
                 routed=true;
-                if(selected)await walk(selected.steps,transaction,headers,position+'.'+selected.key+'.',stepSignal,knownOrigin,occurrence);
+                if(selected)await walk(selected.steps,transaction,headers,position+'.'+selected.key+'.',stepSignal,knownOrigin,occurrence,observed(selected.key));
               }
               if(control.kind!=='decide')evidence=undefined;
             }));
@@ -905,12 +921,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(!routed&&(control.kind==='if'||control.kind==='switch'))
               for(const slot of childSlots(s)){
                 if(!skippedSlots.includes(slot.key))skippedSlots.push(slot.key);
-                await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
+                await skipped(slot.steps,position+'.'+slot.key+'.',record);
               }
             if(!bodyCount&&(control.kind==='while'||control.kind==='until'))
               for(const slot of childSlots(s)){
                 if(!skippedSlots.includes(slot.key))skippedSlots.push(slot.key);
-                await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
+                await skipped(slot.steps,position+'.'+slot.key+'.',record);
               }
             const failure=userSignal.aborted?undefined:timedOut()?'timedOut':exhaustion&&error===exhaustion?'exhausted':undefined;
             try{
@@ -932,16 +948,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             hooks=parentHooks;
             currentSignal=parentSignal;
           }
+          onChildSuccess?.(index);
           continue;
         }
         if(isContainer(kind)){
           await handlers[kind](s,position,transaction);
+          onChildSuccess?.(index);
           continue;
         }
         const label=String(s.label??s.id??('Step '+position));
         if(options.debug?.scripts) await browser?.settle();
         if(options.debug) await options.debug.beforeStep(index,browser?.page,position,s,scope);
-        await measure(position,'step',transaction,label,()=>hooks.phase('Step',()=>
+        try {
+          await measure(position,'step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
             currentSignal().throwIfAborted();
             const result=await handlers[kind](s,position,label);
@@ -951,8 +970,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             }
             options.debug?.afterStep(scope);
           })));
+        } catch(error) {
+          observeOperation(s,'operational_failure');
+          throw error;
+        }
+        observeOperation(s,'passed');
+        onChildSuccess?.(index);
       } catch(error) {
-        await skipSteps(steps,prefix,record,next);
+        await skipped(steps,prefix,record,next);
         throw error;
       }
       await rest();
@@ -1140,6 +1165,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     if(trace) await writeFile(join(options.directory,'apm-trace-applied.jsonl'),trace.confirmation(),{flag:'wx',mode:0o600})
       .catch(()=>process.emitWarning('Could not write managed trace confirmation'));
+    await operations?.write(options.directory,run.id);
     if(receipts.length) await writeFile(join(options.directory,run.id+'.ai.ldjson'),receipts.join('\n')+'\n',{flag:'wx',mode:0o600});
   }
 }

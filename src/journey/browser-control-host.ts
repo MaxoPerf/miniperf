@@ -152,7 +152,9 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
   const shard=assignment?.partition??{index:0,count:1};
   const users=Math.ceil((plan.concurrency-shard.index)/shard.count),iterations=plan.pacing.iterations!;
   const broker=assignment?.broker;
-  if(assignment&&(!broker?.revision||assignment.browserDriver!==driver))throw Error('Missing managed browser grant');
+  if(assignment&&(assignment.browserDriver!==driver||
+    ([...nodes.keys()].some(path=>!compiledPredicates.has(path))&&!broker?.revision)))
+    throw Error('Missing managed browser grant');
   const driverEnvironment:Record<string,string>={};
   if(driver==='selenium'){
     if(assignment&&process.env.MINIPERF_SELENIUM_NO_SANDBOX==='1')

@@ -28,6 +28,10 @@ import {parse} from 'yaml';
 import {renderLock} from './lock-writer.js';
 import {z} from 'zod';
 
+const operationOrigins = new WeakMap<object,{path:string;index:number;total:number}>();
+/** Source owner and zero-based effect position for a materialized compiled operation. */
+export function compiledOperation(row:object) { return operationOrigins.get(row); }
+
 const compiler = '1.0.0';
 const modes = ['auto','compiled','compile-on-run','runtime'] as const;
 export interface CompileProgress {
@@ -1070,6 +1074,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           ?{id:id+'.'+(child??i+1),...('storeText' in action||'storeValue' in action
               ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
           :{...metadata,...action});
+        if(!options.preview&&!options.preparation) children.forEach((child,index)=>
+          operationOrigins.set(child,{path:pathId,index,total:pinnedAction.length}));
         const active=grouped?group(children):children[0];
         let announced=false;
         jobs.set(pathId,async execute=>{
@@ -1296,7 +1302,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
-          activeSteps.push({...identity,...active});
+          const row={...identity,...active};
+          if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
+          activeSteps.push(row);
         }
         if(allow&&activeSteps.length>1)expandedRequests=true;
         if(reviewed)pins!.set(step,reviewed);

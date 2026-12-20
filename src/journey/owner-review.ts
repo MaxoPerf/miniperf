@@ -32,6 +32,20 @@ function effect(action:Fields,baseURL?:unknown):Effect {
   return {kind,description,...(origin&&{origin})};
 }
 
+// Keep execution attribution aligned with the reviewed direct child effects.
+export function controlEffects(row:Fields,baseURL?:unknown){
+  const result:{slot:string;index:number;summary:Effect}[]=[];
+  for(const slot of childSlots(row))for(const [index,step] of slot.steps.entries()){
+    if(!record(step))continue;
+    const origin=target(step,baseURL);
+    if(origin){
+      const summary=effect(step,baseURL);
+      result.push({slot:slot.key,index,summary:{kind:summary.kind,description:slot.key+' · '+summary.description+' ('+origin+')'}});
+    }
+  }
+  return result;
+}
+
 // Display only checked operations and public origins. Hash the complete ordered
 // operation privately so changed selectors, input values or operands invalidate consent.
 export function describeOwners(plan:Project['plans'][number],local:Map<string,Fields[]>,pins?:Map<object,Fields[]>,baseURL?:unknown){
@@ -90,14 +104,7 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
           if(prior)origins.add(prior);
         }
         if(control){
-          for(const slot of childSlots(row))for(const step of slot.steps){
-            if(!record(step))continue;
-            const origin=target(step,baseURL);
-            if(origin){
-              const summary=effect(step,baseURL);
-              effects.push({kind:summary.kind,description:slot.key+' · '+summary.description+' ('+origin+')'});
-            }
-          }
+          effects.push(...controlEffects(row,baseURL).map(item=>item.summary));
         }
         if(pins&&!operation)throw Error('Missing reviewed operation for '+owner);
         const operationDigest=operation?digest([privateOperation??operation,control?row:undefined]):null;

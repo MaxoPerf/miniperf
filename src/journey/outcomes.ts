@@ -47,23 +47,24 @@ export function outcomeWriter(kpiPath:string,observe?:(event:JourneyOutcome)=>vo
 
 // A skipped subtree is structural. Never resolve a variable, evaluate a
 // condition or multiply its children by a hypothetical loop count.
-export async function skipSteps(steps:unknown[],prefix:string,record:(kind:JourneyOutcome['sampleKind'],position:string)=>Promise<void>,start=0) {
+export async function skipSteps(steps:unknown[],prefix:string,record:(kind:JourneyOutcome['sampleKind'],position:string)=>Promise<void>,start=0,onSkip?:(step:object)=>void) {
   for(let i=start;i<steps.length;i++){
     const step=fields(steps[i],'step');
+    onSkip?.(step);
     const position=prefix+(i+1);
     const kind=checkStepAction(step);
     if(isQuestion(step.if)||step.while!==undefined||step.until!==undefined)await record('step',position);
     if(kind==='branch'){
       for(const branch of ['then','else'])
-        await skipSteps(list(step[branch]??[],'branch'),position+'.'+branch+'.',record);
+        await skipSteps(list(step[branch]??[],'branch'),position+'.'+branch+'.',record,0,onSkip);
     }else if(kind==='choice'){
       await record('step',position);
       const cases=fields(step.cases,'cases');
       for(const [label,body] of Object.entries(cases))
-        await skipSteps(list(body,'case'),position+'.cases.'+label+'.',record);
+        await skipSteps(list(body,'case'),position+'.cases.'+label+'.',record,0,onSkip);
     }else if(kind==='transaction'||kind==='loop'){
       if(kind==='transaction')await record('transaction',position);
-      await skipSteps(list(step.steps??step.do,'steps'),position+'.',record);
+      await skipSteps(list(step.steps??step.do,'steps'),position+'.',record,0,onSkip);
     }else{
       await record('step',position);
       if(kind==='request'||kind==='websocket'||kind==='grpc')await record('request',position);

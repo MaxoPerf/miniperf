@@ -10,6 +10,11 @@ import {decisionsPerRun,estimateBillable} from './decision-budget.js';
 import {childSlots,controlNode,preparedControl,preparedHttpAssertion} from './control.js';
 import type {Predicate} from './predicate.js';
 import {bindNativePlan} from './api-native-plan.js';
+import {compiledOperation} from './compile.js';
+import {managedOperations} from './managed-operations.js';
+import {controlEffects} from './owner-review.js';
+import {writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
 
 export function nativeDemand(plan:Journey){
   const calls=plan.controls?.length?estimateBillable(plan).perIteration:plan.runtimeNodes?.size;
@@ -34,10 +39,23 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   const compiledPredicates=new Map<string,Predicate>();
   const assertions=new Map<string,Predicate>();
   const nodes=new Map(Array.from(plan.runtimeNodes?.values()??[],node=>[node.stepId,node]));
+  const effectOwners=new WeakMap<object,Array<{path:string;index:number}>>();
+  const observedEffects=new Map<string,number[]>();
   function collect(items:unknown[],base:string){
     items.forEach((value,i)=>{
       const row=value as Record<string,unknown>,path=base+'['+i+']';
       const control=controlNode(row,path),binding=preparedControl(row);
+      if(assignment&&control){
+        const slots=childSlots(row);
+        for(const [index,effect] of controlEffects(row).entries()){
+          const child=slots.find(slot=>slot.key===effect.slot)?.steps[effect.index];
+          if(child&&typeof child==='object'){
+            const owners=effectOwners.get(child)??[];
+            owners.push({path,index});
+            effectOwners.set(child,owners);
+          }
+        }
+      }
       const assertion=preparedHttpAssertion(row);
       if(assertion){
         const node=runtimeNode(plan.name,path,'assert','http');
@@ -53,6 +71,9 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   }
   collect(plan.steps,'steps');
   const labels=new Map<string,string>();
+  const operations=assignment?managedOperations():undefined;
+  const operationByLabel=new Map<string,NonNullable<ReturnType<typeof compiledOperation>>>();
+  const effectsByLabel=new Map<string,Array<{path:string;index:number}>>();
   const nativePlan=bindNativePlan(yaml,assertions);
   for(const [id,grant] of nativePlan.requestGrants??[])
     nodes.set(id,runtimeNode(plan.name,grant.path,'request','http','request',grant.request));
@@ -60,6 +81,12 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     const path=step.path?.slice(3)??[index];
     let source:unknown=plan.steps;
     for(const key of path)source=source&&typeof source==='object'?(source as Record<string|number,unknown>)[key]:undefined;
+    const operation=source&&typeof source==='object'?compiledOperation(source):undefined;
+    if(operation)operationByLabel.set(step.id,operation);
+    if(source&&typeof source==='object'){
+      const effects=effectOwners.get(source);
+      if(effects)effectsByLabel.set(step.id,effects);
+    }
     const label=source&&typeof source==='object'?(source as Record<string,unknown>).label:undefined;
     if(typeof label==='string'&&label)labels.set(step.id,label);
   }
@@ -78,6 +105,14 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   const track=(task:Promise<unknown>)=>{written=task.catch(error=>{failure??=error;});};
   const sample=(row:NativeApiSample)=>{
     requests++;
+    const operation=operationByLabel.get(row.label);
+    for(const effect of effectsByLabel.get(row.label)??[]){
+      const indices=observedEffects.get(effect.path)??[];
+      if(indices.length>=10000)throw Error('Too many control effects');
+      indices.push(effect.index);
+      observedEffects.set(effect.path,indices);
+    }
+    if(operation)operations?.observe(plan.name,operation,row.passed?'passed':'operational_failure');
     const timestampMs=row.timestampMs<closed?closed+row.timestampMs%1000:row.timestampMs;
     const observation:SampleObservation={
       scenarioId:plan.scenarioId??plan.name,scenarioRef:plan.name,label:plan.name,
@@ -134,6 +169,13 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     clearTimeout(grace);
     drainSignal?.removeEventListener('abort',drain);
     await written;
+    if(assignment)await operations?.write(options.directory,assignment.runId+'-native');
+    if(assignment&&observedEffects.size){
+      if(!/^[a-zA-Z0-9_-]{1,121}$/.test(assignment.runId))throw Error('Invalid managed run ID');
+      const content=[...observedEffects].map(([path,executedEffects])=>JSON.stringify({version:1,scenario:plan.name,path,event:'control-effects',executedEffects})+'\n').join('');
+      if(Buffer.byteLength(content)>1024*1024)throw Error('Control effect report too large');
+      await writeFile(join(options.directory,assignment.runId+'-native-control.operations.jsonl'),content,{mode:0o600,flag:'wx'});
+    }
     if(failure)throw failure;
   }
 }

@@ -401,3 +401,28 @@ for(const driver of ['playwright','selenium','k6-browser'])test(driver+' binds C
   assert.ok(agents.length&&agents.every(ua=>ua.includes('Chrome/'+version+'.')));
   assert.deepEqual(receipts.map(r=>r.browser),['chromium','chromium']);
 });
+
+for(const driver of ['playwright','selenium','k6-browser'])test('managed '+driver+' executes compiled controls without a broker',
+  {skip:!process.env.MINIPERF_TEST_CHROME||missingBrowserDriver(driver),timeout:60000},async t=>{
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  const dir=await mkdtemp(join(tmpdir(),'managed-compiled-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const traffic=[],receipts=[];
+  const shop=createServer((req,res)=>{
+    if(req.url!=='/favicon.ico')traffic.push(req.url);
+    res.end('<h1>Ready</h1><a id="yes" href="/yes">Yes</a>');
+  }).listen(0,'127.0.0.1');
+  await once(shop,'listening');
+  t.after(()=>{shop.closeAllConnections();shop.close();});
+  const file=join(dir,'shop.yaml'),manifestPath=join(dir,'manifest.json');
+  const steps=[{go:'http://127.0.0.1:'+shop.address().port+'/'},
+    {if:{ai:'Ready?',mode:'compiled'},then:[{click:'#yes'}],else:[]}];
+  await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'shop',executor:'browser',driver}],scenarios:{shop:{steps}}}));
+  await compileJourney(file,{signal:t.signal,compileProvider:{compilePredicate:async()=>({kind:'compiled',predicate:{version:1,domain:'browser',cases:[{test:{kind:'text',contains:'Ready'},value:true}]}})}});
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executor:'browser',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}]}));
+  const report=await runJourney(file,{signal:t.signal,directory:join(dir,'out'),frozen:true,
+    assignment:{manifestPath,browserDriver:driver,runId:'run',runnerId:'runner'},onRuntimeReceipt:r=>receipts.push(r)});
+  assert.equal(report.completed,1);
+  assert.deepEqual(traffic,['/','/yes']);
+  assert.ok(receipts.length>0 && receipts.every(r=>r.chargeStatus==='unbilled'));
+});
