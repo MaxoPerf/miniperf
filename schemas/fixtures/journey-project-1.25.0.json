@@ -1,0 +1,1 @@
+[{"id":"journey-project","version":"1.25.0","value":{"version":1,"browser":{"provider":"browserstack","capabilities":{"os":"windows"},"credentialsRef":"env:BROWSERSTACK_KEY"},"execution":[{"executor":"browser","scenario":"s"}],"scenarios":{"s":{"steps":[{"go":"https://example.test/"}]}}}}]

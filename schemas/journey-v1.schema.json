@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.24.0",
+  "$id": "urn:miniperf:journey-project:1.25.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -1155,6 +1155,33 @@
               "type": "string",
               "minLength": 1
             },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "browserstack",
+                "lambdatest",
+                "browserbase",
+                "saucelabs",
+                "appium"
+              ]
+            },
+            "capabilities": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "credentialsRef": {
+              "type": "string",
+              "pattern": "^env:[A-Z][A-Z0-9_]*$"
+            },
+            "credentials-ref": {
+              "type": "string",
+              "pattern": "^env:[A-Z][A-Z0-9_]*$"
+            },
             "name": {
               "anyOf": [
                 {
@@ -1206,6 +1233,14 @@
                 "required": [
                   "frameOrigin",
                   "frame-origin"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "credentialsRef",
+                  "credentials-ref"
                 ]
               }
             }
