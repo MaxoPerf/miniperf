@@ -129,6 +129,10 @@ The HTTP transport owns [read retries](../site/guides/protocols.md#retry-a-busy-
 
 For built-in HTTP requests the transport times each Undici fetch with a monotonic clock, ending when the response headers are available. It sums those intervals and rounds once when it selects a terminal response, before reading its body. A manual redirect is terminal. A followed redirect contributes to the sum only when the chain reaches a terminal response. The interval includes client queuing and connection setup. It cannot identify DNS, TLS or body transfer durations individually. The saved reader checks latency units and rollups, accepts older rows without latency and leaves the portable report projection unchanged.
 
+### Cumulative transaction criteria
+
+The project parser validates each `reporting` module before execution. The native runner sends transaction observations to the same cumulative evaluator used by workloads. It does this before any display rollup can double count a sample. An unavailable rule fails the journey, including an exact label with no observations. The local verdict retains the rule position. A worker reports the process exit code. The frozen plan limits execution to one worker because the evaluator needs the full population. External driver exports and the restricted assistant run profile have separate grammars.
+
 ### Journey outcomes
 
 For native TypeScript execution, `journey-outcome` version `1.0.0` records exceptions to ordinary completion. The SDK calls `onJourneyOutcome` once per event. With `run --progress --json`, stderr wraps the event in `journeyOutcome`. Read the same records directly from `journey-outcomes.jsonl` after completion or rejection. The file follows the numeric suffix of its KPI file if the directory already contains a run. External reports exclude this diagnostic stream.

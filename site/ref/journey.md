@@ -44,6 +44,49 @@ miniperf inspect books-results --tier=request --plain
 
 Expect one completed iteration with two requests and three steps. Generate an editor schema with `miniperf project schema > journey.schema.json`. A plan resolves structure and dependencies. Runtime checks still apply to resolved arguments and server responses.
 
+## Check a latency budget after warm-up
+
+This example requires a development build with journey schema 1.23.0. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check the installed version with `miniperf plan budget.yaml` before sending traffic.
+
+Use the same library server as above. Save this file as `budget.yaml`. The two transaction names separate connection warm-up from the five measured lookups. The request anchor keeps the URL and checks identical.
+
+```yaml
+version: 1
+headers:
+  X-Reader: reader-1
+scenarios:
+  browse:
+    steps:
+      - transaction: Warm up
+        steps:
+          - &lookup
+            request:
+              url: http://127.0.0.1:41417/api/books
+              status: 200
+              assertJsonpath:
+                - {jsonpath: "$.books[0].id", expectedValue: 17}
+      - repeat: 5
+        steps:
+          - transaction: List books
+            steps: [*lookup]
+reporting:
+  - module: passfail
+    criteria:
+      - {subject: p100, label: List books, condition: ">=", threshold: 600ms, stop: false}
+      - {subject: hits, label: List books, condition: "<", threshold: 5, stop: false}
+      - {subject: hits, label: List books, condition: ">", threshold: 5, stop: false}
+      - {subject: fail, condition: ">", threshold: 0, stop: false}
+```
+
+```sh
+miniperf run budget.yaml --output budget-results --json
+miniperf inspect budget-results --tier=transaction --plain
+```
+
+Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 and run again with a fresh output directory. The lower count rule fails with exit 3. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. In a JSONPath mismatch, index 0 identifies the first check. The diagnostic omits resolved paths and response values.
+
+Use mappings under a project-level `passfail` module in `reporting`. Native journeys evaluate cumulative transaction `p100`, `hits` and `fail` at completion. Use `stop: false`, leave `fail` true and omit time windows. Run the entire project on one worker. A missing label fails with exit 3 even when other labels have enough samples. Confirm worker compatibility before sharing a frozen bundle.
+
 ## Project and scenario keys
 
 Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling per option. Scenario names, headers, payload keys, argument names and values such as `virtualUser` retain their spelling. Use a single mapping per step with exactly one action.
@@ -52,6 +95,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | --- | --- | --- |
 | `version`, `name` | Project | Use numeric version `1` and an optional display name. |
 | `scenarios` | Project | Required map from scenario name to scenario definition. |
+| `reporting` | Project | [Check a latency budget after warm-up](#check-a-latency-budget-after-warm-up) with cumulative transaction failure criteria. |
 | `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
 | `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
 | `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
@@ -213,7 +257,7 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 
 | Action | Required and optional keys |
 | --- | --- |
-| `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. When every top-level entry is a transaction, MiniPerf omits the implicit scenario transaction. |
+| `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. MiniPerf omits the implicit scenario transaction when every top-level step is a transaction or a positive literal repeat of transactions. Mixed steps and zero repeats keep the scenario transaction. |
 | `websocket`, `grpc` | [Protocol steps](../../site/guides/protocols.md#call-websocket-and-grpc-services) with the same assertions and extraction as `request`. |
 | `request` | Send an HTTP request with a required URL. See [request fields](#http-request-keys) for headers, body and retries. |
 | `ai` | Supply an instruction string or mapping. See [AI intent](ref-intent.html#step-syntax) for permissions and runtime limits. |

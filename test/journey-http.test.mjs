@@ -348,3 +348,14 @@ test('an ordinary run bounds one response body even without a configured limit',
   });
   await assert.rejects(request({url}, context()), /byte limit/);
 });
+
+test('JSONPath failures identify the assertion index without exposing path or values',async t=>{
+  const url=await fixture(t,(_req,res)=>res.end('{"public":1,"secret-field":"secret-body"}'));
+  const checks=[{jsonpath:'$.public','expected-value':1},{jsonpath:'$["secret-field"]','expected-value':'secret-expected'}];
+  await assert.rejects(request({url,'assert-jsonpath':checks},context()),error=>{
+    assert.match(error.message,/JSONPath did not match.*assert-jsonpath\[1\]/);
+    for(const secret of ['secret-field','secret-body','secret-expected']) assert.ok(!error.message.includes(secret));
+    return true;
+  });
+  await request({url,'assert-jsonpath':[{jsonpath:'$.public','expected-value':1}]},context());
+});

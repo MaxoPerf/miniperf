@@ -1,3 +1,5 @@
+import {CriteriaEvaluator} from '../criteria.js';
+import {liveWindowMs,ResultAggregator,type SampleObservation} from '../results.js';
 import {existsSync,readFileSync} from 'node:fs';
 import {nativeProjection} from './native-projection.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
@@ -194,9 +196,9 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   const ceiling=executions.reduce((limit,e)=>Math.min(limit,e.users),10000);
   // Keep the independent limit for older callers. Only a certified shared
   // supervisor may use the additional capacity, never an unbound partition.
-  const coordinated=requirement.coordination&&!localOnly&&ceiling>1&&!executions.some(e=>e.runtime);
+  const coordinated=!bundle.criteria&&requirement.coordination&&!localOnly&&ceiling>1&&!executions.some(e=>e.runtime);
   return {version:1 as const,...requirement,executions,users:total,permissions,...(mcpResources?{mcpResources}:{}),decisionBudget:sharedBudget(estimates),
-    maxWorkers:localOnly||requirement.coordination?1:ceiling,
+    maxWorkers:localOnly||requirement.coordination||bundle.criteria?1:ceiling,
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
 }
 
@@ -291,6 +293,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
+  const rules=bundle.criteria;
+  if(rules && (options.scenario!==undefined||options.browsers!==undefined||options.directives!==undefined)) throw Error('Journey criteria require the complete project without execution overrides');
+  if(rules && (options.assignment?.partition?.count??1)>1) throw Error('Journey criteria require one worker');
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   if(bundle.plans.some(plan=>plan.driver)){
     if(!assignment&&!options.allowGenerated)
@@ -412,12 +417,20 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     try {await saved?.publish?.(verdict,saved.streams());}
     catch {process.stderr.write('Could not retain the original run verdict.\n');}
   }
+  const observations=rules?new ResultAggregator():undefined;
+  if(observations) observations.liveWindowMs=liveWindowMs;
+  const sample=observations?(observation:SampleObservation)=>{
+    if(observation.sampleKind==='transaction') observations.add(observation);
+    options.sample?.(observation);
+  }:options.sample;
   const run=()=>withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput},assignment,datasets);
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{
+        ...options,tunnel,signal,provider:session??evaluator,onOutput,sample
+      },assignment,datasets);
       if(!monitors) return await execute(signal);
       let report;
       try {report=await execute(AbortSignal.any([...(signal?[signal]:[]),monitors.signal]));}
@@ -435,6 +448,22 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   });
   try {
     const report=await run();
+    if(rules&&observations){
+      const criteria=new CriteriaEvaluator(rules);
+      criteria.finish(observations);
+      const reports=criteria.reports();
+      const index=reports.findIndex(r=>r.triggered||r.unavailable);
+      if(index!==-1){
+        const rule=rules[index];
+        // Local diagnostics use authored fields only. Managed logs and saved
+        // verdicts identify the rule by position without exposing user text.
+        const label=!assignment&&rule.label?' for '+JSON.stringify(rule.label):'';
+        const detail=!assignment&&rule.message?' '+JSON.stringify(rule.message):'';
+        const description=rule.subject+rule.condition+rule.threshold;
+        const problem=reports[index].unavailable?'has unavailable transaction evidence':'failed';
+        throw new CriteriaExit(3,`Failure criterion ${index+1}${label} ${problem} (${description})${detail}`,{rule:index+1});
+      }
+    }
     await retain({status:'completed',exit_code:0,reason:'completed'});
     return report;
   } catch(error) {

@@ -168,7 +168,7 @@ For `within` and `over`, MiniPerf sums per-second hits and absolute success, fai
 
 An empty population or missing measurement cannot trigger a comparison, even `hits<1` on an absent tier. Check sample counts separately in CI. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
 
-These rules apply to the load runner and compatible replay inputs. Use step assertions for native journey projects. Hosted providers that evaluate uploaded criteria own their thresholds. Local criteria require per-second observations and cannot evaluate a provider summary alone.
+These rules apply to the load runner and compatible replay inputs. Native journeys have a smaller set of [cumulative transaction rules](ref-journey.html#check-a-latency-budget-after-warm-up) that require evidence. Keep step assertions for individual responses. Hosted providers that evaluate uploaded criteria own their thresholds. Local criteria require per-second observations and cannot evaluate a provider summary alone.
 
 ## Evidence and exported reports
 
@@ -190,7 +190,7 @@ The local store keeps first, last and up to five recent samples per runner, scen
 | 0 | Run completed, or a non-failing criterion stopped it. A successful inspection also returns 0 regardless of the original outcome. |
 | 1 | Run, configuration, executor, journey or inspection error. A local load keyboard interrupt records `interrupted` with reason `interrupt`. |
 | 2 | CLI argument error classified by the top-level option parser. Subcommand validation can instead return 1. |
-| 3 | Load criterion failed. The saved reason is `criterion_failed`. |
+| 3 | A load, journey or monitor criterion failed. The saved reason is `criterion_failed`. |
 | 130, 143 | Interactive saved inspection interrupted by SIGINT or SIGTERM, respectively. |
 
 A terminated load can retain partial measurements with `status: interrupted`, `reason: termination`, `signal: SIGTERM` and a null saved exit code. For automation, record the run process result separately and check the requested tier has samples before interpreting a zero failure count.

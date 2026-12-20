@@ -705,7 +705,36 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
+function release123Schema(){
+  const schema=structuredClone(release122Schema());
+  schema.$id='urn:miniperf:journey-project:1.23.0';
+  const criterion:Shape=object({
+    subject:values('p100','hits','fail'),
+    condition:values('=','==','<','>','<=','>='),
+    threshold:{anyOf:[{type:'string',pattern:'^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$',maxLength:128},{type:'number',minimum:0}]},
+    tier:{const:'transaction'}, label:string,
+    logic:values('for','within','over'), timeframe:{const:0},
+    stop:{const:false}, fail:{const:true}, message:string,
+  },['subject','condition','threshold','stop']);
+  criterion.allOf=[{
+    if:{properties:{subject:{enum:['p100','hits']}},required:['subject']},
+    then:{properties:{threshold:{not:{type:'string',pattern:'%$'}}}},
+  }];
+  (schema.properties as Shape).reporting={
+    type:'array', minItems:1,
+    items:object({
+      module:{const:'passfail'},
+      criteria:{type:'array',minItems:1,items:criterion},
+    },['module','criteria']),
+  };
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.23.0' as const,
+    changes:'Add cumulative transaction failure criteria for native journeys.',
+    schema:release123Schema(),
+  },
   {
     kind:'project', version:'1.22.0' as const,
     changes:'Pin the exact engine version of a native API run with execution driverVersion.',

@@ -271,6 +271,10 @@ Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
 Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
 draw from worker-local stripes and may exhaust a stripe during execution.
 
+## Check a native journey budget
+
+On a build with journey schema 1.23.0, use project `reporting` with `module: passfail` and explicit `criteria` mappings. Label warm-up separately. For five calls under 600 ms, fail the measured label on `p100 >= 600ms`, `hits < 5` or `hits > 5`. Give each mapping `stop: false`. Use a whole journey on one worker. Check exact labels if a criterion reports unavailable evidence. The run exits 3 for missing data or a breach. Keep HTTP status and JSON checks on the request. Inspect the saved transaction tier, and preserve the original run exit code.
+
 ## Check workload signals
 
 For a read-only review, open `miniperf://skill` in the default MCP session. Check

@@ -85,3 +85,16 @@ test('setup and teardown hooks surround the body and teardown still runs after a
   const none=await run(t,{steps:[{assert:'true'}]},{tools:{log:'./log.mjs'}});
   assert.deepEqual(none.events,[]);
 });
+
+test('explicit transactions inside a repeat do not create an extra root sample',async t=>{
+  // Bug: a repeat around explicit transactions added an implicit transaction.
+  // Fix: transaction-only loops retain the explicit samples without an outer sample.
+  const tx={transaction:'Shop',steps:[{assert:'true'}]};
+  const repeated=await run(t,{steps:[tx,{repeat:5,steps:[tx]}]});
+  const copies=await run(t,{steps:Array.from({length:6},()=>tx)});
+  for(const r of [repeated,copies]) assert.deepEqual(r.samples.filter(s=>s.sampleKind==='transaction').map(s=>s.label),Array(6).fill('Shop'));
+  const mixed=await run(t,{steps:[tx,{repeat:1,steps:[{assert:'true'}]}]});
+  assert.deepEqual(mixed.samples.filter(s=>s.sampleKind==='transaction').map(s=>s.label),['Shop','s']);
+  const empty=await run(t,{steps:[{repeat:0,steps:[tx]}]});
+  assert.deepEqual(empty.samples.filter(s=>s.sampleKind==='transaction').map(s=>s.label),['s']);
+});
