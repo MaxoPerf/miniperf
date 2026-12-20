@@ -328,7 +328,7 @@ jobs:
   verify:
     needs: [qualify, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -343,9 +343,18 @@ jobs:
           # A later push may already own latest by the time this runner starts.
           spec="@maxoperf/miniperf@$VERSION"
           archive="maxoperf-miniperf-$VERSION.tgz"
-          for _ in {1..12}; do
-            if [[ "$(npm pack "$spec" --ignore-scripts --silent --prefer-online --fetch-retries=1)" == "$archive" ]]; then break; fi
-            sleep 10
+          # npm can acknowledge the write minutes before the public registry serves it.
+          for attempt in {1..61}; do
+            if file=$(npm pack "$spec" --ignore-scripts --silent --prefer-online --fetch-retries=0 --fetch-timeout=15000); then
+              test "$file" = "$archive"
+              break
+            fi
+            if (( attempt == 61 || SECONDS >= 1200 )); then
+              echo "::error::$spec is still unavailable. Re-run failed jobs to retry verification only." >&2
+              exit 1
+            fi
+            echo "Waiting for $spec to reach the public registry (attempt $attempt)"
+            sleep 20
           done
           printf '%s  %s\n' "$SHA" "$archive" | sha256sum --check
           npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund "./$archive"

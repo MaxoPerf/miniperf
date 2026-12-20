@@ -188,7 +188,9 @@ gh run view "$RUN_ID" --json headSha,attempt,conclusion,jobs
 npm view "@maxoperf/miniperf@$VERSION" dist.integrity dist-tags
 ```
 
-If the wait expires or a retry invalidates the release, re-run **all jobs** of the original push workflow after CI is green. Do the same after correcting npm permissions or a failed verification. An identical registry integrity value allows verification to resume without a duplicate write. Different bytes under the same version stop the release. Investigate and fix forward on a new commit.
+npm can accept a publish while the public package is still processing. The read-only install check waits up to 20 minutes for that version. If only `verify` fails, choose **Re-run failed jobs** on the original workflow run after the package appears. This retries the download and installation without publishing again. Investigate a checksum mismatch before retrying.
+
+If the CI wait expires or a retry invalidates the release, re-run **all jobs** of the original push workflow after CI is green. Do the same after correcting npm permissions. An identical registry integrity value allows verification to resume without a duplicate write. Different bytes under the same version stop the release. Investigate and fix forward on a new commit.
 
 Package verification alone cannot establish managed support. Before claiming cloud compatibility, deploy a MaxoPerf version that accepts `engineKind: miniperf` and `ingest_kind: miniperf_ldjson`. Record cloud test creation and live upload from the released CLI against that deployment.
 
