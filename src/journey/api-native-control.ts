@@ -8,7 +8,7 @@ import {RuntimeFailure} from './runtime.js';
 import {parseStrictJson} from './strict-json.js';
 import type {openControlVisit} from './broker.js';
 import {evaluatePageControl,pageEvidence} from './browser-control-evidence.js';
-import {requestSchema,scopedDecision,type BridgeReceipt} from './api-runtime-bridge.js';
+import {nativeRedaction,requestSchema,scopedDecision,type BridgeReceipt} from './api-runtime-bridge.js';
 import {evaluateApiControl,evaluateApiRuntime,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
 import type {NativeControlItem,ApiNativeCheck} from './api-native-plan.js';
 import type {DecisionValue} from './control.js';
@@ -277,7 +277,7 @@ export async function startNativeControlBridge(options:Options){
     sessions.set(user,session);
     return session;
   }
-  async function assertion(input:unknown,nonce:string,active:AbortSignal){
+  async function assertion(input:unknown,nonce:string,active:AbortSignal,redacted:boolean){
     if(failed||!handshakes||!/^([a-f0-9]{32})$/.test(nonce)||nonces.has(nonce))throw conflict();
     const {body,status,...identity}=requestSchema.parse(input);
     if(identity.scenario!==options.scenario)throw conflict();
@@ -292,7 +292,7 @@ export async function startNativeControlBridge(options:Options){
     try{
       const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
       const receipt=await withProvider(active,deadline,timeoutMs=>{
-        const evaluate=(provider:ApiRuntimeProvider,signal:AbortSignal)=>evaluateApiRuntime(next.check.instruction,{body,status},{
+        const evaluate=(provider:ApiRuntimeProvider,signal:AbortSignal)=>evaluateApiRuntime(next.check.instruction,{body,status,redacted},{
           provider,signal,budget,secrets:[...secrets,nonce],allowRuntime:true,timeoutMs
         });
         return scope?scopedDecision(scope,identity,active,timeoutMs,evaluate):evaluate({decideApi:provider.decideApi!},active);
@@ -304,7 +304,8 @@ export async function startNativeControlBridge(options:Options){
       return {outcome:failed?'fail':'pass'};
     }finally{session.busy=false;}
   }
-  async function handle(f:Frame,active:AbortSignal){
+  async function handle(f:Frame,active:AbortSignal,redacted:boolean){
+    if(redacted&&(f.kind!=='observation'||!('body' in f.evidence)))throw conflict();
     active.throwIfAborted();
     if(failed){
       // A rejected confirmation already settled this visit. Acknowledge the
@@ -398,7 +399,7 @@ export async function startNativeControlBridge(options:Options){
           const policy={budget,secrets,signal:active,timeoutMs};
           return 'pngBase64' in evidence
             ?evaluatePageControl(next.node,evidence,f.observationId,decideControl,policy)
-            :evaluateApiControl(next.node.question,evidence,{
+            :evaluateApiControl(next.node.question,{...evidence,redacted},{
               ...policy,provider:{decideControl,async decideApi(){throw conflict();}},
               allowRuntime:true,labels:next.node.labels
             });
@@ -477,7 +478,8 @@ export async function startNativeControlBridge(options:Options){
       const attempts=req.headersDistinct['x-miniperf-attempt'];
       if(legacy&&(attempts?.length!==1||req.trailersDistinct['x-miniperf-attempt']||
         req.headers['content-type']?.split(';')[0]!=='application/json'))throw conflict();
-      const reply=legacy?await assertion(input,attempts![0],active):await handle(controlRequestFrame.parse(input),active);
+      const redacted=nativeRedaction(req);
+      const reply=legacy?await assertion(input,attempts![0],active,redacted):await handle(controlRequestFrame.parse(input),active,redacted);
       if(legacy)res.setHeader('X-MiniPerf-Attempt',attempts![0]);
       res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(reply));
     })().catch(()=>{

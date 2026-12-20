@@ -55,29 +55,30 @@ test('native host rejects wrong scope before evidence',async t=>{
   await send({...start,user:2},409);
   assert.equal(calls.length,0);
 });
-test('a legacy assertion in a selected arm shares the occurrence and budget',async t=>{
+for(const masked of [false,true])test('a selected legacy assertion shares the occurrence and budget, native masking '+masked,async t=>{
+  const marker=masked?{'X-MiniPerf-Redacted':'1'}:{};
   const calls=[];
   const bridge=await startNativeControlBridge({users:1,iterations:1,scenario:'shop',maxCalls:2,
     control:[{kind:'request',stepId:'shop'},item],steps:[{id:'later',assertions:[{id:'check',instruction:'Pending?'}]}],
     signal:t.signal,allowRuntime:true,provider:{
-      async decideControl(q,e){calls.push(q);return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};},
-      async decideApi(q,e){calls.push(q);return {schemaVersion:2,kind:'assertion',observationId:e.observationId,outcome:'pass'};}
+      async decideControl(q,e){calls.push([q,e.redacted,e.response.body]);return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};},
+      async decideApi(q,e){calls.push([q,e.redacted,e.response.body]);return {schemaVersion:2,kind:'assertion',observationId:e.observationId,outcome:'pass'};}
     }});
   t.after(()=>bridge.close());
   const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
   const post=async(path,data,headers={})=>fetch('http://127.0.0.1:'+port+path,{method:'POST',
     headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},body:JSON.stringify(data)});
   for(const f of [{kind:'handshake',capability:'aiControlV1'},start,observation,ack])
-    assert.equal((await post('/v3/control',{schemaVersion:3,...f})).status,200);
+    assert.equal((await post('/v3/control',{schemaVersion:3,...f},f===observation?marker:{})).status,200);
   const nonce='1'.repeat(32);
   const result=await post('/v2/evaluate',{scenario:'shop',vu:1,iteration:0,stepId:'check',status:202,body:'pending'},
-    {'x-miniperf-attempt':nonce});
+    {...marker,'x-miniperf-attempt':nonce});
   assert.equal(result.status,200);
   assert.equal(result.headers.get('x-miniperf-attempt'),nonce);
   assert.deepEqual(await result.json(),{outcome:'pass'});
   assert.equal((await post('/v3/control',{schemaVersion:3,...terminal})).status,200);
   assert.equal(bridge.finish().length,1);
-  assert.deepEqual(calls,[item.question,'Pending?']);
+  assert.deepEqual(calls,[[item.question,masked,'pending'],['Pending?',masked,'pending']]);
 });
 
 test('browser host binds masked pixels to the accepted observation and rejects HTTP evidence',async t=>{

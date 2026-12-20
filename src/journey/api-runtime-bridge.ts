@@ -17,6 +17,12 @@ export const requestSchema=z.object({
   status:z.number().int().min(100).max(599),
   body:z.string().refine(value=>Buffer.byteLength(value)<=32768),
 }).strict();
+export function nativeRedaction(req:IncomingMessage):boolean {
+  const values=req.headersDistinct['x-miniperf-redacted'];
+  if(req.trailersDistinct['x-miniperf-redacted']||values&&(values.length!==1||values[0]!=='1'))
+    throw Error('Invalid native redaction marker');
+  return values!==undefined;
+}
 type Identity=Omit<z.infer<typeof requestSchema>,'status'|'body'>;
 type Scope=(identity:Readonly<Identity>,signal:AbortSignal,
   execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>;
@@ -54,7 +60,7 @@ export type BridgeReceipt=Identity&(ApiRuntimeReceipt|{observationId:string;outc
   /** End to end inside the bridge: request received to answer ready, so queue wait and inference are parts of it. */
   totalMs?:number};
 function bounded(x:number,max:number){return Number.isSafeInteger(x)&&x>=1&&x<=max;}
-const key=(...parts:(string|number)[])=>JSON.stringify(parts);
+const key=(...parts:(string|number|boolean)[])=>JSON.stringify(parts);
 
 /** One ephemeral loopback listener per trusted native process. The host owns the
  * reviewed instructions and the provider. A plugin only supplies observations. */
@@ -145,6 +151,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     const input=requestSchema.safeParse(protocol===2?parseStrictJson(raw):JSON.parse(raw));
     if(!input.success)return reply(400);
     const {status,body,...identity}=input.data;
+    const redacted=nativeRedaction(req);
     const grant=instructions.get(key(identity.scenario,identity.stepId));
     if(!grant||(schedule&&(identity.vu>schedule.users||identity.iteration>=schedule.iterations)))return reply(403);
     const user=key(identity.scenario,identity.vu);
@@ -152,7 +159,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     if(seen.has(observation)||(attempt&&attempts.has(attempt)))return reply(409);
     const plain=!grant.action&&!grant.tools;
     const skip=plain&&req.headers['x-miniperf-skippable']==='1'&&sampledOut(user,identity.iteration,identity.stepId);
-    const digest=dedupe&&plain?key(identity.scenario,identity.stepId,status,
+    const digest=dedupe&&plain?key(identity.scenario,identity.stepId,status,redacted,
       createHash('sha256').update(body).digest('hex')):undefined;
     const known=digest===undefined?undefined:settled.get(digest);
     if(skip||known){
@@ -208,7 +215,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
       // Required lookups run before the decision, inside the same deadline.
       tools=grant.tools?stepTools(grant.tools,
         options.toolAccess!(identity,runtimeTools(grant.tools).names,secrets)):undefined;
-      return evaluateApiRuntime(grant.instruction,{status,body},{
+      return evaluateApiRuntime(grant.instruction,{status,body,redacted},{
         ...policy,timeoutMs,userBudget:scope?{remaining:1}:userBudget,secrets,signal:active,
         mode:grant.action??'assert',
         ...(grant.allow&&{allow:{origins:grant.allow.origins,methods:grant.allow.methods}}),

@@ -14,6 +14,8 @@ import {apiAllow,apiDestinations,apiMethods} from './api-destinations.js';
 export interface ApiRuntimeResponse {
   /** Effective request method, when supplied by the transport. */
   method?:string;
+  /** The transport already masked part of this body. Host masking still runs. */
+  redacted?:boolean;
   status:number;
   body:string;
   headers?:Record<string,string>;
@@ -109,7 +111,7 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
   const json=!statusOnly&&(contentType?.endsWith('json')||/^\s*[\[{"]/.test(body));
   if(!json&&/^\s*</.test(body))throw unsafe();
   const data:unknown=json?JSON.parse(body):body;
-  let redacted=false,nodes=4096;
+  let redacted=response.redacted===true,nodes=4096;
   // Collect sensitive values before visiting public fields: the same token
   // may appear earlier under an unrelated key.
   function scan(value:unknown,depth:number,masked=false){
