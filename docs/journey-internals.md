@@ -81,6 +81,10 @@ The journey HTTP parser distinguishes the array wildcard `[*]` from a quoted lit
 
 When a user fails in a run with shared actions, the engine interrupts other sessions and disconnects any coordinator. The worker preserves the original error while interrupted readers record their own failed steps. A session retired during resize stops new iterations and has a [drain grace](#drain-grace) to finish. Independent journeys without shared actions or a coordinator still wait for other users to settle. Inspect results even after a rejection because earlier samples may have been written.
 
+### Follow a browser session control
+
+The [browser session manager](../site/guides/browser-sessions.md#manage-browser-sessions-from-node) keeps a record for each lease. When a provider confirms a pause, takeover or resume, the manager checks that the original record still owns the ID and that its lease is live. This second check matters when a reply arrives before the expiry timer runs or after a provider reuses an ID. Close and expiry discard the endpoints before asking the provider to release the browser. A late reply cannot restore access or trigger a second release.
+
 ## Runtime AI and extensions
 
 [The runtime evaluator](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. Before accepting a pass, failure or action, the evaluator compares the latest observation and browser node identities. It compares resolved link and form destinations inside the page, keeping those URLs out of provider requests. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
