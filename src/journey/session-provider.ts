@@ -36,12 +36,13 @@ export interface BrowserSessionProvider {
 export class SessionError extends Error {
   constructor(readonly code:'unsupported'|'lease-expired'|'closed'|'state'|'unknown-session'|'unavailable',message:string){super(message);this.name='SessionError';}
 }
-interface Held {provider:BrowserSessionProvider;session:ProviderSession;state:SessionState;expiresAt?:number;timer?:ReturnType<typeof setTimeout>}
+interface Held {provider:BrowserSessionProvider;session:ProviderSession;state:SessionState;expiresAt?:number;timer?:ReturnType<typeof setTimeout>;cleanup?:Promise<void>}
 
 /** Tracks every live session, enforces the lease and the allowed state changes. */
 export class BrowserSessionManager {
   readonly #sessions=new Map<string,Held>();
   readonly #providers=new Map<string,BrowserSessionProvider>();
+  readonly #pendingCleanup=new Set<Promise<void>>();
   constructor(providers:readonly BrowserSessionProvider[],private readonly now:()=>number=Date.now){
     for(const provider of providers){
       if(!sessionProviderKinds.includes(provider.kind)) throw new SessionError('unsupported',`Unknown session provider kind ${String(provider.kind)}`);
@@ -94,10 +95,23 @@ export class BrowserSessionManager {
     const {id,browser}=held.session;
     held.session={id,browser};
   }
-  async #expire(held:Held){
+  #cleanup(held:Held){
+    const id=held.session.id;
+    let resolve!:()=>void,reject!:(error:unknown)=>void;
+    const operation=new Promise<void>((ok,fail)=>{resolve=ok;reject=fail;});
+    const cleanup=operation.then(
+      ()=>{held.cleanup=undefined;this.#pendingCleanup.delete(cleanup);},
+      error=>{held.cleanup=undefined;this.#pendingCleanup.delete(cleanup);throw error;},
+    );
+    held.cleanup=cleanup;
+    this.#pendingCleanup.add(cleanup);
+    try {Promise.resolve(held.provider.close(id)).then(resolve,reject);} catch(error){reject(error);}
+    return cleanup;
+  }
+  #expire(held:Held){
     if(held.state==='closed'||held.state==='expired') return;
     this.#retire(held,'expired');
-    await held.provider.close(held.session.id).catch(()=>undefined);
+    void this.#cleanup(held).catch(()=>undefined);
   }
   #live(id:string):Held {
     const held=this.#sessions.get(id);
@@ -140,14 +154,16 @@ export class BrowserSessionManager {
   async close(id:string){
     const held=this.#sessions.get(id);
     if(!held) throw new SessionError('unknown-session',`Unknown session ${id}`);
-    if(held.state==='closed') return;
+    if(held.state==='closed') return held.cleanup;
     const wasExpired=held.state==='expired';
     this.#retire(held,'closed');
-    if(!wasExpired) await held.provider.close(id);
+    if(!wasExpired) return this.#cleanup(held);
+    return held.cleanup;
   }
   /** Close everything still open, for example on run cancellation. Errors do not stop the others. */
   async closeAll(){
-    const results=await Promise.allSettled([...this.#sessions.keys()].map(id=>this.close(id)));
+    const closing=[...this.#sessions.keys()].map(id=>this.close(id));
+    const results=await Promise.allSettled([...closing,...this.#pendingCleanup]);
     const failed=results.find(r=>r.status==='rejected') as PromiseRejectedResult|undefined;
     if(failed) throw failed.reason;
   }
