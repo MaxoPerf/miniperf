@@ -187,8 +187,8 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
   if(plans.some(plan=>plan.browserDriver!==input.browserDriver))
     throw Error('Native browser execution requires a matching driver assignment');
   if(plans.some(plan=>plan.driver!==nativeApiEngine)||
-     (nativeApiEngine&&((!input.broker&&!plans[0]?.controls?.length)||plans.length!==1||plans[0].executor!=='http'||
-       !(plans[0].controls?.length||plans[0].resolution.some(step=>step.mode==='runtime')))))
+     (nativeApiEngine&&((!input.broker&&plans[0]?.resolution.some(step=>step.mode==='runtime'))||plans.length!==1||plans[0].executor!=='http'||
+       !(plans[0].controls?.length||plans[0].resolution.length))))
     throw Error('Native API execution requires a matching HTTP driver and runtime broker');
   const resourceGrant=input.resourceGrant===undefined?undefined:parseResourceGrant(input.resourceGrant);
   if(resourceGrant&&(resourceGrant.runId!==runId||resourceGrant.runnerId!==runnerId||

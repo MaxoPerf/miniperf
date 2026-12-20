@@ -73,3 +73,12 @@ test('a failed compile names the failure code and nothing from the provider repl
   await assert.rejects(compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('sk-secret reply');}}}),
     error=>/compile provider failed$/.test(error.message)&&!error.message.includes('sk-secret'));
 });
+
+test('a scalar click permits exactly one generated click',async t=>{
+  const file=await project(t,{scenarios:{shop:{steps:[{ai:{instruction:'Click Buy',action:'click'}}]}}});
+  const click={click:{css:'#buy'}};
+  const compile=actions=>compileJourney(file,{signal:t.signal,compileProvider:{compile:async()=>actions}});
+  await assert.rejects(compile([click,click]),/expected action sequence/);
+  await assert.rejects(access(file.replace(/\.yaml$/,'.lock.yaml')));
+  await compile([click]);
+});

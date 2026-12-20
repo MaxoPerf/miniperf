@@ -18,7 +18,8 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
-import {childSlots,controlTree,isQuestion,type PlannedControl} from './control.js';
+import {localPredicate} from './predicate.js';
+import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -337,6 +338,25 @@ export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind,pa
   return count(steps,'steps');
 }
 
+// Review the exact expanded row. Offline projections are never execution grants.
+export function summarizeControls(plan:Journey,showGuidance=false){
+  if(!plan.controls?.length)return [];
+  const rows=new Map<string,Fields>();
+  countSteps(plan.steps,(row,_,path)=>rows.set(path,row));
+  return plan.controls.map(({question,refresh,guidance,mode,...control})=>{
+    const row=rows.get(control.path)!;
+    const prepared=preparedControl(row),binding=prepared??projectedControl(row);
+    const predicate=binding?.predicate??(!binding&&mode&&mode!=='runtime'?localPredicate({
+      domain:control.evidence==='http'?'http':'browser',question,mode,guidance:guidance??[],
+      labels:control.labels,signal:new AbortController().signal
+    }):undefined);
+    const resolution=mode==='runtime'||binding?.mode==='runtime'?'runtime':
+      prepared?'prepared':binding?'locked':predicate?'local':'unresolved';
+    return {...control,mode:'decide' as const,...(mode&&{executionMode:mode,resolution}),
+      ...(showGuidance&&{question,...(guidance&&{guidance}),...(predicate&&{predicate})})};
+  });
+}
+
 export function explainProject(bundle:Project,showGuidance=false,profile?:string){
   const summaries=summarizeProject(bundle);
   const estimates=bundle.plans.map(estimateBillable);
@@ -350,9 +370,10 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
     tunnels:tunnelNames(bundle,bundle.plans[index],profile),
     runtimeAI:{...estimates[index],runBudget,...(bundle.plans[index].controls&&{
       capability:'aiControlV1' as const,
-      controls:bundle.plans[index].controls.map(({question,refresh,guidance,mode,...control})=>({
-        ...control,mode:'decide' as const,...(mode&&{executionMode:mode}),...(showGuidance&&{question,...(guidance&&{guidance})}),...(refresh&&{refresh:{method:refresh.method}})
-      }))
+      controls:(showGuidance?summarizeControls(bundle.plans[index],true):summary.controls??[]).map((control,i)=>{
+        const refresh=bundle.plans[index].controls![i].refresh;
+        return {...control,...(refresh&&{refresh:{method:refresh.method}})};
+      })
     })},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
@@ -366,6 +387,6 @@ export function summarizeProject(bundle:Project) {
   return bundle.plans.map(({name,driver,browserDriver,browsers,concurrency,pacing,steps,controls},index)=>{
     let shared=false;
     const count=countSteps(steps,(_,kind)=>{shared ||= kind==='shared';});
-    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:controls.map(({question,refresh,guidance,mode,...control})=>({...control,mode:'decide' as const,...(mode&&{executionMode:mode})})),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
+    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:summarizeControls(bundle.plans[index]),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
   });
 }

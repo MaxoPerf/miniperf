@@ -11,7 +11,7 @@ import {journeyBundle,restoreJourney} from './exchange.js';
 import {referencedToolNamespaces} from './tool-pins.js';
 import {fields,readProject} from './project.js';
 import {freezeScopedCalls} from './frozen-flows.js';
-import {childSlots,controlNode,preparedControl} from './control.js';
+import {childSlots,controlNode,preparedControl,preparedHttpAssertion} from './control.js';
 
 type Row=Record<string,unknown>;
 
@@ -52,6 +52,12 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       }
       delete ai.formInputs;
       delete ai.data;
+      if('httpAssert' in compiled[0]){
+        // Rules remain in the lock. Only verified replay can seed the snapshot.
+        delete row.mode;
+        row.ai={...ai,mode:'compiled',action:'assert'};
+        continue;
+      }
       if(compiled.length===1&&'runtime' in compiled[0]){
         row.ai={...ai,mode:'runtime',action:'assert'};
         continue;
@@ -118,6 +124,8 @@ function controlBindings(steps:unknown[]):unknown[]{
       const row=value as Row;
       const binding=preparedControl(row);
       if(binding)bindings.push(binding);
+      const assertion=preparedHttpAssertion(row);
+      if(assertion)bindings.push({httpAssert:assertion.predicate});
       for(const slot of childSlots(row))visit(slot.steps);
     }
   };
@@ -210,7 +218,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     for(const copy of scopedCopies)await copy();
     await writeFile(file,stringify(project,{lineWidth:0,aliasDuplicateObjects:false}));
     await rm(lockPath(file));
-    if(hasControls){
+    if(hasControls||[...expectedBindings.values()].some(list=>list.length)){
       const rewritten=readProject(file);
       for(const plan of rewritten.plans){
         const reviewed=reviewedTrees.get(plan.name);

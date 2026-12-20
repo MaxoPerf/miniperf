@@ -1,6 +1,6 @@
 import {closeSync,constants,fstatSync,lstatSync,openSync,readdirSync,readSync} from 'node:fs';
 import {join} from 'node:path';
-import {apiSourceLocations,compileNativeApi,controlLocation} from './api-native-export.js';
+import {apiSourceLocations,compileNativeShard,controlLocation} from './api-native-export.js';
 import {browserControlFile,browserControlProgram} from './browser-control-host.js';
 import {estimateBillable} from './decision-budget.js';
 import {nativeProjection} from './native-projection.js';
@@ -18,7 +18,8 @@ export function nativeControlExport(bundle:Reviewed){
   if(!executor||!iterations||!controls?.length)throw Error('Missing reviewed native control journey');
   let files:Record<string,string>,map:object,requests:number|null;
   if(plan.driver){
-    const compiled=compileNativeApi(nativeProjection(bundle)!,plan.driver,20000);
+    const assertions=new Map<string,import('./predicate.js').Predicate>();
+    const compiled=compileNativeShard(nativeProjection(bundle,assertions)!,plan.driver,20000,undefined,undefined,assertions);
     files=compiled.files;
     requests=compiled.summary.requests;
     map=apiSourceLocations(executor,compiled.plan);

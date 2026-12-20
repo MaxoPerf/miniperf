@@ -1,3 +1,4 @@
+import {publishedPredicate} from './journey-rule.js';
 import {z} from 'zod';
 import {nativeApiEngines} from '../journey/project.js';
 
@@ -95,4 +96,53 @@ export const controlJourneyOutputs={
     position:z.union([journeyOutputs['journey-outcome'][1].shape.position,
       text.regex(/^[1-9]\d*(?:\.(?:(?:then|else)\.|cases\.[A-Za-z_][A-Za-z0-9_-]{0,62}\.)?[1-9]\d*)+$/)])
   })
+} as const;
+
+// A plan can include public guidance and the typed rule on explicit request.
+// The compile summary carries the resolution without disclosing the prompt.
+const resolvedControl=controls.unwrap().element.extend({
+  executionMode:resolution.shape.mode.optional(),modeSource:resolution.shape.modeSource.optional(),
+  resolution:z.enum(['locked','local','unresolved','runtime','prepared']).optional()
+});
+function consistentMode({executionMode,modeSource,resolution}:z.infer<typeof resolvedControl>){
+  if(!executionMode)return !resolution&&!modeSource;
+  if(!resolution||!modeSource)return false;
+  return executionMode==='auto'||(executionMode==='runtime')===(resolution==='runtime');
+}
+const resolvedControls=z.array(resolvedControl.refine(consistentMode).refine(
+  row=>row.predicate===undefined&&row.guidance===undefined
+)).optional();
+const explainedControls=z.array(resolvedControl.extend({
+  guidance:strings.optional(),predicate:publishedPredicate.optional()
+}).refine(consistentMode).refine(row=>{
+  if(!row.predicate)return true;
+  if(!row.resolution||['runtime','unresolved'].includes(row.resolution))return false;
+  if(row.predicate.domain!==(row.evidence==='http'?'http':'browser'))return false;
+  const cases=row.predicate.cases;
+  return row.labels?cases.length===row.labels.length&&cases.every(c=>typeof c.value==='string'&&row.labels!.includes(c.value)):
+    cases.length===1&&cases[0].value===true;
+})).optional();
+const controlPlan=controlJourneyOutputs['journey-plan'].shape.scenarios.element;
+export const modeJourneyOutputs={
+  'journey-plan':{
+    version:'1.2.0',
+    shape:controlJourneyOutputs['journey-plan'].extend({
+      schemaVersion:z.enum(['1.0.0','1.1.0','1.2.0']),
+      scenarios:z.array(controlPlan.extend({
+        controls:resolvedControls,
+        runtimeAI:controlPlan.shape.runtimeAI.unwrap().extend({controls:explainedControls}).optional(),
+      })).min(1),
+    }),
+    changes:'Report control execution modes, their source and resolution, and optional guidance and deterministic rules.',
+  },
+  'journey-compile':{
+    version:'1.1.0',
+    shape:journeyOutputs['journey-compile'][1].extend({
+      schemaVersion:controlVersion,
+      scenarios:z.array(scenario.extend({
+        controls:resolvedControls,browserDriver:controlPlan.shape.browserDriver,runtimeAI:controlPlan.shape.runtimeAI,
+      })).min(1),
+    }),
+    changes:'Report compiled control modes and resolutions with the remaining live demand.',
+  },
 } as const;

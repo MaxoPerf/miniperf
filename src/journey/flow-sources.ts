@@ -10,7 +10,6 @@ import {gunzipSync} from 'node:zlib';
 import {parse,stringify} from 'yaml';
 import {z} from 'zod';
 import {importAIEditorLines} from './import-ai.js';
-import {runtimeVerb} from './twin.js';
 import {parseProject} from './project.js';
 
 // Explicit acquisition of external flow sources. This is the only module that
@@ -200,7 +199,7 @@ async function packageFile(declared:Extract<Source,{npm:string}>,version:string,
 
 const flowName=/^[\w -]+$/;
 // MaxoPerf's default for a Use line, as the mode of the generated flow.
-const flowModes={compiled:'compiled',onrun:'compile-on-run',runtime:'runtime',auto:'auto'} as const;
+const flowModes={compiled:'compiled',onrun:'compile-on-run','compile-on-run':'compile-on-run',runtime:'runtime',auto:'auto'} as const;
 const summary=z.object({id:z.string().regex(/^[\w-]+$/),name:z.string(),compileMode:z.string().optional(),latestVersion:z.number().int().positive().optional()});
 const pageSize=200;
 const workspacePage=z.object({items:z.array(summary).max(pageSize),total:z.number().int().nonnegative().optional()});
@@ -208,7 +207,7 @@ const workspacePin=identity.extend({name:z.string(),version:z.number().int().pos
 const marker=identity.extend({flowVersionId:z.string().min(1),version:z.number().int().positive(),depth:z.number().int().nonnegative()});
 const version=z.object({
   id:z.string().min(1).optional(),flowId:z.string().optional(),version:z.number().int().positive().optional(),
-  compileMode:z.string().optional(),
+  compileMode:z.string().nullable().optional(),
   source:z.array(z.record(z.string(),z.unknown())).min(1),
   params:z.array(z.object({name:z.string(),kind:z.enum(['literal','secret']),
     default:z.object({kind:z.enum(['literal','secret']),text:z.string().optional(),secretName:z.string().regex(/^[^{}\s]+$/).optional()}).optional()})),
@@ -255,15 +254,6 @@ function workspaceCalls(flow:z.infer<typeof version>){
   };
 }
 
-// A Runtime AI flow needs a line it can decide. Expansion picks each line's mode.
-function decidable(list:Record<string,unknown>[]):boolean {
-  return list.some(step=>{
-    const ai=step.ai as {instruction:string;action?:unknown;mode?:string}|undefined;
-    return ai&&(ai.mode==='runtime'||ai.mode===undefined&&!Array.isArray(ai.action)&&!!runtimeVerb(ai.instruction))||
-      childSlots(step).some(slot=>decidable(slot.steps as Record<string,unknown>[]));
-  });
-}
-
 async function workspaceList(declared:Extract<Source,{maxoperf:string}>,wanted:string,grants:Grants,signal?:AbortSignal){
   const origin=address(declared.maxoperf,'MaxoPerf');
   const headers={Authorization:'Bearer '+token(declared.tokenEnv,origin.origin,grants),'X-Account-Id':declared.account,Accept:'application/json'};
@@ -302,20 +292,22 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
   const flow=result.data;
   if((flow.flowId!==undefined&&flow.flowId!==found.id)||(flow.version!==undefined&&flow.version!==Number(revision)))
     throw Error('Workspace flow identity does not match the requested version of '+wanted);
-  if(flow.compileMode===undefined&&found.compileMode!==undefined)
+  if(flow.compileMode===null||flow.compileMode===undefined&&found.compileMode!==undefined)
     throw Error('Workspace flow '+wanted+' has an unversioned default mode. Re-save or upgrade the flow before fetching.');
   const mode=flow.compileMode===undefined?undefined:
     Object.hasOwn(flowModes,flow.compileMode)?flowModes[flow.compileMode as keyof typeof flowModes]:null;
   if(mode===null)throw Error('Workspace flow '+wanted+' uses a mode this MiniPerf version does not know. Update MiniPerf.');
   const childFor=workspaceCalls(flow);
   const children:z.infer<typeof workspaceEntry>['children']={};
-  // A "Check" line marked @runtime stays compiled, or ticking a box would become a text check.
   // MaxoPerf omits a line stored with skip: true, so a local copy must too.
   const active=flow.source.filter(line=>line.skip!==true);
   if(!active.length)throw Error('Workspace flow '+wanted+' has no active lines');
-  const rows=active.map(line=>line.executionMode==='runtime'&&/^check\s/i.test(String(line.text).trim())?{...line,executionMode:'compiled'}:line);
+  // The hosted editor uses Check for both ticking a box and checking text.
+  for(const [index,line] of flow.source.entries())
+    if(line.skip!==true && line.executionMode==='runtime' && /^\s*check\s/i.test(String(line.text)))
+      throw Error('Workspace flow '+wanted+' line '+(index+1)+': choose Verify for text or Click for a checkbox.');
   // importAIEditorLines rejects unknown metadata, so nothing is silently dropped.
-  const document=parse(importAIEditorLines(rows as never).yaml);
+  const document=parse(importAIEditorLines(active as never).yaml);
   let steps=document.scenarios.main.steps;
   if(active.every(line=>line.transaction===undefined))steps=steps[0].steps;
   const rewrite=(list:Record<string,unknown>[])=>{
@@ -334,8 +326,7 @@ async function workspaceFlow(declared:Extract<Source,{maxoperf:string}>,name:str
     }
   };
   rewrite(steps);
-  if(mode==='runtime'&&!decidable(steps))
-    throw Error('Workspace flow '+wanted+' defaults to Runtime AI and has no step it can decide');
+  // Validate runtime actions during expansion, after call and owner overrides.
   const parameters=Object.fromEntries(flow.params.map(param=>{
     const fallback=param.default?.kind==='secret'?'${secret.'+param.default.secretName+'}':param.default?.text;
     return [param.name,{type:param.kind==='secret'?'secret':'string',...(fallback===undefined?{}:{default:fallback})}];

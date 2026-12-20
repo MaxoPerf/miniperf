@@ -22,7 +22,7 @@ import {resolve,dirname,join,basename} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
 import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
-import {describeControl,loadProfile,stepTree} from '../terminal/plan.js';
+import {describeAction,describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,safe,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
 import {countSteps,fields,isBrowserDriver,readProject} from './project.js';
@@ -48,7 +48,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
   --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
-  --runtime-budget N    Authorize N runtime assertions for driverless HTTP projects with run --executor (free maximum 30)
+  --runtime-budget N    Authorize N runtime decisions for driverless HTTP projects with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
   --show-guidance       Include raw guidance text with --explain
@@ -82,7 +82,9 @@ const help = `miniperf plan|compile|run [project.yaml]
   --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
-  AI controls           Pass --runtime-provider or --provider explicitly for decisions. Saved defaults do not grant access.
+  AI controls           Pass --runtime-provider or --provider explicitly for live decisions. Saved defaults do not grant access.
+  AI modes              compiled reuses a reviewed rule, compile-on-run prepares one per run
+                        runtime asks on each visit, auto prefers a rule and requires approval for live use
   --runtime-provider maxoperf  Use free accountless visual or API evaluation for assertions
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
@@ -329,9 +331,14 @@ export async function journeyCommand(command:string,args:string[]) {
       if(top?.driverVersion!==undefined||top?.['driver-version']!==undefined)
         throw Error('driverVersion cannot be enforced by written native files. Remove it or run with MiniPerf.');
     }
+    function checkFreeRequest(hasGrants:boolean){
+      if(v['check-free']&&hasGrants)
+        throw Error('Free evaluation does not support runtime requests. Use --runtime-provider and --runtime-budget with a local run.');
+    }
     if(apiExecutionCount(source)>1){
       if(role('compile-')||v.portable)throw Error('Several executions compile one native project per group. Remove the provider and --portable options');
       const groups=apiNativeGroups(source,expandDriverlessApi);
+      checkFreeRequest(groups.some(group=>group.plan.requestGrants!==undefined));
       const preview=previewApiGroups(groups);
       const compiled=command==='compile'?groups.map(group=>({group,...compileNativeApi(group.yaml,v.executor!)})):[];
       if(v.output){
@@ -400,6 +407,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
     }
     if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
+    checkFreeRequest(plan.requestGrants!==undefined);
     const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
@@ -473,6 +481,8 @@ export async function journeyCommand(command:string,args:string[]) {
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
       onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
     const hasControls=summary.some(s=>s.controls?.length);
+    const modes=summary.some(s=>s.controls?.some(c=>c.executionMode)||
+      s.runtimeAI?.controls?.some(c=>c.guidance));
     if(v['check-free']&&estimates.some(row=>row.hasControls))throw Error('Free evaluation does not support AI control journeys.');
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
@@ -487,7 +497,7 @@ export async function journeyCommand(command:string,args:string[]) {
       process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:engines[index]==='http'})),look,columns));
       console.log('\nScenarios');
     }
-    if(v.json) console.log(JSON.stringify({schemaVersion:hasControls?'1.1.0':'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
+    if(v.json) console.log(JSON.stringify({schemaVersion:modes?'1.2.0':hasControls?'1.1.0':'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
       const http=engines[index]==='http';
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
@@ -507,14 +517,14 @@ export async function journeyCommand(command:string,args:string[]) {
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
       }
-      for(const control of s.controls??[])
-        console.log('  '+describeControl({...control,mode:control.executionMode}));
+      for(const control of s.runtimeAI?.controls??s.controls??[])
+        console.log('  '+describeControl(control));
       for(const use of s.pageUses??[])
         console.log('  '+use.path+' · '+JSON.stringify(use.target)+' · '+JSON.stringify(use.file)+' · '+use.stamp.slice(0,12));
       for(const item of s.resolution??[]){
         const {source}=item;
         const chain=source.calls.map(f=>JSON.stringify(f)).join(' → ')||'project';
-        console.log('  '+item.path+' · '+item.mode+' ('+item.modeSource+')'+(item.compiled?' · compiled action '+item.compiled:'')+' · '+chain+' '+source.path);
+        console.log('  '+describeAction(item)+' · '+chain+' '+source.path);
         if(item.allow)console.log('    allows · '+item.allow.methods.join(', ')+' · '+item.allow.origins.join(', ')+
           (item.allow.calls===undefined?'':' · up to '+quantity(item.allow.calls,'call')+' per user'));
         for(const entry of item.guidance){
@@ -589,7 +599,8 @@ export async function journeyCommand(command:string,args:string[]) {
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
       });
-      console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',steps,scenarios,suggestions}):'Compiled '+steps+' steps');
+      const modes=scenarios.some(s=>s.controls?.some(c=>c.executionMode));
+      console.log(v.json?JSON.stringify({schemaVersion:modes?'1.1.0':'1.0.0',steps,scenarios,suggestions}):'Compiled '+steps+' steps');
       if(linked){
         // Probing sends real requests, so say so. JSON output keeps its published shape.
         const say=v.json?console.error:console.log;

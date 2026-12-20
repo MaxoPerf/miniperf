@@ -1,5 +1,7 @@
 // Editor intelligence for native journey YAML. No Node built-ins, so a web
 // editor can use the same completion, navigation and diagnostics as the LSP.
+import {looksLikeQuestion} from '../journey/prompt-syntax.js';
+import {aliasFor} from '../yaml-spelling.js';
 import {Ajv2020,type ErrorObject} from 'ajv/dist/2020.js';
 import {isMap,isScalar,isSeq,LineCounter,parseDocument} from 'yaml';
 
@@ -45,12 +47,24 @@ function scan(text:string){
   const named=(node:unknown):node is {value:string;range:[number,number,number]}=>isScalar(node)&&typeof node.value==='string';
   function condition(node:unknown){
     if(isMap(node)){for(const {key,value} of node.items)if(named(key)&&key.value==='expression')condition(value);return;}
-    if(!named(node))return;
+    if(!named(node)||looksLikeQuestion(node.value))return;
     const from=start(node);
     // Escapes and block scalars move offsets, so those are not editable.
     if(text.slice(from,from+node.value.length)!==node.value){opaque.push([node.range[0],node.range[1]]);return;}
     for(const match of node.value.matchAll(conditionRead))
       if(match[1]&&!literals.includes(match[1]))add('variable',match[1],from+match.index,false);
+  }
+  // A mapping in a request body can also have an "if" key.
+  function stepPath(path:(string|number)[]){
+    let i=path[0]==='scenarios'?2:0;
+    if(path[i++]!=='steps')return false;
+    while(typeof path[i++]==='number'){
+      if(i===path.length)return true;
+      if(path[i]==='cases')i+=2;
+      else if(['then','else','steps','do'].includes(String(path[i])))i++;
+      else return false;
+    }
+    return false;
   }
   function walk(node:unknown,path:(string|number)[],code:boolean){
     if(isMap(node)){
@@ -65,7 +79,7 @@ function scan(text:string){
           else if(name==='scenario'&&parent!==undefined&&path.at(-2)==='execution')add('scenario',value.value,start(value),false);
           else if(name==='use')add('flow',value.value,start(value),false);
         }
-        if(typeof parent==='number'&&(name==='if'||name==='assert'))condition(value);
+        if((name==='if'||name==='assert')&&stepPath(path))condition(value);
         // Script variable lists are verified references, not code.
         walk(value,[...path,name],name!=='vars'&&(code||evaluation||evaluations.test(name)||name==='code'));
       }
@@ -258,7 +272,7 @@ export function createEditor(schema:Schema){
     }
     return unique(nodes.flatMap(node=>Object.entries(node.properties??{}).map(([label,value])=>(
       {label,kind:'key' as const,detail:deref(value as Schema).description}))))
-      .filter(value=>!siblings.has(value.label));
+      .filter(value=>!siblings.has(value.label)&&!siblings.has(aliasFor(value.label)));
   }
   return {diagnostics,completions,symbols,symbolAt,references,rename};
 }

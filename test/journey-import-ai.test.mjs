@@ -49,7 +49,7 @@ test('rejects broken blocks and unsupported decisions without exposing the input
     'Repeat 2 times:',
     '  Click #a',
     'Click #a\n  Click #b',
-    'If the banner is visible: Click #a',
+    'If banner visible: Click #a',
     'If true: Click #a\nElse: Click #b\nElse: Click #c',
     'Use',
     'Use Login with PASSWORD=PRIVATE',
@@ -93,6 +93,24 @@ test('CLI imports without inference, does not overwrite and compiles the example
   const compiled = cli('compile', 'demo.yaml', '--json');
   assert.equal(compiled.status, 0, compiled.stderr);
   assert.equal(parse(readFileSync(join(dir, 'demo.lock.yaml'), 'utf8')).scenarios.main.steps.length, 3);
+  const instructions = ['@auto If Is the order confirmed?: @compiled Verify receipt',
+    'Otherwise: @runtime Assert pending', '@compile-on-run Verify status', 'Verify total'].join('\n');
+  writeFileSync(join(dir, 'steps.txt'), instructions);
+  const draft = cli('project', 'import-ai', 'steps.txt', '-output', 'order.yaml', '-json');
+  assert.equal(draft.status, 0, draft.stderr);
+  const expected = importAIInstructions(instructions);
+  assert.deepEqual(JSON.parse(draft.stdout), { lines: expected.lines });
+  const yaml = readFileSync(join(dir, 'order.yaml'), 'utf8');
+  assert.equal(yaml, expected.yaml);
+  const [gate, fresh, inherited] = parse(yaml).scenarios.main.steps;
+  assert.deepEqual([gate.if.mode, gate.then[0].ai.mode, gate.else[0].ai.mode, fresh.ai.mode, inherited.ai.mode],
+    ['auto', 'compiled', 'runtime', 'compile-on-run', undefined]);
+  assert.equal(existsSync(join(dir, 'order.lock.yaml')), false);
+  writeFileSync(join(dir, 'steps.txt'), '@runtime Scroll down');
+  const invalid = cli('project', 'import-ai', 'steps.txt', '--output', 'invalid.yaml');
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /line 1:.*YAML/);
+  assert.equal(existsSync(join(dir, 'invalid.yaml')), false);
 });
 
 // feature: stepActions/ai

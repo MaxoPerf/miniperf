@@ -156,19 +156,21 @@ test('workspace flow versions and their nested pins are acquired with a bearer t
   assert.deepEqual(plan.resolution[0].source.calls,['maxoperf://team@3/flows/login.yaml','maxoperf://team@2/flows/form.yaml']);
 });
 
-test('imported MaxoPerf lines keep literal quotes and run onrun on Use lines only',async()=>{
+test('imported MaxoPerf lines keep literal quotes and normalize onrun without erasing Auto',async()=>{
   const {importAIEditorLines,importAIInstructions}=await import('../dist/journey/import-ai.js');
   const step=rows=>parse(importAIEditorLines(rows).yaml).scenarios.main.steps[0].steps;
-  const [called,inherited]=step([
+  const [called,automatic,inherited]=step([
     {lineId:'a',text:'Use open with PATH="C:\\temp", DIR="C:\\Users", TOKEN=secret:READER',executionMode:'onrun'},
     {lineId:'b',text:'Use open',executionMode:'auto'},
+    {lineId:'c',text:'Use open'},
   ]);
   assert.deepEqual(called.with,{PATH:'C:\\temp',DIR:'C:\\Users',TOKEN:'${secret.READER}'});
   assert.equal(called.mode,'compile-on-run');
+  assert.equal(automatic.mode,'auto');
   assert.equal(inherited.mode,undefined);
   assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].mode,'compile-on-run');
-  assert.throws(()=>step([{lineId:'a',text:'Click Buy',executionMode:'onrun'}]),/Use line only/);
-  assert.throws(()=>importAIInstructions('@onrun Click Buy'),/Use line only/);
+  assert.equal(step([{lineId:'a',text:'Click Buy',executionMode:'onrun'}])[0].ai.mode,'compile-on-run');
+  assert.equal(parse(importAIInstructions('@onrun Click Buy').yaml).scenarios.main.steps[0].ai.mode,'compile-on-run');
   assert.throws(()=>importAIInstructions('Use open with A="x'),/flow name and arguments/);
 });
 
@@ -211,7 +213,7 @@ test('workspace flows keep their default mode and report newer versions',async t
   const {resolution}=readProject(p.file).plans[0];
   // Requested runtime remains active for the line and the nested flow keeps its default.
   assert.deepEqual(resolution.map(item=>item.mode),['runtime','runtime','compile-on-run']);
-  for(const [mode,message] of [['runtime',/no step it can decide/],['later',/does not know/]]){
+  for(const [mode,message] of [['runtime',/Cannot infer a safe runtime action/],['later',/does not know/]]){
     routes[base+'?q=typed&pageSize=200']={items:[item('flw-3','typed',mode)]};
     routes[base+'/flw-3/versions/1']={...flow(['Type reader into Name']),compileMode:mode};
     const bad=await project(t,'maxoperf://team@1/flows/typed.yaml',
@@ -248,6 +250,8 @@ test('workspace acquisition binds the immutable version default and rejects a mu
   const q=await project(t,'maxoperf://team@3/flows/login.yaml',declaration);
   routes[base+'/flw-1/versions/3']=revision;
   await assert.rejects(sdk.fetchFlowSources(q.file,'main',options),/unversioned default mode/);
+  revision.compileMode=null;
+  await assert.rejects(sdk.fetchFlowSources(q.file,'main',options),/Re-save/);
 });
 
 // One workspace flow at version 1, plus any child flows it calls, fetched, pinned and planned.
@@ -411,7 +415,7 @@ test('sibling workspace calls follow their own immutable version in either pin o
     parent.steps=[root];
     const plan=await pinAndReplay(await fixture(),undefined,{tokens});
     const [branch]=plan.steps;
-    assert.deepEqual(branch.if,{ai:'ready?'});
+    assert.deepEqual(branch.if,{ai:'ready?',mode:'runtime',modeSource:'ai'});
     assert.deepEqual([branch.then[0].ai.instruction,branch.else[0].ai.instruction],['Click version 1','Click version 2']);
   }
   // A stale marker in the other arm must never fall back to a unique name.
@@ -449,4 +453,20 @@ test('source line identity wins when two workspace flows exchange names',async t
   const ambiguous=await project(t,'maxoperf://team@1/flows/login.yaml',
     {team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'FLOW_TEST_TOKEN'}});
   await assert.rejects(sdk.fetchFlowSources(ambiguous.file,'main',{tokens:{FLOW_TEST_TOKEN:origin}}),/ambiguous workspace flow pin/i);
+});
+
+// Bug: a workspace Check with an explicit runtime mode was silently recompiled.
+// Fix: stop before planning a different operation and name the available choices.
+test('ambiguous workspace runtime Check requires an explicit action',async t=>{
+  await assert.rejects(workspaceModes(t,{buy:{compileMode:'compiled',source:[{text:'Check Remember me',executionMode:'runtime'}]}}),/line 1.*Verify.*Click/);
+});
+
+test('workspace defaults respect nested Auto and accept both compile-on-run spellings',async t=>{
+  const snapshot=await workspaceModes(t,{
+    buy:{compileMode:'runtime',source:['Is the order confirmed?',{text:'Use child',executionMode:'auto'},{text:'Verify receipt',executionMode:'compile-on-run'}]},
+    child:{compileMode:'compile-on-run',source:['Click Buy']},
+  });
+  assert.deepEqual(snapshot.modes,['runtime','auto','compile-on-run']);
+  assert.deepEqual(snapshot.actions,['assert',undefined,undefined]);
+  assert.deepEqual((await workspaceModes(t,{buy:{compileMode:'runtime',source:[{text:'Click Buy',executionMode:'auto'}]}})).modes,['auto']);
 });

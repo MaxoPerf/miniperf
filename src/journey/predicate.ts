@@ -4,10 +4,13 @@ import {validControlLabels} from './control.js';
 import {parseStrictJson} from './strict-json.js';
 
 const scalar=z.union([z.string().max(512),z.number().finite(),z.boolean()]);
-const test=z.union([
+export const httpTest=z.union([
   z.strictObject({kind:z.literal('json'),path:z.string().refine(p=>!!apiCorrelationPath(p)),equals:scalar}),
   z.strictObject({kind:z.literal('status'),equals:z.number().int().min(100).max(599)}),
   z.strictObject({kind:z.literal('text'),contains:z.string().min(1).max(512)}),
+]);
+const test=z.union([
+  ...httpTest.options,
   z.strictObject({kind:z.literal('element'),role:z.string().min(1).max(64),name:z.string().min(1).max(128)}),
 ]);
 export const predicateSchema=z.strictObject({
@@ -36,6 +39,11 @@ export function localPredicate(request:PredicateRequest):Predicate|undefined {
   const match=/^Compare the JSON field (\$[\w.\[\]]+) to the string ([\w -]+)\.?$/i.exec(request.guidance[0].trim());
   if(!match)return;
   return validatePredicate({version:1,domain:'http',cases:[{test:{kind:'json',path:match[1],equals:match[2]},value:true}]},request);
+}
+
+export function localHttpAssertion(request:PredicateRequest):Predicate|undefined {
+  const status=!request.guidance.length&&/^Expect (?:HTTP )?status ([1-5]\d{2})\.?$/i.exec(request.question.trim());
+  return status?validatePredicate({version:1,domain:'http',cases:[{test:{kind:'status',equals:Number(status[1])},value:true}]},request):localPredicate(request);
 }
 
 /** Evaluate only complete, unredacted, fresh evidence; never infer a missing value. */

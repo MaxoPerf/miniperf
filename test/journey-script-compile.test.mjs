@@ -20,13 +20,15 @@ const script={scriptEval:{vars:{},code:'for (const row of document.querySelector
 const block='for each row:\n  Click the row';
 
 test('imported JavaScript blocks keep their body as one explicit script instruction', ()=>{
-  for(const header of ['JavaScript:','Run JavaScript:','For each row:','While the Next button is enabled:','Repeat until the total is 3:']){
+  for(const header of ['JavaScript:','Run JavaScript:','For each row:', 'For every item:']){
     const {yaml}=importAIInstructions(header+'\n  Click the row\n    then read it\nClick #done');
     const steps=parse(yaml).scenarios.main.steps;
     assert.equal(steps.length,2);
     assert.deepEqual(steps[0].ai,{instruction:'JavaScript block:\n'+header+'\n  Click the row\n    then read it',action:['scriptEval']});
     assert.equal(steps[1].ai.instruction,'Click #done');
   }
+  for (const header of ['While the Next button is enabled:', 'Repeat until the total is 3:'])
+    assert.throws(()=>importAIInstructions(header+'\n  Click the row'),/line 1:.*options.*YAML/);
   assert.throws(()=>importAIInstructions('For each row:'),/indented body/);
   assert.throws(()=>importAIInstructions('For each row:\n  @runtime Assert the row'),/line 2/);
 });

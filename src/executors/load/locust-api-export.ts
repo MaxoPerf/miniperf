@@ -5,10 +5,10 @@ import {locustRuntimePlugin} from './locust-runtime-plugin.js';
 
 // Keep authorization and instructions on the host. A deterministic plan imports
 // no bridge code and requires no runtime configuration.
-const bridge = `from miniperf_runtime import evaluate
+const bridge = (grants:boolean)=>`from miniperf_runtime import evaluate${grants?', authorize':''}
 
 port = os.environ.get("MINIPERF_RUNTIME_PORT", "")
-if (not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535
+if (${grants?'os.environ.get("MINIPERF_RUNTIME_PROTOCOL") != "2" or ':''}not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535
         or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", os.environ.get("MINIPERF_RUNTIME_TOKEN", ""))):
     raise SystemExit("Missing or invalid MiniPerf runtime bridge settings")
 `;
@@ -25,7 +25,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
     const {headers,body}=validateNativePayload(step);
     const {id,url,method,status,assertions,extract,query,data}=step;
     return {id,url,method,status,extract,query,data,headers,body,thinkTime:step.thinkTimeMs,
-      ...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload}),...(acts&&{origin:new URL(url).origin}),
+      ...(step.authorize&&{authorize:true}),...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload}),...(acts&&{origin:new URL(url).origin}),
       checks:assertions.map(({id,action,save,headers,body})=>acts?{id,action,save,headers,body}:id)};
   });
   const uploads=steps.some(step=>step.upload),retries=steps.some(step=>step.retry);
@@ -44,6 +44,10 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
                     except RescheduleTask:
                         return False` : '';
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
+  const grants=plan.steps.filter(step=>step.authorize).map(step=>step.id);
+  if(grants.length&&(control||advanced||
+      plan.steps.some(step=>step.authorize&&(step.query||step.data||step.body!==undefined))))
+    throw Error('Request authorization requires a single literal request');
   const think=steps.some(step=>step.thinkTime);
   const {index,count}=plan.shard??{index:0,count:1};
   // Requests encodes params itself. Correlated and dataset keys never overlap.
@@ -113,7 +117,7 @@ from locust import HttpUser, LoadTestShape, constant, events, task
 from locust.exception import ${acts||correlated?'RescheduleTask, ':''}StopUser
 from locust.runners import LocalRunner
 
-${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${control?'from miniperf_runtime import run_controls'+(ids.length?', evaluate':'')+'\n':ids.length ? bridge : ''}
+${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${control?'from miniperf_runtime import run_controls'+(ids.length?', evaluate':'')+'\n':ids.length||grants.length ? bridge(!!grants.length) : ''}
 plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
 users = plan["users"]
 iterations = plan["iterations"]${control?'\nby_id = {step["id"]: step for step in plan["steps"]}':''}
@@ -250,7 +254,9 @@ ${control||advanced?`${control?`    def run_steps(self, iteration):
             time.sleep(step["thinkTime"] / 1000)`:''}
         return ${control?'response':'True'}
 `:`    def run_steps(self, iteration):${correlated||acts ? '\n        variables = {}' : ''}
-        for step in plan["steps"]:${plan.isolateCookies?'\n            self.client.cookies.clear()':''}
+        for step in plan["steps"]:${grants.length?`
+            if step.get("authorize"):
+                authorize(step, self.vu, iteration, plan["scenario"])`:''}${plan.isolateCookies?'\n            self.client.cookies.clear()':''}
             with self.client.request(step["method"], step["url"], name=step["id"],${params}${payload}
                                      allow_redirects=False, catch_response=True, timeout=30) as response:
                 if response.error:
@@ -269,6 +275,6 @@ ${control||advanced?`${control?`    def run_steps(self, iteration):
     'requests.json':JSON.stringify({scenario,users,iterations,...((acts||control)&&{labels}),...(data&&{datasets:plan.datasets}),steps,
       ...(control&&{control:publicNativeControl(control)})},null,2)+'\n',
     ...(correlated ? {'miniperf_correlation.py':locustCorrelationPlugin()} : {}),
-    ...(ids.length||control ? {'miniperf_runtime.py':locustRuntimePlugin(ids,timeoutMs,!!control)} : {}),
+    ...(ids.length||grants.length||control ? {'miniperf_runtime.py':locustRuntimePlugin(ids,timeoutMs,!!control,grants)} : {}),
   };
 }

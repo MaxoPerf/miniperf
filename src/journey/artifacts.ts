@@ -1,6 +1,6 @@
 import {locators,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
 import { z } from 'zod';
-import {predicateSchema} from './predicate.js';
+import {predicateSchema,httpTest} from './predicate.js';
 import {apiMethods} from './api-destinations.js';
 export const selectionAnswer = z.strictObject({
   questionId: z.string().uuid(),
@@ -74,7 +74,12 @@ export const requestActions = z.array(requestAction).min(1).max(maxCompiledActio
 const readTarget=z.strictObject({css:text});
 export const readAction=z.union([z.strictObject({storeText:readTarget}),z.strictObject({storeValue:readTarget})]);
 export const readActions=z.tuple([readAction]);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions]);
+// Only the host can bind this action to a fresh HTTP response.
+export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateSchema.extend({
+  domain:z.literal('http'),
+  cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
+})})]);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,

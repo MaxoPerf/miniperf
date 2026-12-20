@@ -1,5 +1,5 @@
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
-import {controlNode,childSlots,controlInstruction,preparedControl} from './control.js';
+import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
@@ -11,7 +11,7 @@ import {SharedOperations} from './shared-operations.js';
 import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
 import {brokerApiStep,brokerStep,openControlVisit} from './broker.js';
-import {apiAllow,evaluateApiRuntime,evaluateApiControl,type ApiRuntimeMode,type ApiRuntimeProvider} from './api-runtime.js';
+import {apiAllow,compiledApiAssertion,evaluateApiRuntime,evaluateApiControl,type ApiRuntimeMode,type ApiRuntimeProvider} from './api-runtime.js';
 import {AssertionError} from 'node:assert';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
@@ -38,7 +38,7 @@ import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
-import {runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
+import {runtimeNode,runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
 interface RunOptions {
   /** Plugin hook contributions resolved by the host. */
@@ -225,7 +225,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
             const instruction=runtimeInstruction(ai);
             if(!instruction.trim()||instruction.length>2000)
               throw Error('HTTP runtime AI requires 1–2000 characters including inherited instructions');
-            if(!(options.apiEvaluator??options.evaluator))throw Error('HTTP runtime AI requires a provider with decideApi');
+            if(!preparedHttpAssertion(s)&&!(options.apiEvaluator??options.evaluator))throw Error('HTTP runtime AI requires a provider with decideApi');
             apiUsers.add(plan);
           }else{
             checkRuntimeStep(ai,options.trustTools);
@@ -547,12 +547,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           });
         },
         async ai(s,position,label) {
-          if(!provider&&!assignment?.broker)throw Error('Missing runtime provider');
-          const node=plan.runtimeNodes?.get(s);
+          const assertion=preparedHttpAssertion(s);
+          if(!assertion&&!provider&&!assignment?.broker)throw Error('Missing runtime provider');
+          const node=assertion?runtimeNode(name,assertion.path,'assert','http'):plan.runtimeNodes?.get(s);
           if(!node)throw Error('Missing compiled runtime identity');
           const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
           const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
-            const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
+            const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt,...(assertion&&{chargeStatus:'unbilled' as const})};
             overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
             receipts.push(JSON.stringify({...row,step:label}));
             options.onRuntimeReceipt?.(row);
@@ -589,12 +590,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                     return hooks.phase('Inference',()=>
                       evaluator.decideApi!(instruction,lookups?{...observation,lookups}:observation,signal,step.model),clock.off);
                   }}}));
-              if(assignment?.broker){
+              if(!assertion&&assignment?.broker){
                 await brokerApiStep(assignment.broker,assignment.runId,assignment.runnerId,
                   node,source.origin,stepSignal,record,execute);
                 return;
               }
-              const {observationId,choice,...result}=await execute(provider as ApiRuntimeProvider);
+              const {observationId,choice,...result}=assertion?
+                compiledApiAssertion(assertion.predicate,String(ai.instruction),source.response,[...new Set([...masks,...present])]):
+                await execute(provider as ApiRuntimeProvider);
               const receipt={...result,invocationId:observationId,actionMs:0};
               if(receipt.outcome!=='passed'){
                 record(receipt);

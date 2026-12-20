@@ -21,7 +21,7 @@ import {resolvePluginPackage} from '../plugins.js';
 import {decision,controlDecision,RuntimeFailure} from './runtime.js';
 import {aiJson} from './ai-json.js';
 import {publicText as publicCorrelationText,type ApiCorrelationCandidate} from './api-correlation.js';
-import {apiIntentRequest} from './api-intent.js';
+import {apiIntentRequest,type RequestEvidence} from './api-request-intent.js';
 import {apiCorrelationHeader,apiCorrelationKey,apiCorrelationPath} from './api-native-plan.js';
 import {apiDestinations,apiRequestReply,apiValueReply,apiUncertainReply,type ApiRuntimeEvidence} from './api-runtime.js';
 import {stopChild} from '../stop-child.js';
@@ -169,12 +169,15 @@ async function bufferedReply(response:Response,requireStop:boolean) {
   return reply;
 }
 
-const apiRequestSteps=z.strictObject({
-  steps:z.array(z.strictObject({request:z.strictObject({
+const exactRequest=z.strictObject({
     method:z.enum(['GET','HEAD','POST','PUT','PATCH','DELETE']),url:z.string().min(1),
     status:z.int().min(100).max(599),followRedirects:z.literal(false),
-  })})).length(1),
 });
+const apiRequestSteps=z.strictObject({steps:z.array(z.strictObject({request:exactRequest})).length(1)});
+const requestDecision=z.strictObject({decision:z.union([
+  exactRequest.extend({kind:z.literal('request'),schemaVersion:z.literal(2),observationId:z.string()}),
+  z.strictObject({kind:z.literal('denied'),schemaVersion:z.literal(2),observationId:z.string()}),
+])});
 const apiRequestPrompt=`Translate the instruction into exactly one HTTP request. Do not send it.
 Return {"steps":[{"request":{"method":"GET","url":"https://example.org/items","status":200,"followRedirects":false}}]}.
 Use the stated HTTP method in uppercase (GET, HEAD, POST, PUT, PATCH or DELETE), the exact URL without normalization
@@ -273,7 +276,7 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
     throw new InferenceFailure(response.status===429?'rate_limited':[401,403].includes(response.status)?'unauthorized':
       image&&[400,415,422].includes(response.status)?'unsupported_operation':'unavailable');
   }
-  const reply=await (options.stream?streamedReply(response):bufferedReply(response,shape?.schema===controlReply));
+  const reply=await (options.stream?streamedReply(response):bufferedReply(response,shape?.schema===controlReply||shape?.schema===requestDecision));
   if(options.stream && structured && !tools.length) {
     const key=shape?.key??(image?'decision':'steps');
     if(!reply || Object.keys(reply).length!==1 || !Object.hasOwn(reply,key)) throw invalid();
@@ -725,6 +728,15 @@ export function createProvider(settings:JourneyProviderOptions) {
       if(result.kind==='uncertain')throw new RuntimeFailure('DECISION_UNCERTAIN');
       if(labels===undefined ? typeof result.value!=='boolean' : !Array.isArray(labels)||typeof result.value!=='string'||!labels.includes(result.value))throw invalid();
       return result;
+    },
+    async decideRequest(instruction:string,evidence:RequestEvidence,signal:AbortSignal):Promise<unknown> {
+      let data:string;
+      try{data=aiJson({instruction,evidence},providerSecrets(),65536);}
+      catch{throw new InferenceFailure('invalid_request');}
+      const prompt='Confirm only the exact HTTP request matching the instruction. Never send it. Return {"decision":{"schemaVersion":2,"observationId":"...","kind":"request","method":"GET","url":"...","status":200,"followRedirects":false}} using the actual supplied values. If uncertain or inconsistent, return only schemaVersion, observationId and kind "denied" inside decision.';
+      const reply=requestDecision.safeParse(await infer(prompt,data,undefined,signal,undefined,{key:'decision',schema:requestDecision}));
+      if(!reply.success)throw invalid();
+      return reply.data.decision;
     },
     async decideApi(instruction:string,evidence:ApiRuntimeEvidence,signal:AbortSignal,access?:JourneyToolAccess):Promise<unknown> {
       const sensitive=providerSecrets();

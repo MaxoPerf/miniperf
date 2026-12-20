@@ -1,3 +1,4 @@
+import {normalizePromptStep} from './prompt-source.js';
 import {parse,stringify} from 'yaml';
 import {childSlots,controlNode,preparedControl} from './control.js';
 import {flowCallSite,frozenReference,readUse} from './flows.js';
@@ -81,9 +82,10 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
         row.use=/^[a-z][a-z0-9+.-]*:/i.test(name)?name:'./'+name;
         return [rebase(row,call.file)];
       }
-      if(!mapping(raw))return [raw];
-      const row=rebase({...raw},call.file);
       const edit=call.edits.get(path);
+      const source=edit?normalizePromptStep(raw,path):raw;
+      if(!mapping(source))return [raw];
+      const row=rebase({...source},call.file);
       if(edit){
         const control=controlNode(edit.expanded,path);
         if(control){
@@ -93,7 +95,7 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
         }else{
         if(edit.actions&&'request' in edit.actions[0])return edit.actions;
         const pinned=typeof edit.expanded.ai==='string'?{}:fields(edit.expanded.ai,'reviewed AI');
-        const original:Fields=typeof raw.ai==='string'?{instruction:raw.ai}:{...fields(raw.ai,'ai')};
+        const original:Fields=typeof source.ai==='string'?{instruction:source.ai}:{...fields(source.ai,'ai')};
         // Keep original parameter expressions, output names and guidance.
         // A pinned remote flow can infer legacy runtime action and mode from
         // its source kind. Its local copy must state that resolved choice.
@@ -106,7 +108,7 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
         }
       }
       if(mapping(row.ai))row.ai=rebase({...row.ai},call.file);
-      for(const slot of childSlots(raw)){
+      for(const slot of childSlots(source)){
         const body=render(call,slot.steps,path+'.'+slot.key);
         if(slot.key.startsWith('cases.'))row.cases={...fields(row.cases,'cases'),[slot.key.slice(6)]:body};
         else row[slot.key]=body;

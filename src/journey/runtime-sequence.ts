@@ -8,7 +8,7 @@ const destination=z.string().refine(value=>{
 const timeout=z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/).refine(
   value=>Number.parseInt(value,10)*(value.endsWith('ms')?1:1000)<=20000
 );
-const sequence=z.array(z.union([
+export const runtimeSequenceSchema=z.array(z.union([
   z.enum(['click','type','assertText','assert-text']),
   z.strictObject({go:z.strictObject({url:destination})}),
   z.strictObject({press:z.strictObject({key:z.string().regex(/^[A-Za-z0-9+_-]{1,128}$/)})}),
@@ -22,7 +22,7 @@ export function runtimeSequence(step:Record<string,unknown>, mode:unknown, where
   const fields=ai as Record<string,unknown>;
   if(!Array.isArray(fields.action))return;
 
-  const parsed=sequence.safeParse(fields.action);
+  const parsed=runtimeSequenceSchema.safeParse(fields.action);
   const {action,input,instruction,...rest}=fields;
   if(!parsed.success || typeof instruction!=='string' || !instruction.trim() ||
       Object.keys(rest).some(key=>!['mode','directives','instructions'].includes(key)) ||

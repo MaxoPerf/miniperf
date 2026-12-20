@@ -1,4 +1,6 @@
-import {localPredicate,validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
+import {runtimeRequestGrant,type RequestGrant} from './api-request-intent.js';
+import {runtimeNode} from './runtime-step.js';
+import {localHttpAssertion,validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
 import {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
 import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
 import {nativePayload,privateField,validateApiLiteral,validateNativePayload} from './api-native-payload.js';
@@ -46,6 +48,8 @@ export type NativeControlItem=
   | (ControlNode & {refresh?:{url:string;method:'GET'|'HEAD';headers?:Record<string,string>};children:Record<string,NativeControlItem[]>});
 
 export interface ApiNativePlan {
+  /** Host-only request permissions, indexed by the unique expanded step ID. */
+  requestGrants?:ReadonlyMap<string,RequestGrant>;
   /** Present only for live controls. Steps are then a request table, never an execution order. */
   control?:NativeControlItem[];
   /** Trusted host lifecycle. Never serialized into engine source. */
@@ -66,6 +70,8 @@ export interface ApiNativePlan {
   toolConfig?:{tools?:unknown;mcp?:unknown};
   steps:Array<{
     id:string;
+    /** This request must have a fresh host decision before each send. */
+    authorize?:true;
     method:string;
     url:string;
     status:number;
@@ -134,9 +140,9 @@ export function apiNativeBounds(plan:ApiNativePlan,compiledPaths:ReadonlySet<str
     let requests=0,runtimeCalls=0;
     for(const node of items){
       if(node.kind==='request'){
-        const {assertions}=requestsById.get(node.stepId)!;
+        const {assertions,authorize}=requestsById.get(node.stepId)!;
         requests+=1+assertions.filter(check=>check.allow).length;
-        runtimeCalls+=assertions.filter(check=>!check.predicate).length;
+        runtimeCalls+=Number(!!authorize)+assertions.filter(check=>!check.predicate).length;
         continue;
       }
       let childRequests=0,childCalls=0;
@@ -409,7 +415,7 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
   return result;
 }
 
-function runtimeCheck(step:Fields,where:string,...defaults:unknown[]):Omit<ApiNativeCheck,'id'> {
+function runtimeCheck(step:Fields,where:string,reviewed:Predicate|undefined,...defaults:unknown[]):Omit<ApiNativeCheck,'id'> {
   only(step,['id','mode','ai','save'],where);
   if(typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai))
     throw Error(where+': flow shorthand is unsupported. Use ai.instruction for literal text.');
@@ -438,8 +444,7 @@ function runtimeCheck(step:Fields,where:string,...defaults:unknown[]):Omit<ApiNa
     if(action!=='assert'||step.save!==undefined||ai.tools!==undefined||ai.allow!==undefined||ai.input!==undefined)
       throw Error(where+': a deterministic native assertion must be read-only');
     const request:PredicateRequest={domain:'http',question:instruction,guidance,mode:mode as PredicateRequest['mode'],signal:new AbortController().signal};
-    const status=!guidance.length&&/^Expect (?:HTTP )?status ([1-5]\d{2})\.?$/i.exec(instruction.trim());
-    const predicate=status?validatePredicate({version:1,domain:'http',cases:[{test:{kind:'status',equals:Number(status[1])},value:true}]},request):localPredicate(request);
+    const predicate=reviewed?validatePredicate(reviewed,request):localHttpAssertion(request);
     if(!predicate)throw Error(where+': no reviewed deterministic assertion; supply explicit comparison guidance, compile a predicate or authorize runtime evaluation');
     return {instruction,predicate,predicatePath:where};
   }
@@ -524,7 +529,7 @@ function flatten(actions:unknown[],scenario:string):Flat[] {
         if(fields(fieldsOf.request,at+'.request').cleanup!==undefined)throw Error(at+': cleanup runs at the end of the scenario, outside a block');
         result.push({item:{...fieldsOf,id:base+'.r'+k},where:at+' (repeat '+k+')',id:base+'.r'+k,path:[...path,'do',j],block:true});
       }
-    }else result.push({item,where,id:'step-'+(index+1)});
+    }else result.push({item,where,path,id:'step-'+(index+1)});
   }
   return result;
 }
@@ -560,6 +565,12 @@ export function decisionCondition(value:unknown,where:string,saved:SavedDecision
 /** Validate the complete source before any native emitter runs. Do not expand
  * flows or load referenced files while parsing untrusted project text. */
 export function apiNativePlan(yaml:string):ApiNativePlan {
+  return bindNativePlan(yaml);
+}
+
+// The public reader never accepts caller-supplied predicate bindings.
+export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<string,Predicate>):ApiNativePlan {
+  const remaining=new Map(reviewedAssertions);
   const lines=new LineCounter();
   const doc=parseDocument(yaml,{prettyErrors:false,lineCounter:lines});
   const issue=doc.errors[0]??doc.warnings[0];
@@ -605,6 +616,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   const datasets=datasetRows(project.datasets,users,iterations);
   let isolated=0;
   const steps:ApiNativePlan['steps']=[];
+  const requestGrants=new Map<string,RequestGrant>();
   const ids=new Set<string>();
   const controls=new Map(controlTree(actions,'http').map(node=>[node.path,node]));
   function compileRows(rows:Flat[],origins:Map<string,string>,saved:SavedDecisions,current:string[]=[]):NativeControlItem[]{
@@ -671,11 +683,26 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
         latest=undefined;
         continue;
       }
-      if(step.ai!==undefined){
+      const grant=runtimeRequestGrant(step,where);
+      if(grant){
+        if(controls.size||block)throw Error(where+': runtime requests require a standalone step');
+        checkOrigin(grant.request.url);
+        requestGrants.set(id,grant);
+        const next=request(grant.request,where,origins,datasets,pause,project.headers,source.headers);
+        current=[new URL(next.url).origin];
+        latest={id,...next,authorize:true,path,assertions:[]};
+        steps.push(latest);
+      }else if(step.ai!==undefined){
         if(!latest)throw Error(where+': API runtime steps require a preceding request');
         if(latest.when||latest.retry||latest.cleanup||latest.upload)
           throw Error(where+': runtime steps cannot follow a conditional, retried, cleanup or upload request');
-        const check=runtimeCheck(step,where,project.headers,source.headers);
+        const reviewed=remaining.get(id);
+        const check=runtimeCheck(step,where,reviewed,project.headers,source.headers);
+        if(reviewed){
+          if(!check.predicate||id!==runtimeNode(String(scenario),where,'assert','http').stepId)
+            throw Error(where+': invalid reviewed HTTP assertion binding');
+          remaining.delete(id);
+        }
         if(controls.size&&(check.action||check.tools))
           throw Error(where+': native decision plans require read-only assertions without tools');
         if(check.allow)current=check.allow.origins;
@@ -722,12 +749,18 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   const bound=new Set(steps.flatMap(step=>Object.values(step.data??{}).map(ref=>ref.split('.')[0])));
   const unused=Object.keys(datasets).find(name=>!bound.has(name));
   if(unused)throw Error('Unused dataset: '+unused);
+  if(remaining.size)throw Error('Missing reviewed native HTTP assertion');
   const hooks=reviewNativeHooks(project,controls,actions);
   const granted=!!hooks||steps.some(step=>step.assertions.some(check=>check.tools));
   const toolConfig={...(project.tools!==undefined&&{tools:project.tools}),...(project.mcp!==undefined&&{mcp:project.mcp})};
   if(!granted&&Object.keys(toolConfig).length)throw Error('Unused tools: no runtime step lists ai.tools');
   if(granted&&project.tools===undefined)throw Error('ai.tools requires a project tools section');
   const plan:ApiNativePlan={scenario,users,iterations,steps,...(hooks&&{hooks}),...(controls.size&&{control:items}),...(granted&&{toolConfig}),...(rampMs&&{rampUpMs:rampMs}),...(bound.size&&{datasets}),...(isolated&&{isolateCookies:true}),...(typeof driverVersion==='string'&&{driverVersion})};
+  if(requestGrants.size){
+    if(steps.some(step=>step.when||step.retry||step.upload||step.cleanup))
+      throw Error('Runtime requests cannot be combined with conditional requests, retry, upload or cleanup');
+    plan.requestGrants=requestGrants;
+  }
   if(controls.size){
     const bounds=apiNativeBounds(plan);
     if(!Number.isSafeInteger(bounds.requests*users*iterations)||bounds.runtimeCalls*users*iterations>decisionsPerRun)

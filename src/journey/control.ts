@@ -112,7 +112,9 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   // Check the same serialized question and choices that a native provider receives.
   try {aiJson({instruction:raw.ai,labels:labels??[]},new Set(),65536);}
   catch {throw Error(path+': expected public control text and choices within the wire limit');}
-  if(credentialLiteral.test(raw.ai)||literalCredential(raw.ai))throw Error(path+': expected public control text');
+  if(credentialLiteral.test(raw.ai)||literalCredential(raw.ai)||
+      guidance?.some(entry=>credentialLiteral.test(entry)||literalCredential(entry)))
+    throw Error(path+': expected public control text and guidance');
   if(kind==='switch'&&(!mapping(row.cases)||Object.values(row.cases).some(v=>!Array.isArray(v))))throw Error(path+': cases must be step lists');
   if(kind==='if'&&!Array.isArray(row.then))throw Error(path+': then must be a step list');
   if(kind==='if'&&row.else!==undefined&&!Array.isArray(row.else))throw Error(path+': else must be a step list');
@@ -212,7 +214,14 @@ export function controlTree(steps:unknown[],executor:string,
         request={url:value.request.url,path};
         knownOrigin=typeof request.url==='string'&&!request.url.includes('${')?URL.parse(request.url)?.origin:undefined;
       }
-      else if(value.decide===undefined)request=undefined;
+      else if(executor==='http'&&value.ai!==undefined){
+        const ai=mapping(value.ai)?value.ai:{instruction:value.ai};
+        if(ai.action==='request'&&(ai.mode??value.mode)!=='runtime'){
+          // Verify actual origins after the requests have been generated.
+          request={url:undefined,path};
+          knownOrigin=undefined;
+        }else if(ai.compiled!==undefined||ai.allow!==undefined||ai.action!==undefined&&ai.action!=='assert')request=undefined;
+      }else if(value.decide===undefined)request=undefined;
     }
   }
   visit(steps,'steps');
@@ -220,12 +229,19 @@ export function controlTree(steps:unknown[],executor:string,
 }
 
 // Bindings are host-created and cannot be authored in journey YAML.
+type PreparedAssertion={path:string;predicate:import('./predicate.js').Predicate};
+const assertions=new WeakMap<object,PreparedAssertion>();
+export function bindHttpAssertion(row:object,binding:PreparedAssertion):void { assertions.set(row,binding); }
+export function preparedHttpAssertion(row:object){return assertions.get(row);}
+
 export type PreparedControl = {mode:'compiled'; predicate:import('./predicate.js').Predicate}|{mode:'runtime';predicate?:undefined};
 const preparedControls = new WeakMap<object,PreparedControl>();
 export function bindPreparedControl(row:object, binding:PreparedControl):void { preparedControls.set(row,binding); }
 export function preparedControl(row:object):PreparedControl|undefined { return preparedControls.get(row); }
 
 export function rebindPreparedControl(source:object, destination:object):void {
+  const assertion=assertions.get(source);
+  if(assertion)assertions.set(destination,assertion);
   const binding=preparedControls.get(source);
   if(binding) preparedControls.set(destination,binding);
 }

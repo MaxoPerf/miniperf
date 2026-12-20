@@ -2,43 +2,13 @@ import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 import { isMap, isScalar, isSeq, parseDocument, visit, type YAMLMap } from 'yaml';
-import { redactEvidenceText } from '../evidence.js';
 import { aiJson } from './ai-json.js';
 import { apiNativePlan } from './api-native-plan.js';
-import { startURL } from './starter.js';
-
-type Request = { method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string; status: number; followRedirects: false };
+import {apiIntentRequest,type Request} from './api-request-intent.js';
+export {apiIntentRequest};
 export type ApiIntentProvider = {
   compile(instruction: string, access?: undefined, page?: undefined, sequence?: readonly string[]): Promise<unknown[]>;
 };
-
-// Only the author can choose a destination, operation or acceptance criterion.
-export function apiIntentRequest(instruction: string): Request {
-  const match =
-    typeof instruction === 'string' &&
-    instruction.length <= 2000 &&
-    /^(GET|HEAD|POST|PUT|PATCH|DELETE) +(https?:\/\/[^\s?#\\]+) +(?:and +expect|expecting) +(?:status +)?([1-5]\d\d)\.?$/i.exec(
-      instruction.trim(),
-    );
-  if (!match) throw Error('Use an explicit request such as GET https://example.org/items and expect 200');
-  const [, method, url, status] = match;
-  try {
-    const target = new URL(startURL(url));
-    const authority = url.split('/', 3)[2].toLowerCase();
-    const port = target.protocol === 'http:' ? '80' : '443';
-    const decoded = decodeURIComponent(url);
-    if (
-      (authority !== target.host && authority !== target.hostname + ':' + port) ||
-      /[\x00-\x1f\x7f-\x9f\\]|\$\{|\/\.{1,2}(?:\/|$)/.test(decoded) ||
-      redactEvidenceText(decoded) !== decoded
-    )
-      throw Error();
-    aiJson([instruction, decoded], new Set(), 32768);
-  } catch {
-    throw Error('Use a literal public HTTP(S) URL without credentials, variables, query or fragment');
-  }
-  return { method: method.toUpperCase() as Request['method'], url, status: Number(status), followRedirects: false };
-}
 
 // Keep comments on the original action and instruction when replacing them.
 function rename(map: YAMLMap, from: string, to: string) {
@@ -47,7 +17,7 @@ function rename(map: YAMLMap, from: string, to: string) {
   pair.key.value = to;
 }
 
-function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run') {
+function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen') {
   const doc = parseDocument(yaml, { prettyErrors: false });
   if (doc.errors.length || doc.warnings.length) throw Error('Invalid API intent YAML');
   visit(doc, {
@@ -91,7 +61,12 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run') {
     )
       throw Error('steps[' + index + ']: use action: request, a literal instruction and optional mode: compiled (or compile)');
     const mode = String(ai.get('mode') ?? step.get('mode') ?? 'compile');
-    if (mode === 'runtime') throw Error('steps[' + index + ']: runtime requests need a per-visit request grant');
+    if (mode === 'runtime') {
+      if (phase === 'export' || phase === 'frozen')
+        throw Error('steps[' + index + ']: runtime requests require a local run with per-visit authorization');
+      // Keep the live row intact. Only the native planner may lower it to a gated request.
+      continue;
+    }
     if (mode === 'compile-on-run' && phase === 'export') throw Error('steps[' + index + ']: use run preparation for mode: compile-on-run');
     const instruction = ai.get('instruction');
     if (typeof instruction !== 'string') throw Error('Expected a literal API request instruction');
@@ -167,7 +142,7 @@ export async function recompileApiIntent(
 ): Promise<{ yaml: string; lock: IntentLock; compiled: string[]; reused: string[] }> {
   const { signal, lock } = options;
   signal?.throwIfAborted();
-  const { output, intents } = prepareApiIntent(yaml, options.frozen ? 'preview' : 'export');
+  const { output, intents } = prepareApiIntent(yaml, options.frozen ? 'frozen' : 'export');
   if (!intents.length)
     throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
   const ids = intents.map((intent) => intent.id);

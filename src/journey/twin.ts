@@ -60,11 +60,6 @@ const twin=z.union([
 export const maxCompiledActions=40;
 export const generatedKinds=['click','assertText','assert-text','go','wait','press','type'] as const;
 
-// The action a plain-language verb names. "Check" can tick a box or check text, so it names none.
-export function runtimeVerb(instruction:string){
-  return /^(assert|verify)\s/i.test(instruction)?'assert':/^(click|tap)\s/i.test(instruction)?'act':undefined;
-}
-
 export class InvalidRuntimeAction extends Error {
   readonly diagnostic;
   constructor(where:string, message:string) {
@@ -100,7 +95,7 @@ export class InvalidActionSequence extends Error {
 // An ordered intent constrains generated actions. It never authorizes tools,
 // pinned alternatives or a runtime decision instead of compilation.
 export function actionSequence(ai:Record<string,unknown>,mode:unknown,where:string) {
-  const sequence=ai.action;
+  const sequence=mode!=='runtime'&&ai.action==='click'?['click']:ai.action;
   if(!Array.isArray(sequence))return;
   // A page script is one explicit source-owned step. It never mixes with other generated actions.
   const script=ai.allow===undefined&&sequence.length===1&&sequence[0]==='scriptEval';

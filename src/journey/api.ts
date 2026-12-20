@@ -3,6 +3,7 @@ import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {nativeProjection} from './native-projection.js';
+import {apiIntentRequest} from './api-intent.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
@@ -24,7 +25,7 @@ import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {beginCompilation,compileSteps,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
+import {beginCompilation,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
 import {linkResponses} from './api-autolink.js';
 import {deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
@@ -117,8 +118,12 @@ function checkAuthoredDrivers(bundle:Project,trustTools?:boolean){
             runtimeNodes.set(copy,runtimeNode(plan.name,path,action,plan.executor,ai.runtimeOperation,ai.runtimeArguments));
           }else{
             const reviewed=mode==='compile-on-run'?undefined:cached.get(typeof row.id==='string'?row.id:sourcePath);
+            // The final projection requires a verified host binding. Unverified
+            // lock actions grant no effects during authored-driver validation.
+            if(plan.driver&&isHttpAssertion(ai))continue;
             const actions=compiledTwin(ai,row.save,mode,sourcePath)?.map(item=>item.action)??reviewed??
-              (typeof ai.instruction==='string'?deterministic(ai.instruction):undefined);
+              (plan.driver&&ai.action==='request'&&ai.allow===undefined?[{request:apiIntentRequest(String(ai.instruction))}]:
+                typeof ai.instruction==='string'?deterministic(ai.instruction):undefined);
             if(!actions)continue;
             const {ai:instruction,mode:selected,directives,instructions,...metadata}=row;
             copy=actions.length===1?{...metadata,...fields(actions[0],sourcePath)}:
@@ -617,7 +622,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(!options.frozen||!sourceTools.size)validateTunnels(bundle,tunnels,options.profile,!!assignment);
     if(runtime&&!hasControls)checkEvaluator();
   });
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,authorizeRuntimeControl:request=>!options.strictReplay&&(!!assignment?.broker||canEvaluateControl(evaluator,request.domain))}));
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
   if(generated.length&&!frozen&&!options.allowGenerated) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))

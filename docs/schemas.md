@@ -102,6 +102,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.24.0 | miniperf | `sha256:87e6585c3866b1f0e7ec331954cea42d293703f70229168f93f36eba65cdb7bd` | Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. |
 | journey-project | 1.23.0 | miniperf | `sha256:e8b0b2858e559677cdab522f6cb4857be35d6ff6f08792d28e6c88aee4c05c9b` | Add bounded AI decision, branch and loop controls. |
 | journey-project | 1.22.0 | miniperf | `sha256:5b2d35b7aa85858a0749bd7638b42054aa5f5ed98a6fb4e1f87bb03ec93c25eb` | Pin the exact engine version of a native API run with execution driverVersion. |
 | journey-project | 1.21.2 | miniperf | `sha256:2155285bbae936b21f4e83622d1025047840bb38a35913e14973729b214a50e0` | Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. |
@@ -128,6 +129,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-project | 1.2.0 | miniperf | `sha256:b93227d20494ee6e3ff789615756d47d89f1b13adaa5927775b1f0fb480e874e` | Allow timed journeys to start below their reserved concurrency and resize live. |
 | journey-project | 1.1.0 | miniperf | `sha256:8ee436a9d5192f2f1e5e9b99dcebefd18ba14de7ac3caaf78f4b30c89197cb80` | Allow ordered compiled actions with optional child IDs and repeated assertions. |
 | journey-project | 1.0.0 | miniperf | `sha256:3a52462c17ab9dfe7e8747ed632f189c0f169873f0b0f12ca8c116daf3e5a288` | Initial offline structural completion and validation for native journey YAML. |
+| journey-lock | 1.4.0 | miniperf | `sha256:51e18813e9777af04baccd1c0253ec26ef26076a4f49be4816e5c93eec5ba0a5` | Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules. |
 | journey-lock | 1.3.0 | miniperf | `sha256:615329eaf0374e230284a0e3a53c99be97ad8c42bfda9b5183e828f79cec8109` | Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. |
 | journey-lock | 1.2.0 | miniperf | `sha256:e4e21f307d3dbd04008bc1250ce17ccff18c75d9b25e6e8bf2be5fe421a1c0bf` | Allow a compiler to defer one visual assertion to a runtime evaluator. |
 | journey-lock | 1.1.0 | miniperf | `sha256:5012024b6ac00cbeec3f87a0578cca2b9fff2ef33d323848a6e36ba3bd61c5b3` | Allow ordered locator alternatives on generated clicks, typing and text assertions. |
@@ -143,6 +145,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-native-summary | 1.1.0 | miniperf | `sha256:87409001a74e5ca3a8638f225adc64f4708c06865122b00879de433273d99502` | Support reviewed browser exports with dynamic request counts. |
 | journey-plan | 1.1.0 | miniperf | `sha256:916210b3d3065b0e767c38b5922879da601e8962d5e554987d993601b7a6da5b` | Identify plans containing bounded AI controls. |
 | journey-outcome | 1.1.0 | miniperf | `sha256:e87d55f5f0a7a1e3f926333a41bd3dd360273caeab8b366dc00d1fc1e52258f3` | Represent case descendants in outcome positions. |
+| journey-plan | 1.2.0 | miniperf | `sha256:54ae9b8de277d11dabfd2c9bd3ed6b071f1c760451f357955889bec516598718` | Report control execution modes, their source and resolution, and optional guidance and deterministic rules. |
+| journey-compile | 1.1.0 | miniperf | `sha256:f42d8e98e737a4ebb980b71b0a5236713d0e499e9026d70f5a7d82b19597ed81` | Report compiled control modes and resolutions with the remaining live demand. |
 | result-manifest | 1.0.0 | miniperf | `sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56` | Initial version 1 manifest of worker reports. |
 | monitor-recording | 1.0.0 | miniperf | `sha256:0e3fd8c1f8f8829af49bf1b90a5a197e559a2a9badc747d8be48805c3615c58c` | Initial version 1 recording of monitoring checks and samples. |
 | external-report | 1.0.0 | miniperf | `sha256:8c008a31fbcc00ef99ec25d52b1b72a62f56ce53f798563c37b0a1b6e3ca174c` | Initial description of report schema versions 1, 2 and 3. |

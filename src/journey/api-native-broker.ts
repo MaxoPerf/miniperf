@@ -14,7 +14,7 @@ export interface NativeBrokerRun {
   sample?:NativeApiHost['sample'];
   runId:string;
   runnerId:string;
-  broker:Broker;
+  broker?:Broker;
   reviewedControls?:readonly PlannedControl[];
   maxCalls:number;
   partition?:{index:number;count:number};
@@ -28,6 +28,7 @@ export interface NativeBrokerRun {
 export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun,compiledPaths:ReadonlySet<string>=new Set()):
     NonNullable<Parameters<typeof startScopedApiRuntimeBridge>[1]> {
   const {runId,runnerId,onReceipt}=options;
+  if(!options.broker)throw Error('Missing native API broker');
   const broker={...options.broker};
   const {index,count}=options.partition??{index:0,count:1};
   const {scenario}=plan;
@@ -85,6 +86,7 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun,com
 // original reviewed controls before starting the process.
 export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
   const {broker,runId,runnerId}=options;
+  if(!broker)throw Error('Missing native control broker');
   const {revision}=broker;
   if(!revision||!/^[a-f0-9]{64}$/.test(revision)||!plan.control?.length||!runId||!runnerId||!broker.path||!/^[a-f0-9]{64}$/.test(broker.handshake))
     throw Error('Invalid managed native decision grant');

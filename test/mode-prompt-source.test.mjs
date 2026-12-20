@@ -37,3 +37,34 @@ test('recognizes conventional and unambiguous multilingual instructions',()=>{
     else assert.equal(normalize(text,'step'),text);
   }
 });
+
+// Bug: a code fragment could be promoted to an implicit model instruction.
+// Fix: leave code to native validation, including in natural questions.
+test('call expressions, template literals and script URLs never trigger shorthand',()=>{
+  for(const fragment of ['run()', '`code`', 'javascript:void(0)', 'data:text/plain,value']) {
+    const action='Verify '+fragment;
+    assert.equal(normalize(action,'step'),action);
+    const question={if:'Is '+fragment+' ready?'};
+    assert.equal(normalize(question,'step'),question);
+  }
+  assert.deepEqual(normalize('Verify "run()"','step'),{ai:'Verify "run()"'});
+});
+
+// Bug: command-shaped steps ending in a question mark became model prompts.
+// Fix: keep command precedence local to the executable step slot.
+test('reserved command prefixes stay native without blocking question operands',()=>{
+  for(const text of ['Use Checkout?', 'If ready?', 'Repeat until done?', 'Otherwise proceed?', 'Switch which state?', 'WaitFor ready?', 'Decide next?', 'While ready?', 'Until ready?', '@runtime Is it ready?'])
+    assert.equal(normalize(text,'step'),text);
+  const question='If it is ready, should I continue?';
+  assert.deepEqual(normalize({if:question},'step'),{if:{ai:question}});
+  assert.deepEqual(normalize('Is the order ready?','step'),{ai:'Is the order ready?'});
+});
+
+test('declarative controls preserve native comparison operands and ambiguity',()=>{
+  for(const text of ['the cookie banner is visible', 'the page contains "Sale: 3"', "the item isn't available", 'the order has shipped', 'the page shows More']) {
+    for(const key of ['if','switch','decide','waitFor','while','until'])
+      assert.deepEqual(normalize({[key]:text},'step'),{[key]:{ai:text}});
+  }
+  for(const text of ['"the cookie banner is visible"', 'status == "the banner is visible"', 'status is ==', 'this is run()', 'banner visible', 'the item is', 'label is [invalid'])
+    assert.deepEqual(normalize({if:text},'step'),{if:text});
+});

@@ -1,10 +1,10 @@
 import {runtimeSequence} from './runtime-sequence.js';
-import {normalizePromptStep} from './prompt-source.js';
+import {normalizePromptStep,runtimeVerb} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
-import {actionSequence,compiledTwin,twinTarget,runtimeAction,runtimeVerb,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
+import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
@@ -683,7 +683,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
-          if(chosen?.mode==='runtime'){
+          if(chosen?.mode==='runtime'&&!(options.nativeApi&&ai.action==='request')){
             ai={...ai,action:runtimeAction(ai,output)};
             step.ai=ai;
           }

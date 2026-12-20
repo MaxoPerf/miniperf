@@ -1,7 +1,8 @@
 import {isDeepStrictEqual} from 'node:util';
-import {childSlots,controlTree,controlInstruction} from './control.js';
+import {childSlots,controlTree,controlInstruction,preparedHttpAssertion} from './control.js';
 import {checkOrigin} from './api-native-plan.js';
-import {compileNativeApi} from './api-native-export.js';
+import type {Predicate} from './predicate.js';
+import {compileNativeShard} from './api-native-export.js';
 import {scopeNativeDecision} from './api-native-flows.js';
 import {fields,isNativeApiEngine,list,only,type Project} from './project.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
@@ -11,7 +12,7 @@ const guidance=['directives','instructions'];
 
 /** Project only the already expanded, reviewed steps. The worker must not
  * resolve files, replay inactive alternatives or derive a grant from a label. */
-export function nativeProjection({project,plans}:Project):string|undefined {
+export function nativeProjection({project,plans}:Project,reviewedAssertions=new Map<string,Predicate>()):string|undefined {
   if(!plans.some(plan=>plan.driver!==undefined))return;
   const execution=list(project.execution,'execution');
   const [plan]=plans;
@@ -67,12 +68,19 @@ export function nativeProjection({project,plans}:Project):string|undefined {
           :step.id===undefined&&base==='steps'?'step-'+(index+1):step.id;
         return {id,request:step.request};
       }
-      only(step,['id','ai','mode','save',...guidance],path);
+      only(step,['id','label','ai','mode','save',...guidance],path);
       const ai=fields(step.ai,'native HTTP runtime step');
       only(ai,['mode','action','instruction','allow','input','tools',...guidance],path+'.ai');
       const node=runtimeNodes?.get(step);
       const action=runtimeAction(ai,path);
       const expected=runtimeNode(name,path,action,'http');
+      const binding=preparedHttpAssertion(step);
+      if(binding){
+        if(node||action!=='assert'||ai.mode!=='compiled'||binding.path!==path||step.save!==undefined)
+          throw Error('Invalid compiled HTTP assertion identity at '+path);
+        reviewedAssertions.set(expected.stepId,binding.predicate);
+        return {id:expected.stepId,ai:{mode:'compiled',action,instruction:ai.instruction,directives:ai.directives}};
+      }
       if(ai.mode!=='runtime'||!node||node.stepId!==expected.stepId||node.path!==path||node.mode!==action)
         throw Error('Invalid native HTTP runtime identity at '+path);
       assertions++;
@@ -82,7 +90,7 @@ export function nativeProjection({project,plans}:Project):string|undefined {
     });
   }
   const steps=projectSteps(plan.steps,'steps');
-  if(!assertions&&!controls.length||assertions!==(runtimeNodes?.size??0))
+  if(!assertions&&!controls.length&&!reviewedAssertions.size||assertions!==(runtimeNodes?.size??0))
     throw Error('Native HTTP drivers require runtime steps matching the prepared plan');
 
   // JSON is a literal YAML subset. Never turn a non-finite header value into
@@ -96,6 +104,6 @@ export function nativeProjection({project,plans}:Project):string|undefined {
     if(typeof value==='number'&&!Number.isFinite(value))throw Error('Invalid native HTTP number');
     return value;
   });
-  compileNativeApi(yaml,plan.driver);
+  compileNativeShard(yaml,plan.driver,10000,undefined,undefined,reviewedAssertions);
   return yaml;
 }

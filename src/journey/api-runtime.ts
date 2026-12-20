@@ -42,6 +42,8 @@ export interface ApiRuntimeEvidence {
 }
 
 export interface ApiRuntimeProvider {
+  /** Confirm one exact, authored request before sending. No prior response or tool access. */
+  decideRequest?(instruction:string,evidence:import('./api-request-intent.js').RequestEvidence,signal:AbortSignal):Promise<unknown>;
   decideControl?(instruction:string,evidence:unknown,signal:AbortSignal):Promise<unknown>;
   decideApi(instruction:string,evidence:ApiRuntimeEvidence,signal:AbortSignal,
     access?:import('./provider.js').JourneyToolAccess):Promise<unknown>;

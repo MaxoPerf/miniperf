@@ -23,6 +23,8 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
   const ids=checks.map(check=>check.id);
   const correlate=steps.some(step=>step.extract||step.query)||checks.some(check=>check.action==='read');
   const payloads=steps.map(step=>{
+    if(step.authorize&&(step.query||step.data||step.body!==undefined||step.when||step.retry||step.upload||step.cleanup))
+      throw Error('Gatling request authorization requires a single literal request');
     const {headers,body}=validateNativePayload(step);
     if(!step.upload)return {headers,body};
     const part=multipartUpload(step.upload);
@@ -32,7 +34,8 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
   // Branches and retries make the request count depend on responses, so only fixed plans assert it.
   const counted=!control&&!retries&&!cleanups&&!steps.some(step=>step.when);
   const payload=payloads.some(({headers,body})=>headers!==undefined||body!==undefined);
-  const quiet=!!control||correlate||payload||acts;
+  const grants=steps.some(step=>step.authorize);
+  const quiet=grants||!!control||correlate||payload||acts;
   const dataset=plan.datasets!==undefined;
   const {index:shard,count:shards}=plan.shard??{index:0,count:1};
   const applyData=dataset?`
@@ -99,7 +102,9 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
       const pause=thinkTimeMs?`.pause(${delay(thinkTimeMs)})`:'';
       const {when,retry}=step;
       const statuses=retries?`, ${retry?retry.attempts:0}, java.util.List.of(${(retry?.statuses??[]).join(', ')})`:'';
-      const call=`request(${literal(id)}, ${literal(method)}, ${literal(url)}, ${status}${content}${own}${bindings}${data}${statuses})`;
+      const target=`${literal(id)}, ${literal(method)}, ${literal(url)}, ${status}`;
+      const authorize=step.authorize?`.exec(UNLESS_DRAINING).exec(MiniPerfRuntime.authorize(${target}))`:'';
+      const call=`request(${target}${content}${own}${bindings}${data}${statuses})`;
       // A retryable status repeats the same label until the expected status or the last attempt.
       // Cleanup runs outside exitBlockOnFail, so the loop must end by itself after a failed request.
       const again=retry?`s.getInt("__miniperf_attempt") < ${retry.attempts} && java.util.List.of(${retry.statuses.join(', ')}).contains(s.getInt("__miniperf_status"))`:'';
@@ -113,7 +118,7 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
         const condition=when?`doIf(s -> ${when.negate?'!':''}MiniPerfCorrelation.is(s, ${literal(when.var)}, ${literal(when.equals)})).then(${chain})`:`exec(${chain})`;
         return `    flow = flow${clear}.${condition};`;
       }
-      return `    flow = flow${clear}.exec(${call})${followed?'':pause};`+
+      return `    flow = flow${clear}${authorize}.exec(${call})${followed?'':pause};`+
         followed+(followed&&pause?`\n    flow = flow${pause};`:'');
     });
     if(control){
@@ -200,6 +205,8 @@ ${lines.slice(i,i+batch).join('\n')}
     action = MiniPerfCorrelation.bind(action, bindings${retries?', attempts > 0 ? expected : 0':''});`:'';
   const reset=correlate?'MiniPerfCorrelation.reset(s.markAsSucceeded())':'s.markAsSucceeded()';
   const capture=control?'\n    action = MiniPerfRuntime.capture(action);':'';
+  // Gatling can replay a request on a stale pooled connection. One grant permits one send.
+  const connection=grants?'.connectionHeader("close")':'';
   const simulation=`// Gatling 3.13.5 Java DSL, JDK 21. From this directory with Gatling dependencies on CP:
 // javac --release 11 -encoding UTF-8 -cp "$CP" *.java
 // java -Dgatling.data.enableAnalytics=false${quiet?' -Dlogback.configurationFile=logback.xml':''} --add-opens=java.base/java.lang=ALL-UNNAMED -cp ".:$CP" io.gatling.app.Gatling -s MiniPerfSimulation -nr -rf "$PWD/results"
@@ -252,7 +259,7 @@ ${cleanupParts.map((_,index)=>`    cleanup = part${parts.length+index}(cleanup);
         .stopLoadGeneratorIf("MiniPerf drain", s -> DRAIN.exists());
     setUp(users.injectOpen(${plan.rampUpMs?`rampUsers(${users}).during(java.time.Duration.ofMillis(${plan.rampUpMs}L))`:`atOnceUsers(${users})`}),
         stopper.injectOpen(atOnceUsers(1)))
-        .protocols(http.disableWarmUp().disableCaching().disableFollowRedirect())
+        .protocols(http.disableWarmUp().disableCaching().disableFollowRedirect()${connection})
         .assertions(global().failedRequests().count().is(0L), ${counted?`global().allRequests().count().is(${total}L)`:'global().allRequests().count().gt(0L)'});
   }
 }
@@ -263,6 +270,6 @@ ${cleanupParts.map((_,index)=>`    cleanup = part${parts.length+index}(cleanup);
     ...(dataset?{'datasets.json':JSON.stringify(plan.datasets)}:{}),
     // Standalone Logback defaults to DEBUG and logs resolved requests.
     ...(quiet?{'logback.xml':'<configuration><root level="OFF"/></configuration>\n'}:{}),
-    ...(ids.length||control?{'MiniPerfRuntime.java':gatlingRuntimePlugin(ids,timeoutMs,actions,!!control)}:{}),
+    ...(ids.length||control||grants?{'MiniPerfRuntime.java':gatlingRuntimePlugin(ids,timeoutMs,actions,!!control,grants)}:{}),
   };
 }

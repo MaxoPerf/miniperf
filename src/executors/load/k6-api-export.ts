@@ -52,13 +52,17 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   const acts=plan.steps.some(step=>step.assertions.some(check=>check.action));
   const think=plan.steps.some(step=>step.thinkTimeMs);
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
+  const grants=plan.steps.filter(step=>step.authorize).map(step=>step.id);
+  if(grants.length&&(control||uploads||retries||cleanups||whens||
+      plan.steps.some(step=>step.authorize&&(step.query||step.data||step.body!==undefined))))
+    throw Error('Request authorization requires a single literal request');
   const steps=requests.map((request,index)=>({
-    ...request,...(plan.steps[index].thinkTimeMs&&{thinkTime:plan.steps[index].thinkTimeMs}),
+    ...request,...(plan.steps[index].authorize&&{authorize:true}),...(plan.steps[index].thinkTimeMs&&{thinkTime:plan.steps[index].thinkTimeMs}),
     ...(acts&&{origin:new URL(request.url).origin}),
     checks:plan.steps[index].assertions.map(({id,action,save,headers,body})=>
       acts?{id,action,save,headers,body}:id),
   }));
-  const bridge=ids.length>0||!!control;
+  const bridge=ids.length>0||grants.length>0||!!control;
   const afterStatus=[
     ...(correlate?[k6Extract.trimStart()]:[]),
     ...(acts?[`runChecks(step, response${correlate?', bindings':''}${control?', deadline':''});`]:
@@ -68,7 +72,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   ].map(line=>'\n    '+line).join('');
   const guard=bridge?`
   const port = __ENV.MINIPERF_RUNTIME_PORT;
-  if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
+  if (${grants.length?"__ENV.MINIPERF_RUNTIME_PROTOCOL !== '2' || ":''}!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
       !/^[A-Za-z0-9_-]{32,128}$/.test(__ENV.MINIPERF_RUNTIME_TOKEN) ||
       settings.httpDebug || settings.hosts)
     exec.test.abort('Missing or unsafe MiniPerf runtime bridge settings');`:payload?`
@@ -109,7 +113,7 @@ function runChecks(step, response${correlate?', bindings':''}${control?', deadli
   const controlMs=control?Array.from(apiNativeControls(control)).reduce((sum,node)=>
     sum+(node.timeoutMs??4*timeoutMs),timeoutMs):0;
   const limit=Math.min(2147483,600+Math.ceil(((ramp??0)+iterations*plan.steps.reduce((sum,step)=>
-    sum+(step.thinkTimeMs??0)+60000*(1+step.assertions.filter(check=>check.allow).length),controlMs))/1000));
+    sum+(step.thinkTimeMs??0)+(step.authorize?timeoutMs:0)+60000*(1+step.assertions.filter(check=>check.allow).length),controlMs))/1000));
   const {index,count}=plan.shard??{index:0,count:1};
   const dataset=data?`
 const datasets = ${JSON.stringify(data)};
@@ -131,7 +135,7 @@ function withData(url, data) {
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { check, fail${ramp||think||retries?', sleep':''} } from 'k6';
-${bridge?"import { evaluate, runtimeThresholds"+(control?', runControls':'')+(acts?', fits':'')+" } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n"+k6Rate:''}
+${bridge?"import { evaluate, runtimeThresholds"+(grants.length?', authorize':'')+(control?', runControls':'')+(acts?', fits':'')+" } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n"+k6Rate:''}
 const scenario = ${JSON.stringify(scenario)};
 // k6 restricts scenario names to ASCII letters, digits, underscores and dashes.
 const nativeName = /^[A-Za-z0-9_-]+$/.test(scenario) ? scenario : 'miniperf';
@@ -190,7 +194,7 @@ ${control?`  const user = ${index+1} + (exec.vu.idInTest - 1) * ${count};
     if (failure && !step.cleanup) continue;`:''}${whens?`
     if (step.when && bindings.is(step.when.var, step.when.equals) === !!step.when.negate) continue;`:''}${cleanups?`
     try {`:''}
-    const tags = { name: step.id, miniperf_scenario: scenario };${correlate?`
+    ${grants.length?'if (step.authorize) authorize(step, exec.vu.iterationInScenario, scenario);\n    ':''}const tags = { name: step.id, miniperf_scenario: scenario };${correlate?`
     const metadata = exec.vu.metrics.metadata;
     if (step.extract) metadata.miniperf_portable_v1 = 'extract:' + exec.scenario.iterationInTest + ':' + step.id;
     try {` : ''}
@@ -218,5 +222,5 @@ ${control?`  const user = ${index+1} + (exec.vu.idInTest - 1) * ${count};
   }${control?(correlate?', bindings);':');'):cleanups?'\n  if (failure) throw failure;':''}
 }
 `;
-  return {'main.js':main,...(correlate?{'correlation.js':k6CorrelationPlugin()}:{}),...(bridge?{'runtime.js':k6RuntimePlugin(ids,timeoutMs,!!control)}:{})};
+  return {'main.js':main,...(correlate?{'correlation.js':k6CorrelationPlugin()}:{}),...(bridge?{'runtime.js':k6RuntimePlugin(ids,timeoutMs,!!control,grants)}:{})};
 }

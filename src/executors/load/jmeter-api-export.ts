@@ -307,6 +307,17 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>, plan
     samplers.push(cleanups && !step.cleanup ? unlessFailed('Pause unless failed after ' + id, pause) : pause);
   }
   let result = samplers.join('\n');
+  if (step.authorize) {
+    if (step.query || step.data || step.body !== undefined || retry || step.when || step.upload || cleanups)
+      throw Error('JMeter request authorization requires a single literal request');
+    // Consume a positive grant in the same user. A missing or broken plugin cannot enable the sampler.
+    return control('authorize', { request: { stepId: id, method, url, status, followRedirects: false } }) + '\n' +
+      tree('IfController', 'IfControllerPanel', 'Authorized ' + id, [
+        prop('IfController.condition', "${__groovy(vars.remove('mp_authorized') == '" + id + "')}"),
+        bool('IfController.evaluateAll', false),
+        bool('IfController.useExpression', true),
+      ], [result]);
+  }
   if (retry) result = [
     tree('JSR223Sampler', 'TestBeanGUI', 'Start retries of ' + id, [
       prop('scriptLanguage', 'groovy'),
@@ -466,7 +477,10 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
   if (!Number.isInteger(ramp)) throw Error('JMeter rampUp requires whole seconds');
   const checks = steps.flatMap((step) => step.assertions);
   const actions = Object.fromEntries(checks.flatMap(({ id, action, save }) => action ? [[id, { action, save }]] : []));
-  const plugin = checks.length || plan.control ? jmeterRuntimePlugin(checks.map(check => check.id), timeoutMs, actions, !!plan.control) : undefined;
+  const authorize = steps.some(step => step.authorize);
+  const plugin = checks.length || plan.control || authorize
+    ? jmeterRuntimePlugin(checks.map(check => check.id), timeoutMs, actions, !!plan.control, authorize)
+    : undefined;
   const origins = new Map<string, string>();
   const cleanups = steps.some((step) => step.cleanup);
   const samplers = plan.control ? controlSamplers(plan) : steps.map(step => sampler(step, origins, plan, cleanups));
@@ -481,7 +495,7 @@ SampleResult.setIgnore()`));
     samplers.unshift(tree('CookieManager', 'CookiePanel', 'Cookies', [
       bool('CookieManager.clearEachIteration', false), '<collectionProp name="CookieManager.cookies"/>',
     ]));
-  const onError = plan.control ? 'stopthread' : cleanups ? 'continue' : 'startnextloop';
+  const onError = plan.control || authorize ? 'stopthread' : cleanups ? 'continue' : 'startnextloop';
   const test = tree(
     'TestPlan',
     'TestPlanGui',

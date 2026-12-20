@@ -349,11 +349,11 @@ Changes:
 
 ## `journey-compile`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `steps` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `scenarios` | array of object | yes | none |  |
 | `suggestions` | array of object | no | none |  |
@@ -361,6 +361,7 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial compile JSON output.
+- 1.1.0: Report compiled control modes and resolutions with the remaining live demand. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `journey-correlation-compile`
 
@@ -395,7 +396,7 @@ Changes:
 
 ## `journey-lock`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -409,6 +410,7 @@ Changes:
 - 1.1.0: Allow ordered locator alternatives on generated clicks, typing and text assertions. Migrating from 1.0.0: check the value of `#__schema2`.
 - 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator. Migrating from 1.1.0: check the value of `#__schema1.actions`.
 - 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
+- 1.4.0: Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules. Migrating from 1.3.0: check the value of `#__schema1.actions`.
 
 ## `journey-native-control-map`
 
@@ -489,11 +491,11 @@ Changes:
 
 ## `journey-plan`
 
-Version 1.1.0, owner miniperf. Extra fields are allowed.
+Version 1.2.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` | yes | none |  |
 | `scenarios` | array of object | yes | none |  |
 | `freeRuntime` | object | no | none |  |
 
@@ -501,10 +503,11 @@ Changes:
 
 - 1.0.0: Initial plan JSON output.
 - 1.1.0: Identify plans containing bounded AI controls. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Report control execution modes, their source and resolution, and optional guidance and deterministic rules. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `journey-project`
 
-Version 1.23.0, owner miniperf. Unknown fields are rejected.
+Version 1.24.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -536,7 +539,7 @@ Version 1.23.0, owner miniperf. Unknown fields are rejected.
 
 Defaults declared anywhere in the schema:
 
-- `$defs/ai/then/properties/action` = `"assert"`
+- `$defs/ai/then/properties/action[0]` = `"assert"`
 
 Changes:
 
@@ -566,6 +569,7 @@ Changes:
 - 1.21.2: Answer the picker that a click opens with upload chooser, and draw a curved stroke with drag points. Migrating from 1.21.1: no declared field was removed, newly required or retyped.
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 - 1.23.0: Add bounded AI decision, branch and loop controls. Migrating from 1.22.0: check the value of `execution`, `#step`.
+- 1.24.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.23.0: check the value of `#ai.action`.
 
 ## `journey-run-result`
 

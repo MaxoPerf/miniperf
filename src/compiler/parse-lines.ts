@@ -1,4 +1,6 @@
-/** The `@mode` a line asks for; `auto` or absent inherits the flow or project default. */
+import {instruction, splitBlock} from './line-syntax.js';
+
+/** Only an absent mode inherits the flow or project default. */
 export type AiStepExecutionMode = 'auto' | 'compiled' | 'runtime' | 'onrun';
 
 export type AiStepLine = {
@@ -14,29 +16,12 @@ export type AiStepLine = {
 export const NUMBER_PREFIX_RE = /^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i;
 /** The prefix, then the rest of the line. */
 const NUMBERED_RE = new RegExp(NUMBER_PREFIX_RE.source + '([^\\r\\n]*)$', 'i');
-/** One-line sugar: `Repeat 3 times: scroll down`, `If the banner shows: click Accept`, `Otherwise: x` (colon + whitespace; in an `if` the colon must sit outside double quotes). */
+/** One-line sugar: `Repeat 3 times: scroll down`, `If the banner shows: click Accept`, `Otherwise: x` (colon + whitespace; in an `if` the colon must sit outside quotes). */
 const SUGAR_RE = /^(repeat \d+ times?|otherwise|else):[^\S\r\n]+(\S[^\r\n]*)$/i;
-const MODE_RE = /^@(compiled|runtime|onrun)(?:[ \t]+|$)/;
-function instruction(text: string) {
-  const mode = MODE_RE.exec(text);
-  return { text: mode ? text.slice(mode[0].length) : text, executionMode: mode?.[1] as 'compiled' | 'runtime' | 'onrun' | undefined };
-}
-const IF_RE = /^if\s+\S/i;
-const QUOTE_RE = /["\u201c\u201d]/;
-
-/** `If <condition>: <step>`: split at the first colon+whitespace OUTSIDE double quotes (`If the page contains "Sale: 5": click Buy` works; a quote-only colon never splits). */
-function splitIfSugar(text: string): [string, string] | null {
-  if (!IF_RE.test(text)) return null;
-  let quoted = false;
-  for (let i = 0; i < text.length - 1; i++) {
-    const c = text[i]!;
-    if (QUOTE_RE.test(c)) quoted = !quoted;
-    else if (c === ':' && !quoted && /\s/.test(text[i + 1]!)) {
-      const rest = text.slice(i + 1).trim();
-      return rest && i > 3 ? [text.slice(0, i).trim(), rest] : null;
-    }
-  }
-  return null;
+function splitIfSugar(text: string) {
+  if (!/^if\s+\S/i.test(text)) return;
+  const split = splitBlock(text);
+  return split?.[1] ? split : undefined;
 }
 /** The ONE English block-header shape (a deterministic pre-model check); `otherwise|else` is also the `Otherwise:` matcher. */
 export const HEADER_RE = /^(if\b[^\r\n]+|repeat \d+ times?|otherwise|else)[^\S\r\n]*:[^\S\r\n]*(?![\s\S])/i;
@@ -82,7 +67,7 @@ function parseSource(raw: string) {
     depth = Math.min(depth, MAX_BLOCK_DEPTH);
     depths.push(depth);
     const sugar = SUGAR_RE.exec(text);
-    const split: [string, string] | null = sugar ? [sugar[1]!, sugar[2]!] : splitIfSugar(text);
+    const split = sugar ? [sugar[1]!, sugar[2]!] : splitIfSugar(text);
     const items = split
       ? [
           { text: `${split[0]}:`, depth, executionMode },
@@ -103,10 +88,9 @@ export function parseAiStepLines(raw: string, existing: readonly AiStepLine[] = 
   const ids: (string | undefined)[] = parsed.map(() => undefined);
   const used = new Set<string>();
   // Text + mode before text only: `@runtime X` and `X` share their text, and a line must not take the other one's id.
-  const mode = (m?: string) => m ?? 'auto';
   for (const exact of [true, false]) {
     const same = (e: AiStepLine, p: (typeof parsed)[number]) =>
-      e.text === p.text && !used.has(e.lineId) && (!exact || mode(e.executionMode) === mode(p.executionMode));
+      e.text === p.text && !used.has(e.lineId) && (!exact || e.executionMode === p.executionMode);
     parsed.forEach((p, i) => {
       const at = existing[i];
       if (ids[i] === undefined && at && same(at, p)) {
@@ -139,7 +123,7 @@ export function linesToText(lines: Pick<AiStepLine, 'text' | 'transaction' | 'de
   lines.forEach((l, i) => {
     if (l.transaction !== tx && !(tx === null && l.transaction === 'Main')) out.push(`# ${l.transaction}`);
     tx = l.transaction;
-    const annotation = l.executionMode && l.executionMode !== 'auto' ? `@${l.executionMode}${l.text ? ' ' : ''}` : '';
+    const annotation = l.executionMode ? `@${l.executionMode}${l.text ? ' ' : ''}` : '';
     out.push(`${i + 1}: ${'  '.repeat(l.depth ?? 0)}${annotation}${l.text}`);
   });
   return out.join('\n');

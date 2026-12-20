@@ -425,11 +425,11 @@ export class AssistantService {
     }
     if(executor!==undefined){
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
-      const {compileNativeApi,compilePortableApi}=await import('../journey/api-native-export.js');
+      const {compileNativeShard,compilePortableApi}=await import('../journey/api-native-export.js');
       try{
         const {previewApiIntent}=await import('../journey/api-intent.js');
         const {yaml,compileCalls}=previewApiIntent(expandNativeApi(file.text,dirname(file.path)).yaml);
-        const {summary}=portable?await compilePortableApi(yaml,executor):compileNativeApi(yaml,executor);
+        const {summary}=portable?await compilePortableApi(yaml,executor):compileNativeShard(yaml,executor,10000);
         if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files,...(compileCalls?{compileCalls}:{})};

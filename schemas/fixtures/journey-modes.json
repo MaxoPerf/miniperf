@@ -1,0 +1,328 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.24.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "executor": "http",
+          "scenario": "shop"
+        }
+      ],
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://shop.example/orders/17/status",
+                "status": 200
+              }
+            },
+            {
+              "if": {
+                "ai": "Is the order confirmed?",
+                "mode": "compiled",
+                "directives": [
+                  "Compare the JSON field $.status to the string confirmed."
+                ]
+              },
+              "then": [
+                {
+                  "request": {
+                    "url": "https://shop.example/receipt"
+                  }
+                }
+              ],
+              "else": [
+                {
+                  "request": {
+                    "url": "https://shop.example/pending"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.24.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "executor": "http",
+          "scenario": "shop"
+        }
+      ],
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "request": {
+                "url": "https://shop.example/orders/17/status",
+                "status": 200
+              }
+            },
+            {
+              "if": "Is the order confirmed?",
+              "then": [
+                {
+                  "request": {
+                    "url": "https://shop.example/receipt"
+                  }
+                }
+              ],
+              "else": [
+                {
+                  "request": {
+                    "url": "https://shop.example/pending"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.24.0",
+    "value": {
+      "scenarios": {
+        "shop": {
+          "steps": [
+            "Click the sign in button",
+            {
+              "ai": {
+                "instruction": "Open the form, enter the city and confirm",
+                "mode": "runtime",
+                "input": "Leeds",
+                "action": [
+                  {
+                    "go": {
+                      "url": "https://shop.example/form"
+                    }
+                  },
+                  "type",
+                  {
+                    "press": {
+                      "key": "Enter"
+                    }
+                  },
+                  "assertText"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-project",
+    "version": "1.24.0",
+    "value": {
+      "version": 1,
+      "execution": [
+        {
+          "executor": "http",
+          "scenario": "shop"
+        }
+      ],
+      "scenarios": {
+        "shop": {
+          "steps": [
+            {
+              "ai": {
+                "action": "request",
+                "instruction": "GET https://shop.example/orders/17/status and expect 200",
+                "mode": "runtime"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-lock",
+    "version": "1.4.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "shop": {
+          "sourceHash": "sha256:8925a3f0596d10d46fb04874171bc189d991d0563a274980082b15e94080bb21",
+          "steps": [],
+          "controls": [
+            {
+              "id": "shop.steps[1]",
+              "path": "steps[1]",
+              "sourceHash": "sha256:0c1e1b308989c36f0e08098e3caf8d9d6028e2f88dcad6f71f862c6136ad726b",
+              "provider": "native",
+              "mode": "compiled",
+              "predicate": {
+                "version": 1,
+                "domain": "http",
+                "cases": [
+                  {
+                    "test": {
+                      "kind": "json",
+                      "path": "$.status",
+                      "equals": "confirmed"
+                    },
+                    "value": true
+                  }
+                ]
+              },
+              "outputHash": "sha256:0a3b216166f133498de2e675a5c120d4ae34979af3249fcbe7247fed89513bda"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-plan",
+    "version": "1.2.0",
+    "value": {
+      "schemaVersion": "1.2.0",
+      "scenarios": [
+        {
+          "name": "shop",
+          "browsers": [
+            "chrome"
+          ],
+          "concurrency": 1,
+          "rampMs": 0,
+          "durationMs": null,
+          "arrivalRate": null,
+          "iterations": 1,
+          "steps": 3,
+          "controls": [
+            {
+              "kind": "if",
+              "path": "steps[1]",
+              "id": "steps[1]",
+              "modeSource": "ai",
+              "controlVersion": 1,
+              "evidence": "http",
+              "children": [
+                "then",
+                "else"
+              ],
+              "mode": "decide",
+              "executionMode": "compiled",
+              "resolution": "locked"
+            }
+          ],
+          "runtimeAI": {
+            "perIteration": 0,
+            "initialDecisions": 0,
+            "decisionsPerStep": 1,
+            "peakDemand": 0,
+            "runBudget": {
+              "decisionsPerRun": 30,
+              "status": "within-limit",
+              "maxDecisions": 0
+            },
+            "capability": "aiControlV1",
+            "controls": [
+              {
+                "kind": "if",
+                "path": "steps[1]",
+                "id": "steps[1]",
+                "modeSource": "ai",
+                "controlVersion": 1,
+                "evidence": "http",
+                "children": [
+                  "then",
+                  "else"
+                ],
+                "mode": "decide",
+                "executionMode": "compiled",
+                "resolution": "locked",
+                "question": "Is the order confirmed?",
+                "guidance": [
+                  "Compare the JSON field $.status to the string confirmed."
+                ],
+                "predicate": {
+                  "version": 1,
+                  "domain": "http",
+                  "cases": [
+                    {
+                      "test": {
+                        "kind": "json",
+                        "path": "$.status",
+                        "equals": "confirmed"
+                      },
+                      "value": true
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "pageUses": [],
+          "tunnels": [],
+          "resolution": []
+        }
+      ]
+    }
+  },
+  {
+    "id": "journey-compile",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "steps": 3,
+      "scenarios": [
+        {
+          "name": "shop",
+          "browsers": [
+            "chrome"
+          ],
+          "concurrency": 1,
+          "rampMs": 0,
+          "durationMs": null,
+          "arrivalRate": null,
+          "iterations": 1,
+          "steps": 3,
+          "controls": [
+            {
+              "kind": "if",
+              "path": "steps[1]",
+              "id": "steps[1]",
+              "modeSource": "ai",
+              "controlVersion": 1,
+              "evidence": "http",
+              "children": [
+                "then",
+                "else"
+              ],
+              "mode": "decide",
+              "executionMode": "compiled",
+              "resolution": "prepared"
+            }
+          ],
+          "runtimeAI": {
+            "perIteration": 0,
+            "initialDecisions": 0,
+            "decisionsPerStep": 1,
+            "peakDemand": 0,
+            "runBudget": {
+              "decisionsPerRun": 30,
+              "status": "within-limit",
+              "maxDecisions": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+]

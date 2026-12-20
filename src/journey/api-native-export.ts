@@ -1,5 +1,5 @@
 import {canPackageApi,nativeApiExecutorList,type NativeApiExecutor} from '../portable-executors.js';
-import {apiNativeBounds,apiNativeControls,apiNativePlan} from './api-native-plan.js';
+import {apiNativeBounds,apiNativeControls,apiNativePlan,bindNativePlan} from './api-native-plan.js';
 import {k6ApiExport} from '../executors/load/k6-api-export.js';
 import {jmeterApiExport} from '../executors/load/jmeter-api-export.js';
 import {locustApiExport} from '../executors/load/locust-api-export.js';
@@ -10,6 +10,7 @@ export {apiNativeLabels as apiRequestIds} from './api-native-plan.js';
 
 /** Features a native emitter does not write yet. Reject them before any request, naming the step. */
 export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:string,portable=false){
+  if(portable&&plan.requestGrants)throw Error('Runtime requests require host authorization');
   if(portable&&plan.control)throw Error('Portable load projects cannot run live AI controls');
   const emitting:Record<string,string[]>={k6:['when','retry','cleanup','upload'],locust:['when','retry','cleanup','upload'],jmeter:['when','retry','cleanup','upload'],gatling:['when','retry','cleanup','upload']};
   const allowed=portable?[]:emitting[executor]??[];
@@ -24,6 +25,7 @@ export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:st
 
 export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
   const result=compileNativeShard(yaml,executor,timeoutMs);
+  if(result.plan.requestGrants)throw Error('Runtime requests require a MiniPerf host. Use run --executor');
   if(result.plan.steps.some(step=>step.assertions.some(check=>check.predicate)))
     throw Error('Compiled assertions require the MiniPerf host to bind the reviewed predicate; use run --executor');
   return result;
@@ -56,12 +58,13 @@ export function apiSourceLocations(executor:string,plan:ReturnType<typeof apiNat
 // Partition only a validated plan. Never accept generated files or rewrite
 // YAML text to select the worker's share of a frozen execution.
 export function compileNativeShard(yaml:string,executor:string,timeoutMs:number,
-    partition?:{index:number;count:number},controlTimeoutMs?:number){
+    partition?:{index:number;count:number},controlTimeoutMs?:number,reviewedAssertions?:ReadonlyMap<string,import('./predicate.js').Predicate>){
   if(!canPackageApi(executor))throw Error('Choose --executor '+nativeApiExecutorList);
   if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>20000)throw Error('Invalid runtime timeout');
-  const plan=apiNativePlan(yaml);
+  const plan=bindNativePlan(yaml,reviewedAssertions);
   requireEmitted(plan,executor);
   if(partition!==undefined){
+    if(plan.requestGrants)throw Error('Runtime requests require an unpartitioned local run');
     const {index,count}=partition;
     if(!Number.isSafeInteger(index)||!Number.isSafeInteger(count)||index<0||index>=count||
         count<2||count>plan.users)throw Error('Invalid managed native API partition');
@@ -71,10 +74,17 @@ export function compileNativeShard(yaml:string,executor:string,timeoutMs:number,
   }
   const files=exporters[executor](plan,plan.control?controlTimeoutMs??timeoutMs:timeoutMs);
   const {scenario,users,iterations}=plan;
+  if(plan.requestGrants){
+    // Refuse an older runtime plugin before launching the engine. Check only
+    // the host-owned plugin, never the main script containing authored URLs.
+    const plugin={k6:'runtime.js',jmeter:'runtime.groovy',locust:'miniperf_runtime.py',gatling:'MiniPerfRuntime.java'}[executor];
+    if(!files[plugin]?.includes('/v2/authorize'))throw Error('Runtime requests require an updated native plugin');
+  }
   // These stay on the host. The bridge masks a type input once it has been requested.
   const steps=plan.steps.flatMap(request=>request.assertions.map(({id,instruction,action,allow,tools,headers,body,input})=>
     ({scenario,stepId:id,instruction,...(action&&{action}),...(allow&&{allow}),...(tools&&{tools}),
       ...(action==='type'&&{input,headers,body})})));
+  for(const [stepId,{instruction}] of plan.requestGrants??[])steps.push({scenario,stepId,instruction});
   const {requests,runtimeCalls}=apiNativeBounds(plan);
   const summary={executor,scenario,users,iterations,requests:requests*users*iterations,
     runtimeCalls:runtimeCalls*users*iterations,files:Object.keys(files)};

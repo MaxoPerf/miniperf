@@ -192,6 +192,7 @@ export function describeReceipt(row:Omit<import('../journey/runtime-step.js').Re
     row.scenario+'.'+row.path,'user '+row.userId,'iteration '+row.iteration,
     row.loop?.length&&'loop '+row.loop.join('.'),row.event,'attempt '+row.attempt,row.outcome,
     row.value!==undefined&&'value '+JSON.stringify(row.value),row.reasonCode,
+    row.event==='decision'&&row.decisions+' live AI call'+(row.decisions===1?'':'s'),
     row.event==='decision'&&row.aiMs+' ms',row.skippedSlots?.length&&'skipped '+row.skippedSlots.join(', '),
     'charge '+row.chargeStatus,'run '+row.runId,'visit '+row.visitId,row.observationId&&'evidence '+row.observationId,
     row.event==='terminal'&&controlAdvice.get(row.reasonCode)

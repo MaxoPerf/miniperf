@@ -52,7 +52,7 @@ export interface NativeApiRunOptions {
   /** Defaults to a deadline derived from the reviewed schedule. */
   timeoutMs?:number;
   freeRuntime?:FreeRuntimeOptions & {maxCalls:number};
-  runtime?:Pick<ApiBridgeOptions,'provider'|'allowRuntime'|'maxCalls'|'onReceipt'|'secrets'|'timeoutMs'|'concurrency'|'queueLimit'|'sampleRate'|'dedupe'>;
+  runtime?:{provider:Partial<ApiBridgeOptions['provider']>}&Pick<ApiBridgeOptions,'allowRuntime'|'maxCalls'|'onReceipt'|'secrets'|'timeoutMs'|'concurrency'|'queueLimit'|'sampleRate'|'dedupe'>;
 }
 
 // Only the generated scenario needs the ephemeral worker grant. Do not copy
@@ -121,7 +121,7 @@ function runDeadline(plan:ReturnType<typeof compileNativeShard>['plan'],bridgeMs
   const sum=(value:(step:typeof plan.steps[number])=>number)=>plan.steps.reduce((total,step)=>total+value(step),0);
   const authored=(plan.rampUpMs??0)+plan.iterations*sum(step=>step.thinkTimeMs??0);
   const timeout=requested??Math.min(2147483647,authored+600000+plan.iterations*
-    sum(step=>requestMs*(1+step.assertions.filter(check=>check.allow).length)+bridgeMs*step.assertions.length));
+    sum(step=>requestMs*(1+step.assertions.filter(check=>check.allow).length)+bridgeMs*(step.assertions.length+Number(!!step.authorize))));
   if(!Number.isSafeInteger(timeout)||timeout<1||timeout>2147483647)throw Error('Invalid run deadline');
   if(authored>timeout)throw Error('Ramp-up and think time alone need '+Math.ceil(authored/1000)+
     ' s, more than the run deadline. No requests were sent.');
@@ -138,19 +138,19 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
 
 // Keep the verified export snapshot internal to the frozen journey path.
 export async function runLocalNativeJourney(yaml:string,executor:string,options:NativeApiRunOptions,
-  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle'],compiledPredicates?:ReadonlyMap<string,Predicate>){
-  return launchNativeApi(yaml,executor,options,undefined,verifiedFiles,hookBundle,compiledPredicates);
+  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle'],compiledPredicates?:ReadonlyMap<string,Predicate>,reviewedAssertions?:ReadonlyMap<string,Predicate>){
+  return launchNativeApi(yaml,executor,options,undefined,verifiedFiles,hookBundle,compiledPredicates,reviewedAssertions);
 }
 
 // Internal worker entry. No CLI flags, local provider or unauthenticated
 // runtime session can override a supervisor decision.
-export async function runBrokeredNativeApi(yaml:string,executor:string,options:NativeBrokerRun,compiledPredicates?:ReadonlyMap<string,Predicate>){
+export async function runBrokeredNativeApi(yaml:string,executor:string,options:NativeBrokerRun,compiledPredicates?:ReadonlyMap<string,Predicate>,reviewedAssertions?:ReadonlyMap<string,Predicate>){
   const {signal,drainSignal,admissionSignal,timeoutMs,sample}=options;
-  return launchNativeApi(yaml,executor,{allowGenerated:true,signal,drainSignal,admissionSignal,timeoutMs,sample},options,undefined,undefined,compiledPredicates);
+  return launchNativeApi(yaml,executor,{allowGenerated:true,signal,drainSignal,admissionSignal,timeoutMs,sample},options,undefined,undefined,compiledPredicates,reviewedAssertions);
 }
 
 async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunOptions,managed?:NativeBrokerRun,
-  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle'],compiledPredicates?:ReadonlyMap<string,Predicate>){
+  verifiedFiles?:Readonly<Record<string,string>>,hookBundle?:Journey['nativeHookBundle'],compiledPredicates?:ReadonlyMap<string,Predicate>,reviewedAssertions?:ReadonlyMap<string,Predicate>){
   if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
   if(process.platform==='win32')throw Error('Native API launch requires a POSIX host');
   const {signal,drainSignal}=options;
@@ -170,7 +170,9 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   if((managed?.partition!==undefined&&(!managed.partition||release===undefined))||
       (release!==undefined&&(!Number.isSafeInteger(release)||release<=0||release>Date.now()+60000)))
     throw Error('Invalid managed native API partition');
-  const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition,runtime?.timeoutMs===undefined?20000:undefined);
+  const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition,runtime?.timeoutMs===undefined?20000:undefined,reviewedAssertions);
+  if(plan.requestGrants&&(managed||freeRuntime||verifiedFiles))
+    throw Error('Runtime requests require an explicitly authorized local runtime provider');
   const assertions=new Map(plan.steps.flatMap(step=>step.assertions.flatMap(check=>check.predicate?[[check.id,check.predicate] as const]:[])));
   const checkVisits=steps.length*summary.users*summary.iterations;
   const liveSteps=steps.filter(step=>!assertions.has(step.stepId));
@@ -190,10 +192,12 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
   }
   const gatlingVersion=executor==='gatling'?await gatlingApiVersion(process.env.MINIPERF_GATLING_PROJECT,signal):undefined;
   if(plan.driverVersion)await requireDriverVersion(executor,plan.driverVersion,signal,gatlingVersion);
-  if(!managed){const warning=runtimeAiMessage(summary.users,steps.length);if(warning)options.onWarning?.(warning);}
+  if(!managed){const warning=runtimeAiMessage(summary.users,liveSteps.length);if(warning)options.onWarning?.(warning);}
   const timeout=runDeadline(plan,bridgeTimeout,options.timeoutMs);
   const openVisit=managed&&plan.control&&liveControls?nativeControlScope(plan,managed):undefined;
-  if(managed&&(!managed.runId||!managed.runnerId||!managed.broker?.path||!(/^[a-f0-9]{64}$/.test(managed.broker.handshake))||
+  if(managed&&(!managed.runId||!managed.runnerId||
+      ((managed.broker||summary.runtimeCalls||!reviewedAssertions?.size&&!compiledPredicates?.size)&&
+        (!managed.broker?.path||!(/^[a-f0-9]{64}$/.test(managed.broker.handshake))))||
       !steps.length&&!plan.control||managed.maxCalls!==summary.runtimeCalls))throw Error('Invalid managed native API grant');
   const scope=managed&&liveSteps.length?nativeBrokerScope(plan,managed,compiledPaths):undefined;
   let provider=runtime?.provider;
@@ -204,7 +208,10 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     }else if(!scope&&!openVisit){
       if(runtime?.allowRuntime!==true||!Number.isSafeInteger(runtime.maxCalls)||summary.runtimeCalls>runtime.maxCalls)
         throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
-      if(!plan.control&&typeof provider?.decideApi!=='function')throw Error('Invalid runtime provider');
+      if(plan.requestGrants&&typeof provider?.decideRequest!=='function')
+        throw Error('Runtime requests require a provider with decideRequest');
+      if(!plan.control&&liveSteps.some(step=>!plan.requestGrants?.has(step.stepId))&&typeof provider?.decideApi!=='function')
+        throw Error('Invalid runtime provider');
     }
     if(summary.users>256)throw Error('Live API runs support at most 256 concurrent users per bridge');
   }else if((runtime||freeRuntime)&&!plan.control)throw Error('No API runtime assertions in this plan');
@@ -334,7 +341,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       concurrency:runtime?.concurrency===undefined?undefined:Math.min(runtime.concurrency,summary.users),
       queueLimit:runtime?.queueLimit,sampleRate:runtime?.sampleRate,dedupe:runtime?.dedupe,
       onReceipt:r=>{
-        assertionReceipt(r);
+        if(!plan.requestGrants?.has(r.stepId))assertionReceipt(r);
         if(r.outcome==='skipped'){skipped++;runtime?.onReceipt?.(r);return;}
         if(r.outcome==='passed')passed++;
         else if(r.outcome==='assertion_failed')failed++;
@@ -347,7 +354,7 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
         }
         runtime?.onReceipt?.(r);
       }
-    },scope,assertions);
+    },scope,assertions,plan.requestGrants);
     const requestIds=apiRequestIds(plan);
     const perStep=summary.users*summary.iterations;
     let variable:NativeApiHost['variable'];

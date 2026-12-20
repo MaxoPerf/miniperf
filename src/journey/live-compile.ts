@@ -1,4 +1,4 @@
-import {controlNode,childSlots,controlInstruction,preparedControl} from './control.js';
+import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
@@ -16,7 +16,7 @@ import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {BrowserContext,ElementHandle} from 'playwright-core';
 import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
-import {evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
+import {compiledApiAssertion,evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
 import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -117,9 +117,9 @@ export function liveDriver(bundle:Project,options:Settings){
             if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
           }
           runtimeSteps.push(step);
-        }else if(ai.allow!==undefined){
+        }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
           // HTTP requests. Compilation validates them and no page is observed.
-        }else if(Array.isArray(ai.action)){
+        }else if(Array.isArray(ai.action)||ai.action==='click'){
           const sequence=actionSequence(ai,ai.mode??step.mode,key)!;
           if(sequence[0]==='scriptEval')
             throw Error('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
@@ -156,6 +156,7 @@ export function liveDriver(bundle:Project,options:Settings){
   let unsafeEvidence=false;
   let selectedPaths:ReadonlySet<string>|undefined;
   let currentSignal=options.signal;
+  let assertionEvidence:HttpRuntimeEvidence|undefined;
   let captureLive:((data:HttpRuntimeEvidence)=>void)|undefined;
   async function liveRequest(spec:Fields,layers:ReturnType<typeof layersFor>,browserContext?:BrowserContext,
     onEvidence?:(data:HttpRuntimeEvidence)=>void){
@@ -334,10 +335,11 @@ export function liveDriver(bundle:Project,options:Settings){
         evidence=undefined;
         await createLoop(plan,currentSignal,session)(step,scope,rows=>walk(rows,key+'.'+body,dispatch,target,knownOrigin,[...occurrence,++pass]));
       }else{
+        assertionEvidence=kind==='ai'?evidence:undefined;
         evidence=undefined;
         const previous=captureLive;
-        captureLive=kind==='request'&&plan.executor==='http'?capture:undefined;
-        try {await dispatch(key,step);} finally {captureLive=previous;}
+        captureLive=(kind==='request'||kind==='ai')&&plan.executor==='http'?capture:undefined;
+        try {await dispatch(key,step);} finally {captureLive=previous;assertionEvidence=undefined;}
       }
       if(key===target)throw halt;
     }
@@ -432,6 +434,16 @@ export function liveDriver(bundle:Project,options:Settings){
       const kind=checkStepAction(step,plan.name);
       if(kind==='ai'){
         const ai=fields(step.ai,'runtime action');
+        const assertion=preparedHttpAssertion(step);
+        if(assertion){
+          if(!assertionEvidence||unsafeEvidence||!captureLive)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+          const receipt=compiledApiAssertion(assertion.predicate,String(ai.instruction),assertionEvidence.response,[...new Set([...sensitive,...vars.sensitive])]);
+          options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,path,'assert','http'),...receipt,
+            invocationId:receipt.observationId,actionMs:0,chargeStatus:'unbilled'});
+          if(receipt.outcome!=='passed')throw Error(path+': '+receipt.reasonCode);
+          captureLive(assertionEvidence);
+          return;
+        }
         if(!options.evaluateRuntime||ai.mode!=='runtime')throw Error('Unexpected live runtime step');
         if(plans.some(plan=>plan.controls?.length)&&([...vars.sensitive,...sensitive.filter(value=>value.length>=4)].some(Boolean)))
           throw Error('Legacy runtime cannot share secrets without isolated evidence');
