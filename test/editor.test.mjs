@@ -57,6 +57,23 @@ test('packaged examples have no diagnostics and mistakes point at their line',as
   assert.equal(diagnoseProject('scenarios:\n  a: [',file)[0].range.start.line,1);
 });
 
+test('unmatched steps mark each unknown key, including inside control branches',()=>{
+  const text=`scenarios:
+  shop:
+    steps:
+      - if: "true"
+        then:
+          - id: typo
+            reqest: {}
+            assertTxt: {}
+`;
+  const found=projectEditor().diagnostics(text);
+  assert.deepEqual(found.filter(item=>item.message.startsWith('Unknown key ')),['reqest','assertTxt'].map(key=>({
+    message:'Unknown key '+key,range:{start:at(text,key),end:at(text,key,key.length)},
+  })));
+  assert.ok(found.some(item=>item.message.includes("required property 'request'")));
+});
+
 test('completion follows the cursor in half-typed documents',()=>{
   const editor=projectEditor();
   const complete=(text,flows)=>editor.completions(text.replace('|',''),at(text,'|'),flows).map(item=>item.label);

@@ -149,7 +149,7 @@ export function rename(text:string,at:Position,next:string,flows:Readonly<Record
 }
 
 export function createEditor(schema:Schema){
-  const validator=new Ajv2020({allErrors:true,strict:false,validateFormats:false}).compile(schema);
+  const validator=new Ajv2020({allErrors:true,verbose:true,strict:false,validateFormats:false}).compile(schema);
   const deref=(node:Schema):Schema=>node.$ref?deref(schema.$defs[node.$ref.slice('#/$defs/'.length)]):node;
   // Every subschema that can describe a value, ignoring which branch applies.
   function branches(node:Schema|undefined,seen=new Set<Schema>()):Schema[]{
@@ -165,6 +165,14 @@ export function createEditor(schema:Schema){
       node.properties?.[key]??(typeof node.additionalProperties==='object'?node.additionalProperties:undefined)));
   }
 
+  // Legacy step mappings allow extension fields. Only diagnose an unrecognized key
+  // when no action matches, using the same schema vocabulary as completion.
+  const stepBranches=branches(schema.$defs?.step);
+  const stepKeys=new Set(stepBranches.flatMap(branch=>Object.keys(branch.properties??{})));
+  const actionChoices=new Set(stepBranches.filter(branch=>branch.oneOf&&branch.properties&&branch.additionalProperties!==false));
+  const unmatchedStep=(error:ErrorObject)=>error.keyword==='oneOf'&&error.params.passingSchemas===null&&
+    error.parentSchema!==undefined&&actionChoices.has(error.parentSchema);
+
   function diagnostics(text:string):Diagnostic[]{
     const lines=new LineCounter();
     const doc=parseDocument(text,{prettyErrors:false,lineCounter:lines});
@@ -178,9 +186,10 @@ export function createEditor(schema:Schema){
     const errors=validator.errors as ErrorObject[];
     const summaries=new Set(['if','anyOf','oneOf','not']);
     // Report the deepest concrete problem instead of every enclosing branch.
-    const specific=errors.filter(error=>!summaries.has(error.keyword));
+    const specific=errors.filter(error=>!summaries.has(error.keyword)||unmatchedStep(error));
     const deepest=(specific.length?specific:errors).filter(error=>!errors.some(other=>other.instancePath.startsWith(error.instancePath+'/')));
     const result=new Map<string,Diagnostic>();
+    const report=(diagnostic:Diagnostic)=>result.set(JSON.stringify(diagnostic),diagnostic);
     for(const error of deepest.length?deepest:errors){
       const path=error.instancePath.split('/').slice(1).map(part=>part.replaceAll('~1','/').replaceAll('~0','~'));
       let node:any=doc.contents,range:[number,number]=[node?.range?.[0]??0,node?.range?.[0]??0];
@@ -191,6 +200,13 @@ export function createEditor(schema:Schema){
         if(mark?.range)range=[mark.range[0],mark.range[1]];
         node=next;
       }
+      if(unmatchedStep(error)&&isMap(node)){
+        for(const {key} of node.items){
+          if(isScalar(key)&&key.range&&typeof key.value==='string'&&!stepKeys.has(key.value))
+            report({range:at.range(key.range[0],key.range[1]),message:'Unknown key '+key.value});
+        }
+        continue;
+      }
       let message=(path.join('.')||'project')+' '+error.message;
       if(error.keyword==='additionalProperties'){
         const extra=error.params.additionalProperty as string;
@@ -199,8 +215,7 @@ export function createEditor(schema:Schema){
         if(key?.range)range=[key.range[0],key.range[1]];
         message='Unknown key '+extra;
       }else if(error.keyword==='enum')message+=': '+(error.params.allowedValues as unknown[]).join(', ');
-      const diagnostic={range:at.range(...range),message};
-      result.set(JSON.stringify(diagnostic),diagnostic);
+      report({range:at.range(...range),message});
     }
     // Twenty places, not twenty messages: one unknown step alone has more alternatives than that.
     const found=[...result.values()],places=new Set([...new Set(found.map(item=>JSON.stringify(item.range)))].slice(0,20));
