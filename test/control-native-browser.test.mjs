@@ -238,6 +238,7 @@ test('native browser exports use masked evidence and execute only the selected b
   assert.equal(effects.length,beforeChange,'changed viewport must prevent the selected branch');
   assert.deepEqual(changingHost.requests.map(frame=>frame.kind),['handshake','visit-start','observation','terminal']);
   assert.equal(changingHost.requests.at(-1).outcome,'operational_failure');
+  assert.equal(changingHost.requests.at(-1).staleObservationId,changingHost.requests[2].observationId);
 
   const verifiedHost=await startControlHost([false],{token:'test-token'});t.after(()=>verifiedHost.close());
   const verified=await runK6Case([{go:'/k6'},{if:{ai:'Ready?'},then:[{click:'#yes'}],else:[{click:'#no'}]}],verifiedHost,{captureMode:'host'});
@@ -254,4 +255,24 @@ test('k6 browser points retain status and timing without exposing page URLs',()=
   assert.equal(k6BrowserRequest({...point,data:{...point.data,tags:{...point.data.tags,status:'503'}}}).passed,false);
   assert.equal(k6BrowserRequest({...point,data:{...point.data,tags:{...point.data.tags,status:''}}}),undefined);
   assert.equal(k6BrowserRequest({...point,metric:'http_req_duration'}),undefined);
+});
+
+test('v3 host accepts a stale page only on the failed final frame for that observation', async t => {
+  const host = await startControlHost([true, true]);
+  t.after(host.close);
+  const send = async (kind, fields) => (await fetch(host.origin, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({schemaVersion:3,kind,...fields})})).status;
+  const visitId = 'v1', observationId = 'e65c20af-3509-453d-8fe1-647dc795a409';
+  assert.equal(await send('handshake',{capability:'aiControlV1'}),200);
+  assert.equal(await send('visit-start',{visitId,nodeId:'n',path:'steps[0]',user:0,iteration:0,loop:[]}),200);
+  assert.equal(await send('observation',{visitId,observationId,attempt:1,evidence:{kind:'capture'}}),200);
+  const terminal = {visitId,observationId,staleObservationId:observationId,outcome:'operational_failure',bodyCount:0,skippedSlots:['then']};
+  assert.equal(await send('terminal',{...terminal,extra:true}),400);
+  assert.equal(await send('terminal',{...terminal,outcome:'passed'}),409);
+  assert.equal(await send('terminal',{...terminal,staleObservationId:'4da9dd52-acc6-497c-aa5d-f3e0c36974cd'}),409);
+  assert.equal(await send('terminal',terminal),200);
+  assert.equal(await send('terminal',terminal),409);
+  const api = {visitId:'api',observationId:'7c38450b-3b1a-47eb-b428-0ca1c6a9cdbf'};
+  assert.equal(await send('visit-start',{visitId:api.visitId,nodeId:'n',path:'steps[1]',user:0,iteration:0,loop:[]}),200);
+  assert.equal(await send('observation',{...api,attempt:1,evidence:{status:'pending'}}),200);
+  assert.equal(await send('terminal',{...terminal,...api,staleObservationId:api.observationId}),409);
 });

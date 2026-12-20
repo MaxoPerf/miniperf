@@ -25,6 +25,7 @@ export async function startControlHost(values, {token, reply} = {}) {
       const f = JSON.parse(body);
       const fields = Object.hasOwn(keys, f?.kind) ? keys[f.kind] : undefined;
       const expected = fields && ['schemaVersion','kind',...fields];
+      if (f?.kind === 'terminal' && Object.hasOwn(f,'staleObservationId')) expected.push('staleObservationId');
       const exact = expected && Object.keys(f).length === expected.length && expected.every(key => Object.hasOwn(f, key));
       if (req.method !== 'POST' || req.url !== (token ? '/v3/control' : '/') || !exact || f.schemaVersion !== 3) throw Error('shape');
       const ok = () => { status = 200; result = {schemaVersion:3,kind:'acknowledgement'}; requests.push(f); };
@@ -42,13 +43,14 @@ export async function startControlHost(values, {token, reply} = {}) {
         else if (f.kind === 'observation') {
           if (!nonempty(f.observationId) || !integer(f.attempt) || f.attempt === 0 || !f.evidence || typeof f.evidence !== 'object' || Array.isArray(f.evidence)) throw Error('observation');
           if (!visit.ack || observations.has(f.observationId) || f.attempt !== visit.attempt + 1 || !replies.length) conflict();
-          else { const value = replies.shift(); if (typeof value !== 'boolean' && !nonempty(value)) throw Error('reply'); observations.add(f.observationId); visit.last = f.observationId; visit.attempt = f.attempt; visit.ack = false; ok(); result = {schemaVersion:3,kind:'decision',observationId:f.observationId,value}; }
+          else { const value = replies.shift(); if (typeof value !== 'boolean' && !nonempty(value)) throw Error('reply'); observations.add(f.observationId); visit.last = f.observationId; visit.page = f.evidence.kind === 'capture' || typeof f.evidence.pngBase64 === 'string'; visit.attempt = f.attempt; visit.ack = false; ok(); result = {schemaVersion:3,kind:'decision',observationId:f.observationId,value}; }
         } else if (f.kind === 'acknowledgement') {
           if (!nonempty(f.observationId)) throw Error('ack');
           if (visit.ack || f.observationId !== visit.last) conflict(); else { visit.ack = true; ok(); }
         } else {
           if (!(f.observationId === null || nonempty(f.observationId)) || !nonempty(f.outcome) || !integer(f.bodyCount) || !Array.isArray(f.skippedSlots) || !f.skippedSlots.every(nonempty)) throw Error('terminal');
-          if ((!visit.ack && !['operational_failure','cancelled'].includes(f.outcome)) || f.observationId !== visit.last) conflict(); else { visit.closed = true; ok(); }
+          if (Object.hasOwn(f,'staleObservationId') && (!visit.page || f.outcome !== 'operational_failure' || f.staleObservationId !== visit.last)) conflict();
+          else if ((!visit.ack && !['operational_failure','cancelled'].includes(f.outcome)) || f.observationId !== visit.last) conflict(); else { visit.closed = true; ok(); }
         }
       }
       if (reply && status === 200) result = reply(f, result);
