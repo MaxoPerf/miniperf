@@ -49,9 +49,27 @@ test('cost budget stops before the second judge runs',async()=>{
   assert.equal(r.outcome,'budget_exhausted');assert.equal(r.receipt.judgesUsed,0);
   assert.equal(s.seen.filter(x=>x.rubric).length,1);
 });
-test('unknown cost is undefined, never zero, and cannot trip the cost budget',async()=>{
-  const r=await runJudge(api,{rubric:'x',judges:[{provider:'byo',model:'m'}],budget:{max_cost_usd:0.0001}},
-    ctx(seam([{...ok(0.9),usage:{inputTokens:1e6,outputTokens:1e6}}])));
+test('unknown cost under a cost cap fails closed',async()=>{
+  const s=seam([{...ok(0.9),usage:{inputTokens:1e6,outputTokens:1e6}},ok(0.9)]);
+  const r=await runJudge(api,{rubric:'x',judges:[{provider:'byo',model:'m'},{provider:'local'}],budget:{max_cost_usd:0.0001}},ctx(s));
+  assert.equal(r.outcome,'budget_exhausted');assert.match(r.reasoning,/cost unknown, cannot enforce budget/);
+  assert.equal(r.receipt.costUsd,undefined);assert.equal(s.seen.filter(x=>x.rubric).length,1);
+});
+test('a reply without usage under a cost cap fails closed',async()=>{
+  const r=await runJudge(api,{rubric:'x',judges:[{provider:'anthropic',model:'claude-sonnet-5-5'}],budget:{max_cost_usd:1}},ctx(seam([ok(0.9)])));
+  assert.equal(r.outcome,'budget_exhausted');assert.match(r.reasoning,/cost unknown/);
+});
+test('known price within the cap passes, over the cap stops',async()=>{
+  const u={usage:{inputTokens:1000,outputTokens:0}};
+  const j=[{provider:'anthropic',model:'claude-sonnet-5-5'}];
+  const pass=await runJudge(api,{rubric:'x',judges:j,budget:{max_cost_usd:0.01}},ctx(seam([{...ok(0.9),...u}])));
+  assert.equal(pass.outcome,'passed');assert.ok(Math.abs(pass.receipt.costUsd-0.003)<1e-9);
+  const over=await runJudge(api,{rubric:'x',judges:j,budget:{max_cost_usd:0.001}},ctx(seam([{...ok(0.9),...u}])));
+  assert.equal(over.outcome,'budget_exhausted');assert.match(over.reasoning,/cost budget exhausted/);
+});
+test('local provider is unaffected by a cost cap, and no cap means unknown cost is allowed',async()=>{
+  assert.equal((await runJudge(api,{rubric:'x',budget:{max_cost_usd:0.0001}},ctx(seam([ok(0.9)])))).outcome,'passed');
+  const r=await runJudge(api,{rubric:'x',judges:[{provider:'byo',model:'m'}]},ctx(seam([ok(0.9)])));
   assert.equal(r.outcome,'passed');assert.equal(r.receipt.costUsd,undefined);
 });
 test('time budget stops later samples',async()=>{

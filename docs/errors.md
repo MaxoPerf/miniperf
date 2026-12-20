@@ -79,7 +79,7 @@ A step with a `judge` block ends in one of these when it does not pass. See [jud
 | <a id="judge_unavailable"></a>`judge_unavailable` | The judge provider was unavailable or rate limited. |
 | <a id="judge_uncertain"></a>`judge_uncertain` | The judge reply was not a valid score. |
 | <a id="judge_refused"></a>`judge_refused` | The judge provider refused the evidence. |
-| <a id="budget_exhausted"></a>`budget_exhausted` | The cost or time budget ran out before every sample finished. |
+| <a id="budget_exhausted"></a>`budget_exhausted` | The cost or time budget ran out before every sample finished, or `max_cost_usd` is set and a call's cost is unknown (fail closed). |
 | <a id="score_regression"></a>`score_regression` | The score fell further below the baseline run than `max_score_drop` allows. |
 
 ## Inference provider failures

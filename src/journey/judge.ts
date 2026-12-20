@@ -96,8 +96,11 @@ export async function runJudge(evidence:JudgeEvidence, judge:JudgeSpec, ctx:Judg
       const price=cost(entry.provider,entry.model,reply.usage);
       spent=spent===undefined||price===undefined?undefined:spent+price;
       sampleScores.push(reply.score);lastReasoning=reply.reasoning;
-      if(budget.max_cost_usd!==undefined&&spent!==undefined&&spent>budget.max_cost_usd)
-        return done('budget_exhausted','judge cost budget exhausted');
+      // Fail closed: a cap that cannot be measured is not a bound.
+      if(budget.max_cost_usd!==undefined){
+        if(spent===undefined)return done('budget_exhausted','cost unknown, cannot enforce budget');
+        if(spent>budget.max_cost_usd)return done('budget_exhausted','judge cost budget exhausted');
+      }
     }
     judgesUsed++;
     const mean=sampleScores.reduce((a,b)=>a+b,0)/sampleScores.length;
