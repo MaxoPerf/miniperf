@@ -705,12 +705,12 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
-function release123Schema(){
+function reportingSchema(version:'1.23.0'|'1.24.0'){
   const schema=structuredClone(release122Schema());
-  schema.$id='urn:miniperf:journey-project:1.23.0';
+  schema.$id='urn:miniperf:journey-project:'+version;
   const criterion:Shape=object({
     subject:values('p100','hits','fail'),
-    condition:values('=','==','<','>','<=','>='),
+    condition:values('=','==','<','>','<=','>=',...(version==='1.24.0'?['!=']:[])),
     threshold:{anyOf:[{type:'string',pattern:'^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$',maxLength:128},{type:'number',minimum:0}]},
     tier:{const:'transaction'}, label:string,
     logic:values('for','within','over'), timeframe:{const:0},
@@ -731,9 +731,14 @@ function release123Schema(){
 }
 export const journeyContracts = [
   {
+    kind:'project', version:'1.24.0' as const,
+    changes:'Allow != to flag a transaction metric that differs from its threshold.',
+    schema:reportingSchema('1.24.0'),
+  },
+  {
     kind:'project', version:'1.23.0' as const,
     changes:'Add cumulative transaction failure criteria for native journeys.',
-    schema:release123Schema(),
+    schema:reportingSchema('1.23.0'),
   },
   {
     kind:'project', version:'1.22.0' as const,

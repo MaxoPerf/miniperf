@@ -111,10 +111,10 @@ export class RunCriteria {
     let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
     for (const {execution,evaluator,data,measured,unread} of this.scopes) {
       evaluator.finish(data,cumulativeStartMs);
-      // A rule on a tier this run never measured cannot fail it. Say so instead of passing quietly.
+      // Distinguish an empty tier from a missing label. A final hits != rule can still require a count.
       for (const tier of ['transaction','request','step'] as const)
         if (evaluator.usesTier(tier) && !measured.has(tier) && unread.size)
-          this.warning?.(`Criteria on the ${tier} tier had no data and were not evaluated. This run measured only: ${[...unread].sort().join(', ')}. Set tier on the criterion.`);
+          this.warning?.(`Criteria on the ${tier} tier had no data. This run measured only: ${[...unread].sort().join(', ')}. Set tier on the criterion.`);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
     }

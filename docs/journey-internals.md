@@ -131,7 +131,7 @@ For built-in HTTP requests the transport times each Undici fetch with a monotoni
 
 ### Cumulative transaction criteria
 
-The project parser validates each `reporting` module before execution. The native runner sends transaction observations to the same cumulative evaluator used by workloads. It does this before any display rollup can double count a sample. An unavailable rule fails the journey, including an exact label with no observations. The local verdict retains the rule position. A worker reports the process exit code. The frozen plan limits execution to one worker because the evaluator needs the full population. External driver exports and the restricted assistant run profile have separate grammars.
+The project parser validates each `reporting` module before execution. The native runner sends transaction observations to the same cumulative evaluator used by workloads. It does this before any display rollup can double count a sample. For a final `hits != N` comparison, a label with no observations has zero hits. An unavailable rule still fails the journey. The local verdict retains the rule position. A worker reports the process exit code. The frozen plan limits execution to one worker because the evaluator needs the full population. External driver exports and the restricted assistant run profile have separate grammars.
 
 ### Journey outcomes
 

@@ -190,7 +190,7 @@ scenarios:
 reporting:
   - module: passfail
     criteria:
-      - {subject: hits, label: List, condition: '<', threshold: 5, stop: false}
+      - {subject: hits, label: List, condition: '!=', threshold: 5, stop: false}
 `;
   await writeFile(file,content);
   assert.equal((await call('project_validate')).valid,true);
@@ -199,8 +199,10 @@ reporting:
   await run('ok');
   const summary=await call('results_export_preview',{path:'ok'});
   assert.equal(summary.transaction.passed,6);
-  await writeFile(file,content.replace('repeat: 5','repeat: 4'));
-  await assert.rejects(run('short'),{exitCode:3});
+  for (const count of [4,6]) {
+    await writeFile(file,content.replace('repeat: 5','repeat: '+count));
+    await assert.rejects(run('count-'+count),{exitCode:3});
+  }
 });
 
 test('preview and validate reject a browser action with empty arguments', async t=>{

@@ -46,7 +46,7 @@ Expect one completed iteration with two requests and three steps. Generate an ed
 
 ## Check a latency budget after warm-up
 
-This example requires a development build with journey schema 1.23.0. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check the installed version with `miniperf plan budget.yaml` before sending traffic.
+This example requires a development build with journey schema 1.24.0. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
 
 Use the same library server as above. Save this file as `budget.yaml`. The two transaction names separate connection warm-up from the five measured lookups. The request anchor keeps the URL and checks identical.
 
@@ -73,8 +73,7 @@ reporting:
   - module: passfail
     criteria:
       - {subject: p100, label: List books, condition: ">=", threshold: 600ms, stop: false}
-      - {subject: hits, label: List books, condition: "<", threshold: 5, stop: false}
-      - {subject: hits, label: List books, condition: ">", threshold: 5, stop: false}
+      - {subject: hits, label: List books, condition: "!=", threshold: 5, stop: false}
       - {subject: fail, condition: ">", threshold: 0, stop: false}
 ```
 
@@ -83,7 +82,7 @@ miniperf run budget.yaml --output budget-results --json
 miniperf inspect budget-results --tier=transaction --plain
 ```
 
-Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 and run again with a fresh output directory. The lower count rule fails with exit 3. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. In a JSONPath mismatch, index 0 identifies the first check. The diagnostic omits resolved paths and response values.
+Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. In a JSONPath mismatch, index 0 identifies the first check. The diagnostic omits resolved paths and response values.
 
 Use mappings under a project-level `passfail` module in `reporting`. Native journeys evaluate cumulative transaction `p100`, `hits` and `fail` at completion. Use `stop: false`, leave `fail` true and omit time windows. Run the entire project on one worker. A missing label fails with exit 3 even when other labels have enough samples. Confirm worker compatibility before sharing a frozen bundle.
 

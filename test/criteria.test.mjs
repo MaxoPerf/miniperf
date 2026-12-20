@@ -134,3 +134,52 @@ test('the first live stop and the first deferred failure carry their own actions
   assert.deepEqual(stops,[[0,'Notice: notice']]);
   assert.throws(()=>criteria.finish(),error=>error.exitCode===3 && error.message==='Failed: avg-rt>5ms for 2 sec');
 });
+
+test('not-equal shorthand keeps the complete operator and the measured label',()=>{
+  const mapped={subject:'hits',label:'Run list',condition:'!=',threshold:5,stop:false};
+  for(const text of ['hits of Run list!=5, continue','hits of Run list != 5, continue'])
+    assert.deepEqual(parseCriterion(text),parseCriterion(mapped));
+  for(const invalid of ['hits!5','hits!==5','hits of Run list!==5'])
+    assert.throws(()=>parseCriterion(invalid));
+  assert.throws(()=>parseCriterion({...mapped,condition:'!=='}));
+  for(const op of ['=','==','!=']){
+    assert.equal(new CriteriaEvaluator(['hits'+op+'5']).finish(population(Array(5).fill('passed'))).failed,op!=='!=');
+    assert.equal(new CriteriaEvaluator(['hits'+op+'5']).finish(population(Array(4).fill('passed'))).failed,op==='!=');
+  }
+});
+
+test('exact count checks compare whole populations including absent labels at finish',async()=>{
+  const {RunCriteria}=await import('../dist/run-criteria.js');
+  const plan={services:[],executions:[],reporting:[{module:'passfail',criteria:[
+    'hits of checkout != 5, continue',
+    {subject:'hits',label:'cart',condition:'!=',threshold:5,stop:false},
+  ]}]};
+  for(const [a,b] of [[5,5],[0,5],[4,5],[6,5],[4,6],[5,4],[5,6]]){
+    const rules=new RunCriteria(plan,()=>assert.fail('stopped before the final count'));
+    rules.add({...sample('passed'),label:'warm-up'});
+    for(let i=0;i<Math.max(a,b);i++){
+      const timestampMs=1000*(i+1);
+      if(i<a)rules.add({...sample('passed'),timestampMs});
+      if(i<b)rules.add({...sample('passed'),timestampMs,label:'cart'});
+      rules.closeSecond(timestampMs);
+      assert.ok(rules.reports().every(r=>!r.triggered));
+    }
+    if(a===5&&b===5)rules.finish();
+    else assert.throws(()=>rules.finish(),e=>e.exitCode===3&&e.position.rule===(a===5?2:1));
+    assert.deepEqual(rules.reports().map(r=>r.triggered),[a!==5,b!==5]);
+  }
+});
+
+test('a known empty final hit count is zero only for the new comparison',()=>{
+  const c=new CriteriaEvaluator(['hits!=0','hits!=5','hits<5','avg-rt!=1s','hits!=5 for 1s']);
+  const data=new ResultAggregator();
+  assert.equal(c.observeSecond(1000,data).failed,false);
+  c.finish(data);
+  assert.deepEqual(c.reports().map(r=>[r.triggered,r.unavailable]),[
+    [false,false],[true,false],[false,true],[false,true],[false,true],
+  ]);
+  const live=new CriteriaEvaluator(['hits!=1 for 1s, continue as non-failed']);
+  assert.equal(live.observeSecond(1000,population(['passed','passed'])).triggered.length,1);
+  assert.equal(live.state().shouldStop,false);
+  assert.equal(live.state().failed,false);
+});

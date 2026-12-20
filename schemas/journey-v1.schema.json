@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.23.0",
+  "$id": "urn:miniperf:journey-project:1.24.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -367,7 +367,8 @@
                     "<",
                     ">",
                     "<=",
-                    ">="
+                    ">=",
+                    "!="
                   ]
                 },
                 "threshold": {

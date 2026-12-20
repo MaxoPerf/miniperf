@@ -59,6 +59,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
   Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker
+                        For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm

@@ -139,7 +139,7 @@ The string form always uses transactions. Quote the whole expression in YAML, es
 | Mapping key | Accepted values and defaults |
 | --- | --- |
 | `subject` | Required metric from the table below. Names are case-sensitive. Custom criterion classes are unsupported. |
-| `condition` | Required comparison. Use `=`, `==`, `<`, `<=`, `>` or `>=`. |
+| `condition` | Required comparison. Use `=`, `==`, `!=`, `<`, `<=`, `>` or `>=`. Quote `"!="` in YAML. This operator requires the development build with journey schema 1.24.0. |
 | `threshold` | Required nonnegative number or unit-bearing string. Use `%` only with success, failure and response-code counts. |
 | `tier`, `label` | Default `transaction` and all labels. Use `step` or `request` for other populations. A label matches the exact KPI label. Use mappings for labels with punctuation or multi-character comparisons because shorthand can absorb operator characters into a label. |
 | `logic`, `timeframe` | Defaults `for` and 0. Timeframe must resolve to whole seconds. A missing or zero timeframe evaluates once at completion. |
@@ -166,7 +166,9 @@ The string form always uses transactions. Quote the whole expression in YAML, es
 
 For `within` and `over`, MiniPerf sums per-second hits and absolute success, failure and matching-code counts. It averages other available per-second values, including percentages, percentiles and bytes. A windowed p95 therefore differs from the cumulative histogram percentile. Rules use closed seconds, which may arrive late during replay or after a native suite finishes. Triggered rules stay triggered.
 
-An empty population or missing measurement cannot trigger a comparison, even `hits<1` on an absent tier. Check sample counts separately in CI. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
+To require exactly five samples, use `{subject: hits, condition: "!=", threshold: 5, stop: false}`. The equivalent workload shorthand is `'hits!=5, continue as failed'`. A final `hits !=` check counts an empty selection as zero. For example, a missing label breaches `hits != 5` and satisfies a requirement for zero hits. Scope the rule to a label to exclude warm-up.
+
+Other workload comparisons and windowed checks keep empty populations unavailable, including `hits<1` on an absent tier. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
 
 These rules apply to the load runner and compatible replay inputs. Native journeys have a smaller set of [cumulative transaction rules](ref-journey.html#check-a-latency-budget-after-warm-up) that require evidence. Keep step assertions for individual responses. Hosted providers that evaluate uploaded criteria own their thresholds. Local criteria require per-second observations and cannot evaluate a provider summary alone.
 

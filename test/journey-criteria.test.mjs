@@ -16,8 +16,7 @@ import {inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
 
 const reporting=[{module:'passfail',criteria:[
   {subject:'p100',label:'Run list',condition:'>=',threshold:'600ms',stop:false},
-  {subject:'hits',label:'Run list',condition:'<',threshold:5,stop:false},
-  {subject:'hits',label:'Run list',condition:'>',threshold:5,stop:false},
+  {subject:'hits',label:'Run list',condition:'!=',threshold:5,stop:false},
   {subject:'fail',label:'Run list',condition:'>',threshold:0,stop:false},
 ]}];
 
@@ -25,7 +24,7 @@ test('native cumulative rules use measured transaction data and fail closed on m
   const rules=journeyCriteria(reporting);
   for(const [count,ms,failed,expected] of [
     [5,599,false,false], [5,600,false,true], [4,599,false,true],
-    [6,599,false,true], [5,599,true,true],
+    [6,599,false,true], [5,599,true,true], [0,0,false,true],
   ]){
     const data=new ResultAggregator();
     for(let i=0;i<count;i++) data.add({
@@ -34,7 +33,7 @@ test('native cumulative rules use measured transaction data and fail closed on m
     });
     assert.equal(new CriteriaEvaluator(rules).finish(data).failed,expected);
   }
-  assert.equal(new CriteriaEvaluator(rules).finish(new ResultAggregator()).unavailable.length,4);
+  assert.equal(new CriteriaEvaluator(rules).finish(new ResultAggregator()).unavailable.length,2);
 });
 
 test('criteria schema is versioned and rejects unsupported rules',async()=>{
@@ -42,12 +41,17 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
   assert.deepEqual(validate('journey-project','1.22.0',prior),[]);
   assert.deepEqual(validate('journey-project','1.23.0',prior),[]);
   assert.equal(minimumVersion('journey-project',prior),'1.22.0');
+  const old=JSON.parse(await readFile('schemas/fixtures/journey-project-1.23.0.json','utf8'))[0].value;
+  assert.equal(inferVersion('journey-project',old),'1.23.0');
+  assert.deepEqual(validate('journey-project','1.24.0',old),[]);
   const project={...prior,reporting};
-  assert.deepEqual(validate('journey-project','1.23.0',project),[]);
+  assert.notDeepEqual(validate('journey-project','1.23.0',project),[]);
+  assert.deepEqual(validate('journey-project','1.24.0',project),[]);
   assert.notDeepEqual(validate('journey-project','1.22.0',project),[]);
-  assert.equal(inferVersion('journey-project',project),'1.23.0');
-  assert.equal(minimumVersion('journey-project',project),'1.23.0');
+  assert.equal(inferVersion('journey-project',project),'1.24.0');
+  assert.equal(minimumVersion('journey-project',project),'1.24.0');
   for(const criterion of [
+    {subject:'hits',condition:'!==',threshold:5,stop:false},
     {subject:'hits',condition:'<',threshold:5},
     {subject:'hits',condition:'<',threshold:5,stop:true},
     {subject:'hits',condition:'<',threshold:5,stop:false,tier:'request'},
@@ -57,7 +61,7 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
     {subject:'hits',condition:'<',threshold:-1,stop:false},
   ]){
     const invalid=[{module:'passfail',criteria:[criterion]}];
-    assert.notDeepEqual(validate('journey-project','1.23.0',{...prior,reporting:invalid}),[]);
+    assert.notDeepEqual(validate('journey-project','1.24.0',{...prior,reporting:invalid}),[]);
     assert.throws(()=>journeyCriteria(invalid));
   }
   assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[
@@ -80,7 +84,7 @@ test('native run evaluates the final criterion verdict',async t=>{
       {request:{url:`http://127.0.0.1:${server.address().port}/`}},
     ]}]}},
   };
-  assert.deepEqual(validate('journey-project','1.23.0',project),[]);
+  assert.deepEqual(validate('journey-project','1.24.0',project),[]);
   await writeFile(file,stringify(project));
   assert.equal((await inspectFrozenPlan(file,t.signal)).maxWorkers,1);
   assert.ok(previewJourneyBundle(file).revision);
@@ -90,9 +94,9 @@ test('native run evaluates the final criterion verdict',async t=>{
   project.execution[0].iterations=4;
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,{directory:join(dir,'short'),signal:t.signal}),
-    e=>e.exitCode===3&&e.position.rule===2&&/criterion 2.*Run list.*hits<5/.test(e.message));
+    e=>e.exitCode===3&&e.position.rule===2&&/criterion 2.*Run list.*hits!=5/.test(e.message));
   project.reporting=[{module:'passfail',criteria:[
-    {subject:'hits',label:'absent',condition:'<',threshold:5,stop:false},
+    {subject:'hits',label:'absent',condition:'!=',threshold:5,stop:false},
   ]}];
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,{directory:join(dir,'fail'),signal:t.signal}),

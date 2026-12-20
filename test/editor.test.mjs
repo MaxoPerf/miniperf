@@ -280,3 +280,11 @@ test('flow extraction refuses a range whose step id a flow call would rename',as
   assert.match(refused.stderr,/step ids/);
   assert.equal(await readFile(file,'utf8'),text);
 });
+
+test('criterion completions insert valid YAML for every operator',()=>{
+  const text=project+'reporting:\n  - module: passfail\n    criteria:\n      - subject: hits\n        condition: |\n        threshold: 5\n        stop: false\n';
+  const options=projectEditor().completions(text.replace('|',''),at(text,'|'));
+  assert.ok(options.some(item=>item.label==='"!="'));
+  for(const item of options)
+    assert.deepEqual(diagnoseProject(text.replace('|',item.label),join(root,'x.yaml')),[],item.label);
+});
