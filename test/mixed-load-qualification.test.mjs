@@ -151,3 +151,47 @@ scenarios:
   assert.deepEqual(Object.keys(estimateRuntime({steps:[{ai:{mode:'runtime'}}],concurrency:2,browsers:['chrome'],pacing:{iterations:1},executor:'journey',scenario:{}})),
     ['perIteration','initialDecisions','decisionsPerStep','peakDemand']);
 });
+
+test('1d runtimeAi from the scenario drives a real run: sampling, budget limit and hard stop',async t=>{
+  const {base}=await target(t);
+  const run=async(runtimeAi,extra='')=>{
+    const {dir,file}=await project(t,`version: 1
+execution: [{scenario: shop, iterations: 1}]
+scenarios:
+  shop:
+    load: {protocolVus: 6}
+    runtimeAi: ${runtimeAi}
+    steps:
+      - request: {url: ${base}/order}
+      - ai: {mode: runtime, action: assert, instruction: 'Order accepted?'}
+`);
+    let calls=0;
+    const report=await runJourney(file,{directory:dir,signal:t.signal,onWarning:()=>{},runtimeProvider:{supportsVision:false,decideApi:async(i,e)=>{calls++;return pass(e);}}}).catch(e=>({error:e}));
+    return {report,calls};
+  };
+  const sampled=await run('{sampling: {strategy: cohort, users: 2}, budget: {max_decisions: 5, stop_on_exhaust: hard}}');
+  assert.ok(!sampled.report.error,String(sampled.report.error));
+  assert.ok(sampled.calls<6,'fewer model calls than users: '+sampled.calls);
+  assert.equal(sampled.report.aiDecisions.sampledOut,4);
+  assert.equal(sampled.report.budget.limit,5,'limit comes from the scenario');
+  const hard=await run('{budget: {max_decisions: 2, stop_on_exhaust: hard}}');
+  assert.ok(hard.calls<=2,'budget stops model calls: '+hard.calls);
+  assert.match(String(hard.report.error),/budget exhausted: max_decisions/,'the run stops loudly with the named reason');
+});
+
+test('1e load.duration paces both pools and load.regions is refused',async t=>{
+  const {base}=await target(t);
+  const body=load=>`version: 1
+execution: [{scenario: shop}]
+scenarios:
+  shop:
+    load: ${load}
+    steps:
+      - request: {url: ${base}/order}
+`;
+  const {file}=await project(t,body('{protocolVus: 1, duration: 1s}'));
+  const {readProject}=await import('../dist/journey/project.js');
+  assert.equal(readProject(file).plans[0].pacing.durationMs,1000);
+  const bad=await project(t,body('{protocolVus: 1, regions: [eu]}'));
+  assert.throws(()=>readProject(bad.file),/regions is not supported/);
+});

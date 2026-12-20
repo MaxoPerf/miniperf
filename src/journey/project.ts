@@ -170,8 +170,10 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
     if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
-    const pacing=parsePacing(row);
     const scenario=fields(scenarios[name],name);
+    const load=mixedLoad(scenario.load,name);
+    if(load?.duration!==undefined&&row.duration!==undefined)throw new InvalidJourney(name+': set the duration once, in load.duration or in execution');
+    const pacing=parsePacing(load?.duration!==undefined?{...row,duration:load.duration}:row);
     if(row.browser!==undefined&&!allocated.has(name))allocated.set(name,[]);
     if(row.browser!==undefined&&(browserOverride!==undefined||scenario.browsers!==undefined))
       throw new BrowserSelectionError('Choose execution.browser or a browser matrix. Remove scenario.browsers and --browsers to keep the row allocation.');
@@ -181,7 +183,6 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
     checkSourceActions(doc,file,lines,name);
     only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time','load','runtimeAi'],name);
-    const load=mixedLoad(scenario.load,name);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
@@ -251,7 +252,8 @@ function mixedLoad(value:unknown,where:string){
   };
   const protocolVus=count('protocolVus'),browserVus=count('browserVus');
   if(protocolVus+browserVus<1)throw new InvalidJourney(where+'.load needs protocolVus or browserVus above 0');
-  return {protocolVus,browserVus};
+  if(load.regions!==undefined)throw new InvalidJourney(where+'.load.regions is not supported yet. Remove it; every pool runs where the run starts.');
+  return {protocolVus,browserVus,...(load.duration!==undefined&&{duration:load.duration})};
 }
 export type Project=ReturnType<typeof readProject>;
 

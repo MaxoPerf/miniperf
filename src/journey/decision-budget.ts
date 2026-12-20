@@ -52,19 +52,20 @@ export function estimateRuntime(plan:Project['plans'][number]){
 }
 
 /** One run's decision accounting from the receipts, for the result envelope. Cost is not reported by receipts. */
-export function aiAccount(budget:{remaining:number},limit=budget.remaining){
+export function aiAccount(budget:{remaining:number},limit=budget.remaining,counter?:ReturnType<typeof budgetCounter>){
   let count=0,sampled=0,sampledOut=0,latency=0;
   const outcomes:Record<string,number>={};
   return {
-    add(r:{outcome:string;reasonCode?:string;decisions:number;aiMs:number}){
-      count++;
+    add(r:{outcome:string;reasonCode?:string;decisions:number;aiMs:number;costUsd?:number}){
+      count++;counter?.addCost(r.costUsd);
       if(r.reasonCode==='RUNTIME_AI_SAMPLED_OUT')sampledOut++;else sampled++;
       latency+=r.aiMs;
       outcomes[r.outcome]=(outcomes[r.outcome]??0)+1;
     },
     summary(){
-      return {aiDecisions:{count,sampled,sampledOut,latency,cost:0,outcomes},
-        budget:{limit,spent:limit-budget.remaining,exhausted:budget.remaining<1}};
+      return {aiDecisions:{count,sampled,sampledOut,latency,cost:counter?.cost??0,outcomes},
+        budget:{limit,spent:limit-budget.remaining,exhausted:(counter?.exhausted.exhausted)??budget.remaining<1,
+          ...(counter?.exhausted.reason&&{reason:counter.exhausted.reason})}};
     }
   };
 }
