@@ -211,3 +211,38 @@ test('a browser iteration may skip every decision only when its reviewed predica
   assert.throws(()=>bridge.beginBrowserIteration(1,2),/sequence/);
   assert.equal(calls.length,0);
 });
+
+test('only the current browser observation can fail the visit for a changed target',async t=>{
+  const {PNG}=await import('pngjs');
+  const pngBase64=PNG.sync.write(new PNG({width:8,height:8})).toString('base64');
+  const observationId='00000000-0000-4000-8000-000000000001';
+  const evidence={schemaVersion:2,observationId,mode:'decide',pngBase64,viewport:{width:8,height:8},elements:[]};
+  for(const fault of ['before','after','mismatch','passed','api','verifier']){
+    const finished=[],receipts=[],terminals=[];
+    const api=fault==='api',verified=fault==='verifier';
+    const {bridge,send}=await setup(t,[item],{evidence:api?'api':'page',
+      pageVerifier:verified?()=>({async capture(){return evidence;},async confirm(){
+        const {RuntimeFailure}=await import('../dist/journey/runtime.js');
+        throw new RuntimeFailure('TARGET_CHANGED');
+      }}):undefined,
+      openVisit:async()=>({visitId:'managed',async decideControl(_,e){return {schemaVersion:3,kind:'decision',observationId:e.observationId,value:false};},
+        async confirm(){},async finish(...args){finished.push(args);},close(){}}),
+      onReceipt:(_,attempt,receipt)=>receipts.push(receipt),
+      onTerminal:(row,attempt,receipt)=>terminals.push(receipt)});
+    await send(start);
+    await send({...observation,observationId,evidence:api?observation.evidence:verified?{kind:'capture'}:evidence});
+    if(['after','passed','verifier'].includes(fault))await send({...ack,observationId},verified?409:200);
+    const invalid=['mismatch','passed','api'].includes(fault);
+    if(!verified)await send({...terminal,observationId,staleObservationId:fault==='mismatch'?observationId.slice(0,-1)+'2':observationId,
+      outcome:fault==='passed'?'passed':'operational_failure',skippedSlots:fault==='passed'?['then']:['then','else']},invalid?409:200);
+    await bridge.close();
+    assert.equal(finished.length,1);
+    assert.equal(finished[0][4],invalid?undefined:observationId);
+    if(invalid)continue;
+    assert.equal(receipts.length,1);
+    assert.equal(receipts[0].value,fault==='after'?false:undefined);
+    assert.equal(terminals[0].reasonCode,'RUNTIME_AI_TARGET_CHANGED');
+    assert.equal(terminals[0].value,undefined);
+    assert.deepEqual(finished[0].slice(0,3),['operational_failure',0,['then','else']]);
+  }
+});

@@ -290,7 +290,7 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
   const visitId=createHash('sha256').update(JSON.stringify([runId,runnerId,revision,scenario,node.id,node.path,
     occurrence.user,occurrence.iteration,occurrence.loop])).digest('hex');
   let socket:Socket|undefined;
-  let closed=false,lastObservation:string|null=null,attempt=0;
+  let closed=false,lastConfirmed:string|null=null,attempt=0;
   let pending:{observationId:string;value:boolean|string}|undefined;
   let inFlight=false;
   const attempted=new Set<string>();
@@ -345,7 +345,7 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
           value:z.union([z.boolean(),z.string()])}).safeParse(reply);
         if(!valid.success||(node.labels?!node.labels.includes(String(valid.data.value))||typeof valid.data.value!=='string':typeof valid.data.value!=='boolean'))
           throw new RuntimeFailure('DECISION_INVALID');
-        pending={observationId,value:valid.data.value};lastObservation=observationId;inFlight=false;
+        pending={observationId,value:valid.data.value};inFlight=false;
         return valid.data;
       },
       async confirm(observationId:string,value:boolean|string,stepSignal?:AbortSignal){
@@ -354,9 +354,12 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         try{ack(await send({schemaVersion:3,kind:'complete',visitId,observationId,value},current),observationId);}
         catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
         finally{disconnect();}
-        pending=undefined;lastObservation=observationId;
+        pending=undefined;lastConfirmed=observationId;
       },
-      async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal){
+      async finish(outcome:string,bodyCount:number,skippedSlots:string[],settlement?:AbortSignal,staleObservationId?:string){
+        const latest=pending?.observationId??lastConfirmed;
+        if(staleObservationId!==undefined&&(outcome!=='operational_failure'||node.evidence!=='page'||staleObservationId!==latest))
+          throw invalid();
         if(closed||(pending&&outcome==='passed')||!Number.isSafeInteger(bodyCount)||bodyCount<0||!Array.isArray(skippedSlots)||
           skippedSlots.some(slot=>!node.children.includes(slot))||new Set(skippedSlots).size!==skippedSlots.length||
           !['passed','operational_failure','cancelled'].includes(outcome))throw invalid();
@@ -365,7 +368,8 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         const current=outcome==='passed'?signal:settlement??signal;
         try{
           await connectOperation(current);
-          ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:lastObservation,outcome,bodyCount,skippedSlots},current),null);
+          ack(await send({schemaVersion:3,kind:'terminal',visitId,observationId:staleObservationId?lastConfirmed:latest,
+            ...(staleObservationId&&{staleObservationId}),outcome,bodyCount,skippedSlots},current),null);
         }catch{throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
         finally{disconnect();}
       },

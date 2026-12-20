@@ -87,9 +87,9 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
       signal.throwIfAborted();
       const chrome=process.env.MINIPERF_TEST_CHROME;
       const child=spawn(k6?process.env.MINIPERF_K6_PATH??'k6':process.execPath,k6?
-        ['run','--quiet','--no-summary','--address','','--no-usage-report','--out','json','--system-tags','method,status,scenario',script]:[script],{
+        ['run','--quiet','--address','','--no-usage-report','--out','json','--system-tags','method,status,scenario',script]:[script],{
         cwd,detached:process.platform!=='win32',windowsHide:true,stdio:['ignore',k6?'pipe':'ignore','ignore',fd.fd,k6?'ignore':'pipe'],
-        env:{PATH:process.env.PATH,HOME:cwd,TMPDIR:tmpdir(),MINIPERF_TEST_CHROME:chrome,
+        env:{...(k6&&{K6_NO_SUMMARY:'true'}),PATH:process.env.PATH,HOME:cwd,TMPDIR:tmpdir(),MINIPERF_TEST_CHROME:chrome,
           PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH,
           MINIPERF_RUNTIME_SAMPLES:'1',...environment}});
       const closed=new Promise<number|null>(resolve=>child.once('close',resolve));

@@ -694,7 +694,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const localScope=control.kind==='while'||control.kind==='until'?'loop':control.kind==='if'||control.kind==='switch'?'branch':'step';
           const phase=localScope==='loop'?'Loop':localScope==='branch'?'Branch':'Step';
           let routed=false,bodyCount=0,attempt=0,finishing=false,terminalEmitted=false;
-          let controlVisitId:string=randomUUID(),lastObservationId:string|undefined;
+          let controlVisitId:string=randomUUID(),lastObservationId:string|undefined,staleObservationId:string|undefined;
           const controlIdentity=runtimeNode(name,control.path,'decide',plan.executor);
           const terminal=(outcome:'passed'|'operational_failure',reasonCode:string)=>{
             if(terminalEmitted)return;
@@ -724,6 +724,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           if(control.destination)clearDecision(control.destination);
           const recordControl:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
             lastObservationId=receipt.observationId??lastObservationId;
+            if(plan.executor!=='http'&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
             const row={scenario:name,...controlIdentity,event:'decision' as const,visitId:controlVisitId,runId:run.id,chargeStatus:'unknown' as const,attempt,loop:occurrence,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
             overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
             receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
@@ -837,7 +838,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 if(!skippedSlots.includes(slot.key))skippedSlots.push(slot.key);
                 await skipSteps(slot.steps,position+'.'+slot.key+'.',record);
               }
-            try{if(visit&&!finishing)await visit.finish(stepSignal.aborted?'cancelled':'operational_failure',bodyCount,skippedSlots);}
+            try{
+              if(visit&&!finishing)await visit.finish(stepSignal.aborted?'cancelled':'operational_failure',
+                bodyCount,skippedSlots,undefined,stepSignal.aborted?undefined:staleObservationId);
+            }
             catch{terminal('operational_failure','RUNTIME_AI_RECEIPT_UNCONFIRMED');throw new RuntimeFailure('RECEIPT_UNCONFIRMED');}
             terminal('operational_failure',stepSignal.aborted?'RUNTIME_AI_CANCELLED':
               error instanceof RuntimeFailure?error.message:'RUNTIME_AI_CONTROL_FAILED');

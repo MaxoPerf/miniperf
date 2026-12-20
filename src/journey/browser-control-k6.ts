@@ -16,8 +16,11 @@ const timeoutMs=18000;
 // actions. The host observes that target through a separate CDP connection.
 export async function startK6Evidence({origin,signal,secrets,executablePath}:Options){
   signal.throwIfAborted();
+  // The isolated worker has no namespace creation privilege. Only honor
+  // its exact k6 browser policy, never forward arbitrary Chrome arguments.
+  const worker=process.env.MINIPERF_ALLOW_K6_BROWSER==='1'&&process.env.K6_BROWSER_ARGS==='no-sandbox';
   const chrome=await chromium.launch({executablePath,channel:executablePath?undefined:'chrome',
-    chromiumSandbox:true,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR},
+    chromiumSandbox:!worker,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,HOME:process.env.TMPDIR},
     args:['--remote-debugging-address=127.0.0.1','--remote-debugging-port=0']});
   let observer:Browser|undefined,closing:Promise<void>|undefined;
   const close=()=>closing??=(async()=>{

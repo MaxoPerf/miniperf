@@ -3,6 +3,7 @@ import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
+import {RuntimeFailure} from './runtime.js';
 import {parseStrictJson} from './strict-json.js';
 import type {openControlVisit} from './broker.js';
 import {evaluatePageControl,pageEvidence} from './browser-control-evidence.js';
@@ -21,7 +22,7 @@ const frame=z.discriminatedUnion('kind',[
   z.strictObject({schemaVersion:version,kind:z.literal('observation'),visitId:id,observationId:id,attempt:positive,
     evidence:z.union([pageEvidence,z.strictObject({kind:z.literal('capture')}),z.strictObject({status:z.int().min(100).max(599),body:z.string().refine(s=>Buffer.byteLength(s)<=32768)})])}),
   z.strictObject({schemaVersion:version,kind:z.literal('acknowledgement'),visitId:id,observationId:id}),
-  z.strictObject({schemaVersion:version,kind:z.literal('terminal'),visitId:id,observationId:id.nullable(),outcome:z.enum(['passed','operational_failure','cancelled']),
+  z.strictObject({schemaVersion:version,kind:z.literal('terminal'),visitId:id,observationId:id.nullable(),staleObservationId:z.uuid().optional(),outcome:z.enum(['passed','operational_failure','cancelled']),
     skippedSlots:z.array(id),bodyCount:z.int().nonnegative()})
 ]);
 type Frame=z.infer<typeof frame>;
@@ -159,20 +160,21 @@ export async function startNativeControlBridge(options:Options){
   type Session={iteration:number;trace:Trace;next:IteratorResult<Expected,void>;stack:Start[];
     busy:boolean;requests:Map<string,number>};
   const sessions=new Map<number,Session>();
-  type Visit={start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;verifier?:BrowserVerifier};
+  type Visit={start:Start;session:Session;progress:Progress;last?:string;managed?:ManagedVisit;receipt?:ApiRuntimeReceipt;attempt:number;pendingAck?:boolean;staleObservationId?:string;verifier?:BrowserVerifier};
   const visits=new Map<string,Visit>();
   function unconfirmedDecision(visit:Visit){
-    if(!visit.pendingAck||!visit.receipt)return;
+    if(!visit.receipt||(!visit.pendingAck&&!visit.staleObservationId))return;
+    visit.receipt={...visit.receipt,value:undefined,outcome:'operational_failure',
+      reasonCode:visit.staleObservationId?'RUNTIME_AI_TARGET_CHANGED':'RUNTIME_AI_RECEIPT_UNCONFIRMED'};
+    if(visit.pendingAck)options.onReceipt?.(visit.managed?{...visit.start,visitId:visit.managed.visitId}:visit.start,visit.attempt,visit.receipt);
     visit.pendingAck=false;
-    options.onReceipt?.(visit.managed?{...visit.start,visitId:visit.managed.visitId}:visit.start,visit.attempt,
-      {...visit.receipt,value:undefined,outcome:'operational_failure',reasonCode:'RUNTIME_AI_RECEIPT_UNCONFIRMED'});
   }
   async function settle(visit:Visit,frame:Extract<Frame,{kind:'terminal'}>,settlement?:AbortSignal){
     // Take ownership once, even when the supervisor's reply is lost.
     visits.delete(frame.visitId);
     const row={...visit.start,...frame,visitId:visit.managed?.visitId??visit.start.visitId};
     let unconfirmed=false;
-    try{await visit.managed?.finish(frame.outcome,frame.bodyCount,frame.skippedSlots,settlement);}
+    try{await visit.managed?.finish(frame.outcome,frame.bodyCount,frame.skippedSlots,settlement,frame.outcome==='operational_failure'?visit.staleObservationId:undefined);}
     catch{
       failed=unconfirmed=true;
       row.outcome='operational_failure';
@@ -251,6 +253,12 @@ export async function startNativeControlBridge(options:Options){
     if(!visit)throw conflict();
     const {session,start}=visit;
     const next=session.next.value;
+    if(f.kind==='terminal'&&f.staleObservationId!==undefined){
+      if(f.outcome!=='operational_failure'||options.evidence!=='page'||f.staleObservationId!==visit.last||
+        f.observationId!==visit.last||visit.receipt?.outcome!=='passed'||session.busy||session.stack.at(-1)!==start)
+        throw conflict();
+      visit.staleObservationId=f.staleObservationId;
+    }
     if(f.kind==='terminal'&&f.outcome!=='passed'&&!session.busy&&session.stack.at(-1)===start&&f.observationId===(visit.last??null)){
       failed=true;
       await settle(visit,f);
@@ -309,6 +317,8 @@ export async function startNativeControlBridge(options:Options){
         active.throwIfAborted();
         if(performance.now()>=next.deadline||failed)throw conflict();
       }catch(error){
+        if(visit.verifier&&error instanceof RuntimeFailure&&error.message==='RUNTIME_AI_TARGET_CHANGED')
+          visit.staleObservationId=f.observationId;
         unconfirmedDecision(visit);
         throw error;
       }finally{session.busy=false;}
