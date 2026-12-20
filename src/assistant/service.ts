@@ -439,7 +439,7 @@ export class AssistantService {
       const bundle=parseProject(file.text,file.path,scenario);
       prepareDatasets(bundle.project,bundle.root,bundle.plans);
       for(const plan of bundle.plans) {
-        plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
+        plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),api:plan.executor==='http',frozen,preview:true,signal:new AbortController().signal});
       }
       return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
     } catch(error) {
