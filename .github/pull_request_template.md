@@ -1,5 +1,7 @@
 ## User impact
 
+<!-- Use a public, user-facing title. See CONTRIBUTING.md#write-release-notes for the optional Release-Note trailer on the merge commit. -->
+
 <!-- What can someone do now? Include the issue, a minimal reproduction, expected effects and a failure that catches the regression. -->
 
 ## Feature parity

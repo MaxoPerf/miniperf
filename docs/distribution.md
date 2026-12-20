@@ -156,10 +156,11 @@ Starting with 0.1.1, `miniperf -install-tools prewarm.yaml` and `miniperf --inst
 
 The `reviewed-cli-ATTEMPT` workflow artifact includes the scoped archive, a CycloneDX dependency graph, license notices and `SHA256SUMS`. After downloading and extracting it, run `sha256sum --check SHA256SUMS` in the extracted directory. Compare the archive digest with the independently approved value. The checksum list alone cannot authenticate a download.
 
-To reproduce an automatic release, use Node.js 22.22.0 and npm 10.9.4 in a fresh checkout with full history. Set `RELEASE_SHA` to the exact main push commit from the publishing run. Run the following command once. It writes the computed patch version to the local manifest and lockfile using first-parent history.
+To reproduce an automatic release, use Node.js 22.22.0 and npm 10.9.4 in a fresh checkout with full history and tags. Set `RELEASE_SHA` to the exact main push commit from the publishing run. Run these commands once to set the patch version and include the [release notes](https://miniperf.io/releases/) in the package README and changelog. For v0.1.1 only, omit the second command. The first release, v0.1.0, predates both steps.
 
 ```sh
 GITHUB_SHA="$RELEASE_SHA" node scripts/ci/main-version.mjs
+GITHUB_SHA="$RELEASE_SHA" node scripts/ci/release-notes.mjs prepare
 ```
 
 For a manually staged candidate, keep the checked-in version and skip that command. In either case build and compare the resulting SHA-256 with the reviewed artifact before using the package or building an image.
