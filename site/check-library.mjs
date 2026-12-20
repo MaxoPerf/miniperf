@@ -590,6 +590,15 @@ async function verify(browser,reduced){
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' '+path);
     };
+    await page.goto(new URL('/releases/',base).href);
+    const latest=await page.locator('.versions a').first().getAttribute('href');
+    assert.match(latest,/^#v[0-9]+[.][0-9]+[.][0-9]+$/);
+    const release=page.locator('article').first();
+    assert.equal(await release.getAttribute('id'),latest.slice(1));
+    assert.equal(await release.getByText('GitHub release ↗').getAttribute('href'),'https://github.com/MaxoPerf/miniperf/releases/tag/'+latest.slice(1));
+    await release.locator('summary').click();
+    assert.equal(await release.locator('details[open] code').innerText(),'npm install -g @maxoperf/miniperf@'+latest.slice(2));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' releases');
     for(const home of ['/','/signal/']){
       await visit(home);
       // The headline lost the AI intent qualifier. Keep it visible for both test types.
@@ -618,15 +627,6 @@ async function verify(browser,reduced){
       await lab.click();
       assert.equal(new URL(page.url()).hash,'#lab');
     }
-    await page.goto(new URL('/releases/',base).href);
-    const latest=await page.locator('.versions a').first().getAttribute('href');
-    assert.match(latest,/^#v[0-9]+[.][0-9]+[.][0-9]+$/);
-    const release=page.locator('article').first();
-    assert.equal(await release.getAttribute('id'),latest.slice(1));
-    assert.equal(await release.getByText('GitHub release ↗').getAttribute('href'),'https://github.com/MaxoPerf/miniperf/releases/tag/'+latest.slice(1));
-    await release.locator('summary').click();
-    assert.equal(await release.locator('details[open] code').innerText(),'npm install -g @maxoperf/miniperf@'+latest.slice(2));
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' releases');
     // A reader can type while the deferred script is still downloading.
     const script=Promise.withResolvers();
     await page.route('**/assets/docs.js',async route=>{
