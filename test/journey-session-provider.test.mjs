@@ -98,3 +98,41 @@ test('closeAll closes every open session and rejects duplicate or unknown provid
   assert.throws(()=>new BrowserSessionManager([a,fake('fleet','a')]),/Duplicate/);
   assert.throws(()=>new BrowserSessionManager([{...fake('x','b'),kind:'webdriver'}]),/Unknown session provider kind/);
 });
+
+for(const action of ['pause','takeover','resume']) for(const terminal of ['closed','lease-expired']){
+  test(`late ${action} cannot reopen a ${terminal} session`,async()=>{
+    // A provider reply used to restore a live state after close or expiry.
+    // The operation must reject, keep the endpoint inaccessible and release only once.
+    const provider=fake('third-party','tp');
+    let now=0,finish;
+    provider[action]=()=>new Promise(resolve=>{finish=resolve;});
+    const manager=new BrowserSessionManager([provider],()=>now);
+    const {id}=await manager.launch('tp',{browser:'chromium',leaseMs:60_000},never);
+    if(action==='resume')await manager.pause(id);
+    const pending=manager[action](id);
+    if(terminal==='closed')await manager.close(id);
+    else now=60_000;
+    finish();
+    await assert.rejects(pending,code(terminal));
+    assert.throws(()=>manager.inspect(id),code(terminal));
+    await manager.closeAll();
+    assert.equal(provider.calls.filter(call=>call==='close:'+id).length,1);
+  });
+}
+
+test('a late reply cannot change a replacement that uses the same provider ID',async()=>{
+  const provider=fake('third-party','tp');
+  let finish;
+  provider.pause=()=>new Promise(resolve=>{finish=resolve;});
+  provider.launch=async()=>({id:'reused',browser:'chromium'});
+  const manager=new BrowserSessionManager([provider]);
+  const {id}=await manager.launch('tp',{browser:'chromium'},never);
+  const old=manager.pause(id);
+  await manager.close(id);
+  await manager.launch('tp',{browser:'chromium'},never);
+  finish();
+  await assert.rejects(old,code('closed'));
+  assert.equal(manager.inspect(id).state,'running');
+  await manager.closeAll();
+  assert.equal(provider.calls.filter(call=>call==='close:'+id).length,2);
+});

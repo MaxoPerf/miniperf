@@ -99,7 +99,11 @@ for(const [name,provider,browser,skip] of [
     // Disconnect: the owner closes the session under a live journey.
     const other=await launchBrowser(browser,{wsEndpoint:session.endpoint,timeout:'45s'},never);
     await other.execute({go:url});
-    await m.closeAll();
+    // A pending pause used to expose the endpoint again after owner shutdown.
+    // Close wins immediately, even while the provider is tearing the browser down.
+    const pending=assert.rejects(m.pause(session.id),{code:'closed'});
+    await Promise.all([pending,m.closeAll()]);
+    assert.throws(()=>m.inspect(session.id),{code:'closed'});
     await assert.rejects(other.execute({assertTitle:'Target'}),/disconnected|closed|failed/);
     await other.close().catch(()=>undefined);
   });
