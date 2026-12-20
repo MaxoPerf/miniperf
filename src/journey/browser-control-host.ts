@@ -18,12 +18,9 @@ import {childSlots,controlTree} from './control.js';
 import {estimateRuntime} from './decision-budget.js';
 import {fields,type Journey} from './project.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
-import type {executeProject} from './engine.js';
-import type {LdjsonWriter} from '../ldjson.js';
+import type {BrowserControlExecutor} from './engine.js';
 import type {SampleObservation} from '../results.js';
 
-type Options=Parameters<typeof executeProject>[1];
-type Assignment=Parameters<typeof executeProject>[2];
 const require=createRequire(import.meta.url);
 
 // Compile before starting the host. The separately generated adapter never
@@ -128,8 +125,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
   }finally{await rm(cwd,{recursive:true,force:true});}
 }
 
-export async function executeBrowserControls(plan:Journey,options:Options,assignment:Assignment,
-    runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:Readonly<Record<string,string>>){
+export const executeBrowserControls:BrowserControlExecutor=async(plan,options,assignment,runId,writer,receipts,verifiedFiles)=>{
   const program=browserControlProgram(plan,options.trustTools);
   const {driver,origin,nodes,control,generate}=program;
   if(verifiedFiles)program.generate=(user,iteration)=>{
@@ -224,4 +220,4 @@ export async function executeBrowserControls(plan:Journey,options:Options,assign
     options.drainSignal?.removeEventListener('abort',drain);
     await host.close();
   }
-}
+};

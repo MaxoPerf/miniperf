@@ -1,7 +1,7 @@
 import {existsSync,readFileSync} from 'node:fs';
 import {childSlots,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
-import {browserControlProgram} from './browser-control-host.js';
+import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {nativeProjection} from './native-projection.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
@@ -517,7 +517,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput},assignment,datasets);
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput},
+        assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
       try {report=await execute(AbortSignal.any([...(signal?[signal]:[]),monitors.signal]));}

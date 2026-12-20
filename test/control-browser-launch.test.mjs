@@ -7,6 +7,21 @@ import {tmpdir} from 'node:os';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {runJourney} from '@maxoperf/miniperf';
+import {executeProject} from '../dist/journey/engine.js';
+import {parseProject} from '../dist/journey/project.js';
+
+// Importing the host in the generic engine pulled in Selenium for every journey.
+// A caller without a native adapter must stop before starting any driver.
+test('native browser controls require an explicit executor before launch',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'browser-dispatch-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const steps=[{go:'https://example.invalid/'},{decide:{ai:'Ready?'},save:'ready'}];
+  const bundle=parseProject(JSON.stringify({version:1,execution:[{scenario:'shop',executor:'browser',driver:'selenium'}],
+    scenarios:{shop:{steps}}}),join(directory,'shop.yaml'));
+  await assert.rejects(executeProject(bundle,{directory,signal:t.signal,
+    provider:{async decideControl(){assert.fail('unexpected inference');}},
+    onExecutionStart(){assert.fail('unexpected launch');}}),/Missing native browser control executor/);
+});
 
 for(const driver of ['playwright','selenium','k6-browser']){
   test(driver+' only navigates after explicit approval and records one decision for a false branch',

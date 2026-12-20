@@ -7,6 +7,7 @@ import {published} from '../schemas/index.js';
 import {describeReceipt} from '../terminal/report.js';
 import {frozenControlProject,withJourneyVerdict} from './api.js';
 import {takeBroker} from './broker.js';
+import {executeBrowserControls} from './browser-control-host.js';
 import {executeProject} from './engine.js';
 import {assignmentFromEnv,takePublicEnv} from './managed.js';
 import {verifyControlExport} from './native-control-export.js';
@@ -65,7 +66,7 @@ export async function runtimeCommand(args:string[]){
     const result=await withJourneyVerdict(signal,onOutput=>executeProject(project,{signal,directory,onOutput,provider:client,onRuntimeReceipt:receipt=>{
       receipts.push(receipt);
       if(!v.json)console.log(describeReceipt(receipt));
-    }},undefined,undefined,files));
+    }},undefined,undefined,files,executeBrowserControls));
     console.log(v.json?JSON.stringify(published('journey-run-result',{
       schemaVersion:'1.0.0',...result,executor,receipts
     })):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+' on '+executor+'. Results: '+directory);

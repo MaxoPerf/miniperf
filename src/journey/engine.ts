@@ -3,7 +3,6 @@ import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evide
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
 import {executeNativeJourney} from './native-journey.js';
-import {executeBrowserControls} from './browser-control-host.js';
 import {resourceReview} from './resource-review.js';
 import {runtimeTools} from './runtime-tools.js';
 import {scriptAccess} from './script-vars.js';
@@ -251,9 +250,17 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   return {predicates,actions,controlNodes,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
 }
 
-export async function executeProject(bundle:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
+type Assignment=Omit<import('./managed.js').Assignment,'manifestPath'>;
+type VerifiedFiles=Readonly<Record<string,string>>;
+
+// Only callers that authorize native browser programs supply the driver host.
+export type BrowserControlExecutor=(plan:Journey,options:RunOptions,assignment:Assignment|undefined,
+  runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:VerifiedFiles)=>
+  Promise<{users:number;completed:number;failed:number;directory:string;drained?:boolean}>;
+
+export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
   datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
-  verifiedFiles?:Readonly<Record<string,string>>) {
+  verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
   const {project,plans,root}=bundle;
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control journey');
@@ -965,6 +972,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   try {
     await options.onOutput?.(writer);
     if(plans[0].browserDriver){
+      if(!executeBrowserControls)throw Error('Missing native browser control executor');
       options.onExecutionStart?.();
       return await executeBrowserControls(plans[0],{...options,signal},assignment,run.id,writer,receipts,verifiedFiles);
     }
