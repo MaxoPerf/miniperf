@@ -115,3 +115,25 @@ export function runtimeAiWarning(plans:Parameters<typeof estimateRuntime>[0][]){
   }
   return runtimeAiMessage(plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),steps,unknown);
 }
+
+/** Hard run budget over the bridge's own call counter (so `max_decisions` is never a second counter),
+ * plus an optional cost cap. A provider that reports no cost leaves the cap unset, said once. */
+export function budgetCounter(calls:{remaining:number},maxCostUsd?:number,warn?:(message:string)=>void){
+  let cost=0,costOver=false,warned=false;
+  return {
+    addCost(usd:number|undefined){
+      if(maxCostUsd===undefined)return;
+      if(usd===undefined||!Number.isFinite(usd)){
+        if(!warned)warn?.('Runtime AI provider reports no cost; max_cost_usd is not enforced.');
+        warned=true;return;
+      }
+      cost+=usd;
+      if(cost>=maxCostUsd)costOver=true;
+    },
+    get cost(){return cost;},
+    /** Why the run must stop, if it must. */
+    get exhausted():{exhausted:boolean;reason?:'max_cost_usd'|'max_decisions'}{
+      return costOver?{exhausted:true,reason:'max_cost_usd'}:calls.remaining<1?{exhausted:true,reason:'max_decisions'}:{exhausted:false};
+    },
+  };
+}

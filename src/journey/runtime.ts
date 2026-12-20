@@ -1,5 +1,6 @@
 import {PNG} from 'pngjs';
 import {decisionClock,decisionsPerStep,type DecisionClock} from './decision-budget.js';
+import {evidenceKey,sampledOutReceipt,type RuntimeGate} from './runtime-sampling.js';
 import {AssertionError} from 'node:assert';
 import {createHash, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -25,11 +26,16 @@ export interface RuntimeOptions {
   requiredOrigin?:string;
   checkSource?:()=>void;
   budget?: {remaining:number};
+  /** Sampled load runs: which VU iteration this is, and the shared sample/reuse gate. Same receipts as the protocol bridge. */
+  sample?:{gate:RuntimeGate;vu:number;iteration:number;
+    /** An assertion nobody evaluated. Never reported as a pass, so it has no pass/fail receipt. */
+    onSkipped?:(receipt:{invocationId:string;outcome:'skipped';reasonCode:'RUNTIME_AI_SAMPLED_OUT';decisions:0;aiMs:0})=>void};
   invocationId?: string;
   clock?:DecisionClock;
   // Values to black out of the screenshot and element names, beyond the form fields.
   secrets?:readonly string[];
   onReceipt?:(receipt:{invocationId:string; outcome:'passed'|'assertion_failed'|'operational_failure';
+    deduplicated?:true;
     reasonCode:string; decisions:number; aiMs:number; actionMs:number;
     // Browser steps only. The parts do not overlap: inference, tool calls, browser driver
     // work, action dispatch and waiting for the application.
@@ -273,7 +279,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
   const offBefore=clock.offMs;
   const began=performance.now();
   let aiMs=0,actionMs=0,appMs=0,decisions=0,dispatched=false;
-  let outcome:'passed'|'assertion_failed'|'operational_failure'='operational_failure';
+  let outcome:'passed'|'assertion_failed'|'operational_failure'='operational_failure',skipped=false;
+  let deduplicated:true|undefined;
   let reasonCode='RUNTIME_AI_EVIDENCE_UNAVAILABLE';
   try {
     signal.throwIfAborted();
@@ -285,6 +292,20 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       const before=await capture(page,url,deadline(),signal,options.secrets??[]);
       try {
         signal.throwIfAborted();
+        const sample=mode==='assert'?options.sample:undefined;
+        const key=sample&&evidenceKey(instruction,before.png,JSON.stringify(before.metadata.elements));
+        const sampled=!sample||sample.gate.sampled(sample.vu,sample.iteration);
+        if(sample&&key!==undefined&&!sampled){
+          // As in the bridge, only compile_majority reuses a verdict for a sampled-out iteration.
+          let known=sample.gate.majority?sample.gate.known(key)??await sample.gate.wait(key,clock.remaining(),signal):undefined;
+          if(!known){
+            // Never a pass: an assertion nobody evaluated is reported as skipped.
+            skipped=true;reasonCode='RUNTIME_AI_SAMPLED_OUT';return;
+          }
+          deduplicated=true;outcome=known.outcome;reasonCode=known.reasonCode;
+          if(known.outcome==='assertion_failed')throw new AssertionError({message:reasonCode});
+          return;
+        }
         const observationId=randomUUID();
         const {viewport,elements}=before.metadata;
         const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64')};
@@ -324,10 +345,12 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             if(result.outcome==='fail'){
               outcome='assertion_failed';
               reasonCode='RUNTIME_AI_ASSERTION_FALSE';
+              if(sample)sample.gate.settle(key!,{outcome,reasonCode},sampled);
               throw new AssertionError({message:reasonCode});
             }
             outcome='passed';
             reasonCode='assertion_passed';
+            if(sample)sample.gate.settle(key!,{outcome,reasonCode},sampled);
             return;
           }
           if(result.op==='scroll'){
@@ -384,7 +407,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
   }finally{
     clock.stop();
     const driverMs=Math.max(0,performance.now()-began-aiMs-actionMs-appMs-(clock.offMs-offBefore));
-    options.onReceipt?.({invocationId,outcome,reasonCode,decisions,aiMs:Math.round(aiMs),actionMs:Math.round(actionMs),
+    if(skipped)options.sample?.onSkipped?.({invocationId,...sampledOutReceipt});
+    else options.onReceipt?.({invocationId,outcome,reasonCode,decisions,...(deduplicated&&{deduplicated}),aiMs:Math.round(aiMs),actionMs:Math.round(actionMs),
       driverMs:Math.round(driverMs),appMs:Math.round(appMs)});
   }
 }
