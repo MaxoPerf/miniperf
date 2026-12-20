@@ -136,3 +136,74 @@ test('a late reply cannot change a replacement that uses the same provider ID',a
   await manager.closeAll();
   assert.equal(provider.calls.filter(call=>call==='close:'+id).length,2);
 });
+
+for(const terminal of ['closed','expired']) for(const fails of [false,true]){
+  test(`concurrent cleanup joins ${terminal} provider close${fails?' failure':''}`,async()=>{
+    const provider=fake('fleet','join');
+    let now=0,resolveClose,rejectClose;
+    const failure=new Error('cleanup failed');
+    provider.close=id=>{provider.calls.push('close:'+id);return new Promise((resolve,reject)=>{resolveClose=resolve;rejectClose=reject;});};
+    const manager=new BrowserSessionManager([provider],()=>now);
+    const {id}=await manager.launch('join',{browser:'chromium',leaseMs:60_000},never);
+    let first;
+    if(terminal==='closed') first=manager.close(id);
+    else {now=60_000;assert.throws(()=>manager.inspect(id),code('lease-expired'));}
+    const second=manager.close(id), all=manager.closeAll();
+    const pending=[...(first?[first]:[]),second,all];
+    let settled=0;
+    const observations=pending.map(p=>p.then(()=>{settled++;return null;},e=>{settled++;return e;}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(settled,0);
+    assert.throws(()=>manager.inspect(id),code('closed'));
+    assert.equal(provider.calls.filter(call=>call==='close:'+id).length,1);
+    if(fails) rejectClose(failure); else resolveClose();
+    assert.deepEqual(await Promise.all(observations),pending.map(()=>fails?failure:null));
+    await manager.close(id);
+    await manager.closeAll();
+  });
+}
+
+for(const terminal of ['closed','expired']) for(const fails of [false,true]){
+  test(`reused ID preserves pending ${terminal} cleanup${fails?' failure':''}`,async()=>{
+    const provider=fake('fleet','reuse');
+    let now=0,current=0,resolveOld,rejectOld;
+    const closed=[];
+    const failure=new Error('old cleanup failed');
+    provider.launch=async()=>{current++;return {id:'same',browser:'chromium',endpoint:`ws://fake/${current}`};};
+    provider.close=()=>{
+      closed.push(current);
+      if(current===1) return new Promise((resolve,reject)=>{resolveOld=resolve;rejectOld=reject;});
+      return Promise.resolve();
+    };
+    const manager=new BrowserSessionManager([provider],()=>now);
+    await manager.launch('reuse',{browser:'chromium',leaseMs:60_000},never);
+    let first;
+    if(terminal==='closed') first=manager.close('same').then(()=>null,e=>e);
+    else {now=60_000;assert.throws(()=>manager.inspect('same'),code('lease-expired'));}
+    const replacement=manager.launch('reuse',{browser:'chromium'},never);
+    assert.deepEqual(closed,[1]);
+    await replacement;
+    let settled=false;
+    const all=manager.closeAll().then(()=>{settled=true;return null;},e=>{settled=true;return e;});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(settled,false);
+    assert.deepEqual(closed,[1,2]);
+    if(fails) rejectOld(failure); else resolveOld();
+    assert.equal(await all,fails?failure:null);
+    if(first) assert.equal(await first,fails?failure:null);
+    await manager.closeAll();
+  });
+}
+
+test('synchronous provider close failures are shared and cleared',async()=>{
+  const provider=fake('fleet','sync');
+  const failure=new Error('synchronous failure');
+  provider.close=()=>{throw failure;};
+  const manager=new BrowserSessionManager([provider]);
+  const {id}=await manager.launch('sync',{browser:'chromium'},never);
+  const first=manager.close(id),second=manager.close(id),all=manager.closeAll();
+  for(const result of await Promise.allSettled([first,second,all])){
+    assert.equal(result.status,'rejected');assert.equal(result.reason,failure);
+  }
+  await manager.closeAll();
+});

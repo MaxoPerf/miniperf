@@ -72,6 +72,8 @@ Anyone who reaches an endpoint controls that browser. Do not log it on a shared 
 | `state` | The change is not allowed from the current state | Call `inspect` first |
 | `unknown-session` | This manager never launched the ID | Use the ID returned by `launch` |
 
+When you cancel a local WebDriver launch, MiniPerf stops the driver even if it is still starting. Closing a launched WebDriver session waits for the driver process to exit. If you call `close()` or `closeAll()` while cleanup is running, both calls wait for the same result. This also applies when lease expiry started the cleanup.
+
 A late success reply to `pause`, `takeover` or `resume` cannot reopen a session. If the session has expired, the pending call rejects with `lease-expired`. If you closed it or the provider reused its ID, the call rejects with `closed`. Provider failures pass through unchanged. Launch a new session if needed and keep endpoint URLs private.
 
 A journey whose session expires or closes fails with `browser disconnected`. Check its effects before retrying.

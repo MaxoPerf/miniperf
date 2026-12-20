@@ -83,9 +83,15 @@ When a user fails in a run with shared actions, the engine interrupts other sess
 
 ### Follow a browser session control
 
+For local WebDriver sessions, the launcher owns the driver until its status check succeeds. On cancellation or startup failure, the launcher waits for the driver to exit before returning the error. After startup, the session provider handles cleanup. It closes the relays and stops the driver and browser together. A driver that ignores the stop signal gets half a second before MiniPerf forces it to exit.
+
+The manager removes the endpoints from the session record as soon as the lease ends or a caller closes the session. Concurrent close calls share the pending cleanup, including any error. Once cleanup settles, another close returns without calling the provider again.
+
 The [browser session manager](../site/guides/browser-sessions.md#manage-browser-sessions-from-node) keeps a record for each lease. When a provider confirms a pause, takeover or resume, the manager checks that the original record still owns the ID and that its lease is live. This second check matters when a reply arrives before the expiry timer runs or after a provider reuses an ID. Close and expiry discard the endpoints before asking the provider to release the browser. A late reply cannot restore access or trigger a second release.
 
 ## Runtime AI and extensions
+
+The [local agent adapter](local-agents.md) passes `-c features.unbounded_connection_retries=false` to `codex exec` for compilation, runtime decisions and assistant requests. The client can otherwise keep reconnecting after its request and stream retry limits have been reached. A refused connection can now reach the adapter as a failed exit. MiniPerf still enforces the call deadline and cancels the process tree when the caller aborts.
 
 [The runtime evaluator](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. Before accepting a pass, failure or action, the evaluator compares the latest observation and browser node identities. It compares resolved link and form destinations inside the page, keeping those URLs out of provider requests. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
 

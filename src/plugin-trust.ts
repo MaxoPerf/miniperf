@@ -10,8 +10,8 @@ export const pluginTrustEnv = 'MINIPERF_PLUGIN_TRUSTED_KEYS';
 export const allowUnsignedEnv = 'MINIPERF_ALLOW_UNSIGNED_PLUGINS';
 export interface PluginTrust { publicKeys: readonly string[]; allowUnsigned?: boolean }
 
-/** Built-in MaxoPerf plugin root public key slot. Release generates keys/maxoperf-plugin-root.pub.pem with
- *  scripts/generate-plugin-root-key.mjs and ships it in the package; a source checkout has no root key and the slot is empty. */
+/** Releases include the MaxoPerf plugin verification public key. See keys/README.md.
+ *  A checkout without that file has no built-in trusted signer. */
 // Kept off the `export` line: the journey purity check reads a relative path on such a line as a module import.
 const rootKeyUrl = new URL('../keys/maxoperf-plugin-root.pub.pem', import.meta.url);
 export const builtinRootKeyFile = fileURLToPath(rootKeyUrl);

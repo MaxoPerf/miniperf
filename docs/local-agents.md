@@ -28,6 +28,8 @@ miniperf ai probe --provider codex --check compile --json
 miniperf ai probe --provider codex --check vision --json
 ```
 
+If a Codex probe reports `unavailable`, check that the CLI is installed and can reach its provider. MiniPerf asks Codex to stop waiting indefinitely for the network on each call. If the provider accepts the request but leaves it unanswered until the deadline, the probe reports `timeout`. Your Codex settings stay unchanged.
+
 The agent runs locally and can forward data to its model provider. A compiler can receive instructions and context. The evaluator receives a masked screenshot and page metadata. Use public fixture data, review your CLI permissions and check provider charges.
 
 ## 2. Run the forest example

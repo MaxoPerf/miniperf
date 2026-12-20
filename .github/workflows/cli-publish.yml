@@ -1,5 +1,7 @@
-name: Stage MiniPerf for npm approval
+name: Publish MiniPerf to npm
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -12,9 +14,70 @@ on:
         type: string
 permissions:
   contents: read
-concurrency: publish-miniperf-cli
 jobs:
+  changes:
+    if: github.repository == 'MaxoPerf/miniperf' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      cli: ${{ steps.diff.outputs.cli }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the entire push, including deletes and renames across directories.
+          [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$BEFORE" "$GITHUB_SHA"
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- src package.json package-lock.json tsconfig.json .npmignore \
+              packages/sdk/{src,bin,package.json,tsconfig.json,.npmignore} native/dotnet schemas 'keys/*.pem' \
+              agent-skill scripts/{cli-archive,pack-cli}.mjs; then
+            echo "cli=false" >> "$GITHUB_OUTPUT"
+          else
+            result=$?
+            [[ "$result" == 1 ]] || exit "$result"
+            echo "cli=true" >> "$GITHUB_OUTPUT"
+          fi
+  prerequisite:
+    needs: changes
+    timeout-minutes: 195
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.cli == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      repository: ${{ steps.checks.outputs.repository }}
+      sha: ${{ steps.checks.outputs.sha }}
+      run_id: ${{ steps.checks.outputs.run_id }}
+      run_attempt: ${{ steps.checks.outputs.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/qualification-gates.mjs release
   qualify:
+    needs: prerequisite
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      repository: ${{ needs.prerequisite.outputs.repository }}
+      sha: ${{ needs.prerequisite.outputs.sha }}
+      run_id: ${{ needs.prerequisite.outputs.run_id }}
+      run_attempt: ${{ needs.prerequisite.outputs.run_attempt }}
     if: github.ref == 'refs/heads/main'
     env:
       VERSION: ${{ inputs.version }}
@@ -23,17 +86,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
           cache: npm
+      - name: Allocate this main commit's npm version
+        if: github.event_name == 'push'
+        run: node scripts/ci/main-version.mjs
       - name: Require the reviewed version
+        if: github.event_name == 'workflow_dispatch'
         run: test "$VERSION" = "$(node -p 'require("./package.json").version')"
       - name: Require the built-in plugin root key
-        run: |
-          test -s keys/maxoperf-plugin-root.pub.pem || {
-            echo "keys/maxoperf-plugin-root.pub.pem is missing. Generate it with scripts/generate-plugin-root-key.mjs and commit the public key." >&2; exit 1
-          }
+        run: node scripts/ci/check-plugin-root.mjs
       - run: test "$(npm --version)" = 10.9.4
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli
@@ -42,7 +107,20 @@ jobs:
       - run: node scripts/ci/qualify-npm.mjs --scoped
       - run: node scripts/ci/qualify-npm.mjs --scoped --candidate
       - run: node scripts/ci/release-inventory.mjs
+      - name: Record the qualified main archive
+        id: package
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          cd release
+          archive="maxoperf-miniperf-$version.tgz"
+          sha256sum "$archive" runtime.cdx.json runtime-notices.txt > SHA256SUMS
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Match the build to the independent review
+        if: github.event_name == 'workflow_dispatch'
         env:
           EXPECTED_SHA256: ${{ inputs.sha256 }}
         shell: bash
@@ -55,7 +133,7 @@ jobs:
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: reviewed-cli
+          name: reviewed-cli-${{ github.run_attempt }}
           path: |
             release/maxoperf-miniperf-*.tgz
             release/runtime.cdx.json
@@ -63,11 +141,20 @@ jobs:
             release/SHA256SUMS
           if-no-files-found: error
   stage:
+    concurrency:
+      group: publish-miniperf-cli
+      queue: max
+    env:
+      APPROVED_REPOSITORY: ${{ needs.qualify.outputs.repository }}
+      APPROVED_SHA: ${{ needs.qualify.outputs.sha }}
+      APPROVED_RUN_ID: ${{ needs.qualify.outputs.run_id }}
+      APPROVED_RUN_ATTEMPT: ${{ needs.qualify.outputs.run_attempt }}
     needs: qualify
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
       attestations: write
     steps:
@@ -77,7 +164,33 @@ jobs:
       - run: npm install --global npm@11.15.0 --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
-          name: reviewed-cli
+          name: reviewed-cli-${{ github.run_attempt }}
+      - name: Require this attempt to have passed the push checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$APPROVED_REPOSITORY" && "$APPROVED_REPOSITORY" == "$GITHUB_REPOSITORY" &&
+                -n "$APPROVED_SHA" && "$APPROVED_SHA" == "$GITHUB_SHA" &&
+                -n "$APPROVED_RUN_ID" && "$APPROVED_RUN_ID" == "$GITHUB_RUN_ID" &&
+                -n "$APPROVED_RUN_ATTEMPT" && "$APPROVED_RUN_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]] || {
+            echo "Missing or stale authorization. Re-run all jobs before staging." >&2
+            exit 1
+          }
+      - &confirm
+        name: Recheck the latest main suites before writing to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          dir=$(mktemp -d "$RUNNER_TEMP/confirm.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          gh api "repos/MaxoPerf/miniperf/contents/scripts/ci/qualification-gates.mjs?ref=$GITHUB_SHA" > source.json
+          jq -er 'select(.type=="file" and .encoding=="base64") | .content' source.json | base64 --decode > qualification-gates.mjs
+          [[ -s qualification-gates.mjs && "$(git hash-object qualification-gates.mjs)" == "$(jq -er .sha source.json)" ]]
+          node qualification-gates.mjs confirm
       - name: Stage the verified CLI and embedded SDK through npm trusted publishing
         env:
           VERSION: ${{ inputs.version }}
@@ -97,3 +210,143 @@ jobs:
             runtime.cdx.json
             runtime-notices.txt
             SHA256SUMS
+
+  reproduce:
+    needs: qualify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - run: node scripts/ci/main-version.mjs
+      - run: test "$(npm --version)" = 10.9.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run pack:cli
+      - name: Require an identical second build
+        env:
+          SHA: ${{ needs.qualify.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$SHA" "release/maxoperf-miniperf-$version.tgz" | sha256sum --check
+
+  publish:
+    needs: [qualify, reproduce]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-miniperf-cli
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      APPROVED_REPOSITORY: ${{ needs.qualify.outputs.repository }}
+      APPROVED_SHA: ${{ needs.qualify.outputs.sha }}
+      APPROVED_RUN_ID: ${{ needs.qualify.outputs.run_id }}
+      APPROVED_RUN_ATTEMPT: ${{ needs.qualify.outputs.run_attempt }}
+      APPROVED_VERSION: ${{ needs.qualify.outputs.version }}
+      APPROVED_SHA256: ${{ needs.qualify.outputs.sha256 }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global npm@11.15.0 --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-cli-${{ github.run_attempt }}
+      - name: Verify the qualified package and select the npm tag
+        id: registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_REPOSITORY" == "MaxoPerf/miniperf" && "$APPROVED_REPOSITORY" == "$GITHUB_REPOSITORY" &&
+             -n "$APPROVED_SHA" && "$APPROVED_SHA" == "$GITHUB_SHA" &&
+             -n "$APPROVED_RUN_ID" && "$APPROVED_RUN_ID" == "$GITHUB_RUN_ID" &&
+             -n "$APPROVED_RUN_ATTEMPT" && "$APPROVED_RUN_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]] || {
+            echo "Missing or stale authorization. Re-run all jobs before publishing." >&2
+            exit 1
+          }
+          [[ "$APPROVED_VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"
+          printf '%s  %s\n' "$APPROVED_SHA256" "$archive" | sha256sum --check
+          sha256sum --check SHA256SUMS
+          curl --fail --silent --show-error --max-time 30 --retry 3 https://registry.npmjs.org/@maxoperf%2fminiperf > registry.json
+          tag=$(node - "$archive" <<'NODE'
+          const fs = require('node:fs');
+          const metadata = JSON.parse(fs.readFileSync('registry.json'));
+          const version = process.env.APPROVED_VERSION;
+          const latest = metadata['dist-tags']?.latest;
+          const pkg = '@maxoperf/miniperf';
+          if (metadata.name !== pkg || !/^\d+\.\d+\.\d+$/.test(latest) || metadata.versions?.[latest]?.name !== pkg ||
+              metadata.versions[latest].version !== latest) throw Error('Cannot establish current npm release');
+          const existing = metadata.versions[version];
+          if (existing) {
+            const integrity = 'sha512-' + require('node:crypto').createHash('sha512').update(fs.readFileSync(process.argv[2])).digest('base64');
+            if (existing.name !== pkg || existing.version !== version || existing.dist?.integrity !== integrity)
+              throw Error('Version occupied by a different archive');
+            console.log('identical');
+          } else {
+            const parts = latest.split('.').map(Number);
+            const delta = version.split('.').map((part,i) => Number(part) - parts[i]).find(n => n !== 0);
+            console.log(delta > 0 ? 'latest' : 'historical');
+          }
+          NODE
+          )
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - *confirm
+      - name: Sign the qualified CLI and inventory
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            maxoperf-miniperf-${{ needs.qualify.outputs.version }}.tgz
+            runtime.cdx.json
+            runtime-notices.txt
+            SHA256SUMS
+      - name: Publish the qualified package exactly once
+        shell: bash
+        env:
+          TAG: ${{ steps.registry.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"
+          [[ "$TAG" == latest || "$TAG" == historical || "$TAG" == identical ]]
+          if [[ "$TAG" == identical ]]; then
+            echo "Already published with identical integrity. No registry write needed."
+          else
+            npm publish "./$archive" --access public --tag "$TAG" --provenance --ignore-scripts
+          fi
+
+  verify:
+    needs: [qualify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Verify the public tarball and installed CLI without publishing permissions
+        env:
+          VERSION: ${{ needs.qualify.outputs.version }}
+          SHA: ${{ needs.qualify.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A later push may already own latest by the time this runner starts.
+          spec="@maxoperf/miniperf@$VERSION"
+          archive="maxoperf-miniperf-$VERSION.tgz"
+          for _ in {1..12}; do
+            if [[ "$(npm pack "$spec" --ignore-scripts --silent --prefer-online --fetch-retries=1)" == "$archive" ]]; then break; fi
+            sleep 10
+          done
+          printf '%s  %s\n' "$SHA" "$archive" | sha256sum --check
+          npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund "./$archive"
+          test "$("$RUNNER_TEMP/cli/bin/miniperf" --version)" = "miniperf $VERSION"

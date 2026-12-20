@@ -337,7 +337,9 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
       if(image) await writeFile(join(dir,'viewport.png'),Buffer.from(image,'base64'),{mode:0o600});
       // A read-only filesystem still permits independent searches and shell reads.
       // Route tool requests through the same grant checks as direct inference.
-      const disabled=['shell_tool','unified_exec','view_image','multi_agent','multi_agent_v2','goals']
+      // Codex can wait for network recovery even with zero request and stream retries.
+      // Let the client report refusal before the call deadline, without changing user config.
+      const disabled=['shell_tool','unified_exec','view_image','multi_agent','multi_agent_v2','goals','unbounded_connection_retries']
         .flatMap(feature=>['-c','features.'+feature+'=false']);
       args=['exec','-c','web_search="disabled"',...disabled,'--ephemeral','--ignore-user-config','--skip-git-repo-check','--sandbox','read-only',...model,...(image?['--image','viewport.png']:[]),'-'];
     } else if(command==='claude') {

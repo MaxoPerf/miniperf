@@ -63,28 +63,44 @@ async function freePort():Promise<number> {
 }
 
 /** chromedriver on its own loopback port. It must match the browser's major version. */
-async function chromedriver(signal:AbortSignal) {
+export async function chromedriver(signal:AbortSignal) {
   const path=process.env.MINIPERF_CHROMEDRIVER||'chromedriver',port=await freePort();
   const child=spawn(path,[`--port=${port}`],{stdio:'ignore'});
+  const exited=new Promise<void>(resolve=>child.once('close',()=>resolve()));
   let failed=false;
   child.on('error',()=>{failed=true;});
+  // The driver belongs to this launch until the session takes ownership.
+  // Wait for exit even when cancellation interrupted a pending status request.
+  async function close(){
+    if(!child.pid||child.exitCode!==null||child.signalCode!==null) return exited;
+    child.kill();
+    const force=setTimeout(()=>child.kill('SIGKILL'),500);
+    try {await exited;} finally {clearTimeout(force);}
+  }
   const endpoint=`http://127.0.0.1:${port}/`;
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(10000)]);
+  let ready=false;
   try {
-    for(;;) {
-      if(failed||child.exitCode!==null||child.signalCode!==null) break;
-      if((await fetch(`${endpoint}status`,{signal:deadline}).catch(()=>undefined))?.ok) return {endpoint,close(){child.kill();}};
-      await sleep(100,undefined,{signal:deadline});
+    while(!failed&&child.exitCode===null&&child.signalCode===null&&!deadline.aborted){
+      const response=await fetch(`${endpoint}status`,{signal:deadline}).catch(()=>undefined);
+      await response?.body?.cancel().catch(()=>undefined);
+      if(response?.ok&&!deadline.aborted){
+        ready=true;
+        return {endpoint,close};
+      }
+      await sleep(100,undefined,{signal:deadline}).catch(()=>undefined);
     }
-  } catch {signal.throwIfAborted();}
-  child.kill();
+  } finally {
+    if(!ready) await close();
+  }
+  signal.throwIfAborted();
   throw new SessionError('unavailable',`Cannot start ${path}. Set MINIPERF_CHROMEDRIVER to a chromedriver that matches the browser.`);
 }
 
 /** `installed` offers the system Chrome and Edge. `downloaded` offers Playwright builds and can install them. */
 function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionProvider {
   type Relay=Awaited<ReturnType<typeof gate>>;
-  const servers=new Map<string,{server:BrowserServer;relays:Relay[];headless:boolean;driver?:{close():void}}>();
+  const servers=new Map<string,{server:BrowserServer;relays:Relay[];headless:boolean;driver?:{close():Promise<void>}}>();
   const held=(id:string)=>{
     const entry=servers.get(id);
     if(!entry) throw new SessionError('unknown-session',`Unknown session ${id}`);
@@ -123,7 +139,7 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
           driver=await chromedriver(signal);
           relays.push(webdriver=await gate(driver.endpoint));
         }
-      } catch(error) {for(const relay of relays) relay.close();driver?.close();await server.close();throw error;}
+      } catch(error) {for(const relay of relays) relay.close();await Promise.all([driver?.close(),server.close()]);throw error;}
       servers.set(id,{server,relays,headless,driver});
       if(request.version!==undefined) {
         // A browser server reports no version, so ask it over its own endpoint.
@@ -153,8 +169,7 @@ function launching(kind:'installed'|'downloaded',names:Name[]):BrowserSessionPro
       const entry=servers.get(id);
       servers.delete(id);
       for(const relay of entry?.relays??[]) relay.close();
-      entry?.driver?.close();
-      await entry?.server.close();
+      if(entry) await Promise.all([entry.driver?.close(),entry.server.close()]);
     },
   };
   if(kind==='downloaded') provider.install=async(browser,signal)=>{

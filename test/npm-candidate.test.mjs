@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {parse} from 'yaml';
 
@@ -86,6 +88,7 @@ test('public verification fixes the registry, needs no write permission and reta
   const inputs=verification.on.workflow_dispatch.inputs;
   assert.deepEqual(inputs.tag.options,['candidate','latest']);
   assert.ok(inputs.sha256.required);
+  assert.equal(inputs.manual_version.default,false);
   const {verify}=verification.jobs;
   assert.equal(verify.permissions,undefined);
   assert.equal(verify.if,"github.ref == 'refs/heads/main'");
@@ -111,5 +114,53 @@ test('public consumer checks refuse unreviewed inputs without accessing the regi
   ]){
     assert.throws(()=>execFileSync(process.execPath,['scripts/ci/qualify-npm.mjs',...args],{stdio:'pipe'}),
       /Use --scoped|independently reviewed|Expected a scoped/);
+  }
+});
+
+// Bug: a second main push published 0.1.2 while verification and Docker still built 0.1.1.
+// Fix: each consumer reproduces the release version before reading or building the package.
+test('public CLI and standalone image reproduce the exact main push or retain a manual candidate',t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'release-version-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const env={PATH:process.env.PATH,GIT_CONFIG_GLOBAL:'/dev/null'};
+  const git=(...args)=>execFileSync('git',args,{cwd,env,encoding:'utf8'}).trim();
+  git('init','-q','-b','main');
+  const commit=message=>git('-c','user.name=maxoperf-bot','-c','user.email=test@example.invalid','commit','--allow-empty','-qm',message);
+  commit('anchor');
+  const anchor=git('rev-parse','HEAD');
+  commit('first');
+  commit('second');
+  const sha=git('rev-parse','HEAD');
+  const script='scripts/ci/main-version.mjs';
+  mkdirSync(join(cwd,'scripts/ci'),{recursive:true});
+  // Substitute only the anchor in the isolated checkout. Git computes the real first-parent distance.
+  writeFileSync(join(cwd,script),readFileSync(script,'utf8').replace(/const anchor = '[a-f0-9]{40}'/,"const anchor = '"+anchor+"'"));
+  const {verify,platforms}=parse(readFileSync('.github/workflows/cli-verify.yml','utf8')).jobs;
+  const image=parse(readFileSync('.github/workflows/image-publish.yml','utf8')).jobs.qualify;
+  for(const job of [verify,platforms,image]){
+    const {steps}=job;
+    const step=steps.find(s=>s.run?.includes(script));
+    assert.ok(step);
+    assert.equal(step.if,undefined);
+    if(job===image)assert.equal(job.env.VERSION,'${{ inputs.version }}');
+    else assert.deepEqual(step.env,{TAG:'${{ inputs.tag }}',MANUAL_VERSION:'${{ inputs.manual_version }}'});
+    const run=(VERSION,TAG='latest',MANUAL_VERSION='false',GITHUB_SHA=sha)=>{
+      const pkg={name:'@maxoperf/miniperf',version:'0.1.1'};
+      const write=(file,data)=>writeFileSync(join(cwd,file),JSON.stringify(data));
+      write('package.json',pkg);
+      write('package-lock.json',{...pkg,packages:{'':pkg}});
+      execFileSync('bash',['-ec',step.run],{cwd,stdio:'pipe',env:{...env,GITHUB_SHA,VERSION,TAG,MANUAL_VERSION}});
+      const lock=JSON.parse(readFileSync(join(cwd,'package-lock.json')));
+      return [JSON.parse(readFileSync(join(cwd,'package.json'))).version,lock.version,lock.packages[''].version];
+    };
+    assert.deepEqual(run('0.1.2'),Array(3).fill('0.1.2'));
+    assert.deepEqual(run('0.1.1','candidate'),Array(3).fill('0.1.1'));
+    assert.throws(()=>run('0.1.2','latest','false',anchor),/exact push/);
+    if(job===image)assert.throws(()=>run('0.1.3'));
+    else assert.deepEqual(run('0.1.1','latest','true'),Array(3).fill('0.1.1'));
+    const checkout=steps.find(s=>s.uses?.startsWith('actions/checkout'));
+    assert.equal(checkout.with['fetch-depth'],0);
+    assert.equal(checkout.with.ref,'${{ github.sha }}');
+    assert.ok(steps.indexOf(step)<steps.findIndex(s=>/npm ci|npm pack/.test(s.run)));
   }
 });
