@@ -37,7 +37,9 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
+type CompileSettings=Settings & {
+  /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
+  secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;onWarning?:(message:string)=>void;
@@ -138,12 +140,16 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const open=await compile(target,true);
         const [plan]=target.plans;
         if(forced||!open.length||plan.executor==='http') continue;
-        // Secrets are asked for only once a browser pass is actually needed.
-        if(options.secretSource&&secrets===options.secrets){
-          secrets=await options.secretSource();
-          sensitive.push(...Object.values(secrets));
+        try {
+          const probe=driver(plan);
+          // Secrets are asked for only once a browser pass is known to be possible and needed.
+          if(options.secretSource&&secrets===options.secrets){
+            await probe.close();
+            secrets=await options.secretSource();
+            sensitive.push(...Object.values(secrets));
+            drivers.set(name,driver(plan));
+          }else drivers.set(name,probe);
         }
-        try {drivers.set(name,driver(plan));}
         catch(error){
           if(!(error instanceof LiveUnsupported)) throw error;
           unsupported??=error.message;
@@ -155,6 +161,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
       const steps=await compile(target,false,nodes);
+      await drivers.get(name)?.finish();
       await drivers.get(name)?.close();
       drivers.delete(name);
       for(const row of target.plans){

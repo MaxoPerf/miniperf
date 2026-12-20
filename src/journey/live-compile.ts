@@ -153,7 +153,10 @@ export function liveDriver(bundle:Project,options:Settings){
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
   // A tab opened by a click is checked once it commits. One outside the named origins stops the compile.
   const tabChecks:Promise<void>[]=[];
+  const openTabs=new Set<Page>();
   function watch(tab:Page){
+    if(openTabs.add(tab).size>10)farTabs.push('more than 10 extra tabs');
+    tab.on('close',()=>openTabs.delete(tab));
     const verify=()=>{
       const url=tab.url();
       if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
@@ -161,7 +164,17 @@ export function liveDriver(bundle:Project,options:Settings){
       tab.close().catch(()=>{});
     };
     tab.on('framenavigated',frame=>{if(frame===tab.mainFrame())verify();});
-    tabChecks.push(tab.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{}).then(verify));
+    const check=tab.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{}).then(verify).then(()=>{tabChecks.splice(tabChecks.indexOf(check),1);});
+    tabChecks.push(check);
+  }
+  // A tab outside the named origins ends the whole compile, whenever it commits.
+  async function clean(wait:boolean){
+    if(wait&&browser){await browser.settle();await new Promise(done=>setTimeout(done,1500));}
+    await Promise.all(tabChecks);
+    if(farTabs.length){
+      await Promise.allSettled([...openTabs].map(tab=>tab.close()));
+      checkOrigin('about:blank');
+    }
   }
   async function session(){
     if(!browser){
@@ -256,9 +269,12 @@ export function liveDriver(bundle:Project,options:Settings){
       return {forms,headings};
     });
     // The page may have moved while the controls were read. The packet describes one URL only.
+    // A hash, query or history rewrite is not a move. A new origin or path is.
     const after=current.page.url();
     checkOrigin(after);
-    if(after!==current.url)throw Error('Invalid or changed live target. Review the current page.');
+    const [was,now]=[current.url,after].map(href=>{const u=new URL(href);return u.origin+u.pathname;});
+    if(was!==now)throw Error('Invalid or changed live target. Review the current page.');
+    current.url=after;
     const url=new URL(current.url);
     const packet:LiveEvidence={
       url:url.origin+url.pathname.split('/').map(part=>secretSegment(part)?':redacted':part).join('/'),
@@ -459,8 +475,10 @@ export function liveDriver(bundle:Project,options:Settings){
       };
       if(guarded)checkOrigin(active.page.url());
       await dispatch();
+      await clean(false);
       if(guarded){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
     },
+    async finish(){await clean(true);},
     async close(){
       await release();
       await Promise.all([browser?.close(),tools?.close(),free?.close().catch(()=>process.emitWarning(

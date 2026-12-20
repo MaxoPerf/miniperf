@@ -692,3 +692,36 @@ live('secrets resolve only when a browser pass is built',async t=>{
   await compileJourney(file,{...options,secretSource,provider:rounds([role('Open cart'),{done:true}])});
   assert.equal(asked,1);
 });
+
+live('a popup that opens after the last step still aborts before the lock is written',async t=>{
+  const other=await shop(t);
+  const {file,lock,save,options}=await shop(t,{'/':'<h1>Shop</h1><button onclick="setTimeout(()=>window.open(\''+other.url+'/late\'),800)">Pop</button>'});
+  await save([{ai:'Click the pop control'}]);
+  await assert.rejects(compileJourney(file,{...options,provider:rounds([role('Pop')])}),/left the origins/);
+  assert.equal(other.traffic.filter(row=>row==='GET /late').length,1);
+  await noLock(lock);
+});
+
+live('a hash rewritten while the page is read does not abort',async t=>{
+  const rows=Array.from({length:20},(_,i)=>'<div style="height:100px">'+(i===19?'<button>Open cart</button>':'row '+i)+'</div>').join('');
+  const hash=await shop(t,{'/':'<h1>Shop</h1><script>addEventListener("scroll",()=>{if(!window.f){f=1;history.replaceState(null,"","#a")}},{capture:true})</script>'+rows});
+  await hash.save([{ai:'Open the cart'}]);
+  await compileJourney(hash.file,{...hash.options,provider:rounds([role('Open cart'),{done:true}])});
+});
+
+live('more than 10 extra tabs abort the compile',async t=>{
+  const many=await shop(t,{'/':'<h1>Shop</h1><button onclick="for(let i=0;i<12;i++)window.open(\'/cart\')">Pop</button>'});
+  await many.save([{ai:'Click the pop control'}]);
+  await assert.rejects(compileJourney(many.file,{...many.options,provider:rounds([role('Pop')])}),/left the origins/);
+});
+
+live('secrets are not requested when the scenario degrades to offline',async t=>{
+  const {file,options,url}=await shop(t);
+  let asked=0;
+  const warnings=[];
+  await writeFile(file,stringify({scenarios:{shop:{browser:{executablePath:chrome},steps:[{go:url},{screenshot:'shot.png'},{ai:'Buy the book with #buy'}]}}}));
+  await compileJourney(file,{...options,secretSource:async()=>{asked++;return {};},onWarning:m=>warnings.push(m),
+    provider:{compile:async()=>[{click:{css:'#buy'}}]}});
+  assert.equal(asked,0);
+  assert.match(warnings.join(),/Compiling offline/);
+});
