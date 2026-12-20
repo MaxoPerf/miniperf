@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import {parseArgs} from '../cli-options.js';
-import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE} from '../compiler/parse-lines.js';
+import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE, sourceLineDepths} from '../compiler/parse-lines.js';
 import { stringify } from 'yaml';
 import { condition } from './conditions.js';
 import { assertSafePrompt, literalCredential, unsafeInput } from './compile.js';
@@ -251,21 +251,28 @@ function convert(input: string | readonly AIEditorLine[]) {
       }
       queued.push({ text: row.text, depth: row.depth ?? 0, line, row });
     }
-  } else
+  } else {
+    // The hosted editor reads the same text: its depth rules (shared parser) and a transaction named Main for lines before any heading.
+    const depths = sourceLineDepths(input);
+    let named = false;
     for (const [index, source] of input.split(/\r?\n/).entries()) {
       const line = index + 1;
       if (!source.trim()) continue;
       if (source.length > 8192) fail(line, 'Shorten the source line.');
       if (source.trimStart().startsWith('#')) {
+        named = true;
         queued.push({ heading: source.trim().replace(/^#+\s*/, ''), line });
         continue;
       }
-      const unnumbered = source.replace(NUMBER_PREFIX_RE, '$1');
-      const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
-      if (spaces % 2 || !unnumbered.trim())
-        fail(line, 'Use two spaces per level and a nonempty instruction.');
-      queued.push({ text: unnumbered.trim(), depth: spaces / 2, line });
+      const text = source.replace(NUMBER_PREFIX_RE, '$1').trim();
+      if (!text) fail(line, 'Use a nonempty instruction.');
+      if (!named) {
+        named = true;
+        queued.push({ heading: 'Main', line });
+      }
+      queued.push({ text, depth: depths[index] ?? 0, line });
     }
+  }
   emit();
   close(-1);
   return {

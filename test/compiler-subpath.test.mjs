@@ -4,7 +4,7 @@ import test from 'node:test';
 import {parse} from 'yaml';
 import {importAIInstructions} from '@maxoperf/miniperf';
 import {parseProject} from '../dist/journey/project.js';
-import {AI_DIRECTIVES,MAX_BLOCK_DEPTH,linesToText,parseAiStepLines} from '@maxoperf/miniperf/compiler';
+import {AI_DIRECTIVES,AI_LINES_CONTRACT,HOSTED_ONLY_DIRECTIVES,MAX_BLOCK_DEPTH,linesToText,parseAiStepLines} from '@maxoperf/miniperf/compiler';
 
 const imported=text=>Object.values(parse(importAIInstructions(text).yaml).scenarios)
   .flatMap(scenario=>scenario.steps)
@@ -33,7 +33,12 @@ test('the compiler subpath keeps line ids, modes and depth through an edit and a
 
 // Hosted vocabulary that project import-ai refuses today: its sensitive-instruction guard does not know these sentence forms.
 // The list is exact, so an example that starts or stops being refused fails here.
-const refused=['clearCookies','typeSecret','storeCookie','storeStorage','setCookie'];
+const refused=HOSTED_ONLY_DIRECTIVES;
+
+test('the line grammar contract and the refused list are pinned for both trees',()=>{
+  assert.equal(AI_LINES_CONTRACT,2);
+  assert.deepEqual([...HOSTED_ONLY_DIRECTIVES].sort(),['clearCookies','setCookie','storeCookie','storeStorage','typeSecret']);
+});
 
 test('every single-line directive example imports as one authored instruction or is a known refusal',()=>{
   const single=Object.values(AI_DIRECTIVES).filter(directive=>!directive.example.includes('\n'));
@@ -44,14 +49,14 @@ test('every single-line directive example imports as one authored instruction or
       assert.throws(()=>importAIInstructions(example),/use a secret reference for sensitive instructions/,id);
       continue;
     }
-    const steps=Object.values(parse(importAIInstructions(example).yaml).scenarios).flatMap(scenario=>scenario.steps);
+    const steps=Object.values(parse(importAIInstructions(example).yaml).scenarios).flatMap(scenario=>scenario.steps).flatMap(block=>block.steps);
     assert.equal(steps.length,1,id);
     assert.equal(steps[0].ai?.instruction??steps[0].use,example,id);
   }
 });
 
 test('the refused examples have a documented form that needs no model guess',()=>{
-  const [step]=Object.values(parse(importAIInstructions('Type ${secret.LOGIN_PASSWORD} into the password field').yaml).scenarios)[0].steps;
+  const [step]=Object.values(parse(importAIInstructions('Type ${secret.LOGIN_PASSWORD} into the password field').yaml).scenarios)[0].steps[0].steps;
   assert.equal(step.ai.instruction,'Type ${secret.LOGIN_PASSWORD} into the password field');
   const yaml=['version: 1','scenarios:','  main:','    steps:','      - go: https://shop.example.com','      - {clearCookies: true}',
     '      - setCookie: {cookie: session_id, value: abc}','      - storeCookie: session_id',''].join('\n');

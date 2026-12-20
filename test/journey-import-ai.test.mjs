@@ -32,7 +32,7 @@ test('numbered instructions keep grouping, source positions and distinct stable 
     lines.map((l) => l.id),
   );
   const flow = importAIInstructions('Use Login with PASSWORD=secret:READER');
-  assert.equal(parse(flow.yaml).scenarios.main.steps[0].with.PASSWORD, '${secret.READER}');
+  assert.equal(parse(flow.yaml).scenarios.main.steps[0].steps[0].with.PASSWORD, '${secret.READER}');
   const duplicate = importAIInstructions('Repeat 2 times: Click #a\nClick #a').lines;
   assert.equal(new Set(duplicate.map((i) => i.id)).size, 3);
   assert.deepEqual(
@@ -40,15 +40,13 @@ test('numbered instructions keep grouping, source positions and distinct stable 
     [1, 1, 2],
   );
   const quoted = importAIInstructions('If value == "Sale: 5": Click #buy');
-  assert.equal(parse(quoted.yaml).scenarios.main.steps[0].if, 'value == "Sale: 5"');
+  assert.equal(parse(quoted.yaml).scenarios.main.steps[0].steps[0].if, 'value == "Sale: 5"');
 });
 
 test('rejects broken blocks and unsupported decisions without exposing the input', () => {
   for (const text of [
     'Otherwise: Click #a',
     'Repeat 2 times:',
-    '  Click #a',
-    'Click #a\n  Click #b',
     'If the banner is visible: Click #a',
     'If true: Click #a\nElse: Click #b\nElse: Click #c',
     'Use',
@@ -58,9 +56,7 @@ test('rejects broken blocks and unsupported decisions without exposing the input
     '@other Click #a',
     'Repeat many times: Click #a',
     'Repeat 1 time:\n  Repeat 1 time:\n    Repeat 1 time:\n      Repeat 1 time:\n        Repeat 1 time:\n          Click #a',
-    'Click #a\n# Next\n  Click #b',
     'Type "PRIVATE" into #password',
-    'Click #a\n   Click #b',
     '# empty',
   ]) {
     assert.throws(
@@ -179,7 +175,7 @@ test('flow arguments never persist literal credentials', () => {
   const { yaml } = importAIInstructions(
     'Use Login with header="Bearer  ${secret.TOKEN}", url=https://h/x, PASSWORD=secret:READER, item="Cookie jar", target="#buy"',
   );
-  assert.equal(parse(yaml).scenarios.main.steps[0].with.header, 'Bearer  ${secret.TOKEN}');
+  assert.equal(parse(yaml).scenarios.main.steps[0].steps[0].with.header, 'Bearer  ${secret.TOKEN}');
 });
 
 const flowCall=value=>'Use Login with item='+JSON.stringify(value);
@@ -194,7 +190,7 @@ for(const value of credentials)test('flow argument rejects the literal credentia
 for(const value of [...ordinary,'Authorization: Bearer ${secret.TOKEN}','password=${secret.PASSWORD}','#buy'])
   test('flow argument keeps the value '+value,()=>{
     const {yaml}=importAIInstructions(flowCall(value));
-    assert.equal(parse(yaml).scenarios.main.steps[0].with.item,value);
+    assert.equal(parse(yaml).scenarios.main.steps[0].steps[0].with.item,value);
   });
 
 test('a flow argument name supplies the authorization context for Basic',()=>{
