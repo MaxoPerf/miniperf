@@ -37,7 +37,7 @@ export function billableControl(row:Record<string,unknown>,control:ControlNode,e
 }
 
 type Weight=(row:Record<string,unknown>,cost:number,control?:ControlNode)=>number;
-function estimate(plan:DemandPlan,weight:Weight){
+function estimate(plan:DemandPlan,weight:Weight,reviewed=false){
   let hasControls=false;
   function count(steps:unknown[],peak=false):Count {
     let total=0;
@@ -63,7 +63,7 @@ function estimate(plan:DemandPlan,weight:Weight){
         value=count(row.steps as unknown[],peak);
       }else if(row.ai!==undefined){
         const ai=row.ai as {mode?:string};
-        value=(ai.mode??row.mode)==='runtime'?weight(row,peak&&plan.executor!=='http'?decisionsPerStep:1):0;
+        value=reviewed||(ai.mode??row.mode)==='runtime'?weight(row,peak&&plan.executor!=='http'?decisionsPerStep:1):0;
       }
       if(value===null||!Number.isSafeInteger(total+value)) return null;
       total+=value;
@@ -191,4 +191,27 @@ export function runtimeAiWarning(plans:Parameters<typeof estimateRuntime>[0][]){
     if(n===null)unknown=true;else steps+=n;
   }
   return runtimeAiMessage(plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),steps,unknown);
+}
+
+// Apply the same branch, repeat, polling and browser follow-up bounds as
+// admission. A live owner is identified by its expanded path, never by prompt.
+export function reviewedDemand(plan:DemandPlan & {name:string},live:ReadonlySet<string>){
+  const paths=new Map<object,string>();
+  function visit(steps:unknown[],base:string){
+    steps.forEach((value,i)=>{
+      const row=value as Record<string,unknown>,path=base+'['+i+']';
+      const owner=plan.name+'.'+path;
+      if(live.has(owner))paths.set(row,owner);
+      for(const slot of childSlots(row))visit(slot.steps,path+'.'+slot.key);
+    });
+  }
+  visit(plan.steps,'steps');
+  if(!paths.size)return {maxDecisions:0,owners:[]};
+  const bound=(owner?:string)=>{
+    const {peakDemand}=estimate(plan,(row,cost)=>paths.has(row)&&(!owner||paths.get(row)===owner)?cost:0,true);
+    if(peakDemand===null||peakDemand<1||peakDemand>decisionsPerRun)
+      throw Error('Review requires a finite live decision bound within the run limit');
+    return peakDemand;
+  };
+  return {maxDecisions:bound(),owners:[...paths.values()].map(owner=>({owner,maxDecisions:bound(owner)}))};
 }

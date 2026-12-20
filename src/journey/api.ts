@@ -1,3 +1,4 @@
+import {describeOwners} from './owner-review.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {readFileSync} from 'node:fs';
 import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
@@ -26,9 +27,9 @@ import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {beginCompilation,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
+import {beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
 import {linkResponses} from './api-autolink.js';
-import {deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
+import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
 import {beginSavedVerdict} from '../saved-verdict.js';
@@ -416,6 +417,50 @@ function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false)
   }
   bindCredentials(result,bindings);
   return Object.freeze(result);
+}
+
+/** Preflight is read-only. Prepared output requires complete, validated frozen replay. */
+export async function planJourneyOwners(path:string,options:{signal:AbortSignal;scenario?:string;prepared?:boolean}) {
+  return (await reviewedProject(path,options)).result;
+}
+
+async function reviewedProject(path:string,options:{signal:AbortSignal;scenario?:string;prepared?:boolean}) {
+  const bundle=readProject(resolve(path),options.scenario);
+  const {targets,batch}=compilationSession(bundle);
+  const result:ReturnType<typeof describeOwners>=[];
+  const seen=new Set<string>();
+  for(const {plans,inputs} of targets.values()){
+    const plan=plans[0];
+    const local=new Map<string,Fields[]>();
+    const settings={...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',file:bundle.file,
+      scenario:plan.name,signal:options.signal};
+    await compileSteps(plan.steps,{...settings,frozen:false,preparation:()=>{},localReview:(id,steps)=>local.set(id,steps)},batch);
+    const pins=options.prepared?(await reviewedActions(plan.steps,settings)).pins:undefined;
+    for(const entry of describeOwners(plan,local,pins,browserConfiguration(bundle.project,plan.scenario).options.baseURL)){
+      if(seen.has(entry.owner))throw Error('Duplicate reviewed owner');
+      seen.add(entry.owner);
+      if(result.length>=1000)throw Error('Review requires at most 1000 owners');
+      result.push(entry);
+    }
+  }
+  batch.checkSource();
+  return {bundle,result};
+}
+
+/** Bound only the reviewed live subset. Unresolved Auto owners require a new review. */
+export async function planJourneyLive(path:string,options:Parameters<typeof planJourneyOwners>[1]){
+  const {bundle,result}=await reviewedProject(path,options);
+  const owners=new Map(result.filter(entry=>entry.mode.resolved==='runtime').map(entry=>[entry.owner,0]));
+  const live=new Set(owners.keys());
+  let maxDecisions=0;
+  for(const plan of bundle.plans){
+    const bounds=reviewedDemand(plan,live);
+    maxDecisions+=bounds.maxDecisions;
+    if(maxDecisions>decisionsPerRun)throw Error('Live decision bound exceeds the run limit');
+    for(const entry of bounds.owners)owners.set(entry.owner,owners.get(entry.owner)!+entry.maxDecisions);
+  }
+  if([...owners.values()].some(value=>!value))throw Error('Missing reviewed live owner');
+  return {maxDecisions,owners:[...owners].map(([owner,maxDecisions])=>({owner,maxDecisions}))};
 }
 
 export async function planJourneyPreparation(path:string,options:{signal:AbortSignal;scenario?:string}):Promise<{owner:string;translation:import('./compile.js').MiniPerfTranslation}[]> {

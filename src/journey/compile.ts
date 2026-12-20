@@ -9,7 +9,7 @@ import {authScheme,keyFormat,literalCredential,secretMarker} from './public-lite
 export {literalCredential};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {compilationInputs} from './dependencies.js';
-import type {Project} from './project.js';
+import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
 import {apiDestinations,sentenceAllow,sentenceStatus} from './api-destinations.js';
@@ -39,6 +39,7 @@ export interface CompileProgress {
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
 export interface CompileOptions {
+  localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
   api?:boolean;
@@ -887,7 +888,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
             assertSafePrompt([...request.guidance,request.question].join('\n'),where);
-            if(!localPredicate(request)){const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
+            const rule=localPredicate(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
           }
           const position=chain.length;
           let record:ControlEntry|undefined;
@@ -1088,7 +1089,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw Error(where+': a deterministic HTTP assertion must be read-only');
         if(guidance.includes('${')||guidance.length>2000)throw Error(where+': HTTP assertions require static public guidance of at most 2000 characters');
         const request:PredicateRequest={domain:'http',question:ai.instruction,guidance:directives,mode:mode as PredicateRequest['mode'],signal};
-        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);if(!localHttpAssertion(request)){const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
+        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);const rule=localHttpAssertion(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
         const semantics=hash(['http','assert',request.question,directives]);
         const selected=options.step!==undefined&&target?.path===pathId;
         let record:Entry|undefined,active:Action|undefined;
@@ -1152,6 +1153,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const native=readOp?(readSelector?[{[readOp]:{css:readSelector[1]}}]:undefined):
         typeSelector?[{type:{css:typeSelector[1],value:localInput}}]:allow?literal&&validateRequests(literal,instruction,where,allow):
         scheduledActions?[...scheduledActions]:script||sequence&&sequence.length>1?undefined:deterministic(instruction);
+      if(options.preparation&&native)options.localReview?.(pathId,native.map(step=>actionFields(step,where)));
       if(options.preparation&&!native)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
       const selected=stopped;
       const activeSteps:Action[]=[];
