@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {replayExecutors} from '../dist/executors/replay.js';
+import {replayFormats} from '../dist/executors/import-snapshot.js';
+import {EventSpool} from '../dist/executors/import-spool.js';
+import {countsUnmeasuredReplayConnect} from '../dist/executors/replay.js';
+import {omittedReplayConnect,jtlDelivery} from '../dist/executors/jtl-label-order.js';
+import {jtlReportSecond} from '../dist/executors/jtl-consolidation.js';
+
+const epoch=1710000000000;
+const loader='external-results-loader';
+const line=(label,at)=>JSON.stringify({kind:'request',label,timestampMs:epoch+at,elapsedMs:12.5,outcome:'passed',code:'200',message:'',users:2,status:200});
+const spillDirs=async()=>(await readdir(tmpdir())).filter(name=>name.startsWith('miniperf-manifest-'));
+
+// Scaled-down limits stand in for the production 100,000 / 10,000,000 events, so no native engine or big file is needed.
+function limits(t,memory,total){
+  const saved={m:process.env.MINIPERF_MANIFEST_MEMORY_EVENTS,t:process.env.MINIPERF_MANIFEST_MAX_EVENTS};
+  process.env.MINIPERF_MANIFEST_MEMORY_EVENTS=String(memory);
+  process.env.MINIPERF_MANIFEST_MAX_EVENTS=String(total);
+  t.after(()=>{
+    for(const [key,value] of [['MINIPERF_MANIFEST_MEMORY_EVENTS',saved.m],['MINIPERF_MANIFEST_MAX_EVENTS',saved.t]])
+      value===undefined?delete process.env[key]:process.env[key]=value;
+  });
+}
+
+// Three workers with interleaved clocks, many equal timestamps and a per-tenant label prefix.
+async function project(t,prefix,perWorker){
+  const dir=await mkdtemp(join(tmpdir(),'manifest-spill-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await mkdir(join(dir,'results'));
+  const workers=['a','b','c'];
+  for(const [index,worker] of workers.entries()){
+    const rows=[];
+    for(let i=0;i<perWorker;i++)rows.push(line(prefix+worker+i,((i*7+index*3)%50)*100));
+    await writeFile(join(dir,'results',worker+'.jsonl'),rows.join('\n'));
+  }
+  await writeFile(join(dir,'results','index.json'),JSON.stringify({version:1,format:'locust-requests',
+    shards:workers.map((worker,index)=>({worker,file:worker+'.jsonl',offsetMs:index*100}))}));
+  return dir;
+}
+
+async function replay(t,projectDir,observe){
+  const events=[];
+  const context={signal:t.signal,async emit(row){events.push(row);}};
+  const reader=await replayExecutors[loader].create({scenarioId:'spill-1',scenarioName:'shop',projectDir,
+    scenario:{'data-file':'results/index.json','data-format':'manifest-v1'}},context);
+  try{
+    await reader.prepare?.(context);
+    await reader.startup?.(context);
+    let first=true;
+    while(!await reader.check(context)){
+      if(first&&observe){first=false;await observe();}
+      context.signal.throwIfAborted();
+    }
+  }finally{
+    await reader.shutdown?.(context);
+    await reader.postProcess?.(context);
+  }
+  return events;
+}
+const project1=(row)=>[row.workerId,row.label,row.timestamp];
+
+test('a manifest over the in-memory limit merges through disk in the same order as in memory',async t=>{
+  const dir=await project(t,'t-',1000);
+  limits(t,1_000_000,1_000_000);
+  const reference=(await replay(t,dir)).map(project1);
+  assert.equal(reference.length,3000);
+  assert.ok(reference.every((row,i)=>i===0||reference[i-1][2]<=row[2]),'reference is sorted');
+  limits(t,250,10_000);
+  const before=await spillDirs();
+  const merged=(await replay(t,dir)).map(project1);
+  assert.deepEqual(merged,reference,'disk merge equals in-memory sort, ties in arrival order');
+  assert.deepEqual(await spillDirs(),before,'run files are removed after the import');
+});
+
+test('the total limit still rejects before any event is published and leaves nothing on disk',async t=>{
+  const dir=await project(t,'t-',1000);
+  limits(t,250,2_999);
+  const before=await spillDirs();
+  await assert.rejects(()=>replay(t,dir),/Manifest exceeds 2,999 events/);
+  assert.deepEqual(await spillDirs(),before);
+});
+
+test('the in-memory limit is the ceiling for aggregate readers, which cannot spill',()=>{
+  const spool=new EventSpool(5,500);
+  assert.equal(spool.limit,500);
+  spool.spillable=false;
+  assert.equal(spool.limit,5);
+});
+
+test('discovery reports both limits and a bad value is rejected',async t=>{
+  limits(t,100_000,10_000_000);
+  const {manifest}=replayFormats();
+  assert.equal(manifest.maxEvents,10_000_000);
+  assert.equal(manifest.memoryEvents,100_000);
+  process.env.MINIPERF_MANIFEST_MEMORY_EVENTS='0';
+  assert.throws(()=>replayFormats(),/MINIPERF_MANIFEST_MEMORY_EVENTS must be a positive integer/);
+});
+
+test('spilled events keep their private criteria metadata',async t=>{
+  const spool=new EventSpool(2,100);
+  t.after(()=>spool.cleanup());
+  const made=(timestamp,omitted)=>{
+    const event={kind:'observation',timestamp,label:'x'+timestamp};
+    if(omitted)omittedReplayConnect.add(event);
+    event[jtlReportSecond]=Math.floor(timestamp/1000);
+    event[jtlDelivery]='raw';
+    return event;
+  };
+  for(const [at,omitted] of [[3000,true],[1000,false],[2000,true],[500,false],[2500,false]])await spool.push(made(at,omitted));
+  const pass=(await spool.finish())();
+  const seen=[];
+  for await(const event of {[Symbol.asyncIterator]:()=>pass})seen.push([event.timestamp,countsUnmeasuredReplayConnect(event),event[jtlReportSecond],event[jtlDelivery]]);
+  assert.deepEqual(seen,[[500,false,0,'raw'],[1000,false,1,'raw'],[2000,true,2,'raw'],[2500,false,2,'raw'],[3000,true,3,'raw']]);
+});
+
+test('tenant isolation: concurrent imports spill to distinct private directories and never see each other',async t=>{
+  const [one,two]=await Promise.all([project(t,'tenant-one-',600),project(t,'tenant-two-',900)]);
+  limits(t,100,10_000);
+  const before=await spillDirs();
+  const modes=[];
+  const observe=async()=>{
+    const during=(await spillDirs()).filter(name=>!before.includes(name));
+    for(const name of during){
+      const path=join(tmpdir(),name);
+      try{ // the other import may finish and clean up between listing and stat
+        modes.push((await stat(path)).mode&0o777);
+        for(const file of await readdir(path))modes.push((await stat(join(path,file))).mode&0o777);
+      }catch(error){if(error.code!=='ENOENT')throw error;}
+    }
+    return during;
+  };
+  const dirsSeen=new Set();
+  const watch=async()=>{for(const name of await observe())dirsSeen.add(name);};
+  const [a,b]=await Promise.all([replay(t,one,watch),replay(t,two,watch)]);
+  assert.equal(a.length,1800);
+  assert.equal(b.length,2700);
+  assert.ok(a.every(row=>row.label.startsWith('tenant-one-')),'first import holds only its own events');
+  assert.ok(b.every(row=>row.label.startsWith('tenant-two-')),'second import holds only its own events');
+  assert.ok(dirsSeen.size>=2,'each import used its own spill directory');
+  assert.ok(modes.length>0&&modes.every(mode=>(mode&0o077)===0),'spill directories and files are owner-only: '+modes.map(m=>m.toString(8)));
+  assert.deepEqual(await spillDirs(),before);
+});
