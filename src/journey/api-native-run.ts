@@ -306,9 +306,9 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
     if(plan.control){
       controls=await startNativeControlBridge({control:plan.control,users:summary.users,iterations:summary.iterations,
         compiledPredicates,openHook:hooks?.open,handshakeScope:executor==='jmeter'?'setup':executor==='gatling'?'user':undefined,
-        concurrency:runtime?.concurrency,queueLimit:runtime?.queueLimit,openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,
+        concurrency:runtime?.concurrency,queueLimit:runtime?.queueLimit,openVisit,scope,shard:plan.shard,signal,scenario:plan.scenario,steps:plan.steps,requestGrants:plan.requestGrants,
         onAssertion:r=>{
-          assertionReceipt(r);
+          if(!plan.requestGrants?.has(r.stepId))assertionReceipt(r);
           if(r.outcome==='passed')passed++;
           else if(r.outcome==='assertion_failed')failed++;
           else errors++;

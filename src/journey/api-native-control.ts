@@ -1,3 +1,5 @@
+import {confirmRuntimeRequest} from './api-request-intent.js';
+import type {ApiNativePlan} from './api-native-plan.js';
 import {providerQueue} from './api-provider-queue.js';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {once} from 'node:events';
@@ -8,7 +10,7 @@ import {RuntimeFailure} from './runtime.js';
 import {parseStrictJson} from './strict-json.js';
 import type {openControlVisit} from './broker.js';
 import {evaluateCompiledPageControl,evaluatePageControl,pageEvidence} from './browser-control-evidence.js';
-import {nativeRedaction,requestSchema,scopedDecision,type BridgeReceipt} from './api-runtime-bridge.js';
+import {nativeRedaction,requestSchema,authorizationSchema,scopedDecision,type BridgeReceipt} from './api-runtime-bridge.js';
 import {compiledApiAssertion,evaluateApiControl,evaluateApiRuntime,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
 import type {NativeControlItem,ApiNativeCheck} from './api-native-plan.js';
 import {controlInstruction,type DecisionValue} from './control.js';
@@ -39,7 +41,8 @@ type Progress=Pick<Terminal,'bodyCount'|'skippedSlots'>;
 type TerminalReason='RUNTIME_AI_ATTEMPTS_EXHAUSTED'|'RUNTIME_AI_TIMEOUT'|'RUNTIME_AI_EVIDENCE_UNAVAILABLE';
 type Expected={kind:'visit-start'|'observation'|'acknowledgement'|'terminal';node:Node;loop:number[];deadline:number;
   openedAt?:number;attempt?:number;exhausted?:boolean;progress:Progress}
-  | {kind:'assert';check:ApiNativeCheck;deadline:number};
+  | {kind:'assert';check:ApiNativeCheck;deadline:number}
+  | {kind:'authorize';stepId:string;deadline:number};
 type Trace=Generator<Expected,void,DecisionValue|undefined>;
 type ManagedVisit=Awaited<ReturnType<typeof openControlVisit>>;
 export interface BrowserVerifier {
@@ -56,6 +59,7 @@ interface Options {
   openVisit?:(start:Start,node:Node,signal:AbortSignal)=>Promise<ManagedVisit>;
   scope?:Parameters<typeof scopedDecision>[0];
   control:HostControlItem[];
+  requestGrants?:ApiNativePlan['requestGrants'];
   /** Trusted, locally verified bindings. Never accepted from native frames. */
   compiledPredicates?:ReadonlyMap<string,Predicate>;
   // JMeter negotiates once at setup, Gatling once per user, the others once per iteration.
@@ -78,13 +82,14 @@ const conflict=()=>Error('Invalid native control sequence');
 // Independently walk the reviewed tree. Each yield is the only next legal
 // frame for this user. The engine cannot assert that an arbitrary path ran.
 function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Map<string,ApiNativeCheck[]>,user:number,iteration:number,page:boolean,
-    deadlineChanged?:Options['onBrowserDeadline']){
+    deadlineChanged?:Options['onBrowserDeadline'],requestGrants?:Options['requestGrants']){
   const scope:Record<string,unknown>={user:{id:user},iteration:{id:iteration}};
   const values=new Map<string,DecisionValue>();
   function count(label:string){requests.set(label,(requests.get(label)??0)+1);}
   function* walk(items:HostControlItem[],loop:number[],parent:number):Trace{
     for(const node of items){
       if(node.kind==='request'){
+        if(requestGrants?.has(node.stepId))yield {kind:'authorize',stepId:node.stepId,deadline:parent};
         count(node.stepId);
         for(const check of checks.get(node.stepId)??[])yield {kind:'assert',check,deadline:parent};
         continue;
@@ -164,6 +169,8 @@ export async function startNativeControlBridge(options:Options){
   const compiledPredicates=new Map([...options.compiledPredicates??[]].map(([path,predicate])=>[path,structuredClone(predicate)]));
   const hasLive=(items:HostControlItem[]):boolean=>items.some(node=>node.kind==='repeat'?hasLive(node.steps):node.kind==='predicate'?hasLive(node.then)||hasLive(node.else):node.kind==='request'?false:node.kind==='ifValue'?Object.values(node.children).some(hasLive):!compiledPredicates.has(node.path)||Object.values(node.children).some(hasLive));
   const live=hasLive(options.control);
+  const requestGrants=new Map(structuredClone([...options.requestGrants??[]]));
+  if(requestGrants.size&&(options.allowRuntime!==true||!options.scenario||options.scope||options.openVisit||options.evidence==='page'||typeof provider.decideRequest!=='function'))throw Error('Invalid native request grant');
   if((live&&(options.allowRuntime!==true||(!options.openVisit&&typeof provider?.decideControl!=='function')))||
     !positive.safeParse(users).success||!positive.safeParse(iterations).success||
     !z.int().nonnegative().safeParse(maxCalls).success||maxCalls>decisionsPerRun||
@@ -278,10 +285,32 @@ export async function startNativeControlBridge(options:Options){
     if(!Number.isInteger(index)||index<0||index>=users||iteration>iterations||
       (previous&&!previous.next.done)||iteration!==(previous?.iteration??0)+1)throw conflict();
     const requests=previous?.requests??new Map<string,number>();
-    const trace=traversal(control,requests,checks,user,iteration,options.evidence==='page',options.onBrowserDeadline);
+    const trace=traversal(control,requests,checks,user,iteration,options.evidence==='page',options.onBrowserDeadline,requestGrants);
     const session:Session={iteration,trace,next:trace.next(),stack:[],busy:false,requests};
     sessions.set(user,session);
     return session;
+  }
+  async function authorize(input:unknown,nonce:string,active:AbortSignal,redacted:boolean){
+    if(failed||!handshakes||!/^[a-f0-9]{32}$/.test(nonce)||nonces.has(nonce)||redacted)throw conflict();
+    const {stepId,scenario,vu,iteration,...payload}=authorizationSchema.parse(input);
+    if(scenario!==options.scenario)throw conflict();
+    const grant=requestGrants.get(stepId);
+    if(!grant||!isDeepStrictEqual(grant.request,payload))throw conflict();
+    const user=1+shard.index+(vu-1)*shard.count,iterationNumber=iteration+1;
+    const previous=sessions.get(user);
+    const session=previous?.iteration===iterationNumber?previous:begin({user,iteration:iterationNumber});
+    const next=session.next.value;
+    if(session.busy||!next||next.kind!=='authorize'||next.stepId!==stepId||performance.now()>=next.deadline)throw conflict();
+    session.busy=true;
+    nonces.add(nonce);
+    try{
+      const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
+      const receipt=await withProvider(active,deadline,timeoutMs=>confirmRuntimeRequest(grant,provider,active,timeoutMs,budget,{remaining:maxCalls},[...secrets,nonce]));
+      options.onAssertion?.({stepId,scenario,vu,iteration,...receipt});
+      if(active.aborted||failed||performance.now()>=next.deadline||receipt.outcome!=='passed')throw conflict();
+      session.next=session.trace.next();
+      return {outcome:'authorized'};
+    }finally{session.busy=false;}
   }
   async function assertion(input:unknown,nonce:string,active:AbortSignal,redacted:boolean){
     if(failed||!handshakes||!/^([a-f0-9]{32})$/.test(nonce)||nonces.has(nonce))throw conflict();
@@ -467,7 +496,8 @@ export async function startNativeControlBridge(options:Options){
   const pending=new Set<Promise<void>>();
   const server=createServer({requestTimeout:5000,headersTimeout:3000,maxHeaderSize:4096},(req,res)=>{
     const auth=Buffer.from(req.headers.authorization??'');
-    const legacy=req.url==='/v2/evaluate';
+    const authorizeRequest=req.url==='/v2/authorize';
+    const legacy=req.url==='/v2/evaluate'||authorizeRequest;
     if(sealed||lifetime.aborted||req.headersDistinct.authorization?.length!==1||req.headers.origin!==undefined||(!legacy&&req.url!=='/v3/control')||req.method!=='POST'||auth.length!==expected.length||!timingSafeEqual(auth,expected)){
       res.writeHead(403).end();return;
     }
@@ -486,8 +516,9 @@ export async function startNativeControlBridge(options:Options){
       const attempts=req.headersDistinct['x-miniperf-attempt'];
       if(legacy&&(attempts?.length!==1||req.trailersDistinct['x-miniperf-attempt']||
         req.headers['content-type']?.split(';')[0]!=='application/json'))throw conflict();
+      if(authorizeRequest&&(['authorization','content-type'].some(name=>req.headersDistinct[name]?.length!==1||req.trailersDistinct[name])||req.headersDistinct['x-miniperf-skippable']||req.trailersDistinct['x-miniperf-skippable']))throw conflict();
       const redacted=nativeRedaction(req);
-      const reply=legacy?await assertion(input,attempts![0],active,redacted):await handle(controlRequestFrame.parse(input),active,redacted);
+      const reply=authorizeRequest?await authorize(input,attempts![0],active,redacted):legacy?await assertion(input,attempts![0],active,redacted):await handle(controlRequestFrame.parse(input),active,redacted);
       if(legacy)res.setHeader('X-MiniPerf-Attempt',attempts![0]);
       res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(reply));
     })().catch(()=>{

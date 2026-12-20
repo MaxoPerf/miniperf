@@ -20,7 +20,7 @@ export const requestSchema=z.object({
   status:z.number().int().min(100).max(599),
   body:z.string().refine(value=>Buffer.byteLength(value)<=32768),
 }).strict();
-const authorizationSchema=requestSchema.omit({body:true}).extend({
+export const authorizationSchema=requestSchema.omit({body:true}).extend({
   method:z.string().max(6),url:z.string().max(2000),followRedirects:z.literal(false),
 });
 export function nativeRedaction(req:IncomingMessage):boolean {

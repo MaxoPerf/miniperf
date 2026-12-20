@@ -45,7 +45,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
                         return False` : '';
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
   const grants=plan.steps.filter(step=>step.authorize).map(step=>step.id);
-  if(grants.length&&(control||advanced||
+  if(grants.length&&(advanced||
       plan.steps.some(step=>step.authorize&&(step.query||step.data||step.body!==undefined))))
     throw Error('Request authorization requires a single literal request');
   const think=steps.some(step=>step.thinkTime);
@@ -117,7 +117,7 @@ from locust import HttpUser, LoadTestShape, constant, events, task
 from locust.exception import ${acts||correlated?'RescheduleTask, ':''}StopUser
 from locust.runners import LocalRunner
 
-${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${control?'from miniperf_runtime import run_controls'+(ids.length?', evaluate':'')+'\n':ids.length||grants.length ? bridge(!!grants.length) : ''}
+${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${control?'from miniperf_runtime import run_controls'+(ids.length?', evaluate':'')+(grants.length?', authorize':'')+'\n':ids.length||grants.length ? bridge(!!grants.length) : ''}
 plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
 users = plan["users"]
 iterations = plan["iterations"]${control?'\nby_id = {step["id"]: step for step in plan["steps"]}':''}
@@ -230,7 +230,9 @@ ${control||advanced?`${control?`    def run_steps(self, iteration):
             if not self.run_step(step, iteration, variables):
                 failed = True`}
 
-    def run_step(self, step, iteration, variables):${plan.isolateCookies?'\n        self.client.cookies.clear()':''}
+    def run_step(self, step, iteration, variables):${grants.length?`
+        if step.get("authorize"):
+            authorize(step, self.vu, iteration, plan["scenario"])`:''}${plan.isolateCookies?'\n        self.client.cookies.clear()':''}
         retry = step.get("retry")
         attempt = 0
         while True:

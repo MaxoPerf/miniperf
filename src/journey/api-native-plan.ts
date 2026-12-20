@@ -685,13 +685,14 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
       }
       const grant=runtimeRequestGrant(step,where);
       if(grant){
-        if(controls.size||block)throw Error(where+': runtime requests require a standalone step');
+        if(block&&!controls.size)throw Error(where+': runtime requests require a standalone step');
         checkOrigin(grant.request.url);
         requestGrants.set(id,grant);
         const next=request(grant.request,where,origins,datasets,pause,project.headers,source.headers);
         current=[new URL(next.url).origin];
         latest={id,...next,authorize:true,path,assertions:[]};
         steps.push(latest);
+        if(controls.size)items.push({kind:'request',stepId:id});
       }else if(step.ai!==undefined){
         if(!latest)throw Error(where+': API runtime steps require a preceding request');
         if(latest.when||latest.retry||latest.cleanup||latest.upload)

@@ -337,11 +337,33 @@ export async function journeyCommand(command:string,args:string[]) {
         throw Error('Free evaluation does not support runtime requests. Use --runtime-provider and --runtime-budget with a local run.');
     }
     if(apiExecutionCount(source)>1){
-      if(role('compile-')||v.portable)throw Error('Several executions compile one native project per group. Remove the provider and --portable options');
+      if(v.portable||v.only||v.frozen)throw Error('Several executions compile one native project per group. Remove --portable, --only and --frozen');
       const groups=apiNativeGroups(source,expandDriverlessApi);
       checkFreeRequest(groups.some(group=>group.plan.requestGrants!==undefined));
       const preview=previewApiGroups(groups);
-      const compiled=command==='compile'?groups.map(group=>({group,...compileNativeApi(group.yaml,v.executor!)})):[];
+      const compiled:Array<{group:typeof groups[number]} & ReturnType<typeof compileNativeApi>>=[];
+      if(command==='compile'){
+        const {previewApiIntent,recompileApiIntent}=await import('./api-intent.js');
+        // Refuse an unsupported export in any group before contacting a provider.
+        for(const group of groups)compileNativeApi(previewApiIntent(group.yaml).yaml,v.executor!);
+        const needed=groups.some(group=>previewApiIntent(group.yaml).compileCalls>0);
+        applyAiDefaults(v,{role:'compile',needed,managed:false,detect:true});
+        const config=role('compile-');
+        const apiKey=config?.key?bindings([config.key])[config.key]:undefined;
+        if(config?.key&&!apiKey)throw Error('Empty provider key binding');
+        const controller=new AbortController();
+        const stop=()=>controller.abort();
+        process.on('SIGINT',stop);process.on('SIGTERM',stop);
+        try{
+          const provider=config?createProvider({...config,apiKey,signal:controller.signal,inheritAgentKey:false}):undefined;
+          for(const group of groups){
+            const projected=previewApiIntent(group.yaml);
+            const yaml=projected.yaml===group.yaml?group.yaml:
+              (await recompileApiIntent(group.yaml,provider,{signal:controller.signal,executor:v.executor})).yaml;
+            compiled.push({group,...compileNativeApi(yaml,v.executor!)});
+          }
+        }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+      }
       if(v.output){
         const directory=resolve(v.output);
         mkdirSync(directory,{mode:0o700});

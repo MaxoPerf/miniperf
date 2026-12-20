@@ -53,7 +53,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   const think=plan.steps.some(step=>step.thinkTimeMs);
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
   const grants=plan.steps.filter(step=>step.authorize).map(step=>step.id);
-  if(grants.length&&(control||uploads||retries||cleanups||whens||
+  if(grants.length&&(uploads||retries||cleanups||whens||
       plan.steps.some(step=>step.authorize&&(step.query||step.data||step.body!==undefined))))
     throw Error('Request authorization requires a single literal request');
   const steps=requests.map((request,index)=>({
@@ -72,7 +72,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   ].map(line=>'\n    '+line).join('');
   const guard=bridge?`
   const port = __ENV.MINIPERF_RUNTIME_PORT;
-  if (${grants.length?"__ENV.MINIPERF_RUNTIME_PROTOCOL !== '2' || ":''}!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
+  if (${grants.length?"__ENV.MINIPERF_RUNTIME_PROTOCOL !== '"+(control?'3':'2')+"' || ":''}!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
       !/^[A-Za-z0-9_-]{32,128}$/.test(__ENV.MINIPERF_RUNTIME_TOKEN) ||
       settings.httpDebug || settings.hosts)
     exec.test.abort('Missing or unsafe MiniPerf runtime bridge settings');`:payload?`

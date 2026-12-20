@@ -78,3 +78,41 @@ test('JMeter consumes only a fresh, exact grant per user and iteration', {
       method: 'PUT', url, status: 201, followRedirects: false });
   }
 });
+
+test('JMeter authorizes only the selected control branch and stops on denial', { timeout: 60000, skip: !jmeter && 'Requires native JMeter' }, async t => {
+  const { apiNativePlan } = await import('../dist/journey/api-native-plan.js');
+  const events = [];
+  let decision = true, deny = false;
+  const token = randomBytes(32).toString('base64url');
+  const { base } = await serve(t, (req, res, body) => {
+    if (req.url === '/v3/control') {
+      const frame = JSON.parse(body); events.push(frame.kind);
+      return res.end(JSON.stringify(frame.kind === 'observation'
+        ? { schemaVersion: 3, kind: 'decision', observationId: frame.observationId, value: decision }
+        : { schemaVersion: 3, kind: 'acknowledgement' }));
+    }
+    if (req.url === '/v2/authorize') {
+      const frame = JSON.parse(body); events.push('authorize:' + frame.stepId);
+      res.setHeader('X-MiniPerf-Attempt', req.headers['x-miniperf-attempt']);
+      return res.end(JSON.stringify({ outcome: deny ? 'denied' : 'authorized' }));
+    }
+    events.push(req.url); return res.writeHead(201).end('ready');
+  });
+  const source = JSON.stringify({ version: 1, execution: [{ scenario: 'Orders', executor: 'http', iterations: 1 }], scenarios: { Orders: { steps: [
+    { id: 'initial', request: { url: base + '/initial', method: 'GET', status: 201 } },
+    { id: 'choice', if: { ai: 'Ready?' }, then: [{ id: 'yes', request: { url: base + '/yes', method: 'GET', status: 201 } }], else: [{ id: 'no', request: { url: base + '/no', method: 'GET', status: 201 } }] },
+  ] } } });
+  const plan = apiNativePlan(source);
+  for (const step of plan.steps) if (step.id === 'yes' || step.id === 'no') step.authorize = true;
+  const cwd = await mkdtemp(join(tmpdir(), 'jmeter-control-grant-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  for (const [file, text] of Object.entries(jmeterApiExport(plan, 5000))) await writeFile(join(cwd, file), text);
+  for (const [choice, refused, expected] of [[true, false, '/yes'], [false, false, '/no'], [true, true, null]]) {
+    decision = choice; deny = refused; events.length = 0;
+    await promisify(execFile)(jmeter, ['-n', '-t', 'main.jmx', '-j', 'jmeter.log'], { cwd, timeout: 18000, signal: t.signal,
+      env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, HEAP: '-Xms64m -Xmx256m', JAVA_TOOL_OPTIONS: '-XX:ActiveProcessorCount=2', MINIPERF_RUNTIME_PORT: new URL(base).port, MINIPERF_RUNTIME_TOKEN: token, MINIPERF_RUNTIME_PROTOCOL: '3' } });
+    assert.deepEqual(events.filter(x => x.startsWith('/')), ['/initial', ...(expected ? [expected] : [])]);
+    assert.deepEqual(events.filter(x => x.startsWith('authorize:')), ['authorize:' + (choice ? 'yes' : 'no')]);
+    assert.ok(events.indexOf('authorize:' + (choice ? 'yes' : 'no')) > events.indexOf('observation'));
+  }
+});

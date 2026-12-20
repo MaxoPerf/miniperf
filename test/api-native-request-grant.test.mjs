@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {project, serve, skipK6} from './api-intent-fixture.mjs';
 import {apiNativeBounds,apiNativePlan} from '../dist/journey/api-native-plan.js';
 import {previewApiIntent,recompileApiIntent} from '../dist/journey/api-intent.js';
-import {compileNativeApi,compilePortableApi} from '../dist/journey/api-native-export.js';
+import {compileNativeApi,compilePortableApi,compileNativeShard} from '../dist/journey/api-native-export.js';
 import {compilePortableK6} from '../dist/journey/api-portable-k6.js';
 
 import {runNativeApi,runBrokeredNativeApi} from '../dist/journey/api-native-run.js';
@@ -212,4 +212,136 @@ test('native CLI requests require explicit approval and a fresh exact local prov
   await assert.rejects(cli('run',...args,'2'));
   assert.ok(calls.length>2);
   assert.deepEqual(log,[['POST','/reserve',201],['POST','/reserve',201]]);
+});
+
+test('runtime requests in exclusive control branches reserve the reachable maximum and authorize only the selected branch',{skip:skipK6},async t=>{
+  const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const source=project(`      - request: {url: 'BASE/state', status: 200}
+      - if: {ai: Is it ready?}
+        then:
+          - id: yes
+            ai: {action: request, mode: runtime, instruction: GET BASE/yes and expect 200}
+        else:
+          - id: no
+            ai: {action: request, mode: runtime, instruction: GET BASE/no and expect 200}
+`,base);
+  const plan=apiNativePlan(source);
+  assert.deepEqual(apiNativeBounds(plan),{requests:2,runtimeCalls:2});
+  for(const driver of ['k6','locust']) {
+    const built=compileNativeShard(source,driver,10000);
+    assert.equal(built.summary.runtimeCalls,2);
+    assert.ok(Object.values(built.files).some(file=>file.includes('/v2/authorize')));
+  }
+  const calls=[];
+  let selected=true;
+  const result=await runNativeApi(source,'k6',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+    async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:selected};},
+    async decideRequest(_,evidence){calls.push(evidence.request.url);return approve(evidence);}
+  }}});
+  assert.equal(result.ok,true);
+  assert.deepEqual(log.map(r=>r[1]),['/state','/yes']);
+  assert.deepEqual(calls,[base+'/yes']);
+  selected=false;
+  const other=await runNativeApi(source,'k6',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+    async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:selected};},
+    async decideRequest(_,evidence){calls.push(evidence.request.url);return approve(evidence);}
+  }}});
+  assert.equal(other.ok,true);
+  assert.deepEqual(log.map(r=>r[1]),['/state','/yes','/state','/no']);
+  assert.deepEqual(calls,[base+'/yes',base+'/no']);
+  const before=log.length;
+  try {
+    const denied=await runNativeApi(source,'k6',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+      async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:true};},
+      async decideRequest(_,evidence){return {...approve(evidence),method:'DELETE'};}
+    }}});
+    assert.equal(denied.ok,false);
+  } catch (error) {
+    assert.match(String(error),/exited|request|control|runtime|Locust/i);
+  }
+  assert.deepEqual(log.slice(before).map(r=>r[1]),['/state']);
+});
+
+test('locust runtime requests in exclusive control branches reserve the reachable maximum and authorize only the selected branch',{skip:!process.env.MINIPERF_LOCUST_PATH&&'Requires native Locust'},async t=>{
+  const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const source=project(`      - request: {url: 'BASE/state', status: 200}
+      - if: {ai: Is it ready?}
+        then:
+          - id: yes
+            ai: {action: request, mode: runtime, instruction: GET BASE/yes and expect 200}
+        else:
+          - id: no
+            ai: {action: request, mode: runtime, instruction: GET BASE/no and expect 200}
+`,base);
+  const plan=apiNativePlan(source);
+  assert.deepEqual(apiNativeBounds(plan),{requests:2,runtimeCalls:2});
+  for(const driver of ['k6','locust']) {
+    const built=compileNativeShard(source,driver,10000);
+    assert.equal(built.summary.runtimeCalls,2);
+    assert.ok(Object.values(built.files).some(file=>file.includes('/v2/authorize')));
+  }
+  const calls=[];
+  let selected=true;
+  const result=await runNativeApi(source,'locust',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+    async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:selected};},
+    async decideRequest(_,evidence){calls.push(evidence.request.url);return approve(evidence);}
+  }}});
+  assert.equal(result.ok,true);
+  assert.deepEqual(log.map(r=>r[1]),['/state','/yes']);
+  assert.deepEqual(calls,[base+'/yes']);
+  selected=false;
+  const other=await runNativeApi(source,'locust',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+    async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:selected};},
+    async decideRequest(_,evidence){calls.push(evidence.request.url);return approve(evidence);}
+  }}});
+  assert.equal(other.ok,true);
+  assert.deepEqual(log.map(r=>r[1]),['/state','/yes','/state','/no']);
+  assert.deepEqual(calls,[base+'/yes',base+'/no']);
+  const before=log.length;
+  try {
+    const denied=await runNativeApi(source,'locust',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+      async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:true};},
+      async decideRequest(_,evidence){return {...approve(evidence),method:'DELETE'};}
+    }}});
+    assert.equal(denied.ok,false);
+  } catch (error) {
+    assert.match(String(error),/exited|request|control|runtime|Locust/i);
+  }
+  assert.deepEqual(log.slice(before).map(r=>r[1]),['/state']);
+});
+
+test('branch and bounded loop request grants reserve reachable maxima',{skip:skipK6},async t=>{
+  const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const source=project(`      - request: {url: 'BASE/state', status: 200}
+      - repeat: 2
+        until: {ai: Done?}
+        timeout: 10s
+        interval: 10ms
+        refresh: {url: 'BASE/refresh'}
+        do:
+          - id: loop
+            ai: {action: request, mode: runtime, instruction: GET BASE/loop and expect 200}
+`,base);
+  assert.deepEqual(apiNativeBounds(apiNativePlan(source)),{requests:5,runtimeCalls:4});
+  let decisions=0,grants=0;
+  const result=await runNativeApi(source,'k6',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:4,provider:{
+    async decideControl(_,{observationId}){decisions++;return {kind:'decision',schemaVersion:3,observationId,value:decisions===2};},
+    async decideRequest(_,evidence){grants++;return approve(evidence);}
+  }}});
+  assert.equal(result.ok,true);
+  assert.equal(grants,2);
+  assert.equal(log.filter(r=>r[1]==='/loop').length,2);
+});
+
+test('branch budget selects the maximum reachable request and decision counts',()=>{
+  const source=project(`      - request: {url: 'BASE/state', status: 200}
+      - if: {ai: Is it ready?}
+        then:
+          - id: yes
+            ai: {action: request, mode: runtime, instruction: GET BASE/yes and expect 200}
+          - request: {url: 'BASE/extra', status: 200}
+        else:
+          - request: {url: 'BASE/no', status: 200}
+`, 'https://example.org');
+  assert.deepEqual(apiNativeBounds(apiNativePlan(source)),{requests:3,runtimeCalls:2});
 });

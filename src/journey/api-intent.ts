@@ -31,8 +31,24 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
   const steps = isMap(scenario) && scenario.get('steps', true);
   if (!isSeq(steps)) throw Error('Define one API scenario with a steps list');
   const intents: { index: number; id: string; instruction: string; prompt: string; request: Request; local: boolean; mode: string }[] = [];
+  function processSteps(steps: unknown, base: string) {
+  if (!isSeq(steps)) return;
   for (const [index, step] of steps.items.entries()) {
     if (!isMap(step)) continue;
+    const path = base + '[' + index + ']';
+    const descend = (key: string) => processSteps(step.get(key, true), path + '.' + key);
+    if (step.has('if')) { descend('then'); descend('else'); }
+    descend('otherwise');
+    if (step.has('switch')) {
+      const cases = step.get('cases', true);
+      if (isMap(cases)) for (const pair of cases.items) {
+        if (isScalar(pair.key) && typeof pair.key.value === 'string')
+          processSteps(pair.value, path + '.cases.' + pair.key.value);
+      }
+    }
+    if (['transaction','repeat','for-each','while'].some(key => step.has(key))) {
+      descend('steps'); descend('do');
+    }
     let ai: unknown = step.get('ai', true);
     // Only the literal verb + URL + status grammar can imply a request.
     // A runtime question must never become an extra HTTP operation.
@@ -79,7 +95,7 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
     aiJson([prompt], new Set(), 32768);
     const id = step.get('id');
     const local = ['compiled', 'auto', 'compile-on-run'].includes(mode) && prompt === instruction;
-    intents.push({ index, local, mode, id: typeof id === 'string' ? id : 'step-' + (index + 1), instruction, prompt, request });
+    intents.push({ index, local, mode, id: typeof id === 'string' ? id : base === 'steps' ? 'step-' + (index + 1) : path, instruction, prompt, request });
     visit(ai, (_, node) => {
       if (isScalar(node) && node.anchor) throw Error('Expand anchored values in request intents before compilation');
     });
@@ -91,6 +107,8 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
     rename(ai, 'instruction', 'url');
     for (const [key, value] of Object.entries(request)) ai.set(key, value);
   }
+  }
+  processSteps(steps, 'steps');
   if (!intents.length) {
     apiNativePlan(yaml);
     return {output:yaml,intents};

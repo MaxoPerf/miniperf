@@ -76,3 +76,30 @@ test('Gatling consumes only the exact attempt and never retries a dropped applic
     }
   }
 });
+
+test('Gatling authorizes only the selected runtime request inside a control branch',
+  {skip:skipGatling,timeout:180000},async t=>{
+  const {project}=await import('./api-intent-fixture.mjs');
+  const {runNativeApi}=await import('../dist/journey/api-native-run.js');
+  const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const source=project(`      - request: {url: 'BASE/state', status: 200}
+      - if: {ai: Is it ready?}
+        then:
+          - id: yes
+            ai: {action: request, mode: runtime, instruction: GET BASE/yes and expect 200}
+        else:
+          - id: no
+            ai: {action: request, mode: runtime, instruction: GET BASE/no and expect 200}
+`,base);
+  for(const [selected,deny] of [[true,false],[false,false],[true,true]]){
+    const calls=[];
+    const result=await runNativeApi(source,'gatling',{signal:t.signal,allowGenerated:true,runtime:{allowRuntime:true,maxCalls:2,provider:{
+      async decideControl(_,{observationId}){return {kind:'decision',schemaVersion:3,observationId,value:selected};},
+      async decideRequest(_,evidence){calls.push(evidence.request.url);return {schemaVersion:2,observationId:evidence.observationId,
+        kind:'request',...evidence.request,...(deny?{method:'POST'}:{})};}
+    }}}).then(value=>value.ok,()=>false);
+    assert.equal(result,!deny);
+    assert.deepEqual(calls,[base+(selected?'/yes':'/no')]);
+  }
+  assert.deepEqual(log.map(r=>r[1]),['/state','/yes','/state','/no','/state']);
+});
