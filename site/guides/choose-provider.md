@@ -5,31 +5,47 @@ Estimate runtime usage offline before granting provider access. Each live decisi
 
 ## Set your AI provider once
 
-`miniperf compile` and `miniperf run` need an AI provider only when a step calls for one: a compiled instruction that is not a plain action, or a `mode: runtime` step. Frozen replay of a project with no runtime AI step never asks for or looks for a provider. When one is needed, MiniPerf takes the first match, highest first:
+`miniperf compile` and `miniperf run` need an AI provider only when a step calls for one: a compiled instruction that is not a plain action, or a `mode: runtime` step. Frozen replay of a project with no runtime AI step never asks for or looks for a provider.
 
-1. A flag: `--provider`, or `--compile-provider` and `--runtime-provider` with their model, endpoint and key options.
-2. The environment: `MINIPERF_COMPILE_PROVIDER`, `_MODEL`, `_ENDPOINT`, `_API_KEY_ENV` and the same four with `MINIPERF_RUNTIME_`. `MINIPERF_AI_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` serve both phases.
-3. Your saved settings in `$XDG_CONFIG_HOME/miniperf/config.json` (`~/.config/miniperf/config.json`), written with mode 0600.
-4. The first agent command found on `PATH`: `codex`, `claude`, `cursor-agent` (provider `cursor`), `agy`. MiniPerf prints one line to standard error, such as `AI provider: codex (detected on PATH as codex). Save it with: miniperf ai use codex`. Standard output, including `--json`, does not change.
-
-Project files carry no provider. Managed runs ignore 2 to 4 and use the reviewed assignment. Local and bring-your-own endpoints and API providers are never detected, because they need an endpoint or a key.
+Save the settings once as an AI profile, then select it by name. A profile bundles a provider, model, endpoint and key variable name under a name you choose (lowercase letters, digits, `-` and `_`). It is not the project `--profile` option.
 
 ```sh
-miniperf ai use codex                       # compile and run
-miniperf ai use local --endpoint http://127.0.0.1:8080/v1 --model qwen --api-key-env LOCAL_KEY
-miniperf ai use claude --runtime-only       # `--compile-only` for the other phase
-miniperf ai use --show                      # saved settings and what would be detected
-miniperf ai use --reset                     # remove the file
+miniperf ai use writer --provider local --endpoint http://127.0.0.1:8080/v1 --model qwen --api-key-env LOCAL_KEY
+miniperf ai use writer                     # make it the default for compile and run
+miniperf ai use claude --runtime-only      # a kind works too; `--compile-only` for the other phase
+miniperf ai use --show                     # every AI profile, both defaults and what would be detected
+miniperf ai use --reset writer             # remove one profile (`--reset` alone removes the file)
 ```
 
-The file stores only the name of the environment variable that holds a key, never the key. A flag still wins over saved settings. `miniperf ai discover` lists the installed agents.
+Three selectors are all most commands need. Each takes a provider kind (`codex`, `claude`, `agy`, `cursor`, `local`, `byo`, `openai`, `anthropic`, `maxoperf` or `plugin:PKG#ID`) or an AI profile name:
+
+| Selector | Use it on |
+| --- | --- |
+| `--provider NAME` | `compile` and `run` journeys, both phases |
+| `--compile-provider NAME` | the compile phase of a journey, `compile --executor`, `plan --correlate` |
+| `--runtime-provider NAME` | the runtime phase of `run` or `--evaluate-runtime`, `run --executor` |
+
+For example, `miniperf compile providers.yaml --compile-provider writer` and `miniperf run providers.yaml --frozen --runtime-provider reader`. The model, endpoint, key and stream flags used in the next section still work exactly as before. They are per-run overrides on top of the named AI profile. A flag set must still include a provider selector.
+
+When one is needed, MiniPerf takes one source for each phase, highest first, and never merges two:
+
+1. Flags: `--provider`, or `--compile-provider` and `--runtime-provider`. If any flag for the phase is present, the environment and saved defaults are ignored. Fields you add (such as `--compile-model`) override those of the AI profile the flag names.
+2. The environment, when `MINIPERF_COMPILE_PROVIDER`, `MINIPERF_RUNTIME_PROVIDER` or `MINIPERF_AI_PROVIDER` is set (the value is a kind or AI profile name). `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` with the same prefixes refine it and do nothing alone.
+3. Your saved default in `$XDG_CONFIG_HOME/miniperf/config.json` (`~/.config/miniperf/config.json`), written with mode 0600.
+4. The first agent command found on `PATH`: `codex`, `claude`, `cursor-agent` (provider `cursor`), `agy`. MiniPerf prints one line to standard error, such as `AI provider: codex (detected on PATH as codex). Save it with: miniperf ai use codex`. Standard output, including `--json`, does not change.
+
+Project files carry no provider. Managed runs ignore 2 to 4 and use the reviewed assignment, and never expand an AI profile. Local and bring-your-own endpoints and API providers are never detected, because they need an endpoint or a key. A saved AI profile is checked only when selected.
+
+An override that changes `endpoint` drops the profile's saved key variable and header, so a saved key is not sent to another server. Pass `--api-key-env` again if that server needs one. The free `maxoperf` runtime works only as `--runtime-provider` or the runtime default, never for compilation.
+
+The file stores only the name of the environment variable that holds a key, never the key. Saving rejects endpoints with a user name, query or fragment. Reports and the lock record the provider kind and model, never the AI profile name. `miniperf ai discover` lists the installed agents. A CLI older than this release ignores `profiles` and drops them if it rewrites the file with `ai use`, so use one version per config directory.
 
 ## Choose separate models for compilation and runtime
 [Connect Codex, Claude Code, Cursor or agy and try the forest example](../../docs/local-agents.md).
 
 Try the [reservation test](../../examples/api/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. To use [Cursor or agy](compile-review.md#evaluate-a-screenshot-with-cursor-or-agy) after reviewing the lock, run `miniperf run providers.yaml --frozen --runtime-provider cursor` or replace `cursor` with `agy` from the example directory.
 
-In `examples/api/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands.
+In `examples/api/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands. The long flags below are the per-run form. To avoid retyping them, save each pair as an AI profile with `miniperf ai use writer --provider local --model writer --endpoint http://127.0.0.1:8080/v1` and `miniperf ai use reader --provider local --model reader --endpoint http://127.0.0.1:8081/v1`, then pass `--compile-provider writer` and `--runtime-provider reader`.
 
 ```sh
 miniperf compile providers.yaml \

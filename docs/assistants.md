@@ -267,7 +267,7 @@ Each KPI file must fit within 1 MiB and 10,000 rows. Keep any associated `minipe
 
 ### Review a provider request
 
-Select a provider with `--endpoint`, `--model` and `--prompt`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
+Select a provider with `--endpoint`, `--model` and `--prompt`. Here `--provider` takes a provider kind, not an AI profile saved with `miniperf ai use`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
 
 ```bash
 request=(assistant author --mode byo --endpoint "$MODEL_URL" --model "$MODEL_NAME"

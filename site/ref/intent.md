@@ -204,7 +204,7 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 
 Use either a shared provider or phase-specific providers. Each set of options requires its own provider name. Keep keys out of YAML and command arguments. Supply the name of an environment variable that holds the key.
 
-For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` settings, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. Managed assignments use the reviewed settings.
+For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` default, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. A provider name in a flag, the environment or a saved default may be a kind or an AI profile saved with `miniperf ai use NAME --provider KIND`; any flag for the phase replaces the other sources. Managed assignments use the reviewed settings and never expand an AI profile.
 
 | Value | Shared | Compile | Runtime |
 | --- | --- | --- | --- |

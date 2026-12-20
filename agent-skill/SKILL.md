@@ -404,11 +404,11 @@ any required provider, run `miniperf compile miniperf.yaml`. Inspect generated a
 and the lock before authorized traffic with `miniperf run miniperf.yaml --frozen --json`.
 
 Frozen replay still evaluates runtime AI steps. Use `miniperf ai discover` offline,
-then save the choice once with `miniperf ai use NAME` (or set `MINIPERF_AI_PROVIDER`), or pass `--compile-provider` and `--runtime-provider` separately or one shared
-`--provider`. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
+then save the choice once as an AI profile (`miniperf ai use NAME --provider KIND --model M --endpoint URL --api-key-env VAR`, then `miniperf ai use NAME`, or `miniperf ai use KIND` for an installed agent; inspect with `miniperf ai use --show`) or set `MINIPERF_AI_PROVIDER`. Per run, pass `--compile-provider` and `--runtime-provider` separately or one shared
+`--provider`, each a kind or an AI profile name (never the project `--profile`). Any flag for a phase replaces that phase's environment and saved default; sources never merge. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
 and model costs. After cancellation check for partial tool effects and provider usage
 before requesting another call. In [split mode](../site/guides/choose-provider.md#choose-separate-models-for-compilation-and-runtime),
-keep the approved provider for each role. Bind keys separately with `--compile-api-key-env` and `--runtime-api-key-env`.
+keep the approved provider for each role. Bind keys in each AI profile with `--api-key-env`, or per run with `--compile-api-key-env` and `--runtime-api-key-env`.
 An installed agent may still use its saved login. Verify the account for each role.
 Even ordinary compilation can invoke granted tools. `compile` is one command: it stays offline and sends no traffic unless the user consents to a browser pass with `--live`, or with both `--allow-generated --share-page` (then only for a browser AI line that still needs page evidence). Treat `--share-page`,
 `--evaluate-runtime` and `--allow-generated` as separate permissions for sharing
