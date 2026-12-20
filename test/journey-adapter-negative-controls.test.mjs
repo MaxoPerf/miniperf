@@ -61,7 +61,29 @@ for(const [name,binary] of [['codex','codex'],['claude','claude'],['agy','agy'],
   }
 }
 
-test('only Claude Code is given a bounded retry count, so its failures keep their cause',{skip:process.platform==='win32'},async t=>{
+for(const [role,request] of Object.entries(requests)){
+  test('codex '+role+' distinguishes a refused connection from an unanswered request',{skip:process.platform==='win32'},async t=>{
+    const root=await mkdtemp(resolve('.controls-agent-'));
+    const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+    t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
+    Object.assign(process.env,{PATH:root,HOME:root});
+    const launches=join(root,'launches');
+    const run=()=>request(createProvider({provider:'codex',inheritAgentKey:false,signal:AbortSignal.timeout(15000),timeoutMs:2000}));
+    // Codex waited indefinitely for the network even with provider retries set to zero.
+    // Only the per-call setting lets it surface the refusal before MiniPerf's deadline.
+    await writeFile(join(root,'codex'),stub(launches,`
+      const at=process.argv.indexOf('features.unbounded_connection_retries=false');
+      if(at>0 && process.argv[at-1]==='-c'){${fail('ERROR: Connection failed: error sending request')}}
+      else setInterval(()=>{},1000);
+    `),{mode:0o700});
+    await assert.rejects(run(),{code:'unavailable'});
+    await writeFile(join(root,'codex'),stub(launches,'setInterval(()=>{},1000);'),{mode:0o700});
+    await assert.rejects(run(),{code:'timeout'});
+    assert.equal(await readFile(launches,'utf8'),'xx');
+  });
+}
+
+test('the Claude Code retry count stays scoped to that adapter',{skip:process.platform==='win32'},async t=>{
   const root=await mkdtemp(resolve('.controls-agent-'));
   const saved={PATH:process.env.PATH,HOME:process.env.HOME};
   t.after(async()=>{Object.assign(process.env,saved);await rm(root,{recursive:true,force:true});});
