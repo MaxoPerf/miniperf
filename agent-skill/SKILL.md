@@ -410,7 +410,7 @@ detection and free evaluation do not grant decision access. A provider plugin mu
 `runtime` for HTTP and browser decisions, plus `vision` for a page. Insufficient
 evidence stops the visit. Never substitute a negative answer or retry automatically.
 
-For a [native control export](../site/ref/cli.md#native-ai-control-exports),
+For a [native control export](https://miniperf.io/library/ref-cli.html#native-ai-control-exports),
 check for `miniperf runtime serve --help` and the matching local driver. Review one
 fixed scenario with an explicit `driver` and no external bindings. For example, with
 `driver: k6` and a reviewed lock, use

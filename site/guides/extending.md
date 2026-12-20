@@ -291,7 +291,7 @@ For [Journey compilation and runtime evaluation](../../docs/inference-providers.
 
 If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../../examples/api/journey/providers.mjs) or [a host for native API decisions](native-api.md#build-a-custom-host-or-test-offline).
 
-For [AI flow control](../ref/journey.md#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](../../docs/api-runtime.md#return-a-typed-decision). Run the [local order example](../../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.
+For [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](../../docs/api-runtime.md#return-a-typed-decision). Run the [local order example](../../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.
 
 ## Supply a browser session
 

@@ -46,7 +46,7 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 
 ### AI flow control
 
-These development-build diagnostics cover [AI conditions](../site/ref/journey.md#ai-flow-control). A failed check never selects an alternative. Earlier requests, loop bodies and charges may have completed even when the final visit failed.
+These development-build diagnostics cover [AI conditions](https://miniperf.io/library/ref-journey.html#ai-flow-control). A failed check never selects an alternative. Earlier requests, loop bodies and charges may have completed even when the final visit failed.
 
 | Code | Meaning | Next step |
 | --- | --- | --- |

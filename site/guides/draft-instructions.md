@@ -66,7 +66,7 @@ Use a regular UTF-8 file up to 1 MiB. Keep credentials outside the file. The dra
 - Use `Use Login with PASSWORD=secret:READER` for a named flow. Place the matching file under `flows/` beside the generated YAML before planning. The import does not fetch a workspace library.
 - Flow arguments reject [literal credentials](#instructions-that-mention-sensitive-fields). `${secret.NAME}`, alone or after `Bearer` or `Basic`, is allowed. The argument name counts as context, so `auth="Basic value"` fails. Sensitive argument names need `secret:NAME`. A flow name cannot contain `=` or `:`, so write arguments after `with`.
 
-For example, the following block becomes an [AI condition](../ref/journey.md#ai-flow-control) with a static question and two authored children. Select runtime mode on the If row when importing structured editor lines. Review the generated actions and evidence permissions before running.
+For example, the following block becomes an [AI condition](https://miniperf.io/library/ref-journey.html#ai-flow-control) with a static question and two authored children. Select runtime mode on the If row when importing structured editor lines. Review the generated actions and evidence permissions before running.
 
 ```text
 @runtime If the cookie banner is visible:

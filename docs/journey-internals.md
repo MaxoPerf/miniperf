@@ -103,9 +103,9 @@ The registry dispatches a declared `resource` using MCP `resources/read` before 
 
 ### Trace a control visit
 
-Development builds with [AI flow control](../site/ref/journey.md#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
+Development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
 
-[Native control exports](../site/ref/cli.md#native-ai-control-exports) carry a source map with the reviewed revision, plugin revision and `aiControlV1` capability. The local host checks the exported files and negotiates the capability before target traffic. Provider credentials stay outside the program. Control messages and inference time stay outside application measurements. A missing terminal cannot stand in for skipped work.
+[Native control exports](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) carry a source map with the reviewed revision, plugin revision and `aiControlV1` capability. The local host checks the exported files and negotiates the capability before target traffic. Provider credentials stay outside the program. Control messages and inference time stay outside application measurements. A missing terminal cannot stand in for skipped work.
 
 ## Trace a native HTTP driver
 

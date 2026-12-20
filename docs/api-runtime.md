@@ -90,7 +90,7 @@ Pass `mode: 'act'` or `mode: 'type'` with `allow: {origins, methods}` to receive
 
 ## Return a typed decision
 
-In development builds with [AI flow control](../site/ref/journey.md#ai-flow-control), use `planJourney(file, {explain: true})` to review `runtimeAI.peakDemand`. Compile and review the lock before running. The following example assumes the same [local shop](../examples/ai/flow-control/README.md) and reviewed `branch.yaml` as the CLI example. Run from that directory with the matching package available. The shop serves both endpoints on loopback. Use only its synthetic data.
+In development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), use `planJourney(file, {explain: true})` to review `runtimeAI.peakDemand`. Compile and review the lock before running. The following example assumes the same [local shop](../examples/ai/flow-control/README.md) and reviewed `branch.yaml` as the CLI example. Run from that directory with the matching package available. The shop serves both endpoints on loopback. Use only its synthetic data.
 
 ```js
 import {createJourneyProvider, runJourney} from '@maxoperf/miniperf';

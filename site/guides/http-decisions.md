@@ -33,7 +33,7 @@ On a fresh shop, `false` skips `then`. Look for only `POST /orders/17/notify` in
 
 To use a real model, review the responses, destination and possible cost first. Replace the three runtime provider options with `--runtime-provider codex` for an installed, signed-in Codex CLI. A frozen lock preserves the question. Each visit still requests a fresh answer. `miniperf run branch.yaml --frozen --strict-replay` rejects the question before contacting either service. A refusal, invalid reply or stale observation stops the path. If the evaluator reports insufficient evidence, neither POST runs. Only a successful false answer runs `else`.
 
-See [AI flow control](../ref/journey.md#ai-flow-control) for named cases, saving an answer, polling, loops and cost limits.
+See [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) for named cases, saving an answer, polling, loops and cost limits.
 
 ## Let runtime AI follow an API response
 

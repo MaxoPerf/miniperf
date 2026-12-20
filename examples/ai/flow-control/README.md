@@ -30,4 +30,4 @@ miniperf plan browser-v1.yaml --explain
 
 Both use `decide`, `switch`, `waitFor`, `while`, `repeat` with `until` and nested file flows. Keep the fragments beside their parent. Live runs need a provider capable of answering the other questions and a vision model for browser evidence. The page changes as the order progresses, which can invalidate a pending decision. Check the observed effects before retrying.
 
-[AI flow control and limits](../../../site/ref/journey.md#ai-flow-control) · [Compare the seven execution targets](../../engines/load-lab/README.md#compare-the-seven-targets)
+[AI flow control and limits](https://miniperf.io/library/ref-journey.html#ai-flow-control) · [Compare the seven execution targets](../../engines/load-lab/README.md#compare-the-seven-targets)

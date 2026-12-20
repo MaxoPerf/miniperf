@@ -9,7 +9,7 @@ Commit the YAML, its dependencies and the reviewed lock together. Compilation re
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
-In a development build with [AI flow control](../ref/journey.md#ai-flow-control), freezing preserves the question. Each visit still requires an explicitly authorized evaluator. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference. A question in any path, even one you expect to skip, prevents the run from starting.
+In a development build with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), freezing preserves the question. Each visit still requires an explicitly authorized evaluator. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference. A question in any path, even one you expect to skip, prevents the run from starting.
 
 ## Keep a reviewed action when switching to Runtime AI
 
