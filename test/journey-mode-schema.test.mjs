@@ -56,6 +56,14 @@ test('scoped actions distinguish ordered runtime effects, generated clicks and e
     requiresNewReader(project([{ai:{...ai,instruction,mode:'runtime'}}]));
     requiresNewReader(project([{ai:{...ai,instruction}}],{ai:{mode:'runtime'}}));
   }
+  for(const mode of modes){
+    requiresNewReader(project([{ai:{mode,action:'request',instruction}}]));
+    if(mode==='runtime')continue;
+    requiresNewReader(project([{ai:{mode,action:'read',instruction:'Read the order number'},save:'order'}]));
+    requiresNewReader(project([{request:{url:'https://shop.example/order'}},
+      {ai:{mode,action:'assert',instruction:'Expect status 200'}}],
+      {execution:[{scenario:'shop',executor:'http'}]}));
+  }
   requiresNewReader(project([{ai:{instruction:'Click the order',action:'click',mode:'compiled'}}]));
   for(const ai of [{action},{action:['type','type'],input:'x'},{action:['go']},{action:['request']},
     {action:[{wait:{timeout:'21s'}}]},{action:'request',instruction:'Do anything'},{action:'request',tools:['demo.run']},{runtimeOperation:'click'},

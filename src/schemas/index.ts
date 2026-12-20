@@ -11,7 +11,7 @@ import {childSlots,controlNode,isQuestion} from '../journey/control.js';
 import {isPromptQuestion,normalizePromptStep} from '../journey/prompt-source.js';
 import {runtimeSequence} from '../journey/runtime-sequence.js';
 import {actionSequence,runtimeAction} from '../journey/twin.js';
-import {runtimeRequestGrant} from '../journey/api-request-intent.js';
+import {apiIntentRequest,runtimeRequestGrant} from '../journey/api-request-intent.js';
 import {condition} from '../journey/conditions.js';
 import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
@@ -480,7 +480,8 @@ export function validate(id: string, version: string, value: unknown): string[] 
                   runtimeRequestGrant({...row,ai:{...owner,mode,directives:guidance}},path);
                 }
                 else runtimeAction(ai,path);
-              }else actionSequence(ai,mode,path);
+              }else if(ai.action==='request'&&ai.allow===undefined)apiIntentRequest(String(ai.instruction));
+              else actionSequence(ai,mode,path);
             }
           }
           for(const slot of childSlots(step))visit(slot.steps,path+'.'+slot.key,inherited);
@@ -608,15 +609,21 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
   if(files(project)||(record(project)&&files(project.workspace)))return true;
   const aiMode = (scope: unknown) => record(scope) && record(scope.ai) ? scope.ai.mode : undefined;
   const guided=(scope:unknown)=>record(scope)&&('directives' in scope||'instructions' in scope);
-  function visit(steps:unknown, inherited:unknown,guidance:boolean):boolean {
+  type Scope={inherited:unknown;guidance:boolean;http:boolean};
+  function visit(steps:unknown,scope:Scope):boolean {
+    const {inherited,guidance,http}=scope;
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return field==='release124'&&typeof step==='string'&&!/^\s*use\s+\S/i.test(step);
       if(field==='release124'){
+        const runtime=(aiMode(step)??step.mode??inherited)==='runtime';
         if(record(step.ai)){
-          const {action}=step.ai;
-          if(action==='click'||(step.ai.mode??step.mode??inherited)==='runtime'&&
-              (Array.isArray(action)||action==='request'))return true;
+          const {action,allow,compiled,input}=step.ai;
+          if(action==='click'||action==='request'&&(runtime||allow===undefined))return true;
+          if(runtime&&Array.isArray(action))return true;
+          if(!runtime&&compiled===undefined&&allow===undefined&&
+              (action==='read'||action==='type'&&input!==undefined||http&&(action==='assert'||action===undefined)))return true;
         }
+        if(http&&!runtime&&typeof step.ai==='string'&&!/^\s*use\s+/i.test(step.ai))return true;
         for(const key of ['if','waitFor','wait-for','switch','decide','while','until','assert']){
           const owner=step[key];
           if(typeof owner==='string'&&isPromptQuestion(owner))return true;
@@ -641,13 +648,17 @@ function hasJourneyFeature(project:unknown,field:'release124'|'release123'|'rele
           [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
-      return ['steps','do','then','else','otherwise'].some(k=>visit(step[k],inherited,guidance))||
-        record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,inherited,guidance));
+      return ['steps','do','then','else','otherwise'].some(k=>visit(step[k],scope))||
+        record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,scope));
     });
   }
   if(!record(project)||!record(project.scenarios))return false;
   const inherited = aiMode(project) ?? aiMode(project.workspace);
-  return Object.values(project.scenarios).some(s=>record(s)&&(added(s)||files(s)||visit(s.steps,aiMode(s)??inherited,guided(s)||guided(project)||guided(project.workspace))));
+  const http=new Set(field==='release124'&&Array.isArray(project.execution)?
+    project.execution.flatMap(row=>record(row)&&row.executor==='http'?[row.scenario]:[]):[]);
+  return Object.entries(project.scenarios).some(([name,s])=>record(s)&&(added(s)||files(s)||visit(s.steps,{
+    inherited:aiMode(s)??inherited,guidance:guided(s)||guided(project)||guided(project.workspace),http:http.has(name)
+  })));
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
