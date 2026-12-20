@@ -14,7 +14,7 @@ import {AssertionError} from 'node:assert';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
-import {decisionClock,decisionsPerRun} from './decision-budget.js';
+import {decisionClock,decisionsPerRun,decisionsPerStep} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
@@ -28,7 +28,7 @@ import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
-import {sharedFields,type SharedAction} from './declarations.js';
+import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {protocolRequest,type ProtocolKind} from './protocols.js';
 import {checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
@@ -37,6 +37,8 @@ import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
 import {healDefaults} from './flows.js';
+import {locateTarget} from './runtime.js';
+import type {Rung} from './heal.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
@@ -650,7 +652,21 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
+          // Rungs 3-4 need a provider that can decide on page evidence. A managed broker grants decisions per
+          // reviewed node, so heal escalation stays off there rather than guessing a grant.
+          const evaluator=!assignment?.broker&&typeof provider?.decide==='function'?provider as Evaluator:undefined;
+          const verb=typeof action.action==='string'?action.action:Object.keys(action).find(key=>(browserActions as readonly string[]).includes(key));
+          const first=(Object.values(resolved).find(Array.isArray) as unknown[]|undefined)?.[0];
+          const rung=(decisions:number):Rung<import('playwright-core').ElementHandle>|undefined=>evaluator&&(async()=>{
+            const rungClock=decisionClock();
+            const found=await locateTarget(active.page,'Find the element for the step "'+label+'". Its first locator '+JSON.stringify(first??null)+
+              ' no longer resolves.',['type','typeSecret','editContent'].includes(String(verb))?'type':'act',
+              (...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off),userSignal,
+              {budget,decisions,clock:rungClock,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
+            return found&&{element:found.element,to:{role:found.role,name:found.name},confidence:1,reason:'provider chose the '+found.role+' "'+found.name+'"'};
+          })||undefined;
           const execute=()=>active.execute(resolved,scope,{
+            narrow:rung(1),full:rung(decisionsPerStep),
             aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,
             heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
             // A heal rides the receipt channel as a row with its own step and heal fields.

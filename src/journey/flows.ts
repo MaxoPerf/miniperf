@@ -666,8 +666,15 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             ...(chosen??{mode:'auto',modeSource:'default'}),aiFallback:chosen?.aiFallback??true,
             heal:action==='assert'?'forbidden' as const:chosen?.heal??healDefaults,guidance:effective
           });
-          if(mode!==undefined||effective.length){
-            step.ai={...(mode===undefined?{}:{mode:step.mode??mode.mode}),...ai,
+          // Compiled actions run as browser steps that carry only the ai step's own policy fields, so the
+          // inherited policy is written onto the ai step. The run and the explain output then agree.
+          const policy:Fields={
+            ...(chosen?.aiFallback!==undefined&&ai.ai_fallback===undefined&&step.ai_fallback===undefined&&{ai_fallback:chosen.aiFallback}),
+            ...(chosen?.heal!==undefined&&action!=='assert'&&ai.heal===undefined&&step.heal===undefined&&
+              {heal:chosen.heal==='forbidden'?chosen.heal:{max_attempts:chosen.heal.maxAttempts,confidence:chosen.heal.confidence,review_diff:chosen.heal.reviewDiff}})
+          };
+          if(mode!==undefined||effective.length||Object.keys(policy).length){
+            step.ai={...(mode===undefined?{}:{mode:step.mode??mode.mode}),...ai,...policy,
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }

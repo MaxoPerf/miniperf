@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {run} from './journey-heal-ai.test.mjs';
 
-// The provider adapter reports no usage today, so receipts must not carry tokens or cost.
-test('receipts never fabricate tokens or cost; heal rides the receipt log',async()=>{
-  const step=await readFile(new URL('../src/journey/runtime-step.ts',import.meta.url),'utf8');
-  assert.doesNotMatch(step,/tokens\s*:|cost\s*:/);
-  const engine=await readFile(new URL('../src/journey/engine.ts',import.meta.url),'utf8');
-  assert.match(engine,/stepId:id\?\?label,iteration:iterationNumber,browser:browserName,step:label,heal/);
+// The provider adapter reports no usage today, so a heal receipt must not carry tokens or cost.
+test('an AI heal receipt never fabricates tokens or cost',{skip:!process.env.MINIPERF_TEST_CHROME&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:90000},async t=>{
+  const r=await run(t,{});
+  const heal=r.rows.find(row=>row.heal);
+  assert.ok(heal);
+  assert.ok(!('tokens' in heal)&&!('cost' in heal));
 });

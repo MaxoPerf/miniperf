@@ -26,8 +26,8 @@ export function isBrowserStep(step: Spec): boolean {
 /** How a compiled action may escalate when its pinned locators no longer resolve. */
 export interface HealOptions extends HealPolicy {
   onHeal?:(event:HealEvent)=>void;
-  narrow?:Rung<Locator>;
-  full?:Rung<Locator>;
+  narrow?:Rung<Locator|ElementHandle>;
+  full?:Rung<Locator|ElementHandle>;
 }
 
 class BrowserInputError extends Error {}
@@ -854,7 +854,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             throw error;
           }
         }};
-        let element:Locator;
+        let element:Locator|ElementHandle;
         if(heal) element=(await resolveWithFallback(ladder,heal,{isAssert:false,fail:message=>new BrowserInputError(message),onHeal:heal.onHeal})).element;
         else {
           const ready=await readyAlternative(frame,target,mode,deadline,signal);

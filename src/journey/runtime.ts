@@ -241,6 +241,53 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
 const invocations=new WeakMap<Page,Map<string,{fingerprint:string,result:Promise<unknown>}>>();
 
 /** Deduplicate explicit invocation IDs on this Page, including indeterminate writes. */
+/**
+ * Heal rungs 3-4: ask the provider which visible element replaces a locator that no longer resolves.
+ * The provider sees the same masked evidence as a runtime act step and answers with a targetRef.
+ * Returns undefined when it is uncertain or the budget is spent. The provider reports no calibrated
+ * confidence, so a definite pick carries 1; the caller still owns the heal policy.
+ */
+export async function locateTarget(page:Page,instruction:string,mode:'act'|'type',decide:Decide,signal:AbortSignal,
+  options:Pick<RuntimeOptions,'budget'|'clock'|'secrets'>&{decisions:number}):Promise<{element:import('playwright-core').ElementHandle;role:string;name:string}|undefined>{
+  const clock=options.clock??decisionClock();
+  const stop=AbortSignal.any([signal,clock.start(20000)]);
+  try{
+    for(let used=0;used<options.decisions;used++){
+      stop.throwIfAborted();
+      if(options.budget){
+        if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)throw new RuntimeFailure('BUDGET_EXCEEDED');
+        options.budget.remaining--;
+      }
+      const url=page.url();
+      const before=await capture(page,url,Date.now()+Math.max(1,clock.remaining()),stop,options.secrets??[]);
+      try{
+        const observationId=randomUUID();
+        const {viewport,elements}=before.metadata;
+        const response=await inference(decide,instruction,{schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64')},stop);
+        const decoded=decision.safeParse(response);
+        if(!decoded.success||decoded.data.observationId!==observationId)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+        const result=decoded.data;
+        if(result.kind==='assertion')throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+        if(result.kind==='wait'){await delay(result.ms,undefined,{signal:stop});continue;}
+        if(result.op==='uncertain')return undefined;
+        if(result.op==='scroll'){
+          if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
+          await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+          continue;
+        }
+        const index=elements.findIndex(el=>el.ref===result.targetRef);
+        if(index<0||(mode==='act'&&!elements[index].clickable)||(mode==='type'&&!elements[index].editable))
+          throw new RuntimeFailure('TARGET_CHANGED');
+        const target=await before.handle.evaluateHandle((s,i)=>s.targets[i],index);
+        const element=target.asElement();
+        if(!element){await target.dispose();throw new RuntimeFailure('TARGET_CHANGED');}
+        return {element,role:elements[index].role,name:elements[index].name};
+      }finally{await before.handle.dispose().catch(()=>{});}
+    }
+    return undefined;
+  }finally{clock.stop();}
+}
+
 export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide:Decide,signal:AbortSignal,options:RuntimeOptions={}):Promise<unknown>{
   const {instruction,input}=ai;
   const mode=ai.action;

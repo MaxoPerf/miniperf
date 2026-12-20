@@ -92,7 +92,8 @@ export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
 }
 
 // A misspelt modifier on a known browser action must not be dropped silently.
-const stepKeys=['action','id','label','headers','hooks','save','sensitive'];
+// mode, ai_fallback and heal are written by compile from an ai step's resolved policy.
+const stepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal'];
 const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
   'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
   'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
