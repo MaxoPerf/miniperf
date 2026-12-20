@@ -37,7 +37,9 @@ export interface CompileProgress {
   decision:'answered'|'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
 }
 export type ApiDestinations=z.infer<typeof apiDestinations>;
+export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
 export interface CompileOptions {
+  preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
   api?:boolean;
   onRuntimeStep?:(step:object,path:string,mode:string)=>void;
@@ -679,6 +681,25 @@ export function explainDeferred(bundle:Project){
 }
 
 /** Compile before resolving any user, dataset or secret values. */
+
+function preparationPrompt(sequence:readonly string[]|undefined,allow:ApiDestinations|undefined,form:Form|undefined,localInput:unknown,guidance:string){
+  const required=sequence?['Return exactly this action sequence in order: '+sequence.join(', ')]:[];
+  const fixture=allow&&form==='synthetic'?[
+    'Generate synthetic public test data at compile time. Send it as a form object of field names and string values.',
+    'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card.'
+  ]:allow&&form&&form!=='synthetic'?[
+    'Send each field exactly once in a request form. For every value return '+localInputMarker+'. Fields:',
+    JSON.stringify([...form.keys()])
+  ]:form==='synthetic'?[
+    'Infer the required form fields from the supplied context. Generate synthetic public test data at compile time.',
+    'Use a type action with a simple CSS #id and a literal value of 1–256 characters for each field, once per ID.',
+    'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card, MM/YY for expiry and 000 for CVV.'
+  ]:form?[
+    'Use each selector exactly once in a type action. For every value return '+localInputMarker+'. Selectors:',
+    JSON.stringify([...form.keys()])
+  ]:(typeof localInput==='string'?['Return one type action. For its value return '+localInputMarker+'.']:[]);
+  return [...required,localInputGuidance(guidance,form,typeof localInput==='string'?localInput:undefined),...fixture].join('\n');
+}
 export async function compileSteps(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>): Promise<unknown[]> {
   return resolveCompilation(steps,options,batch);
 }
@@ -862,6 +883,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(control){
           hasAi=true;
           const mode=control.mode??options.mode??'runtime';
+          if(options.preparation&&mode!=='runtime'){
+            const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
+            validatePredicateRequest(request);
+            assertSafePrompt([...request.guidance,request.question].join('\n'),where);
+            if(!localPredicate(request)){const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
+          }
           const position=chain.length;
           let record:ControlEntry|undefined;
           chain.push(()=>{
@@ -952,6 +979,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       ids.add(id);
       let inputHash:string|undefined,oldInputHash:string|undefined;
       chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
+      if(options.preparation&&ai.tools!==undefined)throw Error(where+': preparation does not permit tools');
       const lookupSpec=runtimeTools(ai.tools,mode);
       const lookups=mode==='runtime'?[]:lookupSpec.required;
       if(lookups.length&&(lookupSpec.optional.length||options.api||options.live))
@@ -1060,6 +1088,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw Error(where+': a deterministic HTTP assertion must be read-only');
         if(guidance.includes('${')||guidance.length>2000)throw Error(where+': HTTP assertions require static public guidance of at most 2000 characters');
         const request:PredicateRequest={domain:'http',question:ai.instruction,guidance:directives,mode:mode as PredicateRequest['mode'],signal};
+        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);if(!localHttpAssertion(request)){const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
         const semantics=hash(['http','assert',request.question,directives]);
         const selected=options.step!==undefined&&target?.path===pathId;
         let record:Entry|undefined,active:Action|undefined;
@@ -1114,6 +1143,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       }
       precedingRequest=!!allow;
       const scheduledActions=allow?undefined:scheduledCall(instruction,ai.tools,options.projectTools,where);
+      if(scheduledActions&&options.preparation)throw Error(where+': preparation does not permit tools');
       if(scheduledActions&&options.live&&!options.trustTools)
         throw Error(where+': review live tool calls before enabling --trust-tools');
       const literal=allow&&!form&&(sequence?.length??1)===1?literalRequest(instruction):undefined;
@@ -1122,6 +1152,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const native=readOp?(readSelector?[{[readOp]:{css:readSelector[1]}}]:undefined):
         typeSelector?[{type:{css:typeSelector[1],value:localInput}}]:allow?literal&&validateRequests(literal,instruction,where,allow):
         scheduledActions?[...scheduledActions]:script||sequence&&sequence.length>1?undefined:deterministic(instruction);
+      if(options.preparation&&!native)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
       const selected=stopped;
       const activeSteps:Action[]=[];
       let resolvedEntry:Entry|undefined;
@@ -1194,22 +1225,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           let shared=false;
           if (!output) {
             if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
-            const required=sequence?['Return exactly this action sequence in order: '+sequence.join(', ')]:[];
-            const fixture=allow&&form==='synthetic'?[
-              'Generate synthetic public test data at compile time. Send it as a form object of field names and string values.',
-              'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card.'
-            ]:allow&&form&&form!=='synthetic'?[
-              'Send each field exactly once in a request form. For every value return '+localInputMarker+'. Fields:',
-              JSON.stringify([...form.keys()])
-            ]:form==='synthetic'?[
-              'Infer the required form fields from the supplied context. Generate synthetic public test data at compile time.',
-              'Use a type action with a simple CSS #id and a literal value of 1–256 characters for each field, once per ID.',
-              'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card, MM/YY for expiry and 000 for CVV.'
-            ]:form?[
-              'Use each selector exactly once in a type action. For every value return '+localInputMarker+'. Selectors:',
-              JSON.stringify([...form.keys()])
-            ]:(typeof localInput==='string'?['Return one type action. For its value return '+localInputMarker+'.']:[]);
-            const prompt = [...required,localInputGuidance(guidance,form,typeof localInput==='string'?localInput:undefined),...fixture].join('\n');
+            const prompt=preparationPrompt(sequence,allow,form,localInput,guidance);
             const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
@@ -1310,6 +1326,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
 
   const result = await visit(steps,'steps');
+  if(options.preparation)return result;
   const live=options.live,lined=new Set<string>();
   // Live compilation visits a job twice. Plugins see each line once.
   async function line(path:string,work:()=>Promise<void>){

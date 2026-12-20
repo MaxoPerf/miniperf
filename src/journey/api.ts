@@ -418,6 +418,19 @@ function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false)
   return Object.freeze(result);
 }
 
+export async function planJourneyPreparation(path:string,options:{signal:AbortSignal;scenario?:string}):Promise<{owner:string;translation:import('./compile.js').MiniPerfTranslation}[]> {
+  const bundle=readProject(resolve(path),options.scenario);
+  const {targets,batch}=compilationSession(bundle);
+  const result:{owner:string;translation:import('./compile.js').MiniPerfTranslation}[]=[];
+  const owners=new Set<string>();
+  for(const {plans,inputs} of targets.values()){
+    const plan=plans[0];
+    await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,signal:options.signal,
+      preparation:(path,translation)=>{const owner=plan.name+'.'+path;if(owners.has(owner))throw Error('Duplicate preparation owner: '+owner);owners.add(owner);result.push({owner,translation});}},batch);
+  }
+  return result;
+}
+
 export async function compileJourney(path:string,options:CompileSettings) {
   if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
   if(options.evaluateRuntime&&options.live!==true)throw Error('Use --evaluate-runtime with compile --live');
