@@ -4,7 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 
-const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','sdk','secret','tool','watch'];
+const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','plugin','project','record','run','sdk','secret','tool','watch'];
 
 async function main(argv: string[]): Promise<number> {
   if(argv.includes('--allow-unsigned-plugin')){
@@ -91,6 +91,7 @@ async function main(argv: string[]): Promise<number> {
     if (argv.slice(1).some(value=>value!=='--stdio'&&value!=='-stdio')) throw new CliArgumentError('Usage: miniperf lsp [--stdio]');
     return (await import('./editor/lsp.js')).serveLanguage();
   }
+  if (argv[0] === 'plugin') return (await import('./plugin-registry.js')).runPluginCommand(argv.slice(1), process.cwd());
   if (argv[0] === 'tool') {
     const { runPluginTool } = await import('./plugin-tool.js');
     return runPluginTool(argv.slice(1), process.cwd());
