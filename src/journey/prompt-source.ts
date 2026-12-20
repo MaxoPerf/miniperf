@@ -25,7 +25,7 @@ function validate(text:string,path:string) {
 /** Normalize only owned step/control slots; never interpret arbitrary data. */
 export function normalizePromptStep(raw:unknown,path:string):unknown {
   if(typeof raw==='string') {
-    if(!action.test(raw)) return raw;
+    if(!action.test(raw) && !question(raw)) return raw;
     validate(raw,path);
     // Native use calls and malformed operators are handled by existing parsers.
     if(operators(raw.replace(/\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}/g,'')) || /^\s*\S+(?:\s+(?:for|in))?\s+[#.\[]/i.test(raw)) return raw;
