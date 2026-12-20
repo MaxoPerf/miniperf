@@ -94,7 +94,7 @@ miniperf run orders.yaml --frozen
 - `formInputs` sends each value once as a urlencoded field. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
 - A literal instruction such as `GET http://127.0.0.1:8787/orders and expect 200` compiles without a provider.
 - `--step`, `--until` and `--changed` compile part of the scenario, as for browser steps.
-- `--live --allow-generated` sends each request while compiling and keeps no lock if one fails. It does not share response data, so `--share-page` is rejected.
+- `--live --allow-generated` sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. It does not share response data, so `--share-page` is rejected. An HTTP scenario never gets an automatic browser pass.
 - Requests use project headers, header rules and cookies like authored `request` steps. Redirects are not followed. A lock request without `followRedirects: false` is rejected as modified.
 - [`project freeze`](frozen-replay.md#save-a-frozen-copy) writes the reviewed requests into the copy as plain `request` steps. The copy needs no lock or provider, so `ai.allow` no longer applies to it. This also turns `mode: compile-on-run` HTTP steps into a repeatable run.
 

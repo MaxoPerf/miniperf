@@ -637,3 +637,63 @@ test('--runtime-api-key-header sends the runtime key in that header instead of b
   assert.equal(seen[0]['x-runtime-key'],'gateway-secret');
   assert.equal(seen[0].authorization,undefined);
 });
+
+// One compile: consent flags, not a compiler choice, decide whether a browser pass may run.
+async function emptyProvider(t,reply={steps:[]}) {
+  const server=createServer(async(req,res)=>{
+    for await(const chunk of req);
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  return ['--provider','local','--model','test','--endpoint','http://127.0.0.1:'+server.address().port+'/v1'];
+}
+const failure=(promise)=>promise.then(()=>assert.fail('expected a failure'),error=>error);
+
+test('compile flags: --share-page alone is rejected before any traffic, and consent guards match the SDK',async t=>{
+  const {base,cli,put,traffic}=await fixture(t);
+  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click Buy'}]}}});
+  for(const flags of [['--share-page'],['--share-page','--preview']])
+    assert.match((await failure(cli('compile','shop.yaml',...flags))).stderr,/--share-page requires --(live|allow-generated)/);
+  assert.deepEqual(traffic,[]);
+  // --evaluate-runtime and --ask need a browser pass: --live, or both consent flags.
+  for(const flag of ['--evaluate-runtime','--ask']){
+    assert.match((await failure(cli('compile','shop.yaml',flag))).stderr,/with compile --live, or with --allow-generated --share-page/);
+    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated'))).stderr,/with compile --live, or with --allow-generated --share-page/);
+    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated','--share-page','--preview'))).stderr,/with compile --live, or/);
+    const consented=await cli('compile','shop.yaml',flag,'--allow-generated','--share-page').catch(error=>error);
+    assert.doesNotMatch(consented.stderr,/Use --(ask|evaluate-runtime) with compile --live, or/);
+  }
+});
+
+test('compile flags: consent flags resolve project secrets like --live; plain compile does not',async t=>{
+  const {base,cli,put}=await fixture(t);
+  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click Buy'},{type:{css:'input',value:'${secret.ACCESS_TOKEN}'}}]}}});
+  const missing=/Missing secret ACCESS_TOKEN/;
+  assert.match((await failure(cli('compile','shop.yaml','--live'))).stderr,missing);
+  assert.match((await failure(cli('compile','shop.yaml','--allow-generated','--share-page'))).stderr,missing);
+  // Without both consent flags compile stays offline: no secret prompt, and the native click compiles.
+  await cli('compile','shop.yaml','--allow-generated');
+  await cli('compile','shop.yaml');
+});
+
+test('compile without consent names the step and the flags to add, and exits non-zero',async t=>{
+  const {base,cli,put,traffic,cwd}=await fixture(t);
+  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Buy the book'}]}}});
+  const error=await failure(cli('compile','shop.yaml',...await emptyProvider(t)));
+  assert.notEqual(error.code,0);
+  assert.match(error.stderr,/shop\.steps\[1\]: compile provider returned no actions\. Add explicit selectors to the line, or use --allow-generated --share-page/);
+  assert.deepEqual(traffic,[]);
+  await assert.rejects(readFile(join(cwd,'shop.lock.yaml')),{code:'ENOENT'});
+});
+
+test('a --live compile warns on stderr and keeps --json stdout one document',{skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+  const {base,cli,put}=await fixture(t);
+  await put('shop.yaml',{scenarios:{shop:{browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'4s'},
+    steps:[{go:base+'/product'},{ai:'Does the shop look right?'}]}}});
+  const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json',
+    ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true}]}));
+  assert.equal(JSON.parse(stdout).schemaVersion,'1.0.0');
+  assert.match(stderr,/not checked/);
+});
