@@ -91,7 +91,9 @@ export async function qualifyControls(live=false) {
       drivers:env.MINIPERF_CONTROL_DRIVERS??'all',provider:live?'codex':'fixture'}));
     await run(process.execPath,['--test','--test-concurrency=1','--test-reporter=./scripts/ci/require-all-tests.mjs',
       'test/qualify-control-effects.mjs','test/qualify-control-shop.mjs',
-      'test/control-parity.test.mjs','test/control-native-extensions.test.mjs'],{
+      'test/qualify-mode-parity-standalone.mjs',
+      'test/control-parity.test.mjs','test/control-native-extensions.test.mjs',
+      ...(live ? ['test/qualify-control-compiled.mjs'] : [])],{
       env:{...env,MINIPERF_CONTROL_CLI:cli,MINIPERF_LIVE_CONTROLS:live?'codex':''},
     },40*60*1000);
   } finally {

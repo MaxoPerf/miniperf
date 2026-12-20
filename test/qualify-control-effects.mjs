@@ -123,6 +123,14 @@ for(const driver of selected){
       ['decision','RUNTIME_AI_DECISION_UNCERTAIN',undefined],['terminal','RUNTIME_AI_DECISION_UNCERTAIN',undefined]
     ]);
     assert.deepEqual(failure.receipts[1].skippedSlots,['then','else']);
-    t.diagnostic(JSON.stringify({driver,provider:live?'codex':'fixture',paths,decisions:2,abstentions:1}));
+    // The exported native artifact must also stop on an abstention before either effect.
+    // Use the fixture provider even in live qualification so this negative is deterministic.
+    await run('compile',file,'--executor',driver,'--frozen','--output','standalone');
+    const before=paths.length, callsBefore=calls.length;
+    await assert.rejects(run('runtime','serve',file,'--export','standalone','--frozen',
+      '--allow-generated','--json',...local), error=>error.code===1);
+    assert.deepEqual(paths.slice(before),['/missing']);
+    assert.equal(calls.length,callsBefore+1);
+    t.diagnostic(JSON.stringify({driver,provider:live?'codex':'fixture',paths,decisions:2,abstentions:2}));
   });
 }
