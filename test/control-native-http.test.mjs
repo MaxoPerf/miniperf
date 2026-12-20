@@ -317,3 +317,11 @@ test('explicit saved boolean comparisons preserve authored source paths in eithe
   assert.deepEqual(optional.control[2].children.then,[]);
   assert.equal(optional.control[2].children.else[0].stepId,optional.steps[1].id);
 });
+
+test('native reservation counts only live controls on the most expensive reachable arm',()=>{
+  const yaml=project([request('order'),{if:{ai:'Ready?'},then:[request('a'),decide],else:[request('b'),{waitFor}]}]);
+  const plan=apiNativePlan(yaml);
+  assert.equal(apiNativeBounds(plan).runtimeCalls,4);
+  assert.equal(apiNativeBounds(plan,new Set(['steps[1]','steps[1].else[1]'])).runtimeCalls,1);
+  assert.equal(apiNativeBounds(plan,new Set(['steps[1]','steps[1].then[1]','steps[1].else[1]'])).runtimeCalls,0);
+});

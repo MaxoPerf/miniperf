@@ -7,11 +7,12 @@ import {z} from 'zod';
 import {RuntimeFailure} from './runtime.js';
 import {parseStrictJson} from './strict-json.js';
 import type {openControlVisit} from './broker.js';
-import {evaluatePageControl,pageEvidence} from './browser-control-evidence.js';
+import {evaluateCompiledPageControl,evaluatePageControl,pageEvidence} from './browser-control-evidence.js';
 import {nativeRedaction,requestSchema,scopedDecision,type BridgeReceipt} from './api-runtime-bridge.js';
-import {evaluateApiControl,evaluateApiRuntime,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
+import {compiledApiAssertion,evaluateApiControl,evaluateApiRuntime,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
 import type {NativeControlItem,ApiNativeCheck} from './api-native-plan.js';
-import type {DecisionValue} from './control.js';
+import {controlInstruction,type DecisionValue} from './control.js';
+import type {Predicate} from './predicate.js';
 import {assign} from './variables.js';
 import {condition} from './conditions.js';
 import {decisionsPerRun} from './decision-budget.js';
@@ -55,6 +56,8 @@ interface Options {
   openVisit?:(start:Start,node:Node,signal:AbortSignal)=>Promise<ManagedVisit>;
   scope?:Parameters<typeof scopedDecision>[0];
   control:HostControlItem[];
+  /** Trusted, locally verified bindings. Never accepted from native frames. */
+  compiledPredicates?:ReadonlyMap<string,Predicate>;
   // JMeter negotiates once at setup, Gatling once per user, the others once per iteration.
   handshakeScope?:'setup'|'user';
   users:number;iterations:number;shard?:{index:number;count:number};
@@ -158,9 +161,12 @@ export async function startNativeControlBridge(options:Options){
   if(options.timeoutMs!==undefined&&(!Number.isSafeInteger(options.timeoutMs)||options.timeoutMs<1||options.timeoutMs>20000))
     throw Error('Invalid runtime timeout');
   if(options.openHook&&(options.openVisit||options.scope||options.pageVerifier))throw Error('Local HTTP hooks require an isolated native control host');
-  if(options.allowRuntime!==true||(!options.openVisit&&typeof provider?.decideControl!=='function')||
+  const compiledPredicates=new Map([...options.compiledPredicates??[]].map(([path,predicate])=>[path,structuredClone(predicate)]));
+  const hasLive=(items:HostControlItem[]):boolean=>items.some(node=>node.kind==='repeat'?hasLive(node.steps):node.kind==='predicate'?hasLive(node.then)||hasLive(node.else):node.kind==='request'?false:node.kind==='ifValue'?Object.values(node.children).some(hasLive):!compiledPredicates.has(node.path)||Object.values(node.children).some(hasLive));
+  const live=hasLive(options.control);
+  if((live&&(options.allowRuntime!==true||(!options.openVisit&&typeof provider?.decideControl!=='function')))||
     !positive.safeParse(users).success||!positive.safeParse(iterations).success||
-    !positive.safeParse(maxCalls).success||maxCalls>decisionsPerRun||users*iterations>maxCalls||
+    !z.int().nonnegative().safeParse(maxCalls).success||maxCalls>decisionsPerRun||
     !positive.safeParse(shard.count).success||!Number.isSafeInteger(shard.index)||shard.index<0||shard.index>=shard.count)
     throw Error('Invalid native control grant');
   const {concurrency,queueLimit}=options;
@@ -186,7 +192,7 @@ export async function startNativeControlBridge(options:Options){
   const checks=new Map(structuredClone(options.steps??[]).map(step=>[step.id,step.assertions]));
   for(const list of checks.values())for(const check of list){
     if(check.action||check.tools||!options.scenario||
-      (options.openVisit?typeof scope!=='function':typeof provider.decideApi!=='function'))
+      (!check.predicate&&(options.allowRuntime!==true||(!scope&&typeof provider.decideApi!=='function'))))
       throw Error('A native decision plan requires read-only assertions without tools');
   }
   const nonces=new Set<string>();
@@ -291,7 +297,7 @@ export async function startNativeControlBridge(options:Options){
     nonces.add(nonce);
     try{
       const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
-      const receipt=await withProvider(active,deadline,timeoutMs=>{
+      const receipt=next.check.predicate?compiledApiAssertion(next.check.predicate,next.check.instruction,{body,status,redacted},[...secrets,nonce]):await withProvider(active,deadline,timeoutMs=>{
         const evaluate=(provider:ApiRuntimeProvider,signal:AbortSignal)=>evaluateApiRuntime(next.check.instruction,{body,status,redacted},{
           provider,signal,budget,secrets:[...secrets,nonce],allowRuntime:true,timeoutMs
         });
@@ -335,7 +341,7 @@ export async function startNativeControlBridge(options:Options){
         const deadline=Math.min(next.deadline,next.openedAt+(next.node.timeoutMs??Infinity));
         const grantSignal=Number.isFinite(deadline)?AbortSignal.any([lifetime,
           AbortSignal.timeout(Math.max(0,Math.ceil(deadline-next.openedAt)))]):lifetime;
-        const managed=await options.openVisit?.(f,next.node,grantSignal);
+        const managed=compiledPredicates.has(next.node.path)?undefined:await options.openVisit?.(f,next.node,grantSignal);
         const visit:Visit={deadline,start:f,session,managed,progress:next.progress,attempt:0,
           parentDeadline:next.node.timeoutMs===undefined?undefined:next.deadline};
         visits.set(f.visitId,visit);
@@ -376,7 +382,8 @@ export async function startNativeControlBridge(options:Options){
       session.busy=true;
       try{
         const decideControl=visit.managed?.decideControl??provider.decideControl;
-        if(!decideControl||!!options.pageVerifier!==('kind' in f.evidence))throw conflict();
+        const predicate=compiledPredicates.get(next.node.path);
+        if((!predicate&&!decideControl)||(predicate&&options.evidence==='page'&&!options.pageVerifier)||!!options.pageVerifier!==('kind' in f.evidence))throw conflict();
         const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
         const remaining=()=>Math.ceil(deadline-performance.now());
         const observationSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,remaining()))]);
@@ -395,15 +402,16 @@ export async function startNativeControlBridge(options:Options){
         }else evidence=f.evidence;
         if((options.evidence==='page')!==('pngBase64' in evidence))throw conflict();
         observationSignal.throwIfAborted();
-        const receipt=await withProvider(active,deadline,timeoutMs=>{
+        const evaluate=(timeoutMs:number)=>{
           const policy={budget,secrets,signal:active,timeoutMs};
           return 'pngBase64' in evidence
-            ?evaluatePageControl(next.node,evidence,f.observationId,decideControl,policy)
-            :evaluateApiControl(next.node.question,{...evidence,redacted},{
-              ...policy,provider:{decideControl,async decideApi(){throw conflict();}},
-              allowRuntime:true,labels:next.node.labels
+            ? (predicate ? evaluateCompiledPageControl(next.node,evidence,f.observationId,predicate,policy) : evaluatePageControl({...next.node,question:controlInstruction(next.node)},evidence,f.observationId,decideControl!,policy))
+            : evaluateApiControl(predicate?next.node.question:controlInstruction(next.node),{...evidence,redacted},{
+              ...policy,predicate,provider:{decideControl,async decideApi(){throw conflict();}},
+              allowRuntime:!predicate,labels:next.node.labels
             });
-        });
+        };
+        const receipt=predicate?await evaluate(Math.max(1,remaining())):await withProvider(active,deadline,evaluate);
         if(receipt.outcome!=='passed')options.onReceipt?.(visit.managed?{...start,visitId:visit.managed.visitId}:start,f.attempt,receipt);
         visit.receipt=receipt;
         visit.pendingAck=receipt.outcome==='passed';

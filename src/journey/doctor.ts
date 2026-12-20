@@ -8,7 +8,8 @@ import {browserConfiguration, countSteps, requiresBrowser, fields, readProject} 
 import {reviewOfflinePlan} from './api.js';
 import {agentCommands,createProvider,maxAgents,pluginProvider} from './provider.js';
 import {resolvePluginPackage} from '../plugins.js';
-import {estimateRequests,runtimeDemand} from './decision-budget.js';
+import {controlNode} from './control.js';
+import {billableControl,estimateRequests,runtimeDemand} from './decision-budget.js';
 import {parseCost,requestCost} from './probe.js';
 import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
 import {lookupSecret} from './secret-defaults.js';
@@ -74,8 +75,10 @@ async function browserInstalled(name:string,headless=true) {
 }
 
 function requirements(steps:unknown[],http:boolean) {
-  let browser=false, runtime=false;
-  countSteps(steps,(row,kind)=>{
+  let browser=false, runtime=false,liveControls=false;
+  countSteps(steps,(row,kind,path)=>{
+    const control=controlNode(row,path);
+    if(control)liveControls ||= billableControl(row,control,http?'http':'browser');
     if(kind==='ai'){
       const ai=typeof row.ai==='string'?{}:fields(row.ai,'ai');
       const live=(ai.mode??row.mode)==='runtime';
@@ -84,7 +87,7 @@ function requirements(steps:unknown[],http:boolean) {
     }
     browser ||= requiresBrowser(row,kind);
   });
-  return {browser,runtime};
+  return {browser,runtime,liveControls};
 }
 
 type Status='ok'|'warning'|'error';
@@ -163,11 +166,11 @@ export async function doctorCommand(args:string[]):Promise<number> {
     for (const plan of plans) {
       const needs=requirements(plan.steps,plan.executor==='http');
       const controls=!!plan.controls?.length;
-      needsRuntime ||= needs.runtime||controls;
-      needsVisual ||= (needs.runtime||controls)&&plan.executor!=='http';
+      needsRuntime ||= needs.runtime||needs.liveControls;
+      needsVisual ||= (needs.runtime||needs.liveControls)&&plan.executor!=='http';
       if(controls){
         const driver=plan.browserDriver??plan.driver;
-        check('provider','warning','AI controls need explicit decide access. Review the evidence and pass --runtime-provider when running.');
+        if(needs.liveControls)check('provider','warning','AI controls need explicit decide access. Review the evidence and pass --runtime-provider when running.');
         if(driver){
           check('driver','warning','Review the '+driver+' program and target before using --allow-generated. Versions are not verified offline.');
           const tool=driver==='k6-browser'?'k6':driver==='selenium'?'chromedriver':driver;

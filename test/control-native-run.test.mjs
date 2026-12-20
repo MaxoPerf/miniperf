@@ -89,3 +89,27 @@ test('k6 runs an AI group alongside a deterministic group with one grant',
   assert.deepEqual(result.groups.map(g=>g.runtime.passed),[1,0]);
   assert.deepEqual(paths.sort(),['/browse','/order','/ship']);
 });
+
+test('compiled native HTTP branches use fresh status without provider calls',
+  {skip:!process.env.MINIPERF_K6_PATH,timeout:60000},async t=>{
+  const {createServer}=await import('node:http');
+  const {runLocalNativeJourney}=await import('../dist/journey/api-native-run.js');
+  const seen=[]; let status=200;
+  const server=createServer((req,res)=>{seen.push(req.url);res.writeHead(req.url==='/status'?status:200,{'content-type':'application/json'});res.end('{}');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  for(const [code,branch] of [[200,'/yes'],[201,'/no']]){
+    status=code; seen.length=0;
+    const yaml=JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:[
+      {request:{url:origin+'/status',status:code}},{if:{ai:'OK?'},then:[{request:{url:origin+'/yes',status:200}}],else:[{request:{url:origin+'/no',status:200}}]}
+    ]}}});
+    const receipts=[];
+    const result=await runLocalNativeJourney(yaml,'k6',{allowGenerated:true,signal:t.signal,onControlReceipt:r=>receipts.push(r)},undefined,undefined,new Map([['steps[1]',predicate]]));
+    assert.equal(result.ok,true);
+    assert.equal(result.summary.runtimeCalls,0);
+    assert.deepEqual(seen,['/status',branch]);
+    assert.ok(receipts.some(r=>r.event==='decision'&&r.decisions===0));
+  }
+});

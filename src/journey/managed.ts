@@ -182,12 +182,12 @@ export function assignmentFromEnv():Assignment|undefined {
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const {runId,runnerId,manifestPath,releasedAtUnixMs,nativeApiEngine,captureErrorBodies}=input;
   validate(input);
-  if(plans.some(plan=>plan.controls?.length)&&!input.broker)
+  if(plans.some(plan=>plan.controls?.some(node=>(node.mode??'runtime')==='runtime'))&&!input.broker)
     throw Error('Managed AI controls require a negotiated decision broker');
   if(plans.some(plan=>plan.browserDriver!==input.browserDriver))
     throw Error('Native browser execution requires a matching driver assignment');
   if(plans.some(plan=>plan.driver!==nativeApiEngine)||
-     (nativeApiEngine&&(!input.broker||plans.length!==1||plans[0].executor!=='http'||
+     (nativeApiEngine&&((!input.broker&&!plans[0]?.controls?.length)||plans.length!==1||plans[0].executor!=='http'||
        !(plans[0].controls?.length||plans[0].resolution.some(step=>step.mode==='runtime')))))
     throw Error('Native API execution requires a matching HTTP driver and runtime broker');
   const resourceGrant=input.resourceGrant===undefined?undefined:parseResourceGrant(input.resourceGrant);
@@ -207,7 +207,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       if(plan.concurrency*plan.browsers.length<partition.count)
         throw Error('Worker count exceeds users in '+plan.name);
       const {arrivalRate,rampMs,durationMs}=plan.pacing;
-      if((plan.controls?.length||plan.resolution.some(step=>step.mode==='runtime'))&&(!input.broker||releasedAtUnixMs===undefined))
+      if((plan.controls?.some(node=>(node.mode??'runtime')==='runtime')||plan.resolution.some(step=>step.mode==='runtime'))&&(!input.broker||releasedAtUnixMs===undefined))
         throw Error('Partitioned runtime AI requires a managed broker and shared release time');
       if(arrivalRate!==null||rampMs||durationMs!==null){
         if(releasedAtUnixMs===undefined)throw Error('Timed partitions require a shared release time');

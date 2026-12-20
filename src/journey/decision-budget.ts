@@ -1,6 +1,7 @@
 import {csvWindow} from './data-loop.js';
 import type {Project} from './project.js';
-import {childSlots,controlNode} from './control.js';
+import {childSlots,controlNode,preparedControl,projectedControl,type ControlNode} from './control.js';
+import {localPredicate} from './predicate.js';
 
 /** One observation can lead to another after a wait or scroll. */
 export const decisionsPerStep=3;
@@ -24,9 +25,20 @@ export function deterministicLoopBound(row:Record<string,unknown>,files:DemandPl
   return Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):csvWindow(items,files)?.count??null;
 }
 
-type Weight=(row:Record<string,unknown>,cost:number)=>number;
+// Before compilation, estimate Auto conservatively unless the lock or the
+// local translator supplies a deterministic rule. Never execute a projection.
+export function billableControl(row:Record<string,unknown>,control:ControlNode,executor:string){
+  const binding=preparedControl(row)??projectedControl(row);
+  if(binding)return binding.mode==='runtime';
+  if(control.mode==='compiled'||control.mode==='compile-on-run')return false;
+  if(control.mode!=='auto')return true;
+  return !localPredicate({domain:executor==='http'?'http':'browser',mode:'auto',
+    question:control.question,guidance:control.guidance??[],labels:control.labels,signal:new AbortController().signal});
+}
+
+type Weight=(row:Record<string,unknown>,cost:number,control?:ControlNode)=>number;
 function estimate(plan:DemandPlan,weight:Weight){
-  const hasControls=Boolean(plan.controls?.length);
+  let hasControls=false;
   function count(steps:unknown[],peak=false):Count {
     let total=0;
     for(const step of steps){
@@ -37,7 +49,8 @@ function estimate(plan:DemandPlan,weight:Weight){
         const costs=childSlots(row).map(slot=>count(slot.steps,peak));
         if(costs.some(n=>n===null)) return null;
         const child=(control.kind==='if'||control.kind==='switch')?Math.max(0,...costs as number[]):costs.reduce<number>((a,n)=>a+(n??0),0);
-        const decision=weight(row,1);
+        const decision=weight(row,1,control);
+        if(decision&&plan.controls?.length)hasControls=true;
         value=control.kind==='while'||control.kind==='until'?multiply(control.maxAttempts!,safe(decision+child)):
           control.kind==='waitFor'?multiply(decision,control.maxAttempts!):safe(decision+child);
       }else if(row.if!==undefined){
@@ -67,8 +80,14 @@ function estimate(plan:DemandPlan,weight:Weight){
 
 export function estimateRuntime(plan:DemandPlan){return estimate(plan,(_,cost)=>cost);}
 
+/** Billable demand excludes host-validated deterministic controls; structural admission remains separate. */
+export function estimateBillable(plan:DemandPlan){
+  return estimate(plan,(row,cost,control)=>control&&!billableControl(row,control,plan.executor)?0:cost);
+}
+
 export function estimateRequests(plan:DemandPlan){
-  return estimate(plan,(row,cost)=>{
+  return estimate(plan,(row,cost,control)=>{
+    if(control&&!billableControl(row,control,plan.executor))return 0;
     const tools=(row.ai as {tools?:unknown}|undefined)?.tools;
     // Required lookups are supplied with the initial prompt. Only optional
     // tools offered to the model can trigger four more inference turns.
@@ -168,7 +187,7 @@ export function runtimeAiMessage(users:number,steps:number,unknown=false,env:Nod
 export function runtimeAiWarning(plans:Parameters<typeof estimateRuntime>[0][]){
   let steps=0,unknown=false;
   for(const plan of plans){
-    const n=estimateRuntime(plan).perIteration;
+    const n=estimateBillable(plan).perIteration;
     if(n===null)unknown=true;else steps+=n;
   }
   return runtimeAiMessage(plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),steps,unknown);

@@ -9,16 +9,17 @@ import {frozenControlProject,withJourneyVerdict} from './api.js';
 import {takeBroker} from './broker.js';
 import {executeBrowserControls} from './browser-control-host.js';
 import {executeProject} from './engine.js';
+import {estimateBillable} from './decision-budget.js';
 import {assignmentFromEnv,takePublicEnv} from './managed.js';
 import {verifyControlExport} from './native-control-export.js';
 import {createProvider} from './provider.js';
 import type {ReplayReceipt} from './runtime-step.js';
 
-const usage=`miniperf runtime serve --frozen journey.yaml --export DIR --runtime-provider NAME --allow-generated [--trust-tools] [--json]
+const usage=`miniperf runtime serve --frozen journey.yaml --export DIR [--runtime-provider NAME] --allow-generated [--trust-tools] [--json]
 
 Review the frozen journey and exported files first. This command runs the exported
-program once, sends masked evidence to the selected provider and closes the
-loopback host on exit, cancellation or after ten minutes.
+program once and closes the loopback host on exit, cancellation or after ten
+minutes. Live decisions require a provider and send it masked evidence.
 For reviewed local HTTP hook code, also pass --trust-tools.
 The provider can charge for live decisions.
 Use --runtime-model NAME, --runtime-endpoint URL, --runtime-api-key-env NAME,
@@ -40,7 +41,8 @@ export async function runtimeCommand(args:string[]){
   const provider=v['runtime-provider'],model=v['runtime-model'],endpoint=v['runtime-endpoint'];
   const key=v['runtime-api-key-env'],apiKeyHeader=v['runtime-api-key-header'];
   if(positionals.length!==1||!positionals[0].trim()||!v.frozen||!v.export?.trim()||!v['allow-generated']||
-     !provider?.trim()||[model,endpoint,key,apiKeyHeader].some(value=>value!==undefined&&!value.trim()))
+     (provider!==undefined&&!provider.trim())||[model,endpoint,key,apiKeyHeader].some(value=>value!==undefined&&!value.trim())||
+     (!provider&&(model!==undefined||endpoint!==undefined||key!==undefined||apiKeyHeader!==undefined||v['runtime-stream'])))
     throw new CliArgumentError(usage);
   if(provider==='maxoperf')throw new CliArgumentError('Free runtime does not authorize AI decisions.');
   if(process.env.MAXOPERF_SECRET_FD!==undefined||assignmentFromEnv()||takeBroker()||takePublicEnv()||takeControlOptions(true))
@@ -61,8 +63,10 @@ export async function runtimeCommand(args:string[]){
     if(v['trust-tools']&&!project.plans[0].nativeHookBundle)throw new CliArgumentError('--trust-tools requires reviewed native HTTP hooks.');
     if(project.plans[0].nativeHookBundle&&!v['trust-tools'])throw new CliArgumentError('Review native hooks and pass --trust-tools.');
     const {executor,files}=verifyControlExport(project,resolve(v.export));
-    const client=createProvider({provider,model,endpoint,apiKey:key?process.env[key]:undefined,
-      apiKeyHeader,stream:v['runtime-stream'],inheritAgentKey:false,signal});
+    const demand=estimateBillable(project.plans[0]).peakDemand;
+    if(!provider&&demand!==0)throw new CliArgumentError('Live runtime decisions require an explicit --runtime-provider.');
+    const client=provider?createProvider({provider,model,endpoint,apiKey:key?process.env[key]:undefined,
+      apiKeyHeader,stream:v['runtime-stream'],inheritAgentKey:false,signal}):undefined;
     signal.throwIfAborted();
     const directory=join(dirname(file),'.miniperf','results',randomUUID());
     const receipts:ReplayReceipt[]=[];

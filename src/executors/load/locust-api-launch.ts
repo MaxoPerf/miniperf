@@ -89,7 +89,7 @@ export async function locustApiLaunch(host:NativeApiHost):Promise<NativeApiCount
   const live=host.sample?liveSamples(host,file):undefined;
   const run=await whileRunning(host.run(process.env.MINIPERF_LOCUST_PATH||'locust',[
     '-f','locustfile.py','--headless','--only-summary','--json-file',prefix,
-  ],{grant:summary.runtimeCalls>0,...(host.sample?{env:{MINIPERF_LOCUST_SAMPLES:file}}:{})}),async()=>live?.next());
+  ],{grant:summary.runtimeCalls>0||host.controlBridge===true,...(host.sample?{env:{MINIPERF_LOCUST_SAMPLES:file}}:{})}),async()=>live?.next());
   const exit=run.code;
   const stopped=!!host.stopping?.aborted;
   signal.throwIfAborted();

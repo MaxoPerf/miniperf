@@ -157,3 +157,11 @@ test('browser control decisions and terminal receipts have the same visit identi
   assert.equal(receipts[0].value,false);
   assert.equal(receipts[1].outcome,'passed');
 });
+
+test('live compilation evaluates a compiled control locally without runtime approval',async t=>{
+  const f=await fixture(t,[{request:{url:origin+'/'}},{if:{ai:'Ready?',mode:'compiled',directives:['Interpret readiness as the boolean ready field']},then:[],else:[]}]);
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.ready',equals:true},value:true}]};
+  await compileJourney(f.file,{signal:t.signal,live:true,compileProvider:{compile:async()=>{throw Error('unexpected action compilation')},compilePredicate:async()=>({kind:'compiled',predicate})}});
+  assert.deepEqual(f.requests,['GET']);
+  assert.deepEqual(f.observations,[]);
+});

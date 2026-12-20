@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import type {PlannedControl} from './control.js';
+import {brokerControlNode,type PlannedControl} from './control.js';
 import type {NativeApiHost} from '../executors/load/api-host.js';
 import {openControlVisit,brokerApiStep,type Broker} from './broker.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
@@ -25,7 +25,7 @@ export interface NativeBrokerRun {
 
 // Only the worker sees the broker socket. Derive the grant and origin from
 // the approved, expanded plan. Neither field is accepted from a plugin.
-export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
+export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun,compiledPaths:ReadonlySet<string>=new Set()):
     NonNullable<Parameters<typeof startScopedApiRuntimeBridge>[1]> {
   const {runId,runnerId,onReceipt}=options;
   const broker={...options.broker};
@@ -51,10 +51,10 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
       if(assertion.action||assertion.tools)throw Error('Managed HTTP runtime AI supports only assertions without tools');
       const node=runtimeNode(scenario,base+'['+position+']','assert','http');
       position++;
-      grants.set(assertion.id,{node,origin});
+      if(!assertion.predicate)grants.set(assertion.id,{node,origin});
     }
   }
-  const calls=plan.control?apiNativeBounds(plan).runtimeCalls:grants.size;
+  const calls=plan.control?apiNativeBounds(plan,compiledPaths).runtimeCalls:grants.size;
   if(!grants.size||calls*plan.users*plan.iterations!==options.maxCalls||
      !runId||!runnerId||!broker.path||!(/^[a-f0-9]{64}$/.test(broker.handshake)))
     throw Error('Invalid managed native API grant');
@@ -100,10 +100,10 @@ export function nativeControlScope(plan:ApiNativePlan,options:NativeBrokerRun){
         if(!source)throw Error('Missing native decision evidence origin');
         const grant=grants.get(node.path);
         const {children,refresh,...fields}=node;
-        const expected={...fields,controlVersion:1,evidence:'http',children:Object.keys(children),
+        const expected={...fields,controlVersion:1 as const,evidence:'http' as const,children:Object.keys(children),
           ...(refresh&&{refresh:{url:refresh.url,method:refresh.method}}),
           ...(node.destination!==undefined&&{destination:grant?.destination})};
-        if(!grant||!isDeepStrictEqual(expected,grant))throw Error('Invalid reviewed native decision grant');
+        if(!grant||!isDeepStrictEqual(brokerControlNode(expected),brokerControlNode(grant)))throw Error('Invalid reviewed native decision grant');
         reviewed.set(node.path,{origin:source,node:structuredClone(grant)});
       }
       for(const child of Object.values(node.children))visit(child);

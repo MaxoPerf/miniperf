@@ -54,7 +54,7 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
     const perStep=summary.users*summary.iterations;
     // Control plans reserve the largest path. Each refresh uses its reviewed
     // control ID (an authored ID or the structural path of the question).
-    const control=!!host.variable&&summary.runtimeCalls>0;
+    const control=!!host.variable&&(summary.runtimeCalls>0||host.controlBridge===true);
     if(!requestIds||!control&&requestIds.length*perStep!==summary.requests)throw Error();
     const totals=new Map(requestIds.map(id=>[id,{seen:0,failed:0}]));
     if(totals.size!==requestIds.length)throw Error();
@@ -88,7 +88,7 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
 /** Run only the fresh Java export. Keep the bridge grant off Maven and javac. */
 export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
   const {cwd,summary,signal}=host;
-  const bridged=summary.runtimeCalls>0;
+  const bridged=summary.runtimeCalls>0||host.controlBridge===true;
   const sources=['MiniPerfSimulation.java',...(bridged?['MiniPerfRuntime.java']:[])];
   const correlate=summary.files.includes('MiniPerfCorrelation.java');
   if(correlate)sources.push('MiniPerfCorrelation.java');

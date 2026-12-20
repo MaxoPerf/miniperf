@@ -100,13 +100,20 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
       const entry=resolutions.get(path);
       if(!entry||typeof step.ai==='string'&&!entry.guidance.length)continue;
       const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
+      const mode=ai.mode??step.mode??'auto';
+      const request=ai.action==='request'||!ai.action&&mode!=='runtime'&&typeof ai.instruction==='string'&&
+        /^(GET|HEAD|POST|PUT|PATCH|DELETE) +https?:\/\//i.test(ai.instruction.trim());
+      const compiledCheck=(!ai.action||ai.action==='assert')&&['compiled','compile-on-run','auto'].includes(String(mode));
+      for(const key of guidanceKeys){delete step[key];delete ai[key];}
       if(entry.guidance.length){
-        if(ai.action==='request')throw Error('Use directives on response assertions only for native HTTP compilation');
         if(typeof ai.instruction!=='string'||!ai.instruction.trim()||entry.guidance.some(g=>!g.text.trim()))
           throw Error('Native HTTP instructions and directives must contain text');
-        ai.instruction=[...entry.guidance.map(g=>g.text),ai.instruction].join('\n');
+        const guidance=entry.guidance.map(g=>g.text);
+        if(request||compiledCheck){
+          if(request)ai.action='request';
+          ai.directives=guidance;
+        }else ai.instruction=[...guidance,ai.instruction].join('\n');
       }
-      for(const key of guidanceKeys){delete step[key];delete ai[key];}
       step.ai=ai;
     }
   }

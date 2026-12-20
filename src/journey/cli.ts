@@ -7,7 +7,7 @@ import {freeRuntimeAllowance,freeExhaustedAdvice} from './free-runtime.js';
 import {runtimeAiMessage,runtimeAiWarning,runtimeDemand,sharedBudget,type estimateRuntime} from './decision-budget.js';
 import {runNativeApi} from './api-native-run.js';
 import {apiExecutionCount,apiNativeGroups,previewApiGroups,runNativeApiGroups} from './api-native-groups.js';
-import {apiSourceMap,compileNativeApi,compilePortableApi} from './api-native-export.js';
+import {apiSourceMap,compileNativeApi,compileNativeShard,compilePortableApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
 import {terminalQuestions} from './questions.js';
 import {takeControlOptions} from '../controls/environment.js';
@@ -42,7 +42,7 @@ const help = `miniperf plan|compile|run [project.yaml]
                         --runtime-provider NAME --allow-generated
   --portable            Package deterministic HTTP steps for a compatible load worker
   --correlate           With compile: probe the target twice and link a value an earlier response returns to the request that needs it
-                        (compile does this by default when it generates HTTP requests; --no-correlate turns it off)
+                        Ordinary compilation does not probe the target
   --save-recordings FILE  With compile --correlate: keep the recordings it made
   --correlate FILE      With compile: link from these recordings instead of probing. With plan or compile --approve-correlation: compare JSON, public headers, redirects, form and text fields across recordings
   --approve-correlation REVIEW  Use a saved review.json or input digest
@@ -173,7 +173,7 @@ export async function journeyCommand(command:string,args:string[]) {
     if(broker)assignment.broker=broker;
   }
   const compileCorrelation=command==='compile'&&v['approve-correlation']===undefined&&!v['accept-correlation'];
-  if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate))
+  if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate!==''))
     throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');
   if(!compileCorrelation&&(v['no-correlate']||v['save-recordings']!==undefined))throw Error('Use --no-correlate and --save-recordings with compile');
   if(!compileCorrelation&&(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation'])){
@@ -226,7 +226,7 @@ export async function journeyCommand(command:string,args:string[]) {
         const {summary,files}=nativeControlExport(bundle);
         writeNativeFiles(resolve(v.output),files);
         console.log(v.json?JSON.stringify({schemaVersion:isBrowserDriver(summary.executor)?'1.1.0':'1.0.0',...summary}):
-          summary.executor+' · '+safe(summary.scenario)+' · up to '+runtimeDecisionCount(summary.runtimeCalls)+'\nWrote '+summary.files.join(', '));
+          summary.executor+' · '+safe(summary.scenario)+' · up to '+(summary.runtimeCalls===null?'an unknown number of runtime decisions':runtimeDecisionCount(summary.runtimeCalls))+'\nWrote '+summary.files.join(', '));
         return 0;
       }
       if(v['runtime-budget']!==undefined)throw Error('Use --runtime-budget with driverless API projects. Reviewed native journeys use their frozen decision limit.');
@@ -262,7 +262,8 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined&&command==='run'){
     const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
-      'runtime-endpoint','runtime-api-key-env','runtime-api-key-header','runtime-stream','json','trust-tools'];
+      'runtime-endpoint','runtime-api-key-env','runtime-api-key-header','runtime-stream','json','trust-tools',
+      'compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream'];
     const unsupported=Object.keys(v).find(k=>k!=='plain'&&!allowed.includes(k));
     if(unsupported)throw Error('Unsupported --'+unsupported+' with run --executor.'+
       (unsupported==='provider'?' Use --runtime-provider and --runtime-budget after reviewing the plan.':''));
@@ -287,7 +288,11 @@ export async function journeyCommand(command:string,args:string[]) {
       const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
       const source=nativeSource!;
-      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,onWarning:(message:string)=>console.error(message),
+      const compiler=role('compile-');
+      const compileKey=compiler?.key?bindings([compiler.key])[compiler.key]:undefined;
+      if(compiler?.key&&!compileKey)throw Error('Empty compile provider key binding');
+      const compileProvider=compiler?createProvider({...compiler,apiKey:compileKey,signal,inheritAgentKey:false}):undefined;
+      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,compileProvider,onWarning:(message:string)=>console.error(message),
         ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
       if(apiExecutionCount(source)>1){
         const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi);
@@ -362,7 +367,9 @@ export async function journeyCommand(command:string,args:string[]) {
     // The lock sits beside the project. A step's hash covers its instruction, so editing one invalidates only that step.
     const lockPath=file.replace(/\.ya?ml$/i,'')+'.intent-lock.json';
     let intentLock:import('./api-intent.js').IntentLock|undefined;
-    if(config||v.frozen){
+    const {previewApiIntent}=await import('./api-intent.js');
+    const locallyResolved=command==='compile'&&!config&&!v.frozen&&previewApiIntent(yaml).yaml!==yaml;
+    if(config||v.frozen||locallyResolved){
       const controller=new AbortController();
       const stop=()=>controller.abort();
       process.on('SIGINT',stop);
@@ -379,7 +386,7 @@ export async function journeyCommand(command:string,args:string[]) {
         signal.throwIfAborted();
       }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
     }
-    const {summary,files,plan}=v.portable?await compilePortableApi(yaml,v.executor):compileNativeApi(yaml,v.executor);
+    const {summary,files,plan}=v.portable?await compilePortableApi(yaml,v.executor):command==='plan'?compileNativeShard(yaml,v.executor,10000):compileNativeApi(yaml,v.executor);
     if(!v.portable){
       files['source-map.json']=apiSourceMap(v.executor,plan);
       summary.files.push('source-map.json');
@@ -466,7 +473,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
       onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
     const hasControls=summary.some(s=>s.controls?.length);
-    if(v['check-free']&&hasControls)throw Error('Free evaluation does not support AI control journeys.');
+    if(v['check-free']&&estimates.some(row=>row.hasControls))throw Error('Free evaluation does not support AI control journeys.');
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
       :undefined;

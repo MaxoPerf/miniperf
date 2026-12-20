@@ -300,7 +300,12 @@ test('one AI line enforces ordered generated kinds and repeated assertions befor
     await put({...step,ai:{...ai,action}});
     assert.throws(()=>planJourney(file),/action sequence/);
   }
-  for(const patch of [{mode:'runtime'},{mode:'compiled',compiled:output}]){
+  await put({...step,ai:{...ai,mode:'runtime'}});
+  const [runtime]=planJourney(file,{explain:true});
+  assert.deepEqual(runtime.resolution.map(row=>[row.id,row.mode]),[
+    ['reserve-1','runtime'],['reserve-2','runtime'],['reserve-3','runtime']
+  ]);
+  for(const patch of [{mode:'runtime',compiled:output},{mode:'runtime',action:['go']},{mode:'compiled',compiled:output}]){
     await put({...step,ai:{...ai,...patch}});
     assert.throws(()=>planJourney(file),/action sequence/);
   }

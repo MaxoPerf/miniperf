@@ -271,3 +271,43 @@ test('frozen review binds exact MCP reads and separates provider evidence from w
     d=>d.hooks={beforeRun:[{call:'inventory.policy'}]}
   ])assert.equal(await change(alter),undefined);
 });
+
+for(const mode of ['compiled','compile-on-run']) test('freeze preserves a '+mode+' provider-reviewed predicate alongside pinned HTTP actions',async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.freeze-predicate-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml'),output=join(dir,'copy'),signal=AbortSignal.timeout(30000);
+  const origin='https://shop.example';
+  await writeFile(file,stringify({directives:['Compare the current order status with confirmed'],execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[
+    {ai:{instruction:'Fetch the order and expect 200',allow:{methods:['GET'],origins:[origin]}}},
+    {request:{url:origin+'/status'}},
+    {if:{ai:'Is the order confirmed?',mode},then:[{request:{url:origin+'/yes'}}],else:[{request:{url:origin+'/no'}}]}
+  ]}}}));
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:'confirmed'},value:true}]};
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>[{request:{method:'GET',url:origin+'/order',status:200}}],compilePredicate:async()=>({kind:'compiled',predicate})}});
+  const preview=await previewJourneyFreeze(file);
+  assert.equal(preview.runtimeAI,undefined);
+  const result=await freezeJourney(file,output,preview.revision);
+  const frozen=join(output,result.entry);
+  const steps=parse(await readFile(frozen,'utf8')).scenarios.shop.steps;
+  assert.equal(steps[0].request.url,origin+'/order');
+  await compileJourney(frozen,{signal,frozen:true});
+});
+
+test('freeze pins an authorized auto runtime control without another provider call',async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.freeze-auto-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml'),output=join(dir,'copy'),signal=AbortSignal.timeout(30000);
+  await writeFile(file,stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[
+    {request:{url:'https://shop.example/status'}},
+    {if:{ai:'Ready?',mode:'auto'},then:[],else:[]}
+  ]}}}));
+  let calls=0;
+  await compileJourney(file,{signal,authorizeRuntimeControl:()=>true,compileProvider:{compile:async()=>{throw Error('unexpected action')},compilePredicate:async()=>{calls++;return {kind:'needs-runtime'};}}});
+  const preview=await previewJourneyFreeze(file);
+  assert.equal(preview.runtimeAI.mode,'decide');
+  const result=await freezeJourney(file,output,preview.revision);
+  const frozen=join(output,result.entry);
+  assert.equal(parse(await readFile(frozen,'utf8')).scenarios.shop.steps[1].if.mode,'runtime');
+  await compileJourney(frozen,{signal,frozen:true});
+  assert.equal(calls,1);
+});

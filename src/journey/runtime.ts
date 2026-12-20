@@ -1,3 +1,4 @@
+import {evaluatePredicate} from './predicate.js';
 import {validControlLabels} from './control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {PNG} from 'pngjs';
@@ -27,6 +28,7 @@ export {controlDecision};
 
 type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
 export interface RuntimeOptions {
+  predicate?:import('./predicate.js').Predicate;
   confirmControl?:(observationId:string,value:boolean|string,signal:AbortSignal)=>Promise<void>;
   labels?:string[];
   acquire?:()=>()=>void;
@@ -179,8 +181,13 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     elements.push(element);
     if(targets.length===96)break;
   }
-  return {targets,destinations,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
-    secretPaintSelectors,masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
+  const predicateText=document.body?.innerText ?? '';
+  const textComplete=new TextEncoder().encode(predicateText).length<=32768 && !holds(predicateText) &&
+    !document.querySelector('canvas,svg,video') && !Array.from(document.querySelectorAll('*')).some(el=>
+      ['::before','::after'].some(pseudo=>{const content=getComputedStyle(el,pseudo).content;return content!=='none'&&content!=='normal';}));
+  return {targets,destinations,metadata:{predicateText:textComplete?predicateText:'',textComplete,viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
+    secretPaintSelectors,masks:masks.map(({box})=>[box.x,box.y,box.width,box.height]),
+    predicateComplete:!document.querySelector('iframe,frame') && !Array.from(document.querySelectorAll('*')).some(e=>e.shadowRoot||e.localName.includes('-')) && candidates.length===elements.length && !masks.length && !hidden.size && !secretPaintSelectors.length && elements.every(e=>e.name.length<128&&!e.name.includes('[REDACTED]'))}};
 }
 
 export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
@@ -307,17 +314,46 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
 
 const invocations=new WeakMap<Page,Map<string,{fingerprint:string,result:Promise<unknown>}>>();
 
+export function validateRuntimeOperation(ai:Record<string,unknown>){
+  const operation=ai.runtimeOperation;
+  const mode=ai.action;
+  // Generated metadata can narrow an existing grant, never widen it.
+  const args=ai.runtimeArguments;
+  if(operation!==undefined && !((['click','go','press','wait'].includes(String(operation))&&mode==='act') || (operation==='assertText'&&mode==='assert') || (operation==='type'&&mode==='type')))
+    throw new RuntimeFailure('INVALID_STEP');
+  let local:Record<string,string>|undefined;
+  if(operation==='go'||operation==='press'||operation==='wait'){
+    if(!args||typeof args!=='object'||Array.isArray(args))throw new RuntimeFailure('INVALID_STEP');
+    const values=args as Record<string,unknown>, key=operation==='go'?'url':operation==='press'?'key':'timeout';
+    if(Object.keys(values).length!==1||typeof values[key]!=='string')throw new RuntimeFailure('INVALID_STEP');
+    const value=values[key] as string;
+    if(operation==='go'){
+      const url=URL.parse(value);
+      if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new RuntimeFailure('INVALID_STEP');
+    }else if(operation==='press'){
+      if(!/^[A-Za-z0-9+_-]{1,128}$/.test(value))throw new RuntimeFailure('INVALID_STEP');
+    }else {
+      const match=/^([1-9][0-9]{0,4})(ms|s)$/.exec(value);
+      if(!match||Number(match[1])*(match[2]==='s'?1000:1)>20000)throw new RuntimeFailure('INVALID_STEP');
+    }
+    local={[key]:value};
+  }else if(args!==undefined)throw new RuntimeFailure('INVALID_STEP');
+  return local;
+}
+
 /** Deduplicate explicit invocation IDs on this Page, including indeterminate writes. */
 export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide:Decide,signal:AbortSignal,options:RuntimeOptions={}):Promise<unknown>{
   const {instruction,input}=ai;
   const mode=ai.action;
+  const operation=ai.runtimeOperation;
+  const local=validateRuntimeOperation(ai);
   if(typeof instruction!=='string'|| !instruction.trim() || instruction.length>2000 ||
       (mode!=='act'&&mode!=='assert'&&mode!=='type'&&mode!=='read'&&mode!=='decide') || (mode==='type'&&typeof input!=='string'))
     throw new RuntimeFailure('INVALID_STEP');
   const id=options.invocationId;
-  if(id===undefined) return execute(randomUUID(),mode,instruction,input,page,decide,signal,options);
+  if(id===undefined) return execute(randomUUID(),mode,instruction,input,page,decide,signal,options,operation,local);
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(id))throw new RuntimeFailure('INVALID_STEP');
-  const fingerprint=createHash('sha256').update(JSON.stringify([mode,instruction,input])).digest('hex');
+  const fingerprint=createHash('sha256').update(JSON.stringify([mode,instruction,input,operation,local])).digest('hex');
   let ledger=invocations.get(page);
   if(!ledger)invocations.set(page,ledger=new Map());
   const previous=ledger.get(id);
@@ -325,12 +361,12 @@ export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide
     if(previous.fingerprint!==fingerprint)throw new RuntimeFailure('NOT_AUTHORIZED');
     return previous.result;
   }
-  const result=execute(id,mode,instruction,input,page,decide,signal,options);
+  const result=execute(id,mode,instruction,input,page,decide,signal,options,operation,local);
   ledger.set(id,{fingerprint,result});
   return result;
 }
 
-async function execute(invocationId:string,mode:string,instruction:string,input:unknown,page:Page,decide:Decide,stop:AbortSignal,options:RuntimeOptions){
+async function execute(invocationId:string,mode:string,instruction:string,input:unknown,page:Page,decide:Decide,stop:AbortSignal,options:RuntimeOptions,operation:unknown,local:Record<string,string>|undefined){
   function checkSource(){
     try {options.checkSource?.();}
     catch {throw new RuntimeFailure('SOURCE_CHANGED');}
@@ -351,6 +387,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
     const url=page.url(),parsed=URL.parse(url);
     if(!parsed || (options.requiredOrigin&&parsed.origin!==options.requiredOrigin) || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
       throw new RuntimeFailure('NOT_AUTHORIZED');
+    if(operation==='go'&&new URL(local!.url).origin!==parsed.origin)throw new RuntimeFailure('NOT_AUTHORIZED');
     let labels:string[]|undefined;
     if(mode==='decide'){
       const reviewed=aiJson({instruction,...(options.labels!==undefined&&{labels:options.labels})},new Set(options.secrets),65536);
@@ -370,15 +407,25 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const {viewport,elements}=before.metadata;
         const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         checkSource();
-        if(options.budget){
-          if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
-            throw new RuntimeFailure('BUDGET_EXCEEDED');
-          options.budget.remaining--;
+        let response:unknown;
+        if(mode==='decide'&&options.predicate){
+          if(!before.metadata.predicateComplete || !before.metadata.textComplete || options.predicate.cases.some(c=>c.test.kind!=='text'&&(c.test.kind!=='element'||['text','generic'].includes(c.test.role))))
+            throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+          try {
+            const value=evaluatePredicate(options.predicate,{domain:'browser',observationId,fresh:true,complete:true,redacted:false,elements,body:before.metadata.predicateText},observationId);
+            response={schemaVersion:3,kind:'decision',observationId,value};
+          } catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
+        }else{
+          if(options.budget){
+            if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
+              throw new RuntimeFailure('BUDGET_EXCEEDED');
+            options.budget.remaining--;
+          }
+          decisions++;
+          const started=performance.now(),off=clock.offMs;
+          response=await inference(decide,instruction,structuredClone(evidence),signal,mode==='decide')
+            .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
         }
-        decisions++;
-        const started=performance.now(),off=clock.offMs;
-        const response=await inference(decide,instruction,structuredClone(evidence),signal,mode==='decide')
-          .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
         signal.throwIfAborted();
         checkSource();
         if(mode==='decide'){
@@ -408,6 +455,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         if(!decoded.success)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
         const result=decoded.data;
         if(result.observationId!==observationId)throw new RuntimeFailure('TARGET_CHANGED');
+        if(operation!==undefined && result.kind==='action' && result.op==='scroll')throw new RuntimeFailure('NOT_AUTHORIZED');
         if(result.kind==='wait'){
           const waiting=performance.now();
           await delay(result.ms,undefined,{signal}).finally(()=>{appMs+=performance.now()-waiting});
@@ -442,8 +490,17 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             }finally{release?.()}
             continue;
           }
+          if(operation==='go'){
+            const release=options.acquire?.(), start=performance.now();
+            try {
+              dispatched=true;
+              await page.goto(local!.url,{timeout:Math.min(20000,Math.max(1,clock.remaining()))});
+              if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
+              signal.throwIfAborted(); outcome='passed'; reasonCode='navigated'; return;
+            } finally {actionMs+=performance.now()-start;release?.();}
+          }
           const index=elements.findIndex(el=>el.ref===result.targetRef);
-          if(index<0 || (mode==='act'&&!elements[index].clickable) || (mode==='type'&&!elements[index].editable))
+          if(index<0 || (mode==='act'&&operation!=='wait'&&operation!=='press'&&!elements[index].clickable) || (operation==='press'&&!elements[index].clickable&&!elements[index].editable) || (mode==='type'&&!elements[index].editable))
             throw new RuntimeFailure('TARGET_CHANGED');
           const target=await before.handle.evaluateHandle((s,i)=>s.targets[i],index);
           try {
@@ -462,9 +519,14 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
               }else{
                 dispatched=true;
                 if(mode==='type')await target.fill(input as string,{timeout});
-                else await target.click({timeout});
+                else if(operation==='press')await target.press(local!.key,{timeout});
+                else if(operation==='wait'){
+                  dispatched=false;
+                  const match=/^([1-9][0-9]{0,4})(ms|s)$/.exec(local!.timeout)!;
+                  await target.waitForElementState('visible',{timeout:Math.min(timeout,Number(match[1])*(match[2]==='s'?1000:1))});
+                }else await target.click({timeout});
                 if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
-                reasonCode=mode==='type'?'typed':'clicked';
+                reasonCode=mode==='type'?'typed':operation==='press'?'pressed':operation==='wait'?'waited':'clicked';
               }
             }finally{
               actionMs+=performance.now()-start;

@@ -15,8 +15,8 @@ import {stopChild} from '../stop-child.js';
 import {startNativeControlBridge,type HostControlItem} from './api-native-control.js';
 import {startK6Evidence} from './browser-control-k6.js';
 import {openControlVisit} from './broker.js';
-import {childSlots,controlTree} from './control.js';
-import {estimateRuntime} from './decision-budget.js';
+import {childSlots,controlTree,preparedControl} from './control.js';
+import {estimateBillable} from './decision-budget.js';
 import {fields,type Journey} from './project.js';
 import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
 import type {BrowserControlExecutor} from './engine.js';
@@ -36,6 +36,7 @@ export function browserControlProgram(plan:Journey,trustTools=false){
   if(typeof first.go!=='string')throw Error('Native browser controls need an initial navigation');
   const origin=new URL(first.go).origin;
   const nodes=new Map(reviewed.map(node=>[node.path,node]));
+  const compiledPredicates=new Map<string,import('./predicate.js').Predicate>();
   function walk(steps:unknown[],base:string):HostControlItem[]{
     const trace:HostControlItem[]=[];
     for(const [index,value] of steps.entries()){
@@ -43,6 +44,8 @@ export function browserControlProgram(plan:Journey,trustTools=false){
       const node=nodes.get(path);
       const children=Object.fromEntries(childSlots(row).map(slot=>[slot.key,walk(slot.steps,path+'.'+slot.key)]));
       if(node){
+        const binding=preparedControl(row);
+        if(binding?.predicate)compiledPredicates.set(path,binding.predicate);
         const {controlVersion,evidence,refresh,...control}=node;
         trace.push({...control,children});
       }else if(row.if!==undefined){
@@ -56,8 +59,10 @@ export function browserControlProgram(plan:Journey,trustTools=false){
     return trace;
   }
   const reviewedBrowser:'chrome'|'chromium'=browser;
+  const control=walk(plan.steps,'steps');
+  const hostCapture=driver==='k6-browser'||compiledPredicates.size>0;
   function generate(user:number,iteration:number){
-    const settings={origin,browser:reviewedBrowser,trustTools,user,iteration};
+    const settings={origin,browser:reviewedBrowser,trustTools,user,iteration,hostCapture};
     if(driver==='k6-browser')return k6BrowserControlExport(plan.steps,{...settings,captureMode:'host'});
     if(driver==='selenium')return seleniumControlExport(plan.steps,{...settings,
       runtimeModule:new URL('./browser-control-selenium.js',import.meta.url).href});
@@ -65,7 +70,7 @@ export function browserControlProgram(plan:Journey,trustTools=false){
       playwrightModule:pathToFileURL(require.resolve('playwright-core')).href});
   }
   generate(1,1);
-  return {origin,browser:reviewedBrowser,driver,generate,nodes,control:walk(plan.steps,'steps')};
+  return {origin,browser:reviewedBrowser,driver,generate,nodes,control,hostCapture,compiledPredicates};
 }
 
 export function browserControlFile(driver:string,user:number,iteration:number){
@@ -138,7 +143,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
 
 export const executeBrowserControls:BrowserControlExecutor=async(plan,options,assignment,runId,writer,receipts,verifiedFiles)=>{
   const program=browserControlProgram(plan,options.trustTools);
-  const {driver,browser,origin,nodes,control,generate}=program;
+  const {driver,browser,origin,nodes,control,generate,compiledPredicates}=program;
   if(verifiedFiles)program.generate=(user,iteration)=>{
     const text=verifiedFiles[browserControlFile(driver,user,iteration)];
     if(text!==generate(user,iteration))throw Error('Native browser script differs from the frozen journey');
@@ -167,7 +172,7 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
   const deadlines=new Map<string,ReturnType<typeof setTimeout>>();
   const host=await startNativeControlBridge({control,users,iterations,shard,signal,cancellationSignal,evidence:'page',
     onBrowserDeadline({user,iteration},deadline){
-      if(driver!=='k6-browser')return;
+      if(!program.hostCapture)return;
       const key=user+':'+iteration;
       clearTimeout(deadlines.get(key));
       deadlines.delete(key);
@@ -177,23 +182,23 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
           Math.max(0,Math.ceil(deadline-performance.now()))));
       }
     },
-    pageVerifier:driver==='k6-browser'?({user,iteration})=>{
+    pageVerifier:program.hostCapture?({user,iteration})=>{
       const observer=observers.get(user+':'+iteration);
       if(!observer)throw Error('Missing browser evidence observer');
       return observer;
     }:undefined,
-    scenario,allowRuntime:true,maxCalls:estimateRuntime(plan).peakDemand!,provider:options.provider??{},
+    scenario,compiledPredicates,allowRuntime:true,maxCalls:estimateBillable(plan).peakDemand!,provider:options.provider??{},
     openVisit:broker&&assignment?(start,_node,active)=>openControlVisit(broker,runId,assignment.runnerId,broker.revision!,
       nodes.get(start.path)!,{nodeId:start.nodeId,path:start.path,user:start.user,iteration:start.iteration,
         loop:start.loop,attempt:1},origin,active,scenario):undefined,
     onReceipt({path,user,iteration,visitId,loop},attempt,receipt){
       publish({...runtimeNode(scenario,path,'decide'),...receipt,scenario,browser,userId:user,iteration,runId,visitId,
-        loop,attempt,invocationId:receipt.observationId,event:'decision',chargeStatus:'unknown',actionMs:0});
+        loop,attempt,invocationId:receipt.observationId,event:'decision',chargeStatus:compiledPredicates.has(path)?'unbilled':'unknown',actionMs:0});
     },
     onTerminal({path,user,iteration,visitId,loop,outcome,bodyCount,skippedSlots},attempt,receipt,unconfirmed,reason){
       const ok=outcome==='passed';
       publish({...runtimeNode(scenario,path,'decide'),scenario,browser,userId:user,iteration,runId,visitId,
-        loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:attempt?'unknown':'unbilled',
+        loop,attempt,invocationId:visitId,event:'terminal',bodyCount,skippedSlots,chargeStatus:compiledPredicates.has(path)?'unbilled':attempt?'unknown':'unbilled',
         outcome:ok?'passed':'operational_failure',decisions:0,aiMs:0,actionMs:0,observationId:receipt?.observationId,
         reasonCode:unconfirmed?'RUNTIME_AI_RECEIPT_UNCONFIRMED':ok?'RUNTIME_AI_CONTROL_PASSED':
           outcome==='cancelled'&&cancellationSignal.aborted?'RUNTIME_AI_CANCELLED':
@@ -222,16 +227,16 @@ export const executeBrowserControls:BrowserControlExecutor=async(plan,options,as
         started=true;
         try{
           host.beginBrowserIteration(user,iteration);
-          if(driver!=='k6-browser'){
+          if(!program.hostCapture){
             await launch(program,user,iteration,{...host.environment,...driverEnvironment},signal,sample);
             continue;
           }
-          const observer=await startK6Evidence({origin,signal,secrets:[],browser,
+          const observer=await startK6Evidence({origin,signal,secrets:[],browser,driver,seleniumNoSandbox:driverEnvironment.MINIPERF_SELENIUM_NO_SANDBOX==='1',
             executablePath:browser==='chrome'?process.env.MINIPERF_TEST_CHROME:undefined});
           const identity=user+':'+iteration;
           observers.set(identity,observer);
           try{
-            await launch(program,user,iteration,{...host.environment,...observer.environment},
+            await launch(program,user,iteration,{...host.environment,...driverEnvironment,...observer.environment},
               AbortSignal.any([signal,observer.denied]),sample);
           }finally{
             clearTimeout(deadlines.get(identity));

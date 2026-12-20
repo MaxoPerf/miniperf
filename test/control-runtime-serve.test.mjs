@@ -21,9 +21,9 @@ function invoke(args,env={}){
 }
 
 // feature: commands/runtime cliFlags/export
-test('runtime serve requires frozen input, an export, explicit provider consent and local authority',()=>{
+test('runtime serve requires frozen input, an export, generated-code consent and local authority',()=>{
   const args=['serve','journey.yaml','--frozen','--export','scripts','--allow-generated','--runtime-provider','codex','--json'];
-  for(const key of ['--frozen','--export','--allow-generated','--runtime-provider']){
+  for(const key of ['--frozen','--export','--allow-generated']){
     const input=args.slice();
     input.splice(input.indexOf(key),key==='--export'||key==='--runtime-provider'?2:1);
     const child=invoke(input,{MINIPERF_RUNTIME_PROVIDER:'codex'});
@@ -101,6 +101,10 @@ test('SIGTERM during standalone k6 inference revokes access and retains only can
     await compileJourney(file,{signal:t.signal});
     const {files}=nativeControlExport(await frozenControlProject(file,t.signal));
     for(const [name,text] of Object.entries(files))await writeFile(join(scripts,name),text);
+    const refused=invoke(['serve','--frozen',file,'--export',scripts,'--allow-generated','--json']);
+    assert.notEqual(refused.status,0);
+    assert.match(JSON.parse(refused.stdout).error,/explicit --runtime-provider/);
+    assert.deepEqual(calls,[]);
     child=spawn(process.execPath,[cli,'runtime','serve','-frozen',file,'-export',scripts,'-allow-generated','-json',
       '-runtime-provider','local','-runtime-model','fixture','-runtime-endpoint',origin+'/v1',
       '-runtime-api-key-env','FIXTURE_KEY','-runtime-api-key-header','x-fixture-key'],
@@ -128,4 +132,30 @@ test('SIGTERM during standalone k6 inference revokes access and retains only can
     const receipts=raw.trim().split('\n').map(line=>JSON.parse(line));
     assert.deepEqual(receipts.map(r=>[r.event,r.reasonCode]),[
       ['decision','RUNTIME_AI_CANCELLED'],['terminal','RUNTIME_AI_CANCELLED']]);
+  });
+
+test('standalone k6 executes a compiled decision with no provider credentials',
+  {timeout:30000,skip:!process.env.MINIPERF_K6_PATH},async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'serve-compiled-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const paths=[];
+    const shop=createServer((req,res)=>{paths.push(req.url);res.writeHead(200,{'content-type':'application/json'}).end('{"status":"confirmed"}');}).listen(0,'127.0.0.1');
+    await once(shop,'listening');
+    t.after(()=>{shop.closeAllConnections();shop.close();});
+    const origin='http://127.0.0.1:'+shop.address().port;
+    const request=id=>({id,request:{url:origin+'/'+id,status:200}});
+    const file=join(dir,'shop.yaml'),scripts=await mkdtemp(join(dir,'export-'));
+    const steps=[request('order'),{if:{ai:'Is the order confirmed?',mode:'compiled'},then:[request('ship')],else:[request('hold')]}];
+    await writeFile(file,JSON.stringify({version:1,execution:[{scenario:'shop',executor:'http',driver:'k6'}],scenarios:{shop:{steps}}}));
+    await compileJourney(file,{signal:t.signal,compileProvider:{compilePredicate:async()=>({kind:'compiled',predicate:{version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:'confirmed'},value:true}]}})}});
+    const {files,summary}=nativeControlExport(await frozenControlProject(file,t.signal));
+    assert.equal(summary.runtimeCalls,0);
+    for(const [name,text] of Object.entries(files))await writeFile(join(scripts,name),text);
+    const child=spawn(process.execPath,[cli,'runtime','serve','--frozen',file,'--export',scripts,'--allow-generated','--json'],
+      {env:{PATH:process.env.PATH,HOME:dir,TMPDIR:tmpdir(),MINIPERF_K6_PATH:process.env.MINIPERF_K6_PATH},stdio:['ignore','pipe','pipe']});
+    let stdout='',stderr='';child.stdout.on('data',c=>stdout+=c);child.stderr.on('data',c=>stderr+=c);
+    const [exit]=await once(child,'close');
+    assert.equal(exit,0,stdout+stderr);
+    assert.deepEqual(paths,['/order','/ship']);
+    assert.ok(JSON.parse(stdout).receipts.some(r=>r.event==='decision'&&r.decisions===0));
   });

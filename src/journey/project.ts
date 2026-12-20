@@ -10,7 +10,7 @@ import {isObject} from '../plan.js';
 import {BrowserSelectionError,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
-import {estimateRuntime,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
+import {estimateRuntime,estimateBillable,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
@@ -339,7 +339,7 @@ export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind,pa
 
 export function explainProject(bundle:Project,showGuidance=false,profile?:string){
   const summaries=summarizeProject(bundle);
-  const estimates=bundle.plans.map(estimateRuntime);
+  const estimates=bundle.plans.map(estimateBillable);
   const runBudget=sharedBudget(estimates);
   // Which layer supplied each config key. Values stay out, they can be private.
   const config=profileValues(bundle.project,profile).sources;
@@ -361,7 +361,7 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
 }
 
 export function summarizeProject(bundle:Project) {
-  const estimates=bundle.plans.map(estimateRuntime);
+  const estimates=bundle.plans.map(estimateBillable);
   const runBudget=sharedBudget(estimates);
   return bundle.plans.map(({name,driver,browserDriver,browsers,concurrency,pacing,steps,controls},index)=>{
     let shared=false;

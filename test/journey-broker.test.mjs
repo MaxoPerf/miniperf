@@ -39,7 +39,7 @@ async function fixture(t){
   await once(server,'listening');
   t.after(async()=>{server.close();await rm(root,{recursive:true,force:true})});
   const page={url:()=>origin+'/private'};
-  const run=fn=>brokerStep(broker,'run','worker',node,page,new AbortController().signal,r=>records.push(r),fn);
+  const run=(fn,binding)=>brokerStep(broker,'run','worker',node,page,new AbortController().signal,r=>records.push(r),fn,binding);
   return {state,run,frames,records,root,broker,fence:path+'.fence'};
 }
 
@@ -299,4 +299,25 @@ test('an abort after a first-evaluate denial completes as cancelled_before_decis
   });
   const end=frames.at(-1).body;
   assert.deepEqual([end.reasonCode,end.aiMs,end.actionMs],['cancelled_before_decision',0,0]);
+});
+
+
+test('typed browser operations require a matching negotiated operation and argument digest',linux,async t=>{
+  const {state,run,frames}=await fixture(t);
+  const binding={operation:'press',argumentsSha256:'f'.repeat(64)};
+  const approved={...grant,schemaVersion:4,capability:'runtimeOperationV1',
+    node:{...grant.node,op:'press',argumentsSha256:binding.argumentsSha256}};
+  let calls=0;
+  const execute=()=>{calls++;return Promise.resolve();};
+  for(const incompatible of [grant,{...approved,capability:undefined},
+      {...approved,node:{...approved.node,op:'click'}},{...approved,node:{...approved.node,argumentsSha256:'e'.repeat(64)}}]){
+    state.hello=incompatible;
+    await assert.rejects(run(execute,binding),/NOT_AUTHORIZED/);
+  }
+  assert.equal(calls,0);
+  state.hello=approved;
+  await run(execute,binding);
+  assert.equal(calls,1);
+  assert.ok(frames.every(frame=>frame.schemaVersion===4&&frame.capability==='runtimeOperationV1'&&
+    frame.operation==='press'&&frame.argumentsSha256===binding.argumentsSha256));
 });

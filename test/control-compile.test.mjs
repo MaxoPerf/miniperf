@@ -243,3 +243,18 @@ test('frozen pinned workspace flows retain their effective runtime action',async
   assert.equal(step.ai.mode,'runtime');
   assert.equal(step.ai.action,'act');
 });
+
+test('freeze pins compile-on-run predicates inside scoped flow copies',async t=>{
+  const {previewJourneyFreeze,freezeJourney}=await import('@maxoperf/miniperf');
+  const {file,directory,signal}=await fixture(t,[]);
+  const url='https://shop.example/status';
+  await writeFile(join(file,'..','choose.yaml'),JSON.stringify({steps:[
+    {request:{url}},{decide:{ai:'Ready?',mode:'compile-on-run'},save:'flow.ready'}
+  ]}));
+  await writeFile(file,JSON.stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[{use:'./choose.yaml'},{use:'./choose.yaml'}]}}}));
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('unexpected action')},compilePredicate:async()=>({kind:'compiled',predicate})}});
+  const preview=await previewJourneyFreeze(file);
+  const result=await freezeJourney(file,directory,preview.revision);
+  await compileJourney(join(directory,result.entry),{signal,frozen:true});
+});

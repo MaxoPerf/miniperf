@@ -673,7 +673,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(!validate(id,'1.2.0',value).length)return '1.2.0';
     if(!validate(id,'1.3.0',value).length)return '1.3.0';
-    if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
+    if(!validate(id,'1.4.0',value).length)return '1.4.0';
     if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
@@ -773,7 +773,9 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
           })) additive=true;
       // A closed method declaration can gain optional fields. Recurse so changes
       // to existing parameter types, required keys or constraints still fail.
-      else if(key==='additionalProperties'&&source?.id==='journey-project'&&path==='$/$defs/tool/functions'&&
+      else if(key==='additionalProperties'&&
+        ((source?.id==='journey-project'&&path==='$/$defs/tool/functions')||
+         (before.$id==='urn:miniperf:journey-lock:1.3.0'&&after.$id==='urn:miniperf:journey-lock:1.4.0'&&path==='$/scenarios'))&&
         (a[key] as Schema)?.additionalProperties===false&&(b[key] as Schema)?.additionalProperties===false)
         walk(a[key] as Schema,b[key] as Schema,path+'/*');
       // Runtime already rejects generated action lists. Only the exact

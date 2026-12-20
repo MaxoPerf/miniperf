@@ -2,7 +2,7 @@ import {closeSync,constants,fstatSync,lstatSync,openSync,readdirSync,readSync} f
 import {join} from 'node:path';
 import {apiSourceLocations,compileNativeApi,controlLocation} from './api-native-export.js';
 import {browserControlFile,browserControlProgram} from './browser-control-host.js';
-import {estimateRuntime} from './decision-budget.js';
+import {estimateBillable} from './decision-budget.js';
 import {nativeProjection} from './native-projection.js';
 import type {Project} from './project.js';
 import {pluginRevision} from '../executors/runtime-plugins-revision.js';
@@ -32,7 +32,7 @@ export function nativeControlExport(bundle:Reviewed){
     map={version:1,executor,scenario,requests:[],controls:controls.map(node=>controlLocation(scenario,node))};
   }
   files['source-map.json']=JSON.stringify({...map,capability:'aiControlV1',revision:bundle.revision,pluginRevision},null,2)+'\n';
-  const summary={executor,scenario,users,iterations,requests,runtimeCalls:estimateRuntime(plan).peakDemand!,files:Object.keys(files)};
+  const summary={executor,scenario,users,iterations,requests,runtimeCalls:estimateBillable(plan).peakDemand,files:Object.keys(files)};
   return {executor,files,summary};
 }
 

@@ -62,7 +62,7 @@ export const generatedKinds=['click','assertText','assert-text','go','wait','pre
 
 // The action a plain-language verb names. "Check" can tick a box or check text, so it names none.
 export function runtimeVerb(instruction:string){
-  return /^(assert|verify)\s/i.test(instruction)?'assert':/^(click|select|tap|scroll)\s/i.test(instruction)?'act':undefined;
+  return /^(assert|verify)\s/i.test(instruction)?'assert':/^(click|tap)\s/i.test(instruction)?'act':undefined;
 }
 
 export class InvalidRuntimeAction extends Error {
@@ -76,7 +76,7 @@ export class InvalidRuntimeAction extends Error {
 // Check the effective mode after expanding flows, before collecting provider jobs.
 // This also protects archived sources written by older clients.
 export function runtimeAction(ai:Record<string,unknown>,where:string) {
-  // Never infer write permission from the prompt or an inactive pin.
+  // The prompt and inactive pins cannot authorize a live operation.
   const action=ai.action===undefined?'assert':ai.action;
   if(ai.action===undefined&&ai.input!==undefined)
     throw new InvalidRuntimeAction(where,'Set action: type to provide runtime input.');
@@ -90,7 +90,7 @@ export function runtimeAction(ai:Record<string,unknown>,where:string) {
 export class InvalidActionSequence extends Error {
   readonly diagnostic = {
     code:'invalid_action_sequence',
-    message:'Use an action sequence of 1–40 generated browser actions. Remove runtime mode, input and compiled pins.',
+    message:'Use an action sequence of 1–40 generated browser actions. Declare only supported operations and their required inputs.',
   };
   constructor(where:string) {
     super(where+': invalid action sequence for generated browser actions');
@@ -117,11 +117,12 @@ const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 /** Validate every alternative before visiting any browser, including inactive pins. */
 export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown,where:string){
   if(ai.compiled===undefined) return;
+  if(mode==='compile-on-run')throw Error(where+': remove ai.compiled before selecting compile-on-run');
   const list=Array.isArray(ai.compiled)?ai.compiled:[ai.compiled];
   if(!list.length||list.length>maxCompiledActions)
     throw Error(where+': ai.compiled needs 1 to '+maxCompiledActions+' actions');
   const ids=new Set<string>();
-  const validated=list.map((raw,index)=>{
+  return list.map((raw,index)=>{
     const at=where+'.ai.compiled['+index+']';
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error(at+': expected a browser action');
     const {id,...fields}=raw;
@@ -147,5 +148,4 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
       throw Error(at+': read requires one action and a save destination');
     return {id:id as string|undefined,action};
   });
-  return mode==='compile-on-run'?undefined:validated;
 }

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {apiCorrelationPath} from './api-native-plan.js';
+import {apiCorrelationPath} from './control-correlation-path.js';
 import {validControlLabels} from './control.js';
 import {parseStrictJson} from './strict-json.js';
 

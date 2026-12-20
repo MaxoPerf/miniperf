@@ -347,3 +347,25 @@ test('a tunnel supplies the same MCP resource to live compilation, evaluation an
   await runJourney(file,{directory:join(root,'frozen'),signal:t.signal,trustTools:true,frozen:true});
   assert.equal(seen.length,4);
 });
+
+test('declared sequence grants one operation per visit in live compile and frozen replay',native,async t=>{
+  const {file,save,visits,options,root}=await fixture(t);
+  await save([{id:'checkout',ai:{mode:'runtime',instruction:'Fill the code, continue, and verify Finish is visible',
+    action:['type','click','assertText'],input:'${secret.CODE}'}},{assertText:{css:'button',expected:'Finish'}}]);
+  const decisions=[];
+  const runtimeProvider={async decide(prompt,e){
+    decisions.push(e.mode);
+    assert.doesNotMatch(JSON.stringify({prompt,e}),/private-entry/);
+    if(e.mode==='assert')return verdict(e,e.elements.some(row=>row.name==='Finish'));
+    const target=e.elements.find(row=>e.mode==='type'?row.editable:row.name==='Continue');
+    return {schemaVersion:2,observationId:e.observationId,kind:'action',op:'click',targetRef:target.ref};
+  }};
+  const secrets={CODE:'private-entry'};
+  const receipts=[];
+  await compileJourney(file,{...options,secrets,runtimeProvider,onRuntimeReceipt:r=>receipts.push(r)});
+  await runJourney(file,{signal:options.signal,secrets,trustTools:true,runtimeProvider,frozen:true,directory:join(root,'out')});
+  assert.deepEqual(decisions,['type','act','assert','type','act','assert']);
+  assert.deepEqual(receipts.map(r=>r.reasonCode),['typed','clicked','assertion_passed']);
+  assert.equal(new Set(receipts.map(r=>r.stepId)).size,3);
+  assert.equal(visits.filter(path=>path==='/next').length,2);
+});

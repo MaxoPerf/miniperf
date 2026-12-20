@@ -12,7 +12,7 @@ import {previewJourneyBundle} from '../dist/journey/exchange.js';
 import {startNativeControlBridge} from '../dist/journey/api-native-control.js';
 
 for(const driver of [undefined,...(process.env.MINIPERF_K6_PATH?['k6']:[]),...(process.env.MINIPERF_LOCUST_PATH?['locust']:[])])
-for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh','privateDestination',...(driver?[]:['lastBodyPassed','lastBodyFailed','lastBodyTimedOut','nestedExhaustion','inheritedTimeout'])]){
+for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh','privateDestination',...(driver?[]:['compiledParent','lastBodyPassed','lastBodyFailed','lastBodyTimedOut','nestedExhaustion','inheritedTimeout'])]){
   test('managed HTTP controls reconcile receipts before routing, '+(driver??'built-in')+' '+fault,async t=>{
     const dir=await mkdtemp(join(tmpdir(),'managed-'));
     t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -46,8 +46,13 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
     ]:[
       request('/order'),{id:'gate',if:{ai:'Confirmed?'},then:[request('/buy')],else:[request('/wait')]}
     ];
-    await writeFile(file,JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop',driver}],scenarios:{shop:{steps}}}));
-    await compileJourney(file,{signal:t.signal});
+    const compiledParent=fault==='compiledParent';
+    const tree=compiledParent?[request('/status'),{id:'cached',if:{ai:'Was the order accepted?',mode:'compiled'},then:steps,else:[request('/invalid')]}]:steps;
+    await writeFile(file,JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop',driver}],scenarios:{shop:{steps:tree}}}));
+    const compileProvider=compiledParent?{compilePredicate:async()=>({kind:'compiled',predicate:{
+      version:1,domain:'http',cases:[{test:{kind:'status',equals:202},value:true}]
+    }})}:undefined;
+    await compileJourney(file,{signal:t.signal,compileProvider});
     await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
       {executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}
     ]}));
@@ -118,6 +123,12 @@ for(const fault of ['none','permission','origin','confirmation','mixed','wrongAs
       ]);
       assert.deepEqual(receipts.filter(r=>r.event==='terminal').map(r=>[r.outcome,r.skippedSlots]),
         [[fault==='mixed'?'passed':'operational_failure',['cases.paid','cases.refunded']]]);
+    }else if(compiledParent){
+      assert.deepEqual(nodes.map(node=>node.id),['gate']);
+      assert.equal(decisionBudget.maxDecisions,1);
+      await run();
+      assert.deepEqual(events,['hello','/status','/order','hello','visit-start','hello','observation','complete','/wait','hello','terminal']);
+      assert.deepEqual(receipts.filter(row=>row.event==='decision').map(row=>[row.decisions,row.chargeStatus]),[[0,'unbilled'],[1,'unknown']]);
     }else if(fault==='privateDestination'){
       assert.match(nodes.find(node=>node.control).control.destination,/^flow\._\d+\.ready$/);
       await run();

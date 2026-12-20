@@ -1,5 +1,5 @@
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
-import {controlNode,childSlots} from './control.js';
+import {controlNode,childSlots,controlInstruction,preparedControl} from './control.js';
 import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
@@ -38,7 +38,7 @@ import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
-import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
+import {runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
 interface RunOptions {
   /** Plugin hook contributions resolved by the host. */
@@ -144,14 +144,15 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         const control=controlNode(s,path,plan.executor);
         actions.set(s,kind);
         if(control){
+          eligible=false;
           controlNodes.set(s,control);
           if(s.hooks)permissions.add('hooks');
           validateHooks(s.hooks,control.kind==='while'||control.kind==='until'?'loop':control.kind==='if'||control.kind==='switch'?'branch':'step');
           if(plan.executor==='http'){
-            if(!(options.controlEvaluator??options.evaluator))throw Error('HTTP AI control requires a runtime provider');
+            if(!preparedControl(s)?.predicate&&!(options.controlEvaluator??options.evaluator))throw Error('HTTP AI control requires a runtime provider');
             apiUsers.add(plan);
           }else{
-            if(!(options.controlEvaluator??options.evaluator))throw Error('AI control requires a runtime provider');
+            if(!preparedControl(s)?.predicate&&!(options.controlEvaluator??options.evaluator))throw Error('AI control requires a runtime provider');
             if(plan.browsers.some(browser=>!supportsControlEvidence(browser)))
               throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
             browserUsers.add(plan);
@@ -653,7 +654,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 stepSignal,access,{budget,clock,onReceipt:record,
                   secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],...managed});
             return hooks.phase('Decision',()=>assignment?.broker
-              ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,stepSignal,record,execute)
+              ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,stepSignal,record,execute,runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments))
               :execute(provider as Evaluator)).catch(hookFailure);
           }
         },
@@ -716,7 +717,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(control){
           const localScope=control.kind==='while'||control.kind==='until'?'loop':control.kind==='if'||control.kind==='switch'?'branch':'step';
           const phase=localScope==='loop'?'Loop':localScope==='branch'?'Branch':'Step';
-          let routed=false,bodyCount=0,attempt=0,finishing=false,terminalEmitted=false;
+          let routed=false,bodyCount=0,attempt=0,finishing=false,terminalEmitted=false,charged=false;
           let exhaustion:RuntimeFailure|undefined;
           let controlVisitId:string=randomUUID(),lastObservationId:string|undefined,staleObservationId:string|undefined;
           const controlIdentity=controlReceiptIdentity(name,control.path,plan.executor,plan.executor==='http'?'http':browserName,
@@ -724,7 +725,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const terminal=(outcome:'passed'|'operational_failure',reasonCode:string)=>{
             if(terminalEmitted)return;
             terminalEmitted=true;
-            const row=controlTerminal(controlIdentity,controlVisitId,attempt,bodyCount,skippedSlots,lastObservationId,outcome,reasonCode);
+            const row=controlTerminal(controlIdentity,controlVisitId,attempt,bodyCount,skippedSlots,lastObservationId,outcome,reasonCode,charged);
             receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
             options.onRuntimeReceipt?.(row);
           };
@@ -756,7 +757,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const timedOut=()=>deadline.aborted&&deadline.reason instanceof RuntimeFailure&&deadline.reason.message==='RUNTIME_AI_TIMEOUT';
           try {
             currentSignal().throwIfAborted();
-            if(assignment?.broker){
+            if(assignment?.broker&&!preparedControl(s)?.predicate){
               const node=plan.controls?.find(node=>node.path===control.path);
               const revision=assignment.broker.revision;
               requiredOrigin=plan.executor==='http'?evidence?.origin??knownOrigin??(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
@@ -766,13 +767,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               },requiredOrigin!,deadline,name));
               controlVisitId=visit.visitId;
             }
-            if(!visit&&!provider?.decideControl)throw Error('AI control requires a decision provider');
+            if(!visit&&!provider?.decideControl&&!preparedControl(s)?.predicate)throw Error('AI control requires a decision provider');
             await hooks.phase(phase,()=>hooks.local(s.hooks,localScope,async()=>{
               const recordControl:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
                 if(receipt.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())receipt={...receipt,reasonCode:'RUNTIME_AI_TIMEOUT'};
+                charged ||= receipt.decisions>0;
                 lastObservationId=receipt.observationId??lastObservationId;
                 if(plan.executor!=='http'&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
-                const row={...controlIdentity,event:'decision' as const,visitId:controlVisitId,chargeStatus:'unknown' as const,attempt,...receipt};
+                const row={...controlIdentity,event:'decision' as const,visitId:controlVisitId,chargeStatus:receipt.decisions?'unknown' as const:'unbilled' as const,attempt,...receipt};
                 overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
                 receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
                 options.onRuntimeReceipt?.(row);
@@ -788,7 +790,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 attempt++;
                 if(plan.executor==='http'){
                   if(!evidence||unsafe||!masks)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
-                  const result=await evaluateApiControl(control.question,evidence.response,{provider:{...provider,...controlProvider} as ApiRuntimeProvider,signal:controlSignal,allowRuntime:true,budget,clock,labels:control.labels,secrets:[...masks,...vars.sensitive]});
+                  const result=await evaluateApiControl(preparedControl(s)?.predicate?control.question:controlInstruction(control),evidence.response,{provider:{...provider,...controlProvider} as ApiRuntimeProvider,signal:controlSignal,allowRuntime:true,budget,clock,predicate:preparedControl(s)?.predicate,labels:control.labels,secrets:[...masks,...vars.sensitive]});
                   if(result.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())result.reasonCode='RUNTIME_AI_TIMEOUT';
                   if(visit&&result.outcome==='passed'&&result.value!==undefined){
                     try{await brokerTime(()=>visit!.confirm(result.observationId,result.value!,controlSignal));}
@@ -807,7 +809,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 const active=await session();
                 await active.setHeaders(layersFor(headers));
                 await active.settle();
-                return runControlStep(control.question,control.labels,active,controlProvider,controlSignal,{budget,clock,requiredOrigin,confirmControl:visit?.confirm,onReceipt:recordControl,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
+                return runControlStep(preparedControl(s)?.predicate?control.question:controlInstruction(control),control.labels,active,controlProvider,controlSignal,{budget,clock,predicate:preparedControl(s)?.predicate,requiredOrigin,confirmControl:visit?.confirm,onReceipt:recordControl,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
               })).catch(error=>{if(clock.failure)throw clock.failure.error;throw error;}) as Promise<boolean|string>;
               let value:boolean|string;
               if(control.maxAttempts){

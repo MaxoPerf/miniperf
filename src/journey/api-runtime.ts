@@ -1,4 +1,6 @@
 import {validControlLabels} from './control.js';
+import {parseStrictJson} from './strict-json.js';
+import {evaluatePredicate,type Predicate} from './predicate.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {extracts,inspect} from './http.js';
@@ -47,6 +49,7 @@ export interface ApiRuntimeProvider {
 
 export interface ApiRuntimeOptions {
   /** Runs caller hooks off the decision clock. */
+  predicate?:Predicate;
   clock?:DecisionClock;
   provider:ApiRuntimeProvider;
   signal:AbortSignal;
@@ -181,6 +184,20 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
   return {evidence:snapshot,read,request};
 }
 
+/** The host evaluates read-only checks without admitting a provider. */
+export function compiledApiAssertion(predicate:Predicate,instruction:string,response:ApiRuntimeResponse,secrets:readonly string[]):ApiRuntimeReceipt {
+  const observationId=randomUUID();
+  const base={observationId,decisions:0 as const,aiMs:0};
+  try{
+    if(/^\s*[\[{"]/.test(response.body))parseStrictJson(response.body);
+    const {evidence}=observation(observationId,instruction,response,secrets,'assert');
+    const value=evaluatePredicate(predicate,{domain:'http',observationId,fresh:true,complete:true,redacted:evidence.redacted,
+      status:evidence.response.status,body:evidence.response.body},observationId);
+    if(typeof value!=='boolean')throw unsafe();
+    return {...base,outcome:value?'passed':'assertion_failed',reasonCode:value?'assertion_passed':'RUNTIME_AI_ASSERTION_FALSE'};
+  }catch{return {...base,outcome:'operational_failure',reasonCode:'RUNTIME_AI_EVIDENCE_UNAVAILABLE'};}
+}
+
 /** One decision on one completed response. It never sends a request. */
 export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeResponse,
   options:ApiRuntimeOptions):Promise<ApiRuntimeReceipt>{
@@ -194,7 +211,7 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
     aiMs:started===undefined?0:Math.round(elapsed()),
   });
   const timeout=options.timeoutMs===undefined?20000:options.timeoutMs;
-  if(options.allowRuntime!==true||!(options.signal instanceof AbortSignal)||
+  if((options.allowRuntime!==true&&!options.predicate)||!(options.signal instanceof AbortSignal)||
      !Number.isSafeInteger(timeout)||timeout<1||timeout>20000)
     return receipt('RUNTIME_AI_NOT_AUTHORIZED');
   if(options.signal.aborted)return receipt('RUNTIME_AI_CANCELLED');
@@ -207,6 +224,15 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
     if(!reviewed.success)return receipt('RUNTIME_AI_NOT_AUTHORIZED');
     allow=reviewed.data;
   }else if(mode!=='assert'&&mode!=='read'&&mode!=='decide')return receipt('RUNTIME_AI_INVALID_STEP');
+  if(mode==='decide'&&options.predicate){
+    try {
+      const observed=observation(observationId,instruction,response,options.secrets??[],mode,undefined,options.labels);
+      const value=evaluatePredicate(options.predicate,{domain:'http',observationId,fresh:true,complete:true,
+        redacted:observed.evidence.redacted,status:observed.evidence.response.status,body:observed.evidence.response.body},observationId);
+      if(options.labels ? typeof value!=='string'||!options.labels.includes(value) : typeof value!=='boolean')throw Error('Invalid predicate value');
+      return {...receipt('decided','passed'),value};
+    } catch {return receipt('RUNTIME_AI_EVIDENCE_UNAVAILABLE');}
+  }
   if(typeof (mode==='decide'?options.provider?.decideControl:options.provider?.decideApi)!=='function')return receipt('RUNTIME_AI_PROVIDER_UNAVAILABLE');
   const budgets=new Set([options.budget]);
   if(options.userBudget!==undefined)budgets.add(options.userBudget);

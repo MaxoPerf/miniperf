@@ -5,7 +5,7 @@ import {aiJson} from './ai-json.js';
 import {parseStrictJson} from './strict-json.js';
 import {decision} from './runtime.js';
 import {fields,list,type Project} from './project.js';
-import {childSlots,isQuestion} from './control.js';
+import {childSlots,isQuestion,preparedControl} from './control.js';
 
 export interface FreeRuntimeOptions {
   origin?:string;
@@ -42,7 +42,7 @@ function manifest(project:Project){
   function visit(rows:unknown[],api:boolean){
     for(const entry of rows){
       const row=fields(entry,'step');
-      if(row.decide!==undefined||isQuestion(row.if)||row.switch!==undefined||isQuestion(row.waitFor)||row.while!==undefined||row.until!==undefined)
+      if((row.decide!==undefined||isQuestion(row.if)||row.switch!==undefined||isQuestion(row.waitFor)||row.while!==undefined||row.until!==undefined)&&preparedControl(row)?.mode!=='compiled')
         throw Error('Free runtime does not authorize AI controls. Select an explicitly authorized runtime provider.');
       if(row.ai!==undefined){
         const ai=fields(row.ai,'runtime action');

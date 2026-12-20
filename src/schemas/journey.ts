@@ -3,7 +3,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { archiveSchema, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -571,9 +571,9 @@ function addCompiledPauseAndScript(schema:ReturnType<typeof rowBrowserSchema>){
   ai.compiled.anyOf.push(...added,{type:'array',minItems:1,maxItems:maxCompiledActions,items:{anyOf:[...added,withYamlAliases(compiledItem)]}});
 }
 // Extend the published action union so every older lock stays valid unchanged.
-function pausedScriptLockSchema(){
+function pausedScriptLockSchema(includeReads=false){
   const schema=z.toJSONSchema(deferredLockSchema,{reused:'ref'});
-  const added=[pauseActions,scriptActions,requestActions].map(item=>{
+  const added=[pauseActions,scriptActions,requestActions,...(includeReads?[readActions]:[])].map(item=>{
     const {$schema,...definition}=z.toJSONSchema(item);
     return definition;
   });
@@ -585,6 +585,15 @@ function pausedScriptLockSchema(){
   }
   visit(schema);
   return schema;
+}
+function predicateLockSchema(){
+  const schema=pausedScriptLockSchema(true);
+  const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
+  for(const [key,item] of [['controls',controlEntry],['inactiveControls',compiledControlEntry]] as const){
+    const {$schema,...definition}=z.toJSONSchema(item);
+    scenarios.additionalProperties.properties[key]={type:'array',maxItems:100,items:definition};
+  }
+  return {...schema,$id:'urn:miniperf:journey-lock:1.4.0',title:'MiniPerf compilation lock'};
 }
 function addThinkTime(schema:ReturnType<typeof rowBrowserSchema>){
   const defs=schema.$defs as unknown as {scenario:Shape;step:{anyOf:{properties:{request:Shape}}[]}};
@@ -895,6 +904,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.4.0' as const,
+    schema:predicateLockSchema(),
+    changes:'Add versioned deterministic control predicates, authorized runtime resolutions and inactive predicates.',
   },
   {
     kind:'lock',version:'1.3.0' as const,

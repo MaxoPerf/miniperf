@@ -6,12 +6,15 @@ import type {Journey} from './project.js';
 import type {ReplayReceipt} from './runtime-step.js';
 import type {SampleObservation} from '../results.js';
 import type {LdjsonWriter} from '../ldjson.js';
-import {decisionsPerRun,estimateRuntime} from './decision-budget.js';
+import {decisionsPerRun,estimateBillable} from './decision-budget.js';
+import {childSlots,controlNode,preparedControl} from './control.js';
+import type {Predicate} from './predicate.js';
+import {apiNativePlan} from './api-native-plan.js';
 
 export function nativeDemand(plan:Journey){
-  const calls=plan.controls?.length?estimateRuntime(plan).perIteration:plan.runtimeNodes?.size;
+  const calls=plan.controls?.length?estimateBillable(plan).perIteration:plan.runtimeNodes?.size;
   const perUser=(calls??0)*(plan.pacing.iterations??0);
-  if(!Number.isSafeInteger(perUser)||!perUser||perUser*plan.concurrency>decisionsPerRun)
+  if(!Number.isSafeInteger(perUser)||perUser<0||perUser*plan.concurrency>decisionsPerRun)
     throw Error('Native HTTP journey exceeds the '+decisionsPerRun+' decision budget');
   return perUser;
 }
@@ -28,7 +31,27 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
   const partition=assignment?.partition;
   const users=partition?Math.ceil((plan.concurrency-partition.index)/partition.count):plan.concurrency;
   const maxCalls=users*nativeDemand(plan);
+  const compiledPredicates=new Map<string,Predicate>();
+  function collect(items:unknown[],base:string){
+    items.forEach((value,i)=>{
+      const row=value as Record<string,unknown>,path=base+'['+i+']';
+      const control=controlNode(row,path),binding=preparedControl(row);
+      if(control&&control.mode!==undefined&&control.mode!=='runtime'&&!binding)
+        throw Error(path+': missing prepared native control binding');
+      if(control&&binding?.mode==='compiled')compiledPredicates.set(path,binding.predicate);
+      for(const slot of childSlots(row))collect(slot.steps,path+'.'+slot.key);
+    });
+  }
+  collect(plan.steps,'steps');
   const nodes=new Map(Array.from(plan.runtimeNodes?.values()??[],node=>[node.stepId,node]));
+  const labels=new Map<string,string>();
+  for(const [index,step] of apiNativePlan(yaml).steps.entries()){
+    const path=step.path?.slice(3)??[index];
+    let source:unknown=plan.steps;
+    for(const key of path)source=source&&typeof source==='object'?(source as Record<string|number,unknown>)[key]:undefined;
+    const label=source&&typeof source==='object'?(source as Record<string,unknown>).label:undefined;
+    if(typeof label==='string'&&label)labels.set(step.id,label);
+  }
   // A native program cannot take a drain between iterations. It gets the drain grace to
   // finish, then its engine is stopped gracefully and what it measured is kept. With no
   // grace that is the requested stop. After a grace, requests in flight are uncertain, and like the
@@ -47,7 +70,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     const timestampMs=row.timestampMs<closed?closed+row.timestampMs%1000:row.timestampMs;
     const observation:SampleObservation={
       scenarioId:plan.scenarioId??plan.name,scenarioRef:plan.name,label:plan.name,
-      executor:assignment?'http':driver,sampleKind:'request',stepLabel:row.label,
+      executor:assignment?'http':driver,sampleKind:'request',stepLabel:labels.get(row.label)??row.label,
       timestampMs,elapsedMs:row.elapsedMs,outcome:row.passed?'passed':'failed_error_code',
       ...(row.responseCode&&{responseCode:row.responseCode}),
       ...(!row.passed&&{error:{code:row.responseCode??'STEP_FAILED',message:'Native HTTP request failed'}})
@@ -77,7 +100,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
     const result=assignment?await runBrokeredNativeApi(yaml,driver,{
       signal,drainSignal:stop.signal,admissionSignal:drainSignal,runId:assignment.runId,runnerId:assignment.runnerId,broker:assignment.broker!,
       reviewedControls:plan.controls,partition,releasedAtUnixMs:assignment.releasedAtUnixMs,maxCalls,sample,onReceipt
-    }):await runLocalNativeJourney(yaml,driver,{signal,runId:options.runId,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,onControlReceipt:onReceipt,trustTools:options.trustTools,tunnel:options.tunnel,
+    },compiledPredicates):await runLocalNativeJourney(yaml,driver,{signal,runId:options.runId,drainSignal:stop.signal,admissionSignal:drainSignal,allowGenerated:true,sample,onControlReceipt:onReceipt,trustTools:options.trustTools,tunnel:options.tunnel,
       runtime:{allowRuntime:true,maxCalls,timeoutMs:18000,provider:options.provider as ApiRuntimeProvider,
         onReceipt:({stepId,vu,iteration,observationId,scenario,...decision})=>{
           if(decision.outcome==='skipped')return;
@@ -86,7 +109,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
           onReceipt({...node,...decision,scenario,browser:'http',userId:vu,iteration:iteration+1,
             invocationId:observationId,actionMs:0});
         }}
-    },verifiedFiles,plan.nativeHookBundle);
+    },verifiedFiles,plan.nativeHookBundle,compiledPredicates);
     if(!result.ok)throw Error('Native HTTP journey failed. Check request results and AI receipts.');
     if(expired&&!signal.aborted)return interrupted();
     const {drained}=result;

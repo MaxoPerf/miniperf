@@ -7,8 +7,8 @@ export function controlReceiptIdentity(scenario:string,path:string,executor:stri
 
 export function controlTerminal(identity:ReturnType<typeof controlReceiptIdentity>,visitId:string,
   attempt:number,bodyCount:number,skippedSlots:string[],observationId:string|undefined,
-  outcome:'passed'|'operational_failure',reasonCode:string){
+  outcome:'passed'|'operational_failure',reasonCode:string,charged=attempt>0){
   return {...identity,invocationId:visitId,event:'terminal' as const,visitId,attempt,outcome,reasonCode,
     decisions:0,aiMs:0,actionMs:0,bodyCount,skippedSlots:[...skippedSlots],
-    chargeStatus:attempt?'unknown' as const:'unbilled' as const,...(observationId&&{observationId})};
+    chargeStatus:charged?'unknown' as const:'unbilled' as const,...(observationId&&{observationId})};
 }

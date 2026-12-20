@@ -1,3 +1,4 @@
+import {brokerControlNode} from './control.js';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
@@ -5,7 +6,7 @@ import {closeSync,constants,fstatSync,lstatSync,openSync} from 'node:fs';
 import {createConnection,type Socket} from 'node:net';
 import {isAbsolute} from 'node:path';
 import type {Page} from 'playwright-core';
-import type {RuntimeNode,Evaluator} from './runtime-step.js';
+import type {RuntimeNode,RuntimeOperationBinding,Evaluator} from './runtime-step.js';
 import {z} from 'zod';
 import type {ApiRuntimeProvider,ApiRuntimeReceipt} from './api-runtime.js';
 import {aiJson} from './ai-json.js';
@@ -86,7 +87,7 @@ const browsers=new WeakMap<Page,string>();
 type Receipt=Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0];
 
 async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNode,browserId:string,
-    origin:string,signal:AbortSignal,record:(receipt:Receipt)=>void){
+    origin:string,signal:AbortSignal,record:(receipt:Receipt)=>void,binding?:RuntimeOperationBinding){
   const deadline=performance.now()+20000;
   const lifetime=AbortSignal.timeout(20000);
   const remaining=()=>Math.max(1,Math.floor(deadline-performance.now()));
@@ -96,11 +97,14 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
   const socket=createConnection(broker.path);
   socket.on('error',()=>socket.destroy());
   try {
-    const hello=await exchange(socket,{schemaVersion:1,handshake:broker.handshake,stepId,browserId},
+    const protocol=binding?{schemaVersion:4,capability:'runtimeOperationV1',...binding}:{schemaVersion:1};
+    const hello=await exchange(socket,{...protocol,handshake:broker.handshake,stepId,browserId},
       AbortSignal.any([signal,lifetime]),256*1024);
     const grant=hello.node as Record<string,unknown>|undefined;
-    if(hello.schemaVersion!==2||hello.runId!==runId||hello.runnerId!==runnerId||
-       grant?.id!==stepId||grant.mode!==mode||grant.op!==(mode==='act'?'click':mode)||
+    if(hello.schemaVersion!==(binding?4:2)||(binding&&hello.capability!=='runtimeOperationV1')||
+       hello.runId!==runId||hello.runnerId!==runnerId||
+       grant?.id!==stepId||grant.mode!==mode||grant.op!==(binding?.operation??(mode==='act'?'click':mode))||
+       grant.argumentsSha256!==binding?.argumentsSha256||
        !Array.isArray(grant.refs)||grant.refs.length||!Array.isArray(grant.origins)||
        grant.input!==(mode==='type'?'worker':undefined)||
        grant.variable!==(mode==='read'?'worker':undefined)||
@@ -152,12 +156,12 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
 }
 
 export async function brokerStep(broker:Broker,runId:string,runnerId:string,node:RuntimeNode,page:Page,
-  signal:AbortSignal,record:(receipt:Receipt)=>void,execute:(provider:Evaluator,options:RuntimeOptions)=>Promise<unknown>){
+  signal:AbortSignal,record:(receipt:Receipt)=>void,execute:(provider:Evaluator,options:RuntimeOptions)=>Promise<unknown>,binding?:RuntimeOperationBinding){
   const origin=URL.parse(page.url())?.origin;
   if(!origin||!/^https?:\/\//.test(origin)||node.stepId.startsWith('mp-api-'))throw new RuntimeFailure('NOT_AUTHORIZED');
   const browserId=browsers.get(page)??randomUUID();
   browsers.set(page,browserId);
-  const {socket,lifetime,invocationId,evaluate,complete}=await connect(broker,runId,runnerId,node,browserId,origin,signal,record);
+  const {socket,lifetime,invocationId,evaluate,complete}=await connect(broker,runId,runnerId,node,browserId,origin,signal,record,binding);
   try{
     let receipt:Receipt|undefined;
     const provider:Evaluator={async decide(_instruction,evidence,stepSignal){
@@ -256,7 +260,7 @@ async function controlGrant(socket:Socket,broker:Broker,runId:string,runnerId:st
   const keys=['schemaVersion','capability','runId','runnerId','revision','node','grant'];
   if(Object.keys(hello).length!==keys.length||keys.some(k=>!Object.hasOwn(hello,k))||hello.schemaVersion!==3||
     hello.capability!=='aiControlV1'||hello.runId!==runId||hello.runnerId!==runnerId||hello.revision!==revision||
-    !isDeepStrictEqual(hello.node,node)||!grant.success||!grant.data.modes.includes('decide'))
+    !isDeepStrictEqual(hello.node,brokerControlNode(node))||!grant.success||!grant.data.modes.includes('decide'))
     throw new RuntimeFailure('NOT_AUTHORIZED');
   return grant.data;
 }
@@ -281,7 +285,7 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
     node:import('./control.js').PlannedControl,occurrence:import('./control.js').ControlOccurrence,
     origin:string,signal:AbortSignal,scenario?:string){
   const {createHash}=await import('node:crypto');
-  node=structuredClone(node);occurrence=structuredClone(occurrence);
+  node=structuredClone(brokerControlNode(node));occurrence=structuredClone(occurrence);
   const invalid=()=>new RuntimeFailure('NOT_AUTHORIZED');
   if(!/^[a-f0-9]{64}$/.test(revision)||occurrence.nodeId!==node.id||occurrence.path!==node.path||
     !Number.isSafeInteger(occurrence.user)||occurrence.user<0||!Number.isSafeInteger(occurrence.iteration)||occurrence.iteration<0||

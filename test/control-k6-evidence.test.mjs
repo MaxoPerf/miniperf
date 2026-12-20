@@ -171,3 +171,54 @@ test('native page decisions isolate reviewed labels and refuse labels containing
   assert.equal(receipt.reasonCode,'RUNTIME_AI_DECISION_INVALID');
   assert.deepEqual(labels,['ready','pending']);
 });
+
+test('compiled page predicates use complete fresh evidence without provider calls',async t=>{
+  const {evaluateCompiledPageControl}=await import('../dist/journey/browser-control-evidence.js');
+  const observationId='current-page';
+  const pngBase64=PNG.sync.write(new PNG({width:1,height:1})).toString('base64');
+  const evidence={schemaVersion:2,mode:'decide',observationId,viewport:{width:1,height:1},elements:[],pngBase64,predicateComplete:true,predicateText:'Order confirmed'};
+  const predicate={version:1,domain:'browser',cases:[{test:{kind:'text',contains:'confirmed'},value:true}]};
+  const options={signal:t.signal,timeoutMs:1000,secrets:[],budget:{remaining:0}};
+  const evaluate=e=>evaluateCompiledPageControl({question:'Confirmed?'},e,observationId,predicate,options);
+  assert.equal((await evaluate(evidence)).value,true);
+  assert.equal((await evaluate({...evidence,predicateText:'Order pending'})).value,false);
+  assert.equal((await evaluate({...evidence,predicateComplete:false})).outcome,'operational_failure');
+  assert.equal((await evaluate({...evidence,maskBounds:[[0,0,1,1]]})).outcome,'operational_failure');
+  assert.equal((await evaluateCompiledPageControl({question:'Confirmed?'},evidence,observationId,predicate,{...options,secrets:['confirmed']})).outcome,'operational_failure');
+  assert.equal((await evaluate({...evidence,observationId:'stale'})).outcome,'operational_failure');
+  assert.equal((await evaluate({...evidence,predicateText:undefined})).outcome,'operational_failure');
+  assert.equal(options.budget.remaining,0);
+});
+
+test('host observes opposite compiled decisions and rejects a changed page',{skip:missingBrowserDriver('k6-browser'),timeout:45000},async t=>{
+  const {evaluateCompiledPageControl}=await import('../dist/journey/browser-control-evidence.js');
+  const predicate={version:1,domain:'browser',cases:[{test:{kind:'text',contains:'confirmed'},value:true}]};
+  const options={signal:t.signal,timeoutMs:10000,secrets:[],budget:{remaining:0}};
+  let failure,verifier;
+  const server=createServer(async(req,res)=>{
+    try{
+      if(req.url==='/favicon.ico')return res.writeHead(204).end();
+      if(req.url==='/')return res.end('<button onclick="this.textContent=\'confirmed\'">pending</button>');
+      const id=req.url.slice(1);
+      if(id==='stale'){await assert.rejects(verifier.confirm('after',t.signal),/TARGET_CHANGED/);return res.end('ok');}
+      const evidence=await verifier.capture(id,undefined,t.signal);
+      const receipt=await evaluateCompiledPageControl({question:'Confirmed?'},evidence,id,predicate,options);
+      assert.equal(receipt.value,id==='after');
+      await verifier.confirm(id,t.signal);
+      res.end('ok');
+    }catch(error){failure??=error;res.writeHead(500).end();}
+  }).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  verifier=await startK6Evidence({origin,signal:t.signal,secrets:[],executablePath});
+  t.after(()=>verifier.close());
+  const code=await runK6(t,verifier,`await page.goto('${origin}/');
+    if(http.post('${origin}/before').status!==200)throw Error('before');
+    await page.locator('button').click();
+    if(http.post('${origin}/after').status!==200)throw Error('after');
+    await page.locator('button').evaluate(el=>el.textContent='changed');
+    if(http.post('${origin}/stale').status!==200)throw Error('stale');`);
+  if(failure)throw failure;
+  assert.equal(code,0);
+});

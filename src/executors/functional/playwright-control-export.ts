@@ -11,7 +11,7 @@ import {aiJson} from '../../journey/ai-json.js';
 
 type Mode='basic'|'bounded'|'values'|'full';
 type Saved=Map<string,string[]|null>;
-type Options={trustTools?:boolean;user?:number;iteration?:number};
+type Options={hostCapture?:boolean;trustTools?:boolean;user?:number;iteration?:number};
 
 export function browserControlSteps(steps:unknown[], reviewedOrigin:string, mode:Mode='basic',options:Options={}):unknown[] {
   const origin=new URL(reviewedOrigin);

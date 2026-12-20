@@ -1,5 +1,5 @@
 import {parse,stringify} from 'yaml';
-import {childSlots} from './control.js';
+import {childSlots,controlNode,preparedControl} from './control.js';
 import {flowCallSite,frozenReference,readUse} from './flows.js';
 import {describePins,hashBytes,saveSnapshot} from './flow-storage.js';
 import {fields,parseProject,type Fields,type Journey,type Project} from './project.js';
@@ -37,9 +37,12 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
       if(!source)throw Error('Missing reviewed source for '+path);
       const call=invocation(source.calls);
       const actions=pins.get(row);
-      if(actions||source.file.startsWith('maxoperf://')&&row.ai!==undefined)
+      const control=controlNode(row,path);
+      const pinControl=control?.mode==='compile-on-run'&&preparedControl(row)?.mode==='compiled' ||
+        control?.mode==='auto'&&preparedControl(row)?.mode==='runtime';
+      if(actions||pinControl||source.file.startsWith('maxoperf://')&&row.ai!==undefined)
         call.edits.set(source.path,{expanded:row,actions});
-      if(actions)for(let stack=source.calls;stack.length;stack=flowCallSite(stack)!.parent)invocation(stack).changed=true;
+      if(actions||pinControl)for(let stack=source.calls;stack.length;stack=flowCallSite(stack)!.parent)invocation(stack).changed=true;
       for(const slot of childSlots(row))collect(slot.steps,path+'.'+slot.key);
     }
   }
@@ -82,6 +85,12 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
       const row=rebase({...raw},call.file);
       const edit=call.edits.get(path);
       if(edit){
+        const control=controlNode(edit.expanded,path);
+        if(control){
+          const question={...fields(row[control.kind],control.kind),mode:preparedControl(edit.expanded)!.mode};
+          row[control.kind]=question;
+          if(row.mode==='compile-on-run'||row.mode==='auto')delete row.mode;
+        }else{
         if(edit.actions&&'request' in edit.actions[0])return edit.actions;
         const pinned=typeof edit.expanded.ai==='string'?{}:fields(edit.expanded.ai,'reviewed AI');
         const original:Fields=typeof raw.ai==='string'?{instruction:raw.ai}:{...fields(raw.ai,'ai')};
@@ -94,6 +103,7 @@ export function freezeScopedCalls(bundle:Project,plan:Journey,pins:Map<object,Fi
           else delete original[key];
         }
         row.ai=original;
+        }
       }
       if(mapping(row.ai))row.ai=rebase({...row.ai},call.file);
       for(const slot of childSlots(raw)){

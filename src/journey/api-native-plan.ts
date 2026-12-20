@@ -1,3 +1,5 @@
+import {localPredicate,validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
+import {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
 import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
 import {nativePayload,privateField,validateApiLiteral,validateNativePayload} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
@@ -23,6 +25,9 @@ export type ResponseSelector={header:string}|{location:string}|{form:string}|{te
 export interface ApiNativeCheck {
   id:string;
   instruction:string;
+  /** Host-only read-only assertion, evaluated on every response. */
+  predicate?:Predicate;
+  predicatePath?:string;
   /** Absent for an assertion. */
   action?:'act'|'type'|'read';
   allow?:{origins:string[];methods:string[];calls:number};
@@ -123,7 +128,7 @@ export function validNativeLabel(value:unknown):value is string {
 }
 
 /** Independent per-user, per-iteration maxima. Skipped arms reserve no extra work. */
-export function apiNativeBounds(plan:ApiNativePlan){
+export function apiNativeBounds(plan:ApiNativePlan,compiledPaths:ReadonlySet<string>=new Set()){
   const requestsById=new Map(plan.steps.map(step=>[step.id,step]));
   function count(items:NativeControlItem[]){
     let requests=0,runtimeCalls=0;
@@ -131,7 +136,7 @@ export function apiNativeBounds(plan:ApiNativePlan){
       if(node.kind==='request'){
         const {assertions}=requestsById.get(node.stepId)!;
         requests+=1+assertions.filter(check=>check.allow).length;
-        runtimeCalls+=assertions.length;
+        runtimeCalls+=assertions.filter(check=>!check.predicate).length;
         continue;
       }
       let childRequests=0,childCalls=0;
@@ -143,7 +148,7 @@ export function apiNativeBounds(plan:ApiNativePlan){
       // A bounded node has one body. All other slots are mutually exclusive.
       const checks=node.kind==='ifValue'?0:node.maxAttempts??1;
       requests+=Math.max(1,checks)*childRequests+(node.kind!=='ifValue'&&node.refresh?checks:0);
-      runtimeCalls+=Math.max(1,checks)*childCalls+checks;
+      runtimeCalls+=Math.max(1,checks)*childCalls+(node.kind!=='ifValue'&&compiledPaths.has(node.path)?0:checks);
     }
     return {requests,runtimeCalls};
   }
@@ -216,27 +221,7 @@ export function responseSelector(value:unknown,status:unknown):ResponseSelector|
   if(key==='text')return {text:field};
 }
 
-export function apiCorrelationSegment(value:unknown):value is string|number {
-  return typeof value==='string'?apiCorrelationKey(value):
-    typeof value==='number'&&Number.isInteger(value)&&value>=0&&value<=65535;
-}
-
-// Numeric segments always select an array. Accept only canonical spellings so
-// the approved path, candidate identity and every engine see the same rule.
-export function apiCorrelationPath(value:unknown) {
-  if(typeof value!=='string'||value[0]!=='$'||value.length<2)return;
-  const segment=/\.([A-Za-z_]\w{0,63})|\[(0|[1-9]\d{0,4})\]/y;
-  const parts:(string|number)[]=[];
-  segment.lastIndex=1;
-  while(segment.lastIndex<value.length){
-    const match=segment.exec(value);
-    if(!match||parts.length===16)return;
-    const key=match[1]??Number(match[2]);
-    if(!apiCorrelationSegment(key))return;
-    parts.push(key);
-  }
-  return parts;
-}
+export {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
 
 export function apiCorrelationVariable(value:string):boolean {
   if(!apiCorrelationKey(value))return false;
@@ -429,10 +414,14 @@ function runtimeCheck(step:Fields,where:string,...defaults:unknown[]):Omit<ApiNa
   if(typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai))
     throw Error(where+': flow shorthand is unsupported. Use ai.instruction for literal text.');
   const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,where+'.ai');
-  only(ai,['mode','action','instruction','allow','input','tools'],where+'.ai');
-  if((step.mode!==undefined&&step.mode!=='runtime')||
-     (ai.mode===undefined?step.mode:ai.mode)!=='runtime')
-    throw Error(where+': set mode: runtime for an API runtime step');
+  only(ai,['mode','action','instruction','allow','input','tools','directives'],where+'.ai');
+  const modes=['runtime','compiled','compile-on-run','auto'];
+  if([ai,step].some(owner=>Object.hasOwn(owner,'mode')&&!modes.includes(String(owner.mode))))
+    throw Error(where+': invalid native assertion mode');
+  const mode=ai.mode??step.mode??'auto';
+  const guidance=ai.directives??[];
+  if(!Array.isArray(guidance)||guidance.some(value=>typeof value!=='string'||!value.trim()))
+    throw Error(where+': directives require public text');
   const action=runtimeAction(ai,where);
   const {instruction,input}=ai;
   const {save}=step;
@@ -441,9 +430,20 @@ function runtimeCheck(step:Fields,where:string,...defaults:unknown[]):Omit<ApiNa
     throw Error(where+'.ai.instruction must be literal, non-empty text of at most 2000 characters');
   try {
     if(redactProviderText(redactEvidenceText(instruction))!==instruction)throw Error();
-    aiJson(instruction,new Set(),65536);
+    aiJson([instruction,...guidance],new Set(),65536);
+    for(const text of guidance)if(redactProviderText(redactEvidenceText(text))!==text)throw Error();
   }
   catch {throw Error(where+'.ai.instruction must contain only public text');}
+  if(mode!=='runtime'){
+    if(action!=='assert'||step.save!==undefined||ai.tools!==undefined||ai.allow!==undefined||ai.input!==undefined)
+      throw Error(where+': a deterministic native assertion must be read-only');
+    const request:PredicateRequest={domain:'http',question:instruction,guidance,mode:mode as PredicateRequest['mode'],signal:new AbortController().signal};
+    const status=!guidance.length&&/^Expect (?:HTTP )?status ([1-5]\d{2})\.?$/i.exec(instruction.trim());
+    const predicate=status?validatePredicate({version:1,domain:'http',cases:[{test:{kind:'status',equals:Number(status[1])},value:true}]},request):localPredicate(request);
+    if(!predicate)throw Error(where+': no reviewed deterministic assertion; supply explicit comparison guidance, compile a predicate or authorize runtime evaluation');
+    return {instruction,predicate,predicatePath:where};
+  }
+  if(guidance.length)throw Error(where+': expand runtime assertion guidance before execution');
   if(action!=='type'&&input!==undefined)throw Error(where+': input requires action: type');
   if((action==='read')!==(save!==undefined))throw Error(where+': action: read and save require each other');
   if(ai.tools!==undefined)runtimeTools(ai.tools);

@@ -8,7 +8,7 @@ import { apiNativePlan } from './api-native-plan.js';
 import { startURL } from './starter.js';
 
 type Request = { method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string; status: number; followRedirects: false };
-type Provider = {
+export type ApiIntentProvider = {
   compile(instruction: string, access?: undefined, page?: undefined, sequence?: readonly string[]): Promise<unknown[]>;
 };
 
@@ -47,7 +47,7 @@ function rename(map: YAMLMap, from: string, to: string) {
   pair.key.value = to;
 }
 
-function prepareApiIntent(yaml: string) {
+function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run') {
   const doc = parseDocument(yaml, { prettyErrors: false });
   if (doc.errors.length || doc.warnings.length) throw Error('Invalid API intent YAML');
   visit(doc, {
@@ -60,7 +60,7 @@ function prepareApiIntent(yaml: string) {
   const scenario = isMap(scenarios) && scenarios.items.length === 1 && scenarios.items[0].value;
   const steps = isMap(scenario) && scenario.get('steps', true);
   if (!isSeq(steps)) throw Error('Define one API scenario with a steps list');
-  const intents: { index: number; id: string; instruction: string; request: Request }[] = [];
+  const intents: { index: number; id: string; instruction: string; prompt: string; request: Request; local: boolean; mode: string }[] = [];
   for (const [index, step] of steps.items.entries()) {
     if (!isMap(step)) continue;
     let ai: unknown = step.get('ai', true);
@@ -77,27 +77,40 @@ function prepareApiIntent(yaml: string) {
     }
     if (!isMap(ai)) continue;
     // A shared flow can supply compile mode to a one-line instruction.
-    if (!ai.has('action') && (ai.get('mode') ?? step.get('mode')) === 'compile')
+    if (!ai.has('action') && typeof ai.get('instruction') === 'string' &&
+        /^(GET|HEAD|POST|PUT|PATCH|DELETE) +https?:\/\//i.test(String(ai.get('instruction')).trim()) &&
+        (ai.get('mode') ?? step.get('mode')) !== 'runtime')
       ai.add(doc.createPair('action','request'));
     if (ai.get('action') !== 'request') continue;
     if (
       step.has('request') ||
       step.anchor ||
       ai.anchor ||
-      ai.items.some(({ key }) => !isScalar(key) || !['action', 'instruction', 'mode'].includes(String(key.value))) ||
-      [step, ai].some((node) => node.has('mode') && node.get('mode') !== 'compile')
+      ai.items.some(({ key }) => !isScalar(key) || !['action', 'instruction', 'mode', 'directives'].includes(String(key.value))) ||
+      [step, ai].some((node) => node.has('mode') && !['compile','compiled','auto','runtime','compile-on-run'].includes(String(node.get('mode'))))
     )
-      throw Error('steps[' + index + ']: use action: request, a literal instruction and optional mode: compile');
+      throw Error('steps[' + index + ']: use action: request, a literal instruction and optional mode: compiled (or compile)');
+    const mode = String(ai.get('mode') ?? step.get('mode') ?? 'compile');
+    if (mode === 'runtime') throw Error('steps[' + index + ']: runtime requests need a per-visit request grant');
+    if (mode === 'compile-on-run' && phase === 'export') throw Error('steps[' + index + ']: use run preparation for mode: compile-on-run');
     const instruction = ai.get('instruction');
     if (typeof instruction !== 'string') throw Error('Expected a literal API request instruction');
     const request = apiIntentRequest(instruction);
+    const directivesNode = ai.get('directives', true);
+    const directives = isSeq(directivesNode) ? directivesNode.items.map(item => isScalar(item) ? item.value : undefined) : directivesNode;
+    if (directives !== undefined && (!Array.isArray(directives) || directives.some(value => typeof value !== 'string' || !value.trim())))
+      throw Error('Expected literal request directives');
+    const prompt = [...(directives as string[] | undefined ?? []), instruction].join('\n');
+    aiJson([prompt], new Set(), 32768);
     const id = step.get('id');
-    intents.push({ index, id: typeof id === 'string' ? id : 'step-' + (index + 1), instruction, request });
+    const local = ['compiled', 'auto', 'compile-on-run'].includes(mode) && prompt === instruction;
+    intents.push({ index, local, mode, id: typeof id === 'string' ? id : 'step-' + (index + 1), instruction, prompt, request });
     visit(ai, (_, node) => {
       if (isScalar(node) && node.anchor) throw Error('Expand anchored values in request intents before compilation');
     });
     step.delete('mode');
     ai.delete('mode');
+    ai.delete('directives');
     rename(step, 'ai', 'request');
     rename(ai, 'action', 'method');
     rename(ai, 'instruction', 'url');
@@ -117,15 +130,28 @@ function prepareApiIntent(yaml: string) {
 
 /** Predict the only allowed result offline, without consulting a provider or the target. */
 export function previewApiIntent(yaml:string) {
-  const {output,intents}=prepareApiIntent(yaml);
-  return {yaml:output,compileCalls:intents.length};
+  const {output,intents}=prepareApiIntent(yaml,'preview');
+  return {yaml:output,compileCalls:intents.filter(intent=>!intent.local).length};
+}
+
+/** Resolve literal requests exactly once before a local native launch. */
+export async function prepareNativeRunIntents(yaml: string, provider: ApiIntentProvider|undefined, signal: AbortSignal, executor:string) {
+  const {output, intents} = prepareApiIntent(yaml, 'run');
+  const required = intents.filter(intent => !intent.local);
+  if(required.length){
+    if (!provider) throw Error('steps[' + required[0].index + ']: compile this request first or authorize a compile provider');
+    const {requireEmitted}=await import('./api-native-export.js');
+    requireEmitted(apiNativePlan(output),executor);
+    await confirmIntents(output,required,provider,signal);
+  }
+  return output;
 }
 
 /** Per-step content hashes of reviewed intents. A hash covers the instruction, so a changed target invalidates it. */
 export type IntentLock = { version: 1; steps: Record<string, { hash: string; request: Request }> };
 
-const intentHash = (instruction: string, request: Request) =>
-  createHash('sha256').update(JSON.stringify([instruction, request])).digest('hex');
+const intentHash = ({prompt,request,mode}:{prompt:string;request:Request;mode:string}) =>
+  createHash('sha256').update(JSON.stringify(mode==='compile'||mode==='compiled'?[prompt,request]:[mode,prompt,request])).digest('hex');
 
 export function parseIntentLock(text: string): IntentLock {
   const lock = JSON.parse(text) as IntentLock;
@@ -136,44 +162,48 @@ export function parseIntentLock(text: string): IntentLock {
 /** Compile only invalidated intents (or the ones named in `only`). Frozen replay compiles none and calls no provider. */
 export async function recompileApiIntent(
   yaml: string,
-  provider: Provider | undefined,
+  provider: ApiIntentProvider | undefined,
   options: { signal?: AbortSignal; portable?: boolean; executor?: string; lock?: IntentLock; only?: string[]; frozen?: boolean } = {},
 ): Promise<{ yaml: string; lock: IntentLock; compiled: string[]; reused: string[] }> {
   const { signal, lock } = options;
   signal?.throwIfAborted();
-  const { output, intents } = prepareApiIntent(yaml);
+  const { output, intents } = prepareApiIntent(yaml, options.frozen ? 'preview' : 'export');
   if (!intents.length)
     throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
   const ids = intents.map((intent) => intent.id);
   const unknown = options.only?.find((id) => !ids.includes(id));
   if (unknown !== undefined) throw Error('Unknown step to recompile: ' + unknown + '. Intent steps: ' + ids.join(', '));
   const fresh = (intent: (typeof intents)[number]) =>
-    lock?.steps[intent.id]?.hash === intentHash(intent.instruction, intent.request);
+    Object.hasOwn(lock?.steps ?? {}, intent.id) &&
+    lock!.steps[intent.id].hash === intentHash(intent) &&
+    isDeepStrictEqual(lock!.steps[intent.id].request, intent.request);
   const todo = intents.filter((intent) => (options.only ? options.only.includes(intent.id) : !fresh(intent)));
+  if(options.only && intents.some(intent=>!options.only!.includes(intent.id)&&!fresh(intent)))
+    throw Error('Partial recompilation requires a matching lock for each unselected request');
   if (options.frozen) {
     const stale = intents.find((intent) => !fresh(intent));
     if (stale || options.only)
       throw Error('Frozen compile needs every intent in the lock and unchanged' + (stale ? ': ' + stale.id + ' is missing or changed' : '') + '. No provider was called.');
-  } else if (todo.length) {
+  } else if (todo.some(intent => !intent.local)) {
     if (!provider) throw Error('Recompiling ' + todo.map((intent) => intent.id).join(', ') + ' needs a compile provider');
-    await confirmIntents(output, todo, provider, signal, options);
+    await confirmIntents(output, todo.filter(intent => !intent.local), provider, signal, options);
   }
   const compiled = options.frozen ? [] : todo.map((intent) => intent.id);
-  const next: IntentLock = { version: 1, steps: {} };
+  const next: IntentLock = { version: 1, steps: Object.create(null) };
   for (const intent of intents)
     if (compiled.includes(intent.id) || fresh(intent))
-      next.steps[intent.id] = { hash: intentHash(intent.instruction, intent.request), request: intent.request };
+      next.steps[intent.id] = { hash: intentHash(intent), request: intent.request };
   return { yaml: output, lock: next, compiled, reused: ids.filter((id) => !compiled.includes(id)) };
 }
 
-export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean;executor?: string}): Promise<string> {
+export async function materializeApiIntent(yaml: string, provider: ApiIntentProvider, signal?: AbortSignal, options?: {portable?: boolean;executor?: string}): Promise<string> {
   return (await recompileApiIntent(yaml, provider, { ...options, signal })).yaml;
 }
 
 async function confirmIntents(
   output: string,
-  intents: { index: number; instruction: string; request: Request }[],
-  provider: Provider,
+  intents: { index: number; instruction: string; prompt: string; request: Request }[],
+  provider: ApiIntentProvider,
   signal: AbortSignal | undefined,
   options?: { portable?: boolean; executor?: string },
 ) {
@@ -181,7 +211,7 @@ async function confirmIntents(
     const {compilePortableApi} = await import('./api-native-export.js');
     await compilePortableApi(output,options.executor??'k6');
   }
-  for (const { index, instruction, request } of intents) {
+  for (const { index, prompt, request } of intents) {
     signal?.throwIfAborted();
     let reply: unknown;
     let subscription: ReturnType<typeof addAbortListener> | undefined;
@@ -189,7 +219,7 @@ async function confirmIntents(
       const cancelled = new Promise<never>((_, reject) => {
         if (signal) subscription = addAbortListener(signal, () => reject(signal.reason));
       });
-      reply = await Promise.race([provider.compile(instruction, undefined, undefined, ['request']), cancelled]);
+      reply = await Promise.race([provider.compile(prompt, undefined, undefined, ['request']), cancelled]);
     } catch {
       signal?.throwIfAborted();
       throw Error('steps[' + index + ']: request compilation failed. Check the compile provider and its response.');

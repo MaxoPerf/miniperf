@@ -6,21 +6,25 @@ import type {BrowserVerifier} from './api-native-control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {capture,RuntimeFailure,sameTargets} from './runtime.js';
 
-type Options={origin:string;signal:AbortSignal;secrets:readonly string[];browser?:'chrome'|'chromium';executablePath?:string};
+type Options={
+  origin:string;signal:AbortSignal;secrets:readonly string[];browser?:'chrome'|'chromium';executablePath?:string;
+  driver?:'selenium'|'playwright'|'k6-browser';seleniumNoSandbox?:boolean;
+};
 type Observation={id:string;url:string;navigation:number;world:Awaited<ReturnType<typeof isolatedControlPage>>;
   before:Awaited<ReturnType<typeof capture>>};
 const changed=()=>new RuntimeFailure('TARGET_CHANGED');
 const timeoutMs=18000;
 
-// One private Chrome per k6 iteration. k6 owns the page and all application
-// actions. The host observes that target through a separate CDP connection.
-export async function startK6Evidence({origin,signal,secrets,browser='chrome',executablePath}:Options){
+// The native driver executes the actions in a private browser for each iteration.
+// The host observes the same target through a separate CDP connection.
+export async function startK6Evidence({origin,signal,secrets,browser='chrome',executablePath,driver='k6-browser',seleniumNoSandbox=false}:Options){
   signal.throwIfAborted();
-  // The isolated worker has no namespace creation privilege. Only honor
-  // its exact k6 browser policy, never forward arbitrary Chrome arguments.
-  const worker=process.env.MINIPERF_ALLOW_K6_BROWSER==='1'&&process.env.K6_BROWSER_ARGS==='no-sandbox';
+  // Keep the driver's launch policy when the host owns Chrome. Playwright's
+  // native launch leaves chromiumSandbox off. Worker exceptions are explicit.
+  const k6Worker=process.env.MINIPERF_ALLOW_K6_BROWSER==='1'&&process.env.K6_BROWSER_ARGS==='no-sandbox';
+  const sandbox=driver==='selenium'&&!seleniumNoSandbox||driver==='k6-browser'&&!k6Worker;
   const chrome=await chromium.launch({executablePath:browser==='chromium'?chromium.executablePath():executablePath,channel:browser,
-    chromiumSandbox:!worker,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,HOME:process.env.TMPDIR},
+    chromiumSandbox:sandbox,timeout:10000,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,HOME:process.env.TMPDIR},
     args:['--remote-debugging-address=127.0.0.1','--remote-debugging-port=0']});
   let observer:Browser|undefined,closing:Promise<void>|undefined;
   const close=()=>closing??=(async()=>{
@@ -73,6 +77,11 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
     context.on('page',page=>page.on('framenavigated',frame=>{
       if(frame===page.mainFrame())navigation++;
     }));
+    // ChromeDriver attaches to an existing tab. The other drivers create one.
+    if(driver==='selenium'){
+      const page=await context.newPage();
+      await page.setViewportSize({width:800,height:600});
+    }
     async function target(){
       const {targetInfos}=await cdp.send('Target.getTargets');
       const pages=targetInfos.filter(t=>t.type==='page');
@@ -102,8 +111,9 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
       }catch(error){await data.handle.dispose().catch(()=>{});throw error;}
     }
     signal.throwIfAborted();
+    const environment:Record<string,string>=driver==='k6-browser'?{K6_BROWSER_WS_URL:ws,MINIPERF_RUNTIME_BROWSER:browser}:{MINIPERF_CONTROL_BROWSER_WS:ws};
     return {
-      environment:{K6_BROWSER_WS_URL:ws,MINIPERF_RUNTIME_BROWSER:browser},close,denied:denied.signal,
+      environment,close,denied:denied.signal,
       capture:(id,labels,active)=>bounded(active,async stop=>{
         const prior=previous;
         previous=undefined;
@@ -124,9 +134,10 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
           const before=await read(world,url,stop);
           if((await target()).url()!==url||epoch!==navigation)throw changed();
           previous={id,url,world,before,navigation:epoch};
-          const {viewport,elements}=before.metadata;
+          const {viewport,elements,textComplete,predicateText}=before.metadata;
+          const predicateComplete=before.metadata.predicateComplete&&textComplete;
           return {schemaVersion:2,observationId:id,mode:'decide',viewport,elements,
-            pngBase64:before.png.toString('base64'),...(labels&&{labels})};
+            predicateComplete,predicateText:predicateComplete?predicateText:'',pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         }catch(error){await world.dispose().catch(()=>{});throw error;}
       }),
       confirm:(id,active)=>bounded(active,async stop=>{

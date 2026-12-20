@@ -3,7 +3,7 @@ import {validControlLabels} from './control.js';
 import {locationKey} from './api-location.js';
 import {parseStrictJson} from './strict-json.js';
 import {actionSequence} from './twin.js';
-import {actions,compiledActions,generatedTextCheck,visualAssertion,deferredAssertion,requestActions} from './artifacts.js';
+import {actions,compiledActions,generatedTextCheck,readActions,visualAssertion,deferredAssertion,requestActions} from './artifacts.js';
 import {pauseAction} from './twin.js';
 import {scriptAction} from './twin.js';
 import type {LiveEvidence} from './live-compile.js';
@@ -592,12 +592,22 @@ export function createProvider(settings:JourneyProviderOptions) {
         let data,expected;
         try{
           data=aiJson({instruction},providerSecrets(),65536);
-          expected=apiIntentRequest(instruction);
+          expected=apiIntentRequest(instruction.trimEnd().split('\n').at(-1)!);
         }catch{throw new InferenceFailure('invalid_request');}
         const reply=await infer(apiRequestPrompt,data,undefined,undefined,undefined,{key:'steps',schema:apiRequestSteps});
         const parsed=apiRequestSteps.safeParse(reply);
         if(!parsed.success||!isDeepStrictEqual(parsed.data.steps[0].request,expected))throw invalid();
         return parsed.data.steps;
+      }
+      if(sequence?.length===1&&(sequence[0]==='storeText'||sequence[0]==='storeValue')){
+        if(page!==undefined)throw new InferenceFailure('invalid_request');
+        const schema=z.strictObject({steps:readActions});
+        const op=sequence[0];
+        const prompt='Choose a CSS selector for the requested read. Return {"steps":[{"'+op+'":{"css":"#target"}}]}. Do not return or infer a field value.';
+        const output=await infer(prompt,JSON.stringify({instruction}),undefined,undefined,access,{key:'steps',schema});
+        const reply=schema.safeParse(Array.isArray(output)?{steps:output}:output);
+        if(!reply.success||!Object.hasOwn(reply.data.steps[0],op))throw invalid();
+        return reply.data.steps;
       }
       if(sequence?.includes('scriptEval')){
         if(sequence.length!==1||page!==undefined||access!==undefined)throw new InferenceFailure('invalid_request');

@@ -1,3 +1,4 @@
+import {runtimeSequence} from './runtime-sequence.js';
 import {normalizePromptStep} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
@@ -579,7 +580,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
 
   let count=0,invocations=0;
   const temporary:Guidance[]=strings(options.temporary,'temporary').map((text,index)=>({scope:'temporary',text,index}));
-  function walk(items:unknown[], file:string, stack:string[], directives:Guidance[], mode:Mode|undefined, src:string, dst:string, offset=0, prefix='', local?:Scoped):unknown[] {
+  function walk(items:unknown[], file:string, stack:string[], directives:Guidance[], mode:Mode|undefined, src:string, dst:string, offset=0, prefix='', local?:Scoped, generatedSequence=false):unknown[] {
     const result:unknown[]=[];
     for (const [index,raw] of items.entries()) {
       if (++count>10000) throw Error('Flow expansion exceeds 10000 nodes');
@@ -643,6 +644,17 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           delete step.mode; delete step.directives; delete step.instructions;
         }
+        if (record(step.ai)) {
+          if (!generatedSequence && (Object.hasOwn(step.ai,'runtimeOperation') || Object.hasOwn(step.ai,'runtimeArguments'))) throw Error('Runtime operation metadata cannot be authored');
+          const sequenceMode=choose(choose(mode,step.mode,'step'),step.ai.mode,'ai');
+          const lowered=runtimeSequence(step,sequenceMode?.mode,output,'sequence-'+createHash('sha256').update(file+'\0'+path).digest('hex').slice(0,16));
+          if(lowered){
+            const first=resolution.length;
+            result.push(...walk(lowered,file,stack,directives,mode,path+'.sequence',dst,offset+result.length,prefix,local,true));
+            for(const item of resolution.slice(first)) item.source.path=path;
+            continue;
+          }
+        }
         sources[output]={file,path,calls:stack};
         if (typeof step.id==='string'&&step.id.trim()) step.id=prefix+step.id;
         if ('ai' in step) {
@@ -652,13 +664,22 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step',local),...guidance(ai,file,'ai',local),...temporary];
           if(charge)for(const item of effective)charge(item.text);
-          let chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
-          // Preserve the requested mode even when a workspace line cannot infer a
-          // runtime action. runtimeAction reports that unsupported instruction.
-          if(file.startsWith('maxoperf://') && ai.mode===undefined && chosen?.mode==='runtime'){
-            const action=Array.isArray(ai.action)?undefined:ai.action??runtimeVerb(String(ai.instruction));
-            if(!action)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
-            step.ai=ai={...ai,action};
+          const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
+          if(file.startsWith('maxoperf://') && ai.mode===undefined){
+            // Versioned workspace AI lines carry the hosted editor's legacy verb
+            // contract. A new plain scalar and a local AI instruction do not.
+            if(chosen?.mode==='runtime' && ai.action===undefined && typeof raw!=='string'){
+              const action=runtimeVerb(String(ai.instruction));
+              if(!action)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
+              step.ai=ai={...ai,action};
+            }
+            // Workspace pins are versioned alternatives. Fresh compilation ignores
+            // them after validating their structure and compatibility.
+            if(chosen?.mode==='compile-on-run' && ai.compiled!==undefined){
+              compiledTwin(ai,step.save,'compiled',output);
+              const {compiled,...fresh}=ai;
+              step.ai=ai=fresh;
+            }
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
@@ -672,8 +693,10 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             path:output,source:sources[output],...(typeof step.id==='string'?{id:step.id}:{}),...reviewedDestinations(ai.allow),
             ...(chosen??{mode:'auto',modeSource:'default'}),guidance:effective
           });
-          if(chosen!==undefined||effective.length){
-            step.ai={...(chosen===undefined?{}:{mode:chosen.mode}),...ai,
+          // Preserve authored key order for existing lock fingerprints.
+          const inheritedMode=mode!==undefined?step.mode??mode.mode:ai.mode===undefined?step.mode:undefined;
+          if(inheritedMode!==undefined||effective.length){
+            step.ai={...(inheritedMode===undefined?{}:{mode:inheritedMode}),...ai,
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }

@@ -283,6 +283,11 @@ test('a pinned workspace line can be fetched under every default mode and an @on
   assert.deepEqual(nested.modes,['compile-on-run','compile-on-run']);
 });
 
+test('a versioned workspace retains its reviewed runtime Click line',async t=>{
+  const snapshot=await workspaceModes(t,{buy:{compileMode:'runtime',source:['Click Buy']}});
+  assert.deepEqual(snapshot.actions,['act']);
+});
+
 test('a workspace Check line never turns into a text assertion on its own',async t=>{
   const lines=['Click Buy','Check Remember me','Type reader into Name','Verify the total'];
   await assert.rejects(workspaceModes(t,{buy:{compileMode:'runtime',source:lines}}),

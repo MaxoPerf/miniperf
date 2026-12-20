@@ -247,3 +247,42 @@ test('only the current browser observation can fail the visit for a changed targ
     assert.deepEqual(finished[0].slice(0,3),['operational_failure',0,['then','else']]);
   }
 });
+
+test('compiled control uses fresh evidence without a provider or grant and still requires acknowledgement',async t=>{
+  const receipts=[];
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  const {bridge,send,calls}=await setup(t,undefined,{maxCalls:0,allowRuntime:false,
+    compiledPredicates:new Map([[item.path,predicate]]),openVisit:async()=>{throw Error('unexpected grant');},
+    onReceipt:(_start,_attempt,receipt)=>receipts.push(receipt)});
+  await send(start);
+  assert.equal((await send(observation)).value,false);
+  assert.throws(()=>bridge.finish(),/incomplete/i);
+  await send(ack);await send(terminal);
+  bridge.finish();
+  assert.equal(calls.length,0);
+  assert.equal(receipts.length,1);
+  assert.equal(receipts[0].decisions,0);
+});
+test('compiled control refuses incomplete evidence before a branch',async t=>{
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:'confirmed'},value:true}]};
+  const {bridge,send,calls}=await setup(t,undefined,{maxCalls:0,allowRuntime:false,compiledPredicates:new Map([[item.path,predicate]])});
+  await send(start);await send(observation,409);
+  assert.equal(calls.length,0);
+  assert.throws(()=>bridge.finish(),/incomplete/i);
+});
+
+test('mixed control visits charge only the live decision',async t=>{
+  const live={...item,id:'live',path:'steps[2]'};
+  const receipts=[];
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  const {bridge,send,calls}=await setup(t,[item,live],{maxCalls:1,compiledPredicates:new Map([[item.path,predicate]]),
+    onReceipt:(_start,_attempt,receipt)=>receipts.push(receipt)});
+  await send(start);await send(observation);await send(ack);await send(terminal);
+  await send({...start,visitId:'b',nodeId:'live',path:'steps[2]'});
+  await send({...observation,visitId:'b',observationId:'o2'});
+  await send({...ack,visitId:'b',observationId:'o2'});
+  await send({...terminal,visitId:'b',observationId:'o2'});
+  bridge.finish();
+  assert.equal(calls.length,1);
+  assert.deepEqual(receipts.map(row=>row.decisions),[0,1]);
+});

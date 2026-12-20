@@ -79,7 +79,9 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         .filter((root):root is string=>!!root).map(root=>join(root,'Google/Chrome/Application/chrome.exe')).find(existsSync));
     const binary=browser==='chromium'?process.env.MINIPERF_RUNTIME_CHROMIUM_PATH??chromium.executablePath():chrome;
     if(!binary||!existsSync(binary))throw Error('Reviewed '+browser+' executable is unavailable');
-    const capabilities={browserName:'chrome','goog:chromeOptions':{
+    const ws=process.env.MINIPERF_CONTROL_BROWSER_WS;
+    if(ws&&!/^ws:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/devtools\/browser\/[a-f0-9-]+$/.test(ws))throw Error('Invalid host browser endpoint');
+    const capabilities={browserName:'chrome','goog:chromeOptions':ws?{debuggerAddress:new URL(ws).host}:{
       args:['--headless=new','--force-device-scale-factor=1','--window-size=800,739',
         ...(process.env.MINIPERF_SELENIUM_NO_SANDBOX==='1'?['--no-sandbox']:[])],
       binary}};

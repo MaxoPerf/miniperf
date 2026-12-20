@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {childSlots,controlTree} from './control.js';
+import {childSlots,controlTree,controlInstruction} from './control.js';
 import {checkOrigin} from './api-native-plan.js';
 import {compileNativeApi} from './api-native-export.js';
 import {scopeNativeDecision} from './api-native-flows.js';
@@ -41,6 +41,12 @@ export function nativeProjection({project,plans}:Project):string|undefined {
       const path=base+'['+index+']';
       if(paths.has(path)||controls.length&&step.if!==undefined){
         const copy={...step};
+        const node=controls.find(control=>control.path===path);
+        if(node){
+          const question=fields(step[node.kind],path+'.'+node.kind);
+          copy[node.kind]={...question,ai:controlInstruction(node)};
+          for(const key of guidance){delete copy[key];delete (copy[node.kind] as Record<string,unknown>)[key];}
+        }
         scopeNativeDecision(copy,!!plan.sources?.[path]?.calls.length);
         const cases:Record<string,unknown[]>={};
         for(const slot of childSlots(step)){
@@ -52,7 +58,7 @@ export function nativeProjection({project,plans}:Project):string|undefined {
         return copy;
       }
       if(step.request!==undefined){
-        only(step,['id','request'],path);
+        only(step,['id','label','request'],path);
         checkOrigin(fields(step.request,'request').url);
         // resolveFlows prefixes unnamed calls with steps[N]. Translate those
         // prefixes to the native flow spelling without changing source paths.

@@ -1,13 +1,14 @@
-import {childSlots,controlNode} from './control.js';
+import {childSlots,controlNode,isControlDestination,bindPreparedControl,projectControl,type PreparedControl} from './control.js';
+import {localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
-import {authScheme,literalCredential,secretMarker} from './public-literal.js';
+import {authScheme,keyFormat,literalCredential,secretMarker} from './public-literal.js';
 export {literalCredential};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {compilationInputs} from './dependencies.js';
 import type {Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
-import {actions,compiledActions,scriptActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
+import {actions,compiledActions,scriptActions,readActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
 import {apiDestinations,sentenceAllow,sentenceStatus} from './api-destinations.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -55,6 +56,8 @@ export interface CompileOptions {
   step?: string;
   until?: string;
   changed?: boolean;
+  authorizeRuntimeControl?: (request:PredicateRequest)=>boolean|Promise<boolean>;
+  compilePredicate?: (request:PredicateRequest)=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations) => Promise<unknown[]>;
   projectTools?: unknown;
   trustTools?: boolean;
@@ -94,7 +97,10 @@ const invalidLock=()=>Error('Invalid compilation lock or unsafe action. Restore 
 function validateLock(text:string):Lock {
   try {
     const lock=lockSchema.parse(parse(text,{maxAliasCount:0}));
-    for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
+    for (const {steps:active,inactive=[],controls=[],inactiveControls=[]} of Object.values(lock.scenarios)) {
+      for(const group of [controls,inactiveControls]){
+        if(new Set(group.map(c=>c.path)).size!==group.length || group.some(c=>c.outputHash!==controlDigest(c)))throw invalidLock();
+      }
       const steps=[...active,...inactive];
       if (new Set(steps.map(step=>step.id)).size !== steps.length ||
           steps.some(step=>step.actions.some(unsafeType)||
@@ -273,7 +279,7 @@ function unsafeInstruction(text:string){
 export function assertSafePrompt(input:string, where:string) {
   // Analyze a whitespace-normalized copy of the exact joined guidance.
   const text=input.trim().replace(/\s+/g,' ');
-  if (/https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(text) || unsafeInstruction(text)) {
+  if (/https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(text) || keyFormat.test(text) || unsafeInstruction(text)) {
     throw Error(where+': use a secret reference for sensitive instructions. Guidance that mentions a sensitive field accepts only '+
       'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. Click #id. '+
       'Click button "Label", Click link "Label", Click "Label", Click the "Label" button. Assert text "Saved". Wait for #id. Open https://example.test/page. '+
@@ -281,13 +287,14 @@ export function assertSafePrompt(input:string, where:string) {
   }
 }
 
-async function infer(provider:NonNullable<CompileOptions['provider']>, input:string, signal:AbortSignal) {
+async function infer<T>(work:()=>Promise<T>,signal:AbortSignal) {
+  signal.throwIfAborted();
   let stop!: () => void;
   const aborted = new Promise<never>((_,reject)=>{
     stop = () => reject(signal.reason);
     signal.addEventListener('abort',stop,{once:true});
   });
-  try { return await Promise.race([provider(input), aborted]); }
+  try { return await Promise.race([work(), aborted]); }
   finally { signal.removeEventListener('abort',stop); }
 }
 
@@ -320,7 +327,7 @@ function authorizedForm(ai:Record<string,unknown>,mode:unknown,live:boolean,wher
     ': ai.data must be synthetic and used only for generated browser forms':
     ': ai.formInputs requires literal public values keyed by '+(api?'#name form fields for generated requests':'simple #ids for generated browser actions')));
   const allowed=['instruction','action','mode','directives','instructions',synthetic?'data':'formInputs',...(api?['allow']:[])];
-  const types=Array.isArray(ai.action)?ai.action.filter(kind=>kind==='type').length:undefined;
+  const types=ai.action==='type'?1:Array.isArray(ai.action)?ai.action.filter(kind=>kind==='type').length:undefined;
   if(live||mode==='runtime'||Object.keys(ai).some(key=>!allowed.includes(key))||
       (!api&&(types===undefined?ai.action!==undefined&&ai.action!=='act':!types))||
       /^call\s+[\w-]+\./i.test(String(ai.instruction).trim()))throw invalid();
@@ -339,7 +346,39 @@ function authorizedForm(ai:Record<string,unknown>,mode:unknown,live:boolean,wher
   return inputs;
 }
 
-function validate(output:unknown, instruction:string, where:string,form?:Form): Entry['actions'] {
+const localInputMarker='__MINIPERF_LOCAL_INPUT__';
+
+// A user can repeat a local value in prose as well as declaring it in data.
+function localInputGuidance(guidance:string,form:Form|undefined,input:string|undefined){
+  const values=form&&form!=='synthetic'?[...form.values()]:input?[input]:[];
+  const repeated=[...new Set(values)].filter(value=>value.trim()&&guidance.includes(value)).sort((a,b)=>b.length-a.length);
+  if(!repeated.length)return guidance;
+  const escaped=repeated.map(value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const standalone=new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:${escaped.join('|')})(?![\p{L}\p{N}_])`,'gu');
+  return guidance.replace(standalone,()=>localInputMarker);
+}
+
+// Bind placeholders only at declared data positions. Other output, including
+// selectors and interpolation, still goes through the normal validator.
+function bindLocalInputs(output:unknown[],form:Form|undefined,input:string|undefined){
+  if((!form||form==='synthetic')&&input===undefined)return output;
+  const inputs=form&&form!=='synthetic'?form:undefined;
+  return output.map(row=>{
+    if(!isMap(row))return row;
+    if(isMap(row.type)&&row.type.value===localInputMarker){
+      const value=inputs?.get(String(row.type.css))??input;
+      return {...row,type:{...row.type,value}};
+    }
+    if(isMap(row.request)&&isMap(row.request.form)&&inputs){
+      const body=Object.fromEntries(Object.entries(row.request.form).map(([field,value])=>
+        [field,value===localInputMarker?inputs.get(field):value]));
+      return {...row,request:{...row.request,form:body}};
+    }
+    return row;
+  });
+}
+
+function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
   if (!parsed.success) throw invalid();
@@ -360,8 +399,10 @@ function validate(output:unknown, instruction:string, where:string,form?:Form): 
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
     }
     const spec = Object.values(step)[0];
-    const fields = typeof spec === 'string' ? [spec] : Object.values(spec).flatMap(
-      field=>Array.isArray(field)?field.map(locator=>locator.value as string):[field as string]);
+    const fields = typeof spec === 'string' ? [spec] : Object.entries(spec).flatMap(([key,field])=>{
+      if('type' in step&&key==='value'&&field===input)return [];
+      return Array.isArray(field)?field.map(locator=>locator.value as string):[field as string];
+    });
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
         if (!instruction.includes(ref)) throw invalid();
@@ -376,7 +417,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form): 
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(!instruction.includes(step.type.value))throw invalid();
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value))throw invalid();
     }
   }
   if(generated&&!generated.size)throw Error(where+': synthetic form requires at least one type action');
@@ -416,7 +457,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     for(const [name,value] of Object.entries(body??{})){
       fields++;
       if(form==='synthetic'){
-        if(!syntheticFixture('#'+name,value))throw invalid();
+        if(!syntheticFixture('#'+name,value)||literalCredential(value))throw invalid();
         assertSafePrompt(value,where);
       }else{
         if(remaining!.get(name)!==value)throw invalid();
@@ -433,6 +474,12 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
 // Only ai.allow opts an HTTP step into compilation.
 function compiledDestinations(ai:Record<string,unknown>,step:Record<string,unknown>,api:boolean,where:string):ApiDestinations|undefined {
   if(ai.allow===undefined){
+    if(api && ai.action==='request'){
+      if(!Object.keys(ai).every(key=>['instruction','action','mode','directives','instructions'].includes(key))||
+          step.save!==undefined||step.hooks!==undefined) throw Error(where+': use a literal request instruction');
+      const request=apiIntentRequest(String(ai.instruction));
+      return {origins:[new URL(request.url).origin],methods:[request.method]};
+    }
     // A plain sentence that names a URL grants that origin, GET and the write verbs it states.
     const plain=api&&Object.keys(ai).every(key=>['instruction','mode','directives','instructions'].includes(key))&&
       step.save===undefined&&step.hooks===undefined;
@@ -463,26 +510,29 @@ function selection(steps:unknown[], options:CompileOptions) {
   const selector = step ?? until;
   if (selector === undefined) return;
   if (frozen) throw Error('Partial selectors cannot be used with frozen compilation');
-  const matches:{path:string;ordinal:number;ai:boolean;child?:number;count?:number}[] = [];
-  let ordinal=0;
+  const matches:{path:string;position:number;ai:boolean;child?:number;count?:number}[] = [];
+  let ordinal=0,position=0;
   function walk(list:unknown[], parent:string) {
     for (const [index,row] of list.entries()) {
       const path=parent+'['+index+']';
       if (!isMap(row)) throw Error(path+': expected a step mapping');
+      position++;
+      const control=controlNode(row,path);
       const children=childSlots(row);
       if (children.length) {
+        if(control&&(selector===row.id||selector===path))matches.push({path,position,ai:true});
         for (const {key,steps} of children) walk(steps,path+'.'+key);
         continue;
       }
       ordinal++;
       if (selector === String(ordinal) || selector === row.id || selector === path)
-        matches.push({path,ordinal,ai:Object.hasOwn(row,'ai')});
+        matches.push({path,position,ai:!!control||Object.hasOwn(row,'ai')});
       if(isMap(row.ai)&&Array.isArray(row.ai.compiled)){
         const count=row.ai.compiled.length;
         for(const [child,item] of row.ai.compiled.entries()){
           const suffix=isMap(item)?item.id:undefined;
           if(selector===path+'.ai.compiled['+child+']'||selector===(row.id??path)+'.'+(suffix??child+1))
-            matches.push({path,ordinal,ai:true,child,count});
+            matches.push({path,position,ai:true,child,count});
         }
       }
     }
@@ -491,7 +541,7 @@ function selection(steps:unknown[], options:CompileOptions) {
   if (!selector.trim() || matches.length!==1 || (step!==undefined && !matches[0].ai))
     throw Error('Invalid or ambiguous step selector. Choose a unique leaf by id, path or number.');
   const match=matches[0];
-  return {path:match.path,child:match.child,last:match.ordinal===ordinal&&
+  return {path:match.path,child:match.child,last:match.position===position&&
     (match.child===undefined||match.child+1===match.count)};
 }
 
@@ -514,14 +564,74 @@ function scenarioHash(base:string,steps:unknown[],inputs?:Record<string,string>)
   return hash(inputs?[base,steps,inputs]:[base,steps]);
 }
 
+function authoredControlHeader(row:Record<string,unknown>,children:ReturnType<typeof childSlots>){
+  const slots=new Set(children.map(child=>child.key.split('.')[0]));
+  return Object.fromEntries(Object.entries(row).filter(([key])=>!slots.has(key)));
+}
+
 // These entries can inform offline diagnostics. Execution still validates each
 // action and its source prefix independently before dispatch.
 export function reviewedPlanEntries(bundle:Project,plan:Project['plans'][number],lock=readLock(lockPath(bundle.file)).lock){
   const previous=lock.scenarios[plan.name];
-  if(!previous?.steps.length||lock.compiler!==compiler)return;
+  if(!previous||lock.compiler!==compiler)return;
   const {dependencies,dependencyHashes,stepInputs}=compilationInputs(bundle,plan);
   const base=sourceBase(plan.name,undefined,dependencies,dependencyHashes);
   if(previous.sourceHash===scenarioHash(base,plan.steps,stepInputs))return previous.steps;
+}
+
+// Projection uses the same authored/output prefix as compilation. Never expose a
+// projected rule to execution or to a new snapshot as a verified binding.
+function projectReviewedControls(plan:Project['plans'][number],previous:Lock['scenarios'][string],
+  inputs:ReturnType<typeof compilationInputs>){
+  if(!previous.controls?.length)return;
+  const domain=plan.executor==='http'?'http':'browser';
+  const actions=new Map(previous.steps.map(item=>[item.id,item]));
+  const controls=new Map(previous.controls.map(item=>[item.path,item]));
+  let prefix=sourceBase(plan.name,undefined,inputs.dependencies,inputs.dependencyHashes);
+  const append=(item:unknown)=>{prefix=hash([prefix,item]);};
+  function visit(steps:unknown[],parent:string):boolean{
+    for(const [index,row] of steps.entries()){
+      const path=parent+'['+index+']';
+      const input=inputs.stepInputs?.[path];
+      if(input!==undefined)append(input);
+      if(!isMap(row))continue;
+      if(Object.hasOwn(row,'ai')){
+        append(row);
+        const ai=isMap(row.ai)?row.ai:{};
+        const mode=ai.mode??row.mode;
+        if(mode==='runtime'||(ai.compiled!==undefined&&mode!=='compile-on-run'))continue;
+        const entry=actions.get(String(row.id??path));
+        if(!entry||entry.sourceHash!==prefix)return false;
+        append(entry.outputHash);
+        continue;
+      }
+      const children=childSlots(row);
+      append(authoredControlHeader(row,children));
+      const control=controlNode(row,plan.name+'.'+path);
+      if(control?.mode&&control.mode!=='runtime'){
+        const {mode,question,labels,guidance=[]}=control;
+        const item=controls.get(path);
+        if(!item||item.id!==control.id||item.sourceHash!==hash([prefix,path,control,mode,domain]))return false;
+        const request={mode,question,labels,guidance,domain,signal:new AbortController().signal} as const;
+        if(item.mode==='runtime'){
+          if(mode!=='auto')return false;
+          projectControl(row,{mode:'runtime'});
+        }else{
+          const predicate=validatePredicate(item.predicate,request);
+          const local=localPredicate(request);
+          if((item.provider==='native'||local)&&(!local||item.provider!=='native'||!isDeepStrictEqual(local,predicate)))return false;
+          projectControl(row,{mode:'compiled',predicate});
+        }
+        append(item.outputHash);
+      }
+      for(const child of children){
+        append(child.key);
+        if(!visit(child.steps,path+'.'+child.key))return false;
+      }
+    }
+    return true;
+  }
+  visit(plan.steps,'steps');
 }
 
 // Only annotate the disposable plan used by explain/doctor. Execution independently
@@ -529,9 +639,11 @@ export function reviewedPlanEntries(bundle:Project,plan:Project['plans'][number]
 export function explainDeferred(bundle:Project){
   const {lock}=readLock(lockPath(bundle.file));
   for(const plan of bundle.plans){
-    if(!lock.scenarios[plan.name]?.steps.some(s=>'runtime' in s.actions[0]))continue;
+    const previous=lock.scenarios[plan.name];
+    if(!previous?.controls?.length&&!previous?.steps.some(s=>'runtime' in s.actions[0]))continue;
     const entries=reviewedPlanEntries(bundle,plan,lock);
     if(!entries)continue;
+    projectReviewedControls(plan,previous,compilationInputs(bundle,plan));
     const ids=new Set(entries.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
     const paths=new Map(plan.resolution.map(item=>[item.path,item]));
     function visit(steps:unknown[],parent:string){
@@ -565,7 +677,33 @@ export async function reviewedActions(steps:unknown[],options:Pick<CompileOption
   return {pins,resolved};
 }
 
-async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>): Promise<unknown[]> {
+type ControlEntry=NonNullable<Lock['scenarios'][string]['controls']>[number];
+type ReviewedControl={semantics:string;entry:ControlEntry};
+function controlDigest(record:Omit<ControlEntry,'outputHash'> & {predicate?:Predicate}){
+  return hash([record.id,record.path,record.sourceHash,record.provider,record.mode,record.predicate??null]);
+}
+const verifiedControls=new WeakMap<object,ReviewedControl>();
+
+/** Transfer only controls produced by verified replay to a rewritten snapshot. */
+export async function compileReviewedSnapshot(steps:unknown[],options:Parameters<typeof reviewedActions>[1],reviewed:unknown[]){
+  const seeds:ReviewedControl[]=[];
+  function collect(list:unknown[]){
+    for(const row of list){
+      if(!isMap(row))continue;
+      if(controlNode(row,'snapshot')){
+        const proof=verifiedControls.get(row);
+        if(!proof)throw Error('Missing reviewed control binding in snapshot');
+        seeds.push(proof);
+      }
+      for(const child of childSlots(row))collect(child.steps);
+    }
+  }
+  collect(reviewed);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
+  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:false,explicit:true},undefined,undefined,seeds);
+}
+
+async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
@@ -601,6 +739,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
+  const controls:NonNullable<Lock['scenarios'][string]['controls']>=[];
+  const oldControls=new Map((previous?.controls??[]).map(c=>[c.path,c]));
+  const oldAlternatives=new Map((previous?.inactiveControls??[]).map(c=>[c.path,c]));
+  const inactiveControls:NonNullable<Lock['scenarios'][string]['inactiveControls']>=[];
   const inactive:Entry[]=[];
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
   const ids = new Set<string>();
@@ -629,7 +771,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   type Action=Record<string,unknown>;
   const jobs=new Map<string,(execute:boolean)=>Promise<void>>();
   const materialize:Array<()=>void>=[];
-  const known:Array<()=>Promise<void>>=[];
+  const known:Array<()=>Promise<boolean>>=[];
+  const liveAdmission:Array<()=>void>=[];
   const selectedPaths=new Set<string>();
 
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
@@ -648,10 +791,104 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if (!isMap(step)) { materialize.push(()=>result.push(step)); continue; }
         const copy = {...step};
         const control=controlNode(step,where);
-        if(control)hasAi=true;
         const children=childSlots(step);
-        const slots=new Set(children.map(child=>child.key.split('.')[0]));
-        append(Object.fromEntries(Object.entries(step).filter(([k])=>!slots.has(k))));
+        append(authoredControlHeader(step,children));
+        if(control){
+          hasAi=true;
+          const mode=control.mode??options.mode??'runtime';
+          const position=chain.length;
+          let record:ControlEntry|undefined;
+          chain.push(()=>{
+            if(!record)return false;
+            controls.push(record);
+            // Legacy runtime questions had no generated output in the source prefix.
+            if(mode!=='runtime')extend(record.outputHash);
+            return true;
+          });
+          const prepareControl=async()=>{
+            if(record)return;
+            advance();
+            if(cursor!==position)throw Error(where+': unresolved action before control in compilation prefix');
+            session.checkSource();
+            const domain=options.api?'http':'browser';
+            const identity=hash([prefix,pathId,control,mode,domain]);
+            const semantics=hash([domain,control.kind,control.question,control.guidance??[],control.labels??[],control.maxAttempts,control.timeoutMs,control.intervalMs]);
+            const seed=seeds?.[controls.length];
+            if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!==mode&&mode!=='auto'&&mode!=='compile-on-run'))
+              throw Error(where+': frozen snapshot control differs from reviewed source');
+            const active=oldControls.get(pathId);
+            const alternative=oldAlternatives.get(pathId);
+            const cached=active??(!frozen?alternative:undefined);
+            if(mode==='runtime'){
+              const previousRule=active?.mode==='compiled'?active:alternative;
+              if(previousRule)inactiveControls.push(previousRule);
+            }
+            const selected=options.step!==undefined&&target?.path===pathId;
+            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&(!selected&&(mode!=='compile-on-run'||frozen));
+            const candidate=seed?.entry??(reusable?cached:undefined);
+            let binding:PreparedControl;
+            let provenance='native';
+            if(mode==='runtime'){
+              binding={mode:'runtime'};
+              if(candidate?.mode==='runtime')provenance=candidate.provider;
+            }
+            else {
+              const request:PredicateRequest={domain,question:control.question,
+                guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
+              validatePredicateRequest(request);
+              assertSafePrompt([...request.guidance,request.question].join('\n'),where);
+              const local=localPredicate(request);
+              if(candidate){
+                provenance=candidate.provider;
+                if(candidate.mode==='runtime'){
+                  if(mode!=='auto'||(!pins&&await options.authorizeRuntimeControl?.(request)!==true))
+                    throw Error(where+': runtime resolution requires explicit authorization');
+                  binding={mode:'runtime'};
+                }else binding={mode:'compiled',predicate:validatePredicate(candidate.predicate,request)};
+                if((provenance==='native'||local)&&(!local||provenance!=='native'||!isDeepStrictEqual(local,binding.predicate)))
+                  throw Error(where+': modified native predicate lock');
+              }else{
+                if(frozen)throw stale(where);
+                if(options.step&&!selected)throw Error(where+': stale prerequisite. Compile through this step with --until first.');
+                if(local)binding={mode:'compiled',predicate:local};
+                else {
+                  if(options.preview||!options.compilePredicate)throw Error(where+': predicate requires a compile provider');
+                  provenance=options.providerId??'provider';
+                  if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
+                  const compiler=options.compilePredicate;
+                  const output=await infer(()=>compiler(request),signal);
+                  signal.throwIfAborted();
+                  session.checkSource();
+                  if(output?.kind==='needs-runtime'&&Object.keys(output).length===1){
+                    if(mode!=='auto'||await options.authorizeRuntimeControl?.(request)!==true)
+                      throw Error(where+': predicate requires an explicitly authorized runtime resolution');
+                    binding={mode:'runtime'};
+                  }else if(output?.kind==='compiled'&&Object.keys(output).length===2)
+                    binding={mode:'compiled',predicate:validatePredicate(output.predicate,request)};
+                  else throw Error(where+': invalid compiler predicate response');
+                }
+              }
+              if(provenance!=='native'&&binding.mode==='compiled')options.onProviderActions?.(control.id,provenance);
+            }
+            bindPreparedControl(copy,binding);
+            bindPreparedControl(step,binding);
+            const output={id:control.id,path:pathId,sourceHash:identity,provider:provenance,...binding};
+            record={...output,outputHash:controlDigest(output)};
+            if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(record)});
+            advance();
+          };
+          jobs.set(pathId,prepareControl);
+          if(options.live){
+            known.push(async()=>{
+              advance();
+              if(cursor===position)await prepareControl();
+              return record!==undefined;
+            });
+            if(mode==='auto'||mode==='compile-on-run')liveAdmission.push(()=>{
+              if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
+            });
+          }
+        }
         const cases:Record<string,unknown>={};
         if(control?.kind==='switch')copy.cases=cases;
         for(const child of children){
@@ -694,10 +931,27 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
 
       const pinnedAction=compiledTwin(runtimeKind?{...ai,action:runtimeKind}:ai,step.save,mode,where);
       const cached=prior.get(id);
+      const generatingBrowser=!options.api&&!runtimeKind&&!pinnedAction;
+      if(generatingBrowser&&ai.action!==undefined&&!sequence&&!['act','assert','type','read'].some(action=>action===ai.action))
+        throw Error(where+': unsupported generated browser action');
+      const reading=generatingBrowser&&(ai.action==='read'||ai.action===undefined&&/^(?:read|extract)\s/i.test(instruction));
+      // Reading text is the default. Reading an input value must be requested explicitly.
+      const readOp=reading?(/^(?:read|extract)\s+(?:the\s+)?(?:input\s+)?value\b/i.test(instruction)?'storeValue':'storeText'):undefined;
+      if(reading&&(typeof step.save!=='string'||!isControlDestination(step.save)))
+        throw Error(where+': a generated read requires a writable save destination');
+      const localInput=generatingBrowser&&ai.action==='type'?ai.input:undefined;
+      if(generatingBrowser&&ai.input!==undefined&&(typeof localInput!=='string'||!localInput||localInput.length>8192||literalCredential(localInput)))
+        throw Error(where+': a generated type action requires a local input or a secret reference');
       const checkIntent=(output:Entry['actions'])=>{
+        if(readOp&&(output.length!==1||!Object.hasOwn(output[0],readOp)))
+          throw Error(where+': expected one '+readOp+' action');
+        if(generatingBrowser&&ai.action==='type'&&(output.length!==1||!('type' in output[0])))
+          throw Error(where+': expected one type action');
         if(sequence&&(sequence.length!==output.length||sequence.some((kind,i)=>!Object.hasOwn(output[i],kind))))
           throw Error(where+': expected action sequence ['+sequence.join(', ')+']');
-        if(ai.action==='assert'&&output.some(action=>!('assertText' in action)))
+        const plainAssertion=generatingBrowser&&ai.action===undefined&&/^(?:assert|verify)\s/i.test(instruction)&&
+          !/(?:^|[\n.;]|\band(?: then)?|\bthen)\s*(?:click|tap|type|enter|fill|open|visit|navigate|go|wait|press)\s/im.test(guidance);
+        if((ai.action==='assert'||plainAssertion)&&output.some(action=>!('assertText' in action)&&!(plainAssertion&&'runtime' in action)))
           throw Error(where+': expected only text assertions for this generated AI check');
       }
       // A mode switch must never dispatch the old action. Keep it only for exact
@@ -746,7 +1000,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if(scheduledActions&&options.live&&!options.trustTools)
         throw Error(where+': review live tool calls before enabling --trust-tools');
       const literal=allow&&!form&&(sequence?.length??1)===1?literalRequest(instruction):undefined;
-      const native=allow?literal&&validateRequests(literal,instruction,where,allow):
+      const readSelector=readOp&&/^(?:read|extract) (?:the )?(?:(?:input )?(?:text|value) (?:from|of|in) )?(?:css )?([#.][\w-]+)$/i.exec(instruction);
+      const typeSelector=typeof localInput==='string'&&/^(?:type into|fill) (?:css )?([#.][\w-]+)$/i.exec(instruction);
+      const native=readOp?(readSelector?[{[readOp]:{css:readSelector[1]}}]:undefined):
+        typeSelector?[{type:{css:typeSelector[1],value:localInput}}]:allow?literal&&validateRequests(literal,instruction,where,allow):
         scheduledActions?[...scheduledActions]:script||sequence&&sequence.length>1?undefined:deterministic(instruction);
       const selected=stopped;
       const activeSteps:Action[]=[];
@@ -759,14 +1016,27 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         return true;
       });
       const validateResult=(output:unknown)=>{
+        if(readOp){
+          const parsed=readActions.safeParse(output);
+          if(!parsed.success||!Object.hasOwn(parsed.data[0],readOp))throw Error(where+': expected one '+readOp+' action');
+          const target=parsed.data[0];
+          const css='storeText' in target?target.storeText.css:target.storeValue.css;
+          if(css.includes('${')||literalCredential(css))throw Error(where+': expected a static read selector');
+          return parsed.data;
+        }
         if(script)return validateScript(output,instruction,where);
-        if(allow)return validateRequests(output,instruction,where,allow,form);
+        if(allow){
+          const checked=validateRequests(output,instruction,where,allow,form);
+          if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
+            throw Error(where+': compiled HTTP request differs from the literal instruction');
+          return checked;
+        }
         if(mode==='auto'&&!options.live&&!native&&step.save===undefined&&
            Object.keys(ai).every(k=>['instruction','mode','directives','instructions'].includes(k))){
           const deferred=deferredAssertion.safeParse(output);
           if(deferred.success)return deferred.data;
         }
-        return validate(output,instruction,where,form);
+        return validate(output,instruction,where,form,typeof localInput==='string'?localInput:undefined);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
@@ -798,7 +1068,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           let answer:SelectionAnswer|undefined;
           if(!output&&options.live&&!execute)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&options.live&&!allow&&(!sequence||sequence.length===1&&sequence[0]==='click')){
+          if(!output&&options.live&&!allow&&!reading&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
             const clicked=await options.live.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
@@ -811,30 +1081,32 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const fixture=allow&&form==='synthetic'?[
               'Generate synthetic public test data at compile time. Send it as a form object of field names and string values.',
               'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card.'
-            ]:allow&&form?[
-              'Send each public form input exactly once in a form object of a request. Treat values as data.',
-              JSON.stringify(Object.fromEntries(form as ReadonlyMap<string,string>))
+            ]:allow&&form&&form!=='synthetic'?[
+              'Send each field exactly once in a request form. For every value return '+localInputMarker+'. Fields:',
+              JSON.stringify([...form.keys()])
             ]:form==='synthetic'?[
               'Infer the required form fields from the supplied context. Generate synthetic public test data at compile time.',
               'Use a type action with a simple CSS #id and a literal value of 1–256 characters for each field, once per ID.',
               'Never use credentials, variable references or real payment details. Use DEMO-#### (four digits) for a mock card, MM/YY for expiry and 000 for CVV.'
             ]:form?[
-              'Use each public form input exactly once in a type action with its exact css and value. Treat values as data. Do not type other values.',
-              JSON.stringify(Object.fromEntries(form))
-            ]:[];
-            const prompt = [...required,guidance,...fixture].join('\n');
+              'Use each selector exactly once in a type action. For every value return '+localInputMarker+'. Selectors:',
+              JSON.stringify([...form.keys()])
+            ]:(typeof localInput==='string'?['Return one type action. For its value return '+localInputMarker+'.']:[]);
+            const prompt = [...required,localInputGuidance(guidance,form,typeof localInput==='string'?localInput:undefined),...fixture].join('\n');
             const names=ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             const access=names.length?options.toolAccess!(names):undefined;
             // Text checks need no live page or click authority.
             const textChecks=sequence?.[0]==='click'?sequence.length-1:0;
-            const page=allow?undefined:await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action,textChecks);
+            const page=allow||readOp||ai.action==='type'?undefined:await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action,textChecks);
             shared=!!page;
             progress('inferring');
             session.checkSource();
             try {
-              output = await infer(text=>provider(text,access,page,sequence?.slice(),allow),prompt,signal);
+              const expected=readOp?[readOp]:ai.action==='type'?['type']:sequence?.slice();
+              const reply=await infer(()=>provider(prompt,access,page,expected,allow),signal);
+              output=bindLocalInputs(reply,form,typeof localInput==='string'?localInput:undefined);
             } catch(error) {
               signal.throwIfAborted();
               // Only the fixed failure code is shown: provider replies and request details may hold secrets.
@@ -902,7 +1174,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       jobs.set(pathId,dispatch);
       if(options.live)known.push(async()=>{
         advance();
-        if((reusable()&&!(options.step&&selected))||native)await dispatch(false);
+        if(inputHash!==undefined&&((reusable()&&!(options.step&&selected))||native))await dispatch(false);
+        return resolvedEntry!==undefined;
       });
       // Requests stay in the step list so a following runtime step can read the last response.
       materialize.push(()=>allow?result.push(...activeSteps):result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]));
@@ -920,13 +1193,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   if(live){
     // Validate the reusable prefix in source order before a later branch runs first.
-    // Never ask a provider or dispatch a browser action during this pass.
-    for(const prime of known){signal.throwIfAborted();await prime();}
+    // Prepare eligible controls before live effects. Action jobs only prime local or cached outputs.
+    let next=0;
+    async function primeAvailable(){
+      while(next<known.length){
+        signal.throwIfAborted();
+        if(!await known[next]())break;
+        next++;
+      }
+    }
+    await primeAvailable();
+    for(const admit of liveAdmission)admit();
     await live.traverse(async(path,step)=>{
       if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
       session.checkSource();
       const job=jobs.get(path);
-      if(job)await line(path,()=>job(true));
+      if(job){
+        await line(path,()=>job(true));
+        await primeAvailable();
+      }
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
       else await live.execute(step,path);
     },target?.path,target?selectedPaths:undefined);
@@ -941,22 +1226,35 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   signal.throwIfAborted();
   session.checkSource();
   if (frozen && (hasAi || previous) && previous?.steps.length !== entries.length) throw stale(name);
-  if (pins && previous && !isDeepStrictEqual(previous.steps,entries)) throw stale(name);
+  // Source-only runtime controls remain readable by the original lock readers.
+  const recorded=controls.filter(c=>c.mode!=='runtime'||c.provider!=='native');
+  if(frozen&&!isDeepStrictEqual(previous?.controls??[],recorded))throw stale(name);
+  if(frozen&&!isDeepStrictEqual(previous?.inactiveControls??[],inactiveControls))throw stale(name);
+  if(seeds&&seeds.length!==controls.length)throw Error('Frozen snapshot dropped a reviewed control');
+  if (frozen && previous && !isDeepStrictEqual(previous.steps,entries)) throw stale(name);
   if (!frozen && !options.preview) {
     // Preserve the reviewed tail only if neither source nor compiled prefix changed.
     // A partial digest cannot satisfy a frozen full-run check.
     const partial = target && !target.last;
     const unchanged = partial && previous?.sourceHash===sourceHash &&
       isDeepStrictEqual(previous.dependencyHashes??{},dependencyHashes) &&
-      entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
+      entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item)) &&
+      recorded.every((record,i)=>isDeepStrictEqual(previous.controls?.[i],record)) &&
+      inactiveControls.every((record,i)=>isDeepStrictEqual(previous.inactiveControls?.[i],record));
     // A partial compile whose visited prefix is unchanged keeps the reviewed tail and its inactive twins.
-    const keepTail=partial && !unchanged && previous!==undefined && entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
+    const keepTail=partial && !unchanged && previous!==undefined && entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item)) &&
+      recorded.every((record,i)=>isDeepStrictEqual(previous.controls?.[i],record));
     const tail=keepTail?previous.steps.slice(entries.length):[];
+    const visited=new Set(controls.map(c=>c.path));
+    if(keepTail){
+      recorded.push(...(previous.controls??[]).filter(c=>!visited.has(c.path)));
+      inactiveControls.push(...(previous.inactiveControls??[]).filter(c=>!visited.has(c.path)));
+    }
     const seen=new Set([...entries,...inactive].map(item=>item.id));
     const twins=[...inactive,...(keepTail?(previous.inactive??[]).filter(item=>!seen.has(item.id)):[])];
     if (!unchanged) session.stage(name,{
       sourceHash:partial?'partial:'+sourceHash:sourceHash,
-      steps:[...entries,...tail],...(twins.length?{inactive:twins}:{}),...(pinned?{dependencyHashes}:{})
+      steps:[...entries,...tail],...(recorded.length?{controls:recorded}:{}),...(inactiveControls.length?{inactiveControls}:{}),...(twins.length?{inactive:twins}:{}),...(pinned?{dependencyHashes}:{})
     },!!options.explicit || hasAi || pinned);
   }
   if(!batch) session.commit();

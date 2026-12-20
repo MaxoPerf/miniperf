@@ -2,15 +2,29 @@ import {runtimeTools} from './runtime-tools.js';
 import {runtimeAction} from './twin.js';
 import {createHash} from 'node:crypto';
 import {list,type Fields} from './project.js';
-import {evaluateRuntime,RuntimeFailure,type RuntimeOptions} from './runtime.js';
+import {evaluateRuntime,RuntimeFailure,validateRuntimeOperation,type RuntimeOptions} from './runtime.js';
 import type {createProvider,JourneyToolAccess} from './provider.js';
 import type {launchBrowser} from './browser.js';
 
 export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
+export interface RuntimeOperationBinding {operation:string;argumentsSha256?:string}
+export function runtimeOperationBinding(operation:unknown,args?:unknown):RuntimeOperationBinding|undefined{
+  if(operation===undefined)return;
+  if(typeof operation!=='string')throw Error('Invalid runtime operation');
+  // Validated operation arguments are single-key records. Keep their values local.
+  const argumentsSha256=args===undefined?undefined:createHash('sha256').update(JSON.stringify(args)).digest('hex');
+  return {operation,...(argumentsSha256&&{argumentsSha256})};
+}
+
 // Scoped to a reviewed revision. Never derive the broker identifier from a
-// prompt, user input, label, iterator value or generated action offset.
-export function runtimeNode(scenario:string,path:string,mode:string,executor='journey'){
-  const key=JSON.stringify(['miniperf-runtime-v1',scenario,path,mode]);
+// prompt, dynamic user input, label or iterator value. Generated operations and
+// their validated, locally declared arguments are part of the reviewed identity.
+export function runtimeNode(scenario:string,path:string,mode:string,executor='journey',operation?:unknown,args?:unknown){
+  const binding=runtimeOperationBinding(operation,args);
+  const identity=['miniperf-runtime-v1',scenario,path,mode];
+  if(binding)identity.push(binding.operation);
+  if(binding?.argumentsSha256)identity.push(binding.argumentsSha256);
+  const key=JSON.stringify(identity);
   // Bind the type of evidence to the grant while preserving existing browser hashes.
   const prefix=executor==='http'?'mp-api-':'mp-';
   return {stepId:prefix+createHash('sha256').update(key).digest('hex'),mode,path};
@@ -30,6 +44,7 @@ export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
 /** The same rules for browser and HTTP steps. */
 export function checkStepTools(ai:Fields,trustTools?:boolean){
   runtimeAction(ai,'AI step');
+  validateRuntimeOperation(ai);
   if(ai.tools!==undefined) {
     if(runtimeTools(ai.tools).names.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');
   }
@@ -104,7 +119,7 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
     if(lookups)evidence={...evidence as object,lookups};
     return provider.decide(prompt,evidence,stepSignal,tools.model);
   },signal,{...options,onReceipt:value=>{receipt=value}});
-    if(ai.action==='act'||ai.action==='type'){
+    if((ai.action==='act'&&ai.runtimeOperation!=='wait')||ai.action==='type'){
       const start=performance.now();
       try {await active.markChanged(ai.action==='act'?'click':'type',deadline+(options.clock?.offMs??0)-performance.now());}
       finally {settleMs=performance.now()-start;}

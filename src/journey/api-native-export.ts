@@ -23,7 +23,10 @@ export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:st
 }
 
 export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
-  return compileNativeShard(yaml,executor,timeoutMs);
+  const result=compileNativeShard(yaml,executor,timeoutMs);
+  if(result.plan.steps.some(step=>step.assertions.some(check=>check.predicate)))
+    throw Error('Compiled assertions require the MiniPerf host to bind the reviewed predicate; use run --executor');
+  return result;
 }
 
 export function controlLocation(scenario:string,{id,kind,path}:{id:string;kind:string;path:string}){

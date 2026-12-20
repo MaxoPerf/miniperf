@@ -151,6 +151,21 @@ export type PlannedControl = ControlNode & {
   refresh?:{url:string;method:'GET'|'HEAD'};
 };
 
+/** The reviewed public instruction sent to a live provider and grant broker. */
+export function controlInstruction(node:Pick<ControlNode,'question'|'guidance'|'path'>){
+  const instruction=[...(node.guidance??[]),node.question].join('\n');
+  if(instruction.length>2000||instruction.includes('${')||credentialLiteral.test(instruction)||literalCredential(instruction))
+    throw Error(node.path+': expected static public control text within 2000 characters including guidance');
+  return instruction;
+}
+
+// The negotiated v3 node predates authoring modes. Its question binds the
+// complete runtime instruction, including ordered public guidance.
+export function brokerControlNode(node:PlannedControl):PlannedControl{
+  const {mode,modeSource,guidance,...wire}=node;
+  return {...wire,question:controlInstruction(node)};
+}
+
 /** Flatten the expanded tree in authored order. IDs do not depend on execution visits. */
 export function controlTree(steps:unknown[],executor:string,
   sources?:Record<string,import('./flows.js').FlowSource>,onError?:(path:string,message:string)=>never,
@@ -203,3 +218,19 @@ export function controlTree(steps:unknown[],executor:string,
   visit(steps,'steps');
   return nodes;
 }
+
+// Bindings are host-created and cannot be authored in journey YAML.
+export type PreparedControl = {mode:'compiled'; predicate:import('./predicate.js').Predicate}|{mode:'runtime';predicate?:undefined};
+const preparedControls = new WeakMap<object,PreparedControl>();
+export function bindPreparedControl(row:object, binding:PreparedControl):void { preparedControls.set(row,binding); }
+export function preparedControl(row:object):PreparedControl|undefined { return preparedControls.get(row); }
+
+export function rebindPreparedControl(source:object, destination:object):void {
+  const binding=preparedControls.get(source);
+  if(binding) preparedControls.set(destination,binding);
+}
+
+// Offline plan projections cannot authorize execution.
+const projections=new WeakMap<object,PreparedControl>();
+export function projectControl(row:object,value:PreparedControl){projections.set(row,value);}
+export function projectedControl(row:object){return projections.get(row);}

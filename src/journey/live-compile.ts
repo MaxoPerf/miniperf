@@ -1,4 +1,4 @@
-import {controlNode,childSlots} from './control.js';
+import {controlNode,childSlots,controlInstruction,preparedControl} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
@@ -66,11 +66,8 @@ export function liveDriver(bundle:Project,options:Settings){
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
       if(control){
-        if(!options.evaluateRuntime)throw Error('Live compilation requires --evaluate-runtime for AI controls');
         if(plan.executor!=='http'&&!['chrome','chromium','edge','msedge'].includes(plan.browsers[0].toLowerCase()))
           throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
-        if(!options.evaluator?.decideControl||options.freeRuntime)throw Error('Live controls require a decision provider');
-        if(plan.executor!=='http'&&options.evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
         headers.set(key,layers);
         for(const slot of childSlots(step))preflight(slot.steps,key+'.'+slot.key,inherited,bounded||!!control.maxAttempts);
         continue;
@@ -189,18 +186,25 @@ export function liveDriver(bundle:Project,options:Settings){
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
       if(control){
+        await dispatch(key,step);
+        if(!preparedControl(step)?.predicate){
+          if(!options.evaluateRuntime)throw Error('Live compilation requires --evaluate-runtime for AI controls');
+          if(!options.evaluator?.decideControl||options.freeRuntime)throw Error('Live controls require a decision provider');
+          if(plan.executor!=='http'&&options.evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
+        }
         const identity=controlReceiptIdentity(plan.name,key,plan.executor,plan.executor==='http'?'http':plan.browsers[0],run.id,1,1,occurrence);
         const visitId=randomUUID(),slots=childSlots(step);
         const skipped=new Set(slots.map(slot=>slot.key));
-        let attempt=0,bodyCount=0,observationId:string|undefined,revisionChanged=false;
+        let attempt=0,bodyCount=0,observationId:string|undefined,revisionChanged=false,charged=false;
         const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
           if(receipt.reasonCode==='RUNTIME_AI_CANCELLED'&&interruption(currentSignal.reason)==='timed_out')
             receipt={...receipt,reasonCode:'RUNTIME_AI_TIMEOUT'};
+          charged ||= receipt.decisions>0;
           observationId=receipt.observationId??observationId;
-          options.onRuntimeReceipt?.({...identity,...receipt,visitId,attempt,event:'decision',chargeStatus:'unknown'});
+          options.onRuntimeReceipt?.({...identity,...receipt,visitId,attempt,event:'decision',chargeStatus:receipt.decisions?'unknown':'unbilled'});
         };
         const finish=(outcome:'passed'|'operational_failure',reason:string)=>
-          options.onRuntimeReceipt?.(controlTerminal(identity,visitId,attempt,bodyCount,[...skipped],observationId,outcome,reason));
+          options.onRuntimeReceipt?.(controlTerminal(identity,visitId,attempt,bodyCount,[...skipped],observationId,outcome,reason,charged));
         try{
           if(control.destination){
             const parts=control.destination.split('.');
@@ -217,8 +221,8 @@ export function liveDriver(bundle:Project,options:Settings){
             if(plan.executor==='http'){
               if(unsafeEvidence||!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
               attempt++;
-              const result=await evaluateApiControl(control.question,evidence.response,{
-                provider:options.evaluator as unknown as ApiRuntimeProvider,signal:currentSignal,allowRuntime:true,budget,labels:control.labels,
+              const result=await evaluateApiControl(preparedControl(step)?.predicate?control.question:controlInstruction(control),evidence.response,{
+                provider:options.evaluator as unknown as ApiRuntimeProvider,signal:currentSignal,allowRuntime:true,budget,predicate:preparedControl(step)?.predicate,labels:control.labels,
                 secrets:[...new Set([...sensitive,...vars.sensitive])]
               });
               const receipt={...result,invocationId:result.observationId,actionMs:0};
@@ -238,8 +242,8 @@ export function liveDriver(bundle:Project,options:Settings){
             await active.settle();
             checkDispatch();
             attempt++;
-            return runControlStep(control.question,control.labels,active,{decideControl:options.evaluator!.decideControl!},currentSignal,{
-              budget,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],
+            return runControlStep(preparedControl(step)?.predicate?control.question:controlInstruction(control),control.labels,active,{decideControl:options.evaluator?.decideControl??(async()=>{throw Error('Live controls require a decision provider');})},currentSignal,{
+              budget,predicate:preparedControl(step)?.predicate,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],
               onReceipt:record
             });
           };
@@ -444,7 +448,7 @@ export function liveDriver(bundle:Project,options:Settings){
           ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
           :undefined;
         const value=await runRuntimeStep(ai,resolve(ai.input),active,evaluator as Evaluator,currentSignal,access,{
-          budget,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,path,String(ai.action)),...receipt})
+          budget,predicate:preparedControl(step)?.predicate,checkSource:options.checkSource,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,path,String(ai.action),plan.executor,ai.runtimeOperation,ai.runtimeArguments),...receipt})
         });
         keep(step.sensitive,value);
         if(typeof step.save==='string')assign(scope,step.save,value);
