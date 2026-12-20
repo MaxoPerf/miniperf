@@ -4,6 +4,7 @@ import {launchBrowser,validateBrowser,cloudSessionProviders} from '../dist/journ
 import {SessionError} from '../dist/journey/session-provider.js';
 
 // TASK-1973: `browser.provider` resolves through BrowserSessionManager before the remote connect branch.
+const real=[...cloudSessionProviders];
 const never=()=>new AbortController().signal;
 function fake(id,{playwright=true}={}) {
   const calls={launch:0,close:0,request:undefined};
@@ -26,15 +27,15 @@ test('credentialsRef must be env:NAME',()=>{
 });
 test('missing credentialsRef env var gives auth-failed naming only the variable',async()=>{
   delete process.env.MP_TEST_PROVIDER_KEY;
-  const f=fake('browserstack');cloudSessionProviders.push(f.provider);
+  const f=fake('browserstack');cloudSessionProviders.splice(0,cloudSessionProviders.length,f.provider);
   try {
     await assert.rejects(launchBrowser('chromium',opts,never()),e=>e instanceof SessionError&&e.code==='auth-failed'&&e.message.includes('MP_TEST_PROVIDER_KEY'));
     assert.equal(f.calls.launch,0);
-  } finally {cloudSessionProviders.length=0;}
+  } finally {cloudSessionProviders.splice(0,cloudSessionProviders.length,...real);}
 });
 test('provider launch endpoint reaches the remote connect branch; session closed once',async()=>{
   process.env.MP_TEST_PROVIDER_KEY='planted-secret';
-  const f=fake('browserstack');cloudSessionProviders.push(f.provider);
+  const f=fake('browserstack');cloudSessionProviders.splice(0,cloudSessionProviders.length,f.provider);
   try {
     await assert.rejects(launchBrowser('chromium',opts,never()),e=>{
       assert.match(e.message,/session\. Check the browser endpoint/);assert.ok(!e.message.includes('planted-secret'));return true;});
@@ -42,28 +43,30 @@ test('provider launch endpoint reaches the remote connect branch; session closed
     assert.equal(f.calls.request.credentialsRef,'env:MP_TEST_PROVIDER_KEY');
     assert.deepEqual(f.calls.request.capabilities,{os:'windows'});
     assert.equal(f.calls.close,1,'failed connect still releases the cloud session exactly once');
-  } finally {cloudSessionProviders.length=0;}
+  } finally {cloudSessionProviders.splice(0,cloudSessionProviders.length,...real);}
 });
 test('WebDriver-only provider is refused before any session is allocated',async()=>{
   process.env.MP_TEST_PROVIDER_KEY='planted-secret';
-  const f=fake('browserstack',{playwright:false});cloudSessionProviders.push(f.provider);
+  const f=fake('browserstack',{playwright:false});cloudSessionProviders.splice(0,cloudSessionProviders.length,f.provider);
   try {
     await assert.rejects(launchBrowser('chromium',opts,never()),e=>e instanceof SessionError&&e.code==='capability-unsupported'&&/Playwright/.test(e.message));
     await assert.rejects(launchBrowser('chromium',{...opts,provider:'saucelabs'},never()),e=>e.code==='capability-unsupported');
     assert.equal(f.calls.launch,0);
-  } finally {cloudSessionProviders.length=0;}
+  } finally {cloudSessionProviders.splice(0,cloudSessionProviders.length,...real);}
 });
 test('unregistered provider is provider-unavailable',async()=>{
   process.env.MP_TEST_PROVIDER_KEY='planted-secret';
-  await assert.rejects(launchBrowser('chromium',opts,never()),e=>e.code==='provider-unavailable');
+  cloudSessionProviders.splice(0,cloudSessionProviders.length);
+  try {await assert.rejects(launchBrowser('chromium',opts,never()),e=>e.code==='provider-unavailable');}
+  finally {cloudSessionProviders.splice(0,cloudSessionProviders.length,...real);}
 });
 test('abort mid-run closes the provider session once',async()=>{
   process.env.MP_TEST_PROVIDER_KEY='planted-secret';
-  const f=fake('browserstack');cloudSessionProviders.push(f.provider);
+  const f=fake('browserstack');cloudSessionProviders.splice(0,cloudSessionProviders.length,f.provider);
   const ac=new AbortController();
   try {
     f.provider.launch=async()=>{f.calls.launch++;ac.abort();return {id:'s1',browser:'chromium',endpoint:'ws://127.0.0.1:1/x'};};
     await assert.rejects(launchBrowser('chromium',opts,ac.signal));
     assert.equal(f.calls.close,1);
-  } finally {cloudSessionProviders.length=0;}
+  } finally {cloudSessionProviders.splice(0,cloudSessionProviders.length,...real);}
 });

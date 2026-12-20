@@ -15,6 +15,8 @@ import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
 import {isObject} from '../plan.js';
 import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
+import {cloudSessionProviders as vendorSessionProviders} from './session-providers-cloud.js';
+import {appiumProvider} from './session-providers-appium.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -330,7 +332,7 @@ export function playwrightInstallCommand(id:string):string {
 }
 
 /** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
-export const cloudSessionProviders:BrowserSessionProvider[]=[];
+export const cloudSessionProviders:BrowserSessionProvider[]=[...vendorSessionProviders(),appiumProvider()];
 /** WebDriver-only vendors never serve journeys, even before an adapter exists. */
 const webDriverOnly=new Set(['saucelabs','appium']);
 const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
