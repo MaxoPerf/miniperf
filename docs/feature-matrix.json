@@ -3175,6 +3175,10 @@
      "doc": "docs/errors.md",
      "test": "test/error-docs.test.mjs"
     },
+    "deterministic_precheck_failed": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-judge-cross-surface.test.mjs"
+    },
     "dataset_exhausted": {
      "doc": "docs/errors.md",
      "test": "test/agent-parity.test.mjs"
@@ -3194,6 +3198,10 @@
     "invalid_step_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
+    },
+    "score_regression": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-judge-cross-surface.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."
