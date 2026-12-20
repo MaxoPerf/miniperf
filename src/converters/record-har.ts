@@ -5,8 +5,8 @@ type Entry={request:{method:string;url:string;headers?:Header[];postData?:{text?
   response:{status:number;headers?:Header[];content?:{text?:string;encoding?:string}}};
 export type RecordedResponse={method:string;url:string;status:number;headers:Record<string,string>;body:string};
 
-// Same posture as publishHar: never keep credentials or connection-specific headers.
-const dropped=/^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|connection|transfer-encoding|:.*)$/i;
+// Same posture as publishHar: never keep credentials or connection-specific headers. HAR content.text is already decoded, so content-encoding would make the browser decode it twice.
+const dropped=/^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|content-encoding|connection|transfer-encoding|:.*)$/i;
 const lower=(headers:Header[]=[])=>Object.fromEntries(headers.filter(h=>!dropped.test(h.name)).map(h=>[h.name.toLowerCase(),h.value]));
 
 /** HAR 1.2 -> request steps (redirect hops folded: the client follows them) plus the response manifest. */

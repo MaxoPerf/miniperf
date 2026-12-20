@@ -65,3 +65,12 @@ test('record --from har refuses an existing output and an empty capture',async t
   await writeFile(join(dir,'p.yaml'),'keep');
   await assert.rejects(recordCommand(['--from','har',join(dir,'in.har'),'--output',join(dir,'p.yaml')]),/exists/i);
 });
+
+test('record --from har drops content-encoding because HAR bodies are already decoded',async t=>{
+  const dir=await setup(t,{log:{version:'1.2',entries:[entry('GET','https://shop.example.com/z',200,{
+    res:{headers:[{name:'Content-Encoding',value:'gzip'},{name:'Content-Type',value:'text/html'}],content:{mimeType:'text/html',text:'<p>hi</p>'}}})]}});
+  const out=join(dir,'z.yaml');
+  assert.equal(await recordCommand(['--from','har',join(dir,'in.har'),'--output',out]),0);
+  const manifest=JSON.parse(await readFile(join(dir,'z.recordedResponses.json'),'utf8'));
+  assert.deepEqual(manifest[0].headers,{'content-type':'text/html'});
+});
