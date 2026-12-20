@@ -158,3 +158,32 @@ test('public installation uses the exact release and checks the downloaded bytes
   assert.match(step.run,/@maxoperf\/miniperf@\$VERSION/);
   assert.match(step.run,/sha256sum --check[^]*npm install -g[^]*miniperf" --version/);
 });
+
+// npm accepted 0.1.1 but the archive still returned 404 when the old 12 attempts expired.
+test('public install waits for npm processing and stops on timeout or a different archive',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'registry-wait-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const step=workflow.jobs.verify.steps.find(s=>s.run?.includes('npm pack'));
+  const check=step.run.split('npm install -g')[0];
+  const run=(after,bytes='reviewed')=>spawnSync('bash',['-c',`
+    sleep() { :; }
+    npm() {
+      [[ "$1" == pack && "$2" == @maxoperf/miniperf@0.1.1 ]] || return 2
+      echo try >> calls
+      if (( $(wc -l < calls) <= AFTER )); then return 1; fi
+      printf '%s' "$BYTES" > maxoperf-miniperf-0.1.1.tgz
+      echo maxoperf-miniperf-0.1.1.tgz
+    }
+    : > calls
+    ${check}
+  `],{cwd:dir,encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH,VERSION:'0.1.1',AFTER:String(after),BYTES:bytes,
+    SHA:createHash('sha256').update('reviewed').digest('hex')}});
+  const delayed=run(15);
+  assert.equal(delayed.status,0,delayed.stderr);
+  // Even a previously downloaded matching file is insufficient if npm stops responding.
+  const timeout=run(9999);
+  assert.equal(timeout.status,1);
+  assert.match(timeout.stderr,/Re-run failed jobs/);
+  assert.notEqual(run(0,'changed').status,0);
+  assert.equal(readFileSync(join(dir,'calls'),'utf8'),'try\n');
+});
