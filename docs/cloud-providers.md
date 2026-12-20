@@ -43,3 +43,19 @@ Vendor error bodies are never shown.
 - Desktop browsers only. `capabilities.device` accepts `desktop`; real devices need the Appium adapter.
 - No pricing or cost estimate: none of these vendors publishes a stable pricing API.
 - BrowserStack, LambdaTest and Sauce Labs create the session when your client connects, so MiniPerf makes only a credential and capacity check beforehand and nothing to release afterwards. Browserbase allocates the session first and releases it on close.
+
+## Appium
+
+`provider: appium` allocates a WebDriver session on an Appium server you run or rent. It covers Android Chrome and iOS Safari mobile web, plus webviews. It is WebDriver only, so a journey that names it fails with `capability-unsupported`. Use it as a functional-test provider.
+
+```yaml
+browser:
+  provider: appium
+  browser: chrome            # chrome (Android) or safari (iOS)
+  capabilities: {os: android, device: pixel-7}
+  credentialsRef: env:APPIUM_SERVER_URL
+```
+
+`credentialsRef` points to a variable holding the `http(s)` server URL. Errors name only the variable, never its value. MiniPerf creates the session with `POST /session` and ends it with `DELETE /session/<id>` on close.
+
+Native apps are out of scope. Any `app`, `bundleId`, `appPackage` or `appActivity` capability (with or without the `appium:` prefix) is refused with `capability-unsupported` before any call to the server. MiniPerf does not run a device farm.
