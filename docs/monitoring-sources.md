@@ -15,7 +15,7 @@ Use a monitor to check the load generator or the system under test while request
 
 For a **workload**, copy one example into your YAML. If you already have a `services` list, add the monitoring entry to it. To combine sources, keep one `criteria` list, use distinct labels and match each check's `source` to its row's `label`. For a **journey**, use [`monitors`](#journey-yaml).
 
-Choose a **policy** for each check. The default `fail` finishes the workload and returns exit 3 on a breach. Use `warn` to continue with an advisory or `stop` to end the run early and fail it. Omit `criteria` to collect readings without setting a threshold. A required check can fail when evidence is missing. See [criteria and time windows](../site/ref/modules.md#monitoring-criteria).
+Choose a **policy** for each check. The default `fail` finishes the workload and returns exit 3 on a breach. Use `warn` to continue with an advisory or `stop` to end the run early and fail it. Omit `criteria` to collect readings without setting a threshold. A required check can fail when evidence is missing. See [criteria and time windows](https://miniperf.io/library/ref-modules.html#monitoring-criteria).
 
 ### Local command
 
@@ -65,7 +65,7 @@ Keep the `execution` block and `input.jtl` from the local example. Replace the e
 
 ### Local counters
 
-Warn if the load generator exceeds 90% CPU. Read `local_monitoring_logs.csv` to compare CPU, memory, disk usage and event loop utilization. [See all nine counters and their units](../site/guides/monitoring.md#read-all-nine-local-counters).
+Warn if the load generator exceeds 90% CPU. Read `local_monitoring_logs.csv` to compare CPU, memory, disk usage and event loop utilization. [See all nine counters and their units](https://miniperf.io/library/guide-monitoring.html#read-all-nine-local-counters).
 
 ```yaml
 services:
@@ -333,7 +333,7 @@ services:
 
 ### SSH
 
-The [SSH prerequisites](../site/ref/modules.md#local-and-ssh-commands) include `/bin/sh` and GNU `/usr/bin/timeout` on the remote host. Run a read-only executable there that prints lag in milliseconds. Point both key paths at local files. Verify the host fingerprint before granting `--allow-monitor ssh`. [Separate SSH `queue.lag` demo](recordings/monitors/ssh.cast).
+The [SSH prerequisites](https://miniperf.io/library/ref-modules.html#local-and-ssh-commands) include `/bin/sh` and GNU `/usr/bin/timeout` on the remote host. Run a read-only executable there that prints lag in milliseconds. Point both key paths at local files. Verify the host fingerprint before granting `--allow-monitor ssh`. [Separate SSH `queue.lag` demo](recordings/monitors/ssh.cast).
 
 ```yaml
 services:
@@ -354,7 +354,7 @@ services:
 
 ### SDK plugin
 
-First [build and install the sample reader](../site/guides/monitor-extension.md) and create `orders.txt` as shown there. Add the plugin to your workload settings and grant `--allow-monitor lag-reader:file`. The unsigned local sample also requires `--allow-unsigned-plugin`. Review the code before loading it.
+First [build and install the sample reader](https://miniperf.io/library/guide-monitor-extension.html) and create `orders.txt` as shown there. Add the plugin to your workload settings and grant `--allow-monitor lag-reader:file`. The unsigned local sample also requires `--allow-unsigned-plugin`. Review the code before loading it.
 
 ```yaml
 settings:
@@ -374,7 +374,7 @@ services:
 
 ## Journey YAML
 
-Add this top-level block to an existing journey and run `miniperf run shop.yaml --frozen --output results` with your journey filename. Allow enough time for readings above one second to span 15 seconds. A reading at or below one second resets that timer. A collection gap longer than 12 seconds can also fail the required check. See [reusable monitors](../site/guides/monitoring.md#check-a-queue-from-a-journey) for shared project files.
+Add this top-level block to an existing journey and run `miniperf run shop.yaml --frozen --output results` with your journey filename. Allow enough time for readings above one second to span 15 seconds. A reading at or below one second resets that timer. A collection gap longer than 12 seconds can also fail the required check. See [reusable monitors](https://miniperf.io/library/guide-monitoring.html#check-a-queue-from-a-journey) for shared project files.
 
 ```yaml
 monitors:
