@@ -601,5 +601,26 @@
       "Local"
     ],
     "format": "Journey YAML"
+  },
+  "examples/ai/flow-control/compiled-branch.yaml": {
+    "title": "Compile an order decision for strict replay",
+    "why": "Compile a reusable rule that chooses an order action from the current response without runtime model calls.",
+    "read": "The guidance compares $.status with confirmed. The then and else branches send a receipt or a notification.",
+    "verify": "Use an AI flow control development build and start the loopback shop. Compile and inspect the lock before running. On a fresh shop the first two runs notify and the third sends a receipt. Strict replay uses the compiled rule without runtime inference. See the project guide for setup and provider consent.",
+    "command": "miniperf compile examples/ai/flow-control/compiled-branch.yaml",
+    "project": "examples/ai/flow-control",
+    "entrypoint": "examples/ai/flow-control/compiled-branch.yaml",
+    "testType": "API",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Beginner",
+    "requires": [
+      "Node.js"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   }
 }

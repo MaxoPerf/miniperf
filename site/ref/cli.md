@@ -59,6 +59,8 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf browser` | Manage local browsers and [existing remote sessions](../guides/browser-sessions.md#control-an-existing-remote-session). |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
 
+For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
+
 ## Native AI control exports
 
 Use a development build with `miniperf runtime serve` and the matching native plugin. Review the [seven engine prerequisites](../../examples/engines/load-lab/README.md#compare-the-seven-targets) and choose one scenario, one execution, fixed users and iterations, and a `driver` matching `--executor`. Keep monitors, external bindings and credentials out of the journey. Browser exports also exclude tools and hooks.

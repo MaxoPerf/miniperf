@@ -436,7 +436,8 @@ def schema_entries(key,text,schema,items,actions):
             known.add(path)
             anchor='field-'+path.replace('<name>','name').replace('.','-')
             aliases=[path.removesuffix(name)+kebab] if kebab else []
-            if path.startswith('ai.compiled.scriptEval.'):aliases.extend(spelling_paths(path)[1:])
+            if path.startswith('ai.compiled.scriptEval.') or (scope=='step' and nested and relative.split('.')[0] in actions):
+                aliases.extend(spelling_paths(path)[1:])
             if path=='step.until.ai':aliases.append('until.ai')
             if path!=name and name not in actions:aliases.extend([name,kebab] if kebab else [name])
             if path.startswith('mcp.servers.<name>.'):

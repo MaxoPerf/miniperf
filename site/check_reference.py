@@ -156,7 +156,7 @@ def verify_reference(site, search, api, schema):
             assert kind == 'string' and 'origin' in cells[1], cells
         else:
             assert re.search(r'\b'+expected[kind]+r'$', cells[1]), cells
-    runtime = schema['$defs']['ai']['then']['properties']['action']
+    runtime = next(branch['then']['properties']['action'] for branch in schema['$defs']['ai']['anyOf'] if 'then' in branch)
     cells = row(fields['reference/intent','ai.action'])
     assert cells[1].lower().startswith(runtime['type']+' or '), cells
     assert f"Defaults to {runtime['default']} only in runtime mode." in cells[2], cells

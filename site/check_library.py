@@ -102,7 +102,7 @@ captures=json.loads(Path('site/captures.json').read_text())
 for row in primary.values():
     if row['source'].startswith('examples/ai/flow-control/') and row['kind']=='YAML':
         path=site/row['href']
-        key='example-'+re.sub('[^a-z0-9]+','-',row['source'].removeprefix('examples/'))
+        key='compiled-order-replay' if row['source'].endswith('/compiled-branch.yaml') else 'example-'+re.sub('[^a-z0-9]+','-',row['source'].removeprefix('examples/'))
         caption=escape(captures[key]['caption'])
         body=path.read_text()
         assert f'alt="{caption}"' in body and f'<figcaption>{caption} ' in body,path
@@ -142,8 +142,8 @@ def labels(fmt):
 journey=labels('Journey YAML')
 for scope in ('','scenario','execution','tool','browser','ai','hook','projectHooks','localHooks','loopHooks'):
     node=schema['$defs'][scope] if scope else schema
-    if scope=='browser':node=next(item for item in node['anyOf'] if 'properties' in item)
-    fields={(scope+'.' if scope else '')+key for key in node['properties']}
+    nodes=node.get('anyOf', [node]) if scope in ('browser','ai') else [node]
+    fields={(scope+'.' if scope else '')+key for item in nodes for key in item.get('properties', {})}
     assert fields<=journey,fields-journey
 workload=labels('Workload YAML')
 assert set(api['workload'])<=workload|engines,set(api['workload'])-workload-engines
@@ -182,6 +182,7 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
             old=next((x for x in primary[href]['aliases'] if x.startswith('examples/')),name)
             recording='example-'+re.sub('[^a-z0-9]+','-',old[9:].lower())
             if old=='examples/journey/stock.yaml':recording='cmd-project-import-mcp'
+            if old=='examples/ai/flow-control/compiled-branch.yaml':recording='compiled-order-replay'
             assert '../assets/tours/'+recording in pages[path].motion,name
 for page in site.glob('library/guide-*.md'):
     text=page.read_text().lower()

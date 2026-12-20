@@ -66,6 +66,7 @@ def public_file(name):
     return re.sub('[^a-zA-Z0-9_-]','-',stable.removesuffix('.md'))+'.html'
 
 def recording(name):
+    if name == 'examples/ai/flow-control/compiled-branch.yaml':return 'compiled-order-replay'
     return 'example-'+re.sub('[^a-z0-9]+','-',remap(name,legacy)[9:].lower())
 
 def register(index,key,src):
