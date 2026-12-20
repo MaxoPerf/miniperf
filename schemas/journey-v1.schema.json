@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.24.0",
+  "$id": "urn:miniperf:journey-project:1.25.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -46,7 +46,8 @@
             "auto",
             "compiled",
             "compile-on-run",
-            "runtime"
+            "runtime",
+            "frozen"
           ]
         }
       },
@@ -137,7 +138,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             }
           },
@@ -834,7 +836,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             }
           },
@@ -1295,7 +1298,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             },
             "transaction": {
@@ -2046,7 +2050,38 @@
               "type": "boolean",
               "description": "Mask the saved result in failure messages and runtime AI inputs."
             },
-            "download": {}
+            "download": {},
+            "ai_fallback": {
+              "type": "boolean",
+              "description": "false forbids model calls when a pinned step cannot replay."
+            },
+            "heal": {
+              "anyOf": [
+                {
+                  "const": "forbidden"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max_attempts": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "confidence": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "review_diff": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Bounded self-healing of a broken pin. assert steps only accept forbidden."
+            }
           },
           "oneOf": [
             {
@@ -3366,7 +3401,8 @@
             "auto",
             "compiled",
             "compile-on-run",
-            "runtime"
+            "runtime",
+            "frozen"
           ]
         },
         "instruction": {
@@ -5481,6 +5517,37 @@
           ],
           "additionalProperties": false,
           "description": "HTTP only. Reviewed destinations for compiled requests and for runtime act and type, which also require calls."
+        },
+        "ai_fallback": {
+          "type": "boolean",
+          "description": "false forbids model calls when a pinned step cannot replay."
+        },
+        "heal": {
+          "anyOf": [
+            {
+              "const": "forbidden"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "max_attempts": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "review_diff": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Bounded self-healing of a broken pin. assert steps only accept forbidden."
         }
       },
       "allOf": [

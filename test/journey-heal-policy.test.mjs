@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {stringify} from 'yaml';
+import {planJourney} from '@maxoperf/miniperf';
+import {explainPolicy} from '../dist/journey/twin.js';
+
+async function plan(t,steps,top={}){
+  const dir=await mkdtemp(join(process.cwd(),'.heal-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml');
+  await writeFile(file,stringify({...top,scenarios:{shop:{steps}}}));
+  return ()=>planJourney(file,{explain:true})[0].resolution;
+}
+
+// covers: step policy defaults stay permissive
+test('omitted ai_fallback and heal default permissively',async t=>{
+  const [r]=(await plan(t,[{ai:'Click Buy'}]))();
+  assert.equal(r.aiFallback,true);
+  assert.deepEqual(r.heal,{maxAttempts:1,confidence:0.8,reviewDiff:true});
+});
+test('ai_fallback false and a heal object resolve',async t=>{
+  const [r]=(await plan(t,[{ai:{instruction:'Click Buy',ai_fallback:false,heal:{max_attempts:2,confidence:0.95,review_diff:false}}}]))();
+  assert.equal(r.aiFallback,false);
+  assert.deepEqual(r.heal,{maxAttempts:2,confidence:0.95,reviewDiff:false});
+});
+test('step-level ai_fallback applies and ai level wins',async t=>{
+  const rows=(await plan(t,[{ai:'A',ai_fallback:false},{ai:{instruction:'B',ai_fallback:true},ai_fallback:false}]))();
+  assert.deepEqual(rows.map(r=>r.aiFallback),[false,true]);
+});
+test('assert never heals: omitted and explicit forbidden both resolve forbidden',async t=>{
+  const rows=(await plan(t,[{ai:{instruction:'Order is visible',mode:'runtime',action:'assert'}},
+    {ai:{instruction:'Order is visible',mode:'runtime',action:'assert',heal:'forbidden'}}]))();
+  assert.deepEqual(rows.map(r=>r.heal),['forbidden','forbidden']);
+});
+test('assert with a heal config is rejected naming the step',async t=>{
+  const run=await plan(t,[{ai:{instruction:'Order is visible',mode:'runtime',action:'assert',heal:{max_attempts:1}}}]);
+  assert.throws(run,/steps\[?.*assert steps cannot set heal; only 'forbidden' or omitted/s);
+});
+test('invalid heal and ai_fallback values are rejected',async t=>{
+  assert.throws(await plan(t,[{ai:{instruction:'A',heal:'sometimes'}}]),/Invalid heal/);
+  assert.throws(await plan(t,[{ai:{instruction:'A',heal:{max_attempts:0}}}]),/Invalid heal/);
+  assert.throws(await plan(t,[{ai:{instruction:'A',ai_fallback:'no'}}]),/Invalid ai_fallback/);
+});
+test('explainPolicy returns the resolved policy',()=>{
+  const r={path:'p',mode:'frozen',modeSource:'ai',aiFallback:false,heal:'forbidden'};
+  assert.deepEqual(explainPolicy(r),{mode:'frozen',modeSource:'ai',aiFallback:false,heal:'forbidden'});
+});
+test('policy fields require journey schema 1.25.0 and validate there',async()=>{
+  const {minimumVersion,validate}=await import('../dist/schemas/index.js');
+  const base={version:1,execution:[{executor:'browser',scenario:'s'}]};
+  const doc=ai=>({...base,scenarios:{s:{steps:[{ai}]}}});
+  assert.equal(minimumVersion('journey-project',doc({instruction:'A',mode:'frozen'})),'1.25.0');
+  assert.equal(minimumVersion('journey-project',doc({instruction:'A',heal:'forbidden'})),'1.25.0');
+  assert.deepEqual(validate('journey-project','1.25.0',doc({instruction:'A',ai_fallback:false,heal:{max_attempts:2}})),[]);
+  assert.notDeepEqual(validate('journey-project','1.25.0',doc({instruction:'A',heal:{max_attempts:0}})),[]);
+  assert.notDeepEqual(validate('journey-project','1.24.0',doc({instruction:'A',mode:'frozen'})),[]);
+});
