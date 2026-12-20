@@ -22,10 +22,11 @@ export async function run(t,{scenario={},top={},provider='buy',flags={}}){
   const steps=scenario.steps??[pinnedStep(),{assert:{css:'#confirmation',text:'Order placed'}}];
   await writeFile(file,stringify({...top,browser:{executablePath,timeout:'4s'},scenarios:{shop:{...scenario,steps:[{go:'http://127.0.0.1:'+server.address().port},...steps]}}}));
   const calls=[];
+  let n=0;
   const runtimeProvider={supportsVision:true,async decide(instruction,evidence){
     calls.push(instruction);
     const ref=evidence.elements.find(e=>e.name==='Buy')?.ref;
-    return provider==='uncertain'||!ref?{schemaVersion:2,observationId:evidence.observationId,kind:'action',op:'uncertain'}
+    return provider==='uncertain'||(provider==='narrow-uncertain'&&++n===1)||!ref?{schemaVersion:2,observationId:evidence.observationId,kind:'action',op:'uncertain'}
       :{schemaVersion:2,observationId:evidence.observationId,kind:'action',op:'click',targetRef:ref};
   }};
   const directory=join(root,'out');
@@ -43,7 +44,7 @@ test('a stale locator escalates to the provider and the AI heal is receipted',op
   assert.equal(heals.length,1);
   assert.equal(heals[0].heal.axis,'ai');
   assert.deepEqual(heals[0].heal.from,{by:'css',value:'#gone'});
-  assert.deepEqual(heals[0].heal.to,{role:'button',name:'Buy'});
+  assert.deepEqual(heals[0].heal.to,{instruction:'Click checkout'});
 });
 
 test('an uncertain provider fails the step loudly with no heal',opts,async t=>{
@@ -72,4 +73,15 @@ test('heal forbidden on a step blocks the provider',opts,async t=>{
   assert.equal(r.ok,false);
   assert.match(String(r.error),/heal forbidden/);
   assert.equal(r.calls.length,0);
+});
+
+test('narrow uncertainty escalates to the full agent, which performs the step with the intent text',opts,async t=>{
+  const r=await run(t,{provider:'narrow-uncertain',scenario:{steps:[pinnedStep({heal:{max_attempts:2}},true),{assert:{css:'#confirmation',text:'Order placed'}}]}});
+  assert.ok(r.ok,String(r.error));
+  assert.equal(r.calls.length,2);
+  assert.match(r.calls[0],/Click checkout/);
+  const heals=r.rows.filter(row=>row.heal);
+  assert.equal(heals.length,1);
+  assert.equal(heals[0].heal.attempt,2);
+  assert.equal(heals[0].heal.axis,'ai');
 });

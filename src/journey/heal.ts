@@ -12,7 +12,8 @@ export type HealEvent={
   attempt:number;
 };
 export interface HealPolicy {aiFallback?:boolean;heal?:HealConfig|'forbidden';frozen?:boolean}
-export type Rung<T>=(attempt:number)=>Promise<{element:T;to:unknown;confidence:number;reason:string}|undefined>;
+/** A rung either names the element to act on, or has already performed the action through the runtime decision loop. */
+export type Rung<T>=(attempt:number)=>Promise<{element?:T;performed?:boolean;to:unknown;confidence:number;reason:string}|undefined>;
 export interface Ladder<T> {
   /** The authored locators. The first is the intent; the rest are semantic alternatives. */
   targets:unknown[];
@@ -32,7 +33,7 @@ export interface FallbackContext {
  * intent -> semantic_locator -> narrow_llm -> full_agent. Stops at the first rung that resolves
  * and reports every resolution past rung 1 as a HealEvent.
  */
-export async function resolveWithFallback<T>(ladder:Ladder<T>,policy:HealPolicy,ctx:FallbackContext):Promise<{element:T;heal?:HealEvent}> {
+export async function resolveWithFallback<T>(ladder:Ladder<T>,policy:HealPolicy,ctx:FallbackContext):Promise<{element?:T;performed?:boolean;heal?:HealEvent}> {
   if(ctx.isAssert)throw ctx.fail('assert steps never heal or escalate');
   const emit=(event:Omit<HealEvent,'detectedAt'>)=>{
     const heal={detectedAt:new Date().toISOString(),...event};
@@ -55,7 +56,7 @@ export async function resolveWithFallback<T>(ladder:Ladder<T>,policy:HealPolicy,
       attempt++;
       const answer=await rung(attempt);
       if(answer&&answer.confidence>=config.confidence)
-        return {element:answer.element,heal:emit({from:ladder.targets[0],to:answer.to,confidence:answer.confidence,
+        return {element:answer.element,performed:answer.performed,heal:emit({from:ladder.targets[0],to:answer.to,confidence:answer.confidence,
           reason:answer.reason,axis:'ai',attempt})};
     }
   }

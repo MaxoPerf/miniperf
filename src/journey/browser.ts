@@ -855,8 +855,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           }
         }};
         let element:Locator|ElementHandle;
-        if(heal) element=(await resolveWithFallback(ladder,heal,{isAssert:false,fail:message=>new BrowserInputError(message),onHeal:heal.onHeal})).element;
-        else {
+        if(heal) {
+          const found=await resolveWithFallback(ladder,heal,{isAssert:false,fail:message=>new BrowserInputError(message),onHeal:heal.onHeal});
+          // The runtime decision loop already performed the action, so there is nothing left to dispatch.
+          if(found.performed) return;
+          element=found.element!;
+        } else {
           const ready=await readyAlternative(frame,target,mode,deadline,signal);
           requireInput(ready,'missing actionable target');
           element=ready;

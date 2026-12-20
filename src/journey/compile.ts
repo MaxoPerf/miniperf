@@ -735,7 +735,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         continue;
       }
       const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
-      const policy={...(frozenStep&&{mode:'frozen'}),...(ai.ai_fallback!==undefined&&{ai_fallback:ai.ai_fallback}),...(ai.heal!==undefined&&{heal:ai.heal})};
+      const policy={...(typeof instruction==='string'&&{intent:instruction}),...(frozenStep&&{mode:'frozen'}),...(ai.ai_fallback!==undefined&&{ai_fallback:ai.ai_fallback}),...(ai.heal!==undefined&&{heal:ai.heal})};
       const group=(steps:Action[])=>({...metadata,transaction:metadata.label??id,steps});
       if(pinnedAction){
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;

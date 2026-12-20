@@ -131,3 +131,19 @@ test('browser: ai_fallback false with every locator gone fails without a provide
     {aiFallback:false,heal:{maxAttempts:2,confidence:0.8,reviewDiff:true},narrow:rung,full:rung}),/ai_fallback forbidden/);
   assert.equal(calls,0);
 });
+
+// covers: rungs 3-4 perform the action themselves through the runtime decision loop
+test('a rung that performed the action resolves with no element and one ai heal',async()=>{
+  const r=await resolveWithFallback({targets,pinned:async()=>undefined,
+    narrow:async()=>({performed:true,to:{instruction:'Click checkout'},confidence:1,reason:'runtime decision loop performed the step'})},{heal},ctx());
+  assert.equal(r.performed,true);
+  assert.equal(r.element,undefined);
+  assert.equal(r.heal.axis,'ai');
+  assert.equal(r.heal.attempt,1);
+});
+test('a rung failure after a possible mutation stops the ladder: full never runs',async()=>{
+  let full=0;
+  await assert.rejects(resolveWithFallback({targets,pinned:async()=>undefined,
+    narrow:async()=>{throw new Error('RUNTIME_AI_ACTION_UNCERTAIN');},full:async()=>{full++;}},{heal},ctx()),/ACTION_UNCERTAIN/);
+  assert.equal(full,0);
+});

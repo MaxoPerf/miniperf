@@ -37,7 +37,6 @@ import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
 import {healDefaults} from './flows.js';
-import {locateTarget} from './runtime.js';
 import type {Rung} from './heal.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
@@ -641,7 +640,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
         },
         async browser(s) {
-          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,...action}=s;
+          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,intent,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
           const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
@@ -656,14 +655,28 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           // reviewed node, so heal escalation stays off there rather than guessing a grant.
           const evaluator=!assignment?.broker&&typeof provider?.decide==='function'?provider as Evaluator:undefined;
           const verb=typeof action.action==='string'?action.action:Object.keys(action).find(key=>(browserActions as readonly string[]).includes(key));
-          const first=(Object.values(resolved).find(Array.isArray) as unknown[]|undefined)?.[0];
-          const rung=(decisions:number):Rung<import('playwright-core').ElementHandle>|undefined=>evaluator&&(async()=>{
+          // Rungs 3-4 perform the action through the runtime decision loop, so the fence against replaying an
+          // uncertain mutation and the decision budget stay the single source of truth. Only the verbs the loop
+          // can express escalate; a secret entry never reaches a provider.
+          const inner=resolved[verb??''];
+          const spec=inner&&typeof inner==='object'?inner as Fields:resolved;
+          const typed=verb==='type'&&typeof (spec.text??spec.value)==='string'?String(spec.text??spec.value):undefined;
+          const loopMode=['click','doubleClick','contextClick'].includes(String(verb))?'act' as const:typed!==undefined?'type' as const:undefined;
+          const rung=(decisions:number):Rung<never>|undefined=>evaluator&&loopMode&&typeof intent==='string'&&(async()=>{
             const rungClock=decisionClock();
-            const found=await locateTarget(active.page,'Find the element for the step "'+label+'". Its first locator '+JSON.stringify(first??null)+
-              ' no longer resolves.',['type','typeSecret','editContent'].includes(String(verb))?'type':'act',
-              (...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off),userSignal,
-              {budget,decisions,clock:rungClock,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
-            return found&&{element:found.element,to:{role:found.role,name:found.name},confidence:1,reason:'provider chose the '+found.role+' "'+found.name+'"'};
+            // The rung gets its own slice of the run budget and hands back what it did not spend.
+            const slice={remaining:budget?Math.min(decisions,budget.remaining):decisions};
+            const before=slice.remaining;
+            try{
+              await runRuntimeStep({instruction:intent,action:loopMode,...(typed!==undefined&&{input:typed})},typed,active,
+                {supportsVision:evaluator.supportsVision,decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off)},
+                userSignal,undefined,{budget:slice,clock:rungClock,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
+            }catch(error){
+              // Nothing was touched when the provider is unsure of the target, so the next rung may try.
+              if(error instanceof Error&&error.message==='RUNTIME_AI_TARGET_UNCERTAIN')return undefined;
+              throw error;
+            }finally{if(budget)budget.remaining-=before-slice.remaining;}
+            return {performed:true,to:{instruction:intent},confidence:1,reason:'the runtime decision loop performed the step'};
           })||undefined;
           const execute=()=>active.execute(resolved,scope,{
             narrow:rung(1),full:rung(decisionsPerStep),
