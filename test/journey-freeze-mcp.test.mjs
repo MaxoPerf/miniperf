@@ -98,13 +98,22 @@ test('freeze preview stays offline and apply binds the reviewed lock and approve
 // feature: cliFlags/confirm
 test('assistant freeze requires explicit approval and a pinned revision, with no inference options',async t=>{
   const {workspace}=await fixture(t);
-  async function invoke(...args){
-    let text='';
-    const write=chunk=>{text+=chunk;};
-    const code=await runAssistantCommand(['freeze','--file',path,...args],workspace,{stdout:write,stderr:write,signal:t.signal});
-    assert.doesNotMatch(text,privateText);
-    return {code,text};
+  async function run(argv){
+    let text='',errors='';
+    const code=await runAssistantCommand(argv,workspace,{stdout:chunk=>{text+=chunk;},stderr:chunk=>{errors+=chunk;},signal:t.signal});
+    assert.doesNotMatch(text+errors,privateText);
+    return {code,text,errors};
   }
+  const note='assistant: freeze is deprecated; use miniperf project freeze\n';
+  async function invoke(...args){
+    const result=await run(['freeze','--file',path,...args]);
+    assert.equal(result.errors.split(note).length,2,result.errors);
+    return result;
+  }
+  const help=await run(['--help']);
+  assert.match(help.text,/^Usage: miniperf assistant freeze \(deprecated\) --file PATH /m);
+  assert.equal(help.errors,'');
+  assert.equal((await run(['author','--file',path])).errors,'');
   const first=await invoke();
   assert.equal(first.code,0);
   const {revision,frozenRevision}=JSON.parse(first.text).preview;
@@ -112,6 +121,7 @@ test('assistant freeze requires explicit approval and a pinned revision, with no
   assert.equal((await invoke(...args)).code,1);
   assert.equal((await invoke(...args,'--confirm','--send')).code,1);
   assert.equal((await invoke('--output','copy','--apply','--confirm')).code,1);
+  await assert.rejects(readFile(join(workspace,'copy',path)),{code:'ENOENT'});
   const saved=await invoke(...args,'--confirm');
   assert.equal(saved.code,0);
   assert.equal(JSON.parse(saved.text).applied.frozenRevision,frozenRevision);
