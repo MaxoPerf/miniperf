@@ -40,6 +40,8 @@ test('JMeter API export is deterministic and includes exactly the live bridge de
   assert.equal(files['main.jmx'].match(/<JSR223Assertion /g)?.length, 2);
   assert.equal(files['main.jmx'].match(/<ResponseAssertion /g)?.length, 1);
   for (const { instruction } of checks) assert.ok(!JSON.stringify(files).includes(instruction));
+  // Without this the asynchronous stop can lose to the main thread groups.
+  assert.match(files['main.jmx'], /ctx\.getEngine\(\)\.@running = false/);
 });
 
 test('reject JMeter expression injection and invalid request literals before emitting any project', () => {

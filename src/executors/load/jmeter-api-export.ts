@@ -38,6 +38,8 @@ if ((port ==~ /[1-9][0-9]{0,4}/) && port.toInteger() <= 65535 &&
     SampleResult.setSuccessful(false)
     SampleResult.setResponseMessage('Missing MiniPerf runtime configuration or plugin')
     SampleResult.setStopTestNow(true)
+    // JMeter stops on another thread, so the main thread groups can start first. Clear its run flag here.
+    ctx.getEngine().@running = false
 }`;
   return tree('SetupThreadGroup', 'SetupThreadGroupGui', 'MiniPerf setup', group(1, 1, 'stoptestnow'), [
     tree('JSR223Sampler', 'TestBeanGUI', 'Check MiniPerf runtime', [
