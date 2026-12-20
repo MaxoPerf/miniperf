@@ -24,6 +24,7 @@ Runnable example: [`examples/journey/cloud-provider.yaml`](../examples/journey/c
 | `lambdatest` | yes | Playwright, CDP, WebDriver | `windows`, `macos` | none | chromium, chrome, edge, firefox, webkit |
 | `browserbase` | yes | Playwright, CDP | `linux` | `us-west-2`, `us-east-1`, `eu-central-1`, `ap-southeast-1` | chromium, chrome |
 | `saucelabs` | no, WebDriver only | WebDriver | `windows`, `macos` | `us-west-1`, `us-east-4`, `eu-central-1` | chrome, edge, firefox, safari |
+| `appium` | no, WebDriver only | WebDriver | `android`, `ios` | none | chrome (Android), safari (iOS) |
 
 A WebDriver-only vendor fails a journey with `capability-unsupported`. Use it as a functional-test provider.
 
