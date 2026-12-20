@@ -95,8 +95,7 @@ test('U6 successful allocate returns the exact session shape per vendor',async()
   assert.deepEqual(lt.protocols,{playwright:true,cdp:true,webdriver:true});
 
   const bb=await providers.browserbase.launch(req('browserbase'),signal());
-  assert.deepEqual({...bb},{id:'bb-1',browser:'chromium',endpoint:'wss://connect.browserbase.com/?sessionId=bb-1',
-    cdpEndpoint:'wss://connect.browserbase.com/?sessionId=bb-1',protocols:{playwright:true,cdp:true,webdriver:false}});
+  assert.deepEqual({...bb},{id:'bb-1',browser:'chromium',cdpEndpoint:'wss://connect.browserbase.com/?sessionId=bb-1',protocols:{playwright:true,cdp:true,webdriver:false}});
 
   const sl=await providers.saucelabs.launch(req('saucelabs'),signal());
   assert.equal(sl.endpoint,undefined);assert.equal(sl.cdpEndpoint,undefined);

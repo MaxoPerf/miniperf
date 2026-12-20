@@ -1,6 +1,8 @@
 import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {launchBrowser,cloudSessionProviders} from '../dist/journey/browser.js';
+import http from 'node:http';
+import {createHash} from 'node:crypto';
 import {BrowserSessionManager} from '../dist/journey/session-provider.js';
 
 // TASK-1973 SUBTASK-04: the real registry, manager and launchBrowser; only the vendor HTTP layer is mocked.
@@ -46,4 +48,24 @@ test('I4 abort after allocation releases the session once',async()=>{
   });
   await assert.rejects(launchBrowser('chromium',bb,ac.signal));
   assert.equal(release(calls,'bb-2').length,1);
+});
+
+test('I2b browserbase connects over CDP, not the Playwright server protocol',async()=>{
+  let first;
+  const server=http.createServer((req,res)=>{res.statusCode=404;res.end();});
+  server.on('upgrade',(req,socket)=>{
+    const accept=createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    socket.once('data',buf=>{ // one masked client text frame; the first message names the protocol
+      let len=buf[1]&0x7f,off=2;if(len===126){len=buf.readUInt16BE(2);off=4;}
+      const mask=buf.subarray(off,off+4);first=Buffer.from(buf.subarray(off+4,off+4+len).map((b,i)=>b^mask[i%4])).toString();socket.destroy();
+    });
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try {
+    mock((u,init)=>init?.method==='POST'&&u.endsWith('/v1/sessions')?json(200,{id:'bb-2',connectUrl:`ws://127.0.0.1:${server.address().port}/connect`}):json(200,{}));
+    await assert.rejects(launchBrowser('chromium',bb,never()));
+    assert.ok(first,'the stub received the first protocol message');
+    assert.match(first,/"method":"(Browser|Target)\./,`CDP message expected, got ${first}`);
+  } finally {server.close();}
 });

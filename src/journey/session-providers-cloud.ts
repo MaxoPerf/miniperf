@@ -56,7 +56,8 @@ const vendors:Vendor[]=[
       const body=await (await vendorFetch('https://api.browserbase.com/v1/sessions',{method:'POST',headers,body:JSON.stringify({projectId,...region?{region}:{}})},signal)).json() as {id?:string;connectUrl?:string};
       if(typeof body.id!=='string'||typeof body.connectUrl!=='string') throw mapVendorFailure(502);
       const id=body.id;
-      return {id,endpoint:body.connectUrl,cdpEndpoint:body.connectUrl,
+      // connectUrl is a CDP websocket, not a Playwright server: expose it as cdpEndpoint only so launchBrowser uses connectOverCDP.
+      return {id,cdpEndpoint:body.connectUrl,
         release:async()=>{await vendorFetch(`https://api.browserbase.com/v1/sessions/${encodeURIComponent(id)}`,{method:'POST',headers,body:JSON.stringify({projectId,status:'REQUEST_RELEASE'})},new AbortController().signal);}};
     }},
   {id:'saucelabs',browsers:['chrome','edge','msedge','firefox','safari'],os:{windows:'Windows 11',macos:'macOS 13'},regions:['us-west-1','us-east-4','eu-central-1'],protocols:{playwright:false,cdp:false,webdriver:true},
