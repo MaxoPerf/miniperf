@@ -4,6 +4,9 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {freeRuntimeAllowance} from '../dist/journey/free-runtime.js';
 import test from 'node:test';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {createMcpServer,parseMcpOptions} from '../dist/mcp.js';
@@ -124,4 +127,22 @@ test('cancelling an MCP allowance check aborts the active GET',{timeout:15000},a
   controller.abort();
   await Promise.all([cancelled,closed]);
   assert.equal(requests.length,1);
+});
+
+// feature: mcpTools/free_runtime_allowance
+test('CLI plan, MCP tool and SDK function report the same allowance for the same reply',async t=>{
+  const replies=[available,{...available,code:'exhausted'},{...available,freeRemaining:0}];
+  const {root,origin,connect}=await fixture(t,(res,n)=>res.end(JSON.stringify(replies[Math.floor((n-1)/3)])));
+  await writeFile(join(root,'journey.yaml'),'execution:\n  - scenario: s\nscenarios:\n  s:\n    steps:\n      - mode: runtime\n        ai: {instruction: Check it, action: assert}\n');
+  const {call}=await connect('--allow-free-check',origin);
+  const pick=({code,remaining,freeRemaining,resetAt})=>({code,remaining,freeRemaining,resetAt});
+  for(const reply of replies){
+    const cli=JSON.parse((await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'plan','journey.yaml',
+      '--check-free','--runtime-endpoint',origin,'--json'],{cwd:root,env:{PATH:process.env.PATH,HOME:root}})).stdout).freeRuntime;
+    const mcp=(await call()).structuredContent;
+    const sdk=await freeRuntimeAllowance({origin});
+    assert.deepEqual(pick(cli),pick(mcp));
+    assert.deepEqual(pick(sdk),pick(mcp));
+    assert.equal(mcp.code,reply.freeRemaining===0?'exhausted':reply.code);
+  }
 });

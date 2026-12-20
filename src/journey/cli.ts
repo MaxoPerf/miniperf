@@ -29,7 +29,7 @@ import {resolveSecrets} from './secret-defaults.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
-import {applyAiDefaults,expandProfile} from './provider-defaults.js';
+import {applyAiDefaults,expandProfile,resolveAi} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
@@ -45,6 +45,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
+                        (asks your saved or env maxoperf endpoint; --runtime-provider maxoperf or a maxoperf profile selects it)
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
@@ -129,8 +130,21 @@ export async function journeyCommand(command:string,args:string[]) {
     'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
-      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
-    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
+      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','runtime-provider','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint or --runtime-provider maxoperf');
+  /** The MaxoPerf host `run` would use. A host of any other provider is never contacted. */
+  function freeCheckOrigin(){
+    const named=v['runtime-provider'];
+    if(named!==undefined){
+      const settings=expandProfile({provider:named});
+      if(settings.provider!=='maxoperf')throw Error('--check-free needs a maxoperf runtime provider');
+      return v['runtime-endpoint']??settings.endpoint;
+    }
+    if(v['runtime-endpoint']!==undefined||v.executor!==undefined)return v['runtime-endpoint'];
+    const found=resolveAi({role:'runtime',needed:true,managed:false,detect:false,flags:{}});
+    const settings=found&&expandProfile(found.settings);
+    return settings?.provider==='maxoperf'?settings.endpoint:undefined;
+  }
   if(v.only&&(command!=='compile'||v.executor===undefined)) throw Error('Use --only with compile --executor');
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
@@ -253,7 +267,7 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
-       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
+       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint','runtime-provider']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
     if(v.output){
@@ -342,7 +356,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
     }
     if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
-    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
+    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
@@ -417,7 +431,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
       onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
     const freeRuntime=v['check-free']
-      ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
+      ?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),...runtimeDemand(estimates)}
       :undefined;
     const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
     if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII
