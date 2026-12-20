@@ -1,0 +1,8 @@
+# Bench case: runtime AI judges a response body.
+version: 1
+execution: [{executor: http, scenario: paid, iterations: 1}]
+scenarios:
+  paid:
+    steps:
+      - request: {method: GET, url: "__BASE__/order"}
+      - ai: {mode: runtime, instruction: The order is paid}

@@ -1,0 +1,5 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [{"instruction": "Check the service health", "expected": [{"request": {"method": "GET", "url": "{base}/health"}}]}]
+}
