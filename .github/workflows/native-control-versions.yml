@@ -45,7 +45,7 @@ jobs:
         if: matrix.driver == 'jmeter' || matrix.driver == 'gatling'
         with:
           distribution: temurin
-          java-version: '21.0.9+10'
+          java-version: 21
       - uses: actions/setup-python@v5
         if: matrix.driver == 'locust'
         with:

@@ -1,4 +1,6 @@
 import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
+import {parse as parseYaml} from 'yaml';
+import {isDeepStrictEqual} from 'node:util';
 import {expandNativeApi} from './api-native-flows.js';
 import {closeSync,existsSync,mkdirSync,openSync,readFileSync,statSync,unlinkSync,writeFileSync} from 'node:fs';
 import {correlationCommand,readApiFile} from './api-correlation-cli.js';
@@ -33,6 +35,11 @@ import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
 import {applyAiDefaults} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
+
+// Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
+function sameProject(a:string,b:string){
+  try{return a===b||isDeepStrictEqual(parseYaml(a),parseYaml(b));}catch{return false;}
+}
 
 const help = `miniperf plan|compile|run [project.yaml]
   --executor NAME       Plan, compile or run k6, jmeter, locust, gatling, playwright, selenium or k6-browser
@@ -423,7 +430,7 @@ export async function journeyCommand(command:string,args:string[]) {
       files['source-map.json']=apiSourceMap(v.executor,plan);
       summary.files.push('source-map.json');
     }
-    if(config||v.frozen||yaml!==source){
+    if(config||v.frozen||!sameProject(yaml,source)){
       Object.assign(files,{'reviewed.yaml':yaml});
       summary.files.push('reviewed.yaml');
     }

@@ -154,7 +154,9 @@ async function qualify(driver, dir) {
   const result = spawnSync(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',
     '--test-name-pattern=^'+driver+' ('+proofs.map(([,title]) => title).join('|')+')$',
     ...proofs.map(([file]) => file)],{
-    env:{...process.env,MINIPERF_LIVE_CONTROLS:'',MINIPERF_CONTROL_DRIVERS:driver,MINIPERF_CONTROL_CLI:join(cliRoot,'dist/cli.js')},
+    // The extracted Chrome has no setuid helper, so this harness takes the documented no-sandbox worker exceptions.
+    env:{...process.env,MINIPERF_LIVE_CONTROLS:'',MINIPERF_CONTROL_DRIVERS:driver,MINIPERF_CONTROL_CLI:join(cliRoot,'dist/cli.js'),
+      MINIPERF_ALLOW_K6_BROWSER:'1',K6_BROWSER_ARGS:'no-sandbox',MINIPERF_SELENIUM_NO_SANDBOX:'1'},
     encoding:'utf8',timeout:420000,
   });
   process.stdout.write(result.stdout ?? '');
