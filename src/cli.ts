@@ -4,7 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 
-const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','sdk','secret','tool','watch'];
+const commands = ['assistant','bench','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','sdk','secret','tool','watch'];
 
 async function main(argv: string[]): Promise<number> {
   if(argv.includes('--allow-unsigned-plugin')){
@@ -83,6 +83,7 @@ async function main(argv: string[]): Promise<number> {
     const {journeyCommand}=await import('./journey/cli.js');
     return journeyCommand(argv[0],argv.slice(1));
   }
+  if (argv[0] === 'bench') return (await import('./bench-cli.js')).benchCommand(argv.slice(1));
   if (argv[0] === 'check') return (await import('./editor/cli.js')).checkCommand(argv.slice(1));
   if (argv[0] === 'watch') return (await import('./editor/cli.js')).watchCommand(argv.slice(1));
   if (argv[0] === 'flow') return (await import('./editor/cli.js')).flowCommand(argv.slice(1));
