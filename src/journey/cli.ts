@@ -29,7 +29,7 @@ import {resolveSecrets} from './secret-defaults.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
-import {applyAiDefaults} from './provider-defaults.js';
+import {applyAiDefaults,expandProfile,resolveAi} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
@@ -45,6 +45,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
+                        (asks your saved or env maxoperf endpoint; --runtime-provider maxoperf or a maxoperf profile selects it)
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
@@ -74,18 +75,17 @@ const help = `miniperf plan|compile|run [project.yaml]
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
   --project-revision SHA256  Check a local frozen project and pin its results for upload
-  --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
-  --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
-  --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --provider NAME       Kind or AI profile for both phases (miniperf ai use --help). Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
+  --compile-provider NAME  Kind or AI profile for the compiler
+  --runtime-provider NAME  Kind or AI profile for the evaluator
   --runtime-provider maxoperf  Use free accountless visual or API evaluation
+  --model NAME          Override for one run; per role --compile-model, --runtime-model
+  --endpoint URL        Override for one run; per role --compile-endpoint, --runtime-endpoint
+  --api-key-env NAME    Override for one run; per role --compile-api-key-env, --runtime-api-key-env
+  --api-key-header NAME Override for one run; per role --compile-api-key-header, --runtime-api-key-header
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
   --runtime-stream      Stream only the evaluator provider
-  --endpoint URL        Inference API base URL
-  --model NAME          Inference model
-  --api-key-env NAME    Read provider key from this environment variable
-  --api-key-header NAME Send that key verbatim in a gateway header instead of bearer authorization
-                        Use --compile-api-key-header or --runtime-api-key-header for one role
   --secret NAME         Read this secret from the environment (repeatable). Names in \${secret.NAME} are found
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
@@ -130,8 +130,21 @@ export async function journeyCommand(command:string,args:string[]) {
     'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
-      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
-    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
+      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','runtime-provider','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint or --runtime-provider maxoperf');
+  /** The MaxoPerf host `run` would use. A host of any other provider is never contacted. */
+  function freeCheckOrigin(){
+    const named=v['runtime-provider'];
+    if(named!==undefined){
+      const settings=expandProfile({provider:named});
+      if(settings.provider!=='maxoperf')throw Error('--check-free needs a maxoperf runtime provider');
+      return v['runtime-endpoint']??settings.endpoint;
+    }
+    if(v['runtime-endpoint']!==undefined||v.executor!==undefined)return v['runtime-endpoint'];
+    const found=resolveAi({role:'runtime',needed:true,managed:false,detect:false,flags:{}});
+    const settings=found&&expandProfile(found.settings);
+    return settings?.provider==='maxoperf'?settings.endpoint:undefined;
+  }
   if(v.only&&(command!=='compile'||v.executor===undefined)) throw Error('Use --only with compile --executor');
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
@@ -254,7 +267,7 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
-       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
+       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint','runtime-provider']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
     if(v.output){
@@ -343,7 +356,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
     }
     if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
-    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
+    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
@@ -378,12 +391,15 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   function role(prefix:''|'compile-'|'runtime-'){
     if(prefix==='runtime-'&&v['check-free'])return;
-    const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
-    const apiKeyHeader=v[`${prefix}api-key-header`];
+    let provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
+    let apiKeyHeader=v[`${prefix}api-key-header`];
     const fields=[provider,model,endpoint,key,apiKeyHeader];
-    const stream=v[`${prefix}stream`];
+    let stream=v[`${prefix}stream`];
     if(!stream&&fields.every(value=>value===undefined)) return;
     if((command==='plan'&&!(v.correlate&&prefix==='compile-'))||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
+    // A saved AI profile name stands for its settings. Managed assignments use reviewed settings only.
+    if(!assignment&&provider?.trim())({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}=
+      expandProfile({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}));
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key,apiKeyHeader,stream};
@@ -415,7 +431,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
       onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
     const freeRuntime=v['check-free']
-      ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
+      ?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),...runtimeDemand(estimates)}
       :undefined;
     const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
     if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII

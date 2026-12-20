@@ -47,5 +47,5 @@ cli-aliases:
   refused(/Invalid compilation lock/,'run','j.yaml','--frozen');
   await rm(lock);
   assert.equal(run('compile','j.yaml').status,0,'the documented migration recompiles');
-  refused(/ai use --show \| --reset/,'ai','use','--show','--reset');
+  refused(/ai use --show \[NAME\] \| --reset \[NAME\]/,'ai','use','--show','--reset');
 });
