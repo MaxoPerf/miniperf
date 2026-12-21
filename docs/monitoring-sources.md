@@ -422,9 +422,15 @@ anything, so allow only commands you know to be read-only. Planning and packing 
 ## Troubleshoot a source
 
 A failed poll prints `Monitor LABEL.METRIC timed out` or `Monitor LABEL.METRIC returned no valid measurement`,
-with `(stale)`, `(partial)`, `(missing)` or `(malformed)` when MiniPerf can tell which. Provider messages are
-never printed, because they can carry private data. In `monitor-results.json`, `collectors` shows `polls`,
-`failed` and `dropped` for each signal.
+with `(stale)`, `(clock-skew)`, `(partial)`, `(missing)` or `(malformed)` when MiniPerf can tell which.
+Provider messages are never printed, because they can carry private data. In `monitor-results.json`,
+`collectors` shows `polls`, `failed` and `dropped` for each signal.
+
+A plugin-supplied observation timestamp is judged against the polling worker's own clock: up to 5 s ahead
+is tolerated as ordinary skew, older than two poll intervals plus the timeout is stale. A timestamp more
+than 5 s in the future is neither accepted nor folded into `(stale)`; it is its own `(clock-skew)` gap, and
+`collectors` carries a running `clockSkew` count for the signal so a drifting source clock is visible in the
+evidence without widening the tolerance.
 
 | Seen | Meaning | What to do |
 | --- | --- | --- |
@@ -432,8 +438,10 @@ never printed, because they can carry private data. In `monitor-results.json`, `
 | `timed out` | No answer within `timeout` (default 5s). | Check the route to the host, then raise `timeout`. |
 | `returned no valid measurement` with no reason | Refused connection, rejected credential, HTTP error, several series without `reducer`, or a failing command. | Run the same query or command by hand with the same account. |
 | `(stale)` | The newest point is older than the row accepts. | Check that the producer still writes and that both clocks agree. |
+| `(clock-skew)` | The point's timestamp is more than 5 s ahead of the polling worker's clock. | Check NTP on the box that produced the timestamp. |
 | `(missing)` | The query matched nothing. | Check the metric name, labels and tenant. |
 | `rateLimited` above 0 | The provider asked MiniPerf to slow down. | Raise `interval` or the provider quota. |
+| `clockSkew` above 0 | A source's clock is running ahead of the polling worker's. | Fix NTP on the source; do not widen the tolerance. |
 | `dropped` above 0 | The previous poll was still running. | Raise `interval`, or make the query or command faster. |
 
 ### Provider checks
