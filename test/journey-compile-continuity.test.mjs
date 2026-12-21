@@ -79,9 +79,100 @@ test('the new prompt keeps lock hashes and a frozen replay passes',async t=>{
   assert.deepEqual(p.warnings,[where,where]);
 });
 
-test('a typed value is left out of the earlier-steps block',async t=>{
+test('a typed value is left out of the earlier-steps actions',async t=>{
+  // The instruction itself went to the provider on its own step; only the action part must be value-free.
   const p=await project(t,[add],[{type:{css:'#pw',value:'SEEDED-123456'}}],'Type SEEDED-123456 into #pw');
   await p.compile({provider:p.provider});
-  assert.match(p.prompts[2],/=> \[\{"type":\{"css":"#pw"\}\}\]/);
-  assert.doesNotMatch(p.prompts[2],/"value"|=> .*SEEDED/);
+  const line=p.prompts[2].split('\n').find(row=>row.startsWith('steps[1] '));
+  assert.ok(line,'earlier step line present');
+  assert.equal(line.split(' => ')[1],'[{"type":{"css":"#pw"}}]');
+  assert.doesNotMatch(p.prompts[2],/"value"/);
+});
+
+// Free-form project: every provider call is recorded and answered with one fresh click.
+async function free(t,steps,extra={}){
+  const root=await mkdtemp(join(tmpdir(),'compile-continuity-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const file=join(root,'p.yaml');
+  const write=list=>writeFile(file,stringify({version:1,browser:{timeout:'15s'},...extra,scenarios:{s:{steps:list}}}));
+  await write(steps);
+  const prompts=[];
+  const provider={compile:async text=>{prompts.push(text);return [{click:{css:'#x'+prompts.length}}];}};
+  return {root,prompts,write,compile:()=>compileJourney(file,{scenario:'s',signal:t.signal,provider})};
+}
+const go={go:'https://demo.example.test/'};
+const secret='SEEDED-123456';
+
+test('a native step reaches a later prompt as id and selector only, never its text or value',async t=>{
+  const p=await free(t,[go,{ai:`Type "${secret}" into #x`},{ai:'Click #pay'},{ai:'Perform checkout'}]);
+  await p.compile();
+  assert.equal(p.prompts.length,1);
+  assert.match(p.prompts[0],/Earlier steps in this scenario/);
+  assert.match(p.prompts[0],/^steps\[1\] => \[\{"type":\{"css":"#x"\}\}\]$/m);
+  assert.match(p.prompts[0],/^steps\[2\] => \[\{"click":\{"css":"#pay"\}\}\]$/m);
+  assert.doesNotMatch(p.prompts[0],/SEEDED|Type "/);
+});
+
+test('a scheduled tool call reaches a later prompt without its arguments',async t=>{
+  const p=await free(t,[go,{ai:{instruction:`call stock.lookup with {"sku":"${secret}"}`,tools:['stock.lookup']}},{ai:'Perform checkout'}],
+    {tools:{stock:{module:'stock.mjs',functions:{lookup:{parameters:['sku'],ai:true}}}}});
+  await writeFile(join(p.root,'stock.mjs'),'export function lookup(){return {};}\n');
+  await p.compile();
+  assert.equal(p.prompts.length,1);
+  assert.match(p.prompts[0],/^steps\[1\] => \[\{"call":\{\}\}\]$/m);
+  assert.doesNotMatch(p.prompts[0],/SEEDED|stock|lookup|sku/);
+});
+
+test('a cached native step stays text-free when only a later step is recompiled',async t=>{
+  const steps=[go,{ai:`Type "${secret}" into #x`},{ai:'Perform checkout'}];
+  const p=await free(t,steps);
+  await p.compile();
+  p.prompts.length=0;
+  await p.write([go,{ai:`Type "${secret}" into #x`},{ai:'Perform payment'}]);
+  await p.compile();
+  assert.equal(p.prompts.length,1);
+  assert.match(p.prompts[0],/^steps\[1\] => \[\{"type":\{"css":"#x"\}\}\]$/m);
+  assert.doesNotMatch(p.prompts[0],/SEEDED/);
+});
+
+test('a step from an if branch is not shown to a later top-level step',async t=>{
+  const p=await free(t,[go,{ai:'Open home HOME-MARK'},{if:true,then:[{ai:'Branch then THEN-MARK'}],else:[{ai:'Branch else ELSE-MARK'}]},{ai:'Perform checkout'}]);
+  await p.compile();
+  const last=p.prompts.at(-1);
+  assert.ok(last.endsWith('Perform checkout'));
+  assert.match(last,/HOME-MARK/);
+  assert.doesNotMatch(last,/THEN-MARK|ELSE-MARK/);
+});
+
+test('steps inside a transaction are shown to later steps, inside and outside it',async t=>{
+  const p=await free(t,[go,{ai:'Open home HOME-MARK'},{transaction:'Buy',steps:[{ai:'Add item TXN-MARK'},{ai:'Pick delivery'}]},{ai:'Perform checkout'}]);
+  await p.compile();
+  assert.equal(p.prompts.length,4);
+  for(const prompt of [p.prompts[2],p.prompts[3]]){
+    assert.match(prompt,/HOME-MARK/);
+    assert.match(prompt,/TXN-MARK/);
+  }
+  assert.doesNotMatch(p.prompts[1],/Pick delivery"/);
+});
+
+test('the earlier-steps block stops at 4096 bytes: newest kept, oldest dropped, current line intact',async t=>{
+  const long=n=>`Open section ${n} ${'x'.repeat(600)}`;
+  const p=await free(t,[go,...Array.from({length:12},(_,i)=>({ai:long(i+1)})),{ai:'Perform checkout'}]);
+  await p.compile();
+  const lines=p.prompts.at(-1).split('\n');
+  const block=lines.slice(1,-1);
+  assert.match(lines[0],/^Earlier steps in this scenario/);
+  assert.ok(block.length>=3&&block.length<12);
+  assert.ok(Buffer.byteLength(block.join('\n'))<=4096);
+  assert.match(block.at(-1),/Open section 12 /);
+  assert.doesNotMatch(block.join('\n'),/Open section 1 /);
+  assert.equal(lines.at(-1),'Perform checkout');
+});
+
+test('a long scenario compiles in near-linear time',async t=>{
+  const p=await free(t,[go,...Array.from({length:1000},(_,i)=>({ai:`Open page number ${i+1}`}))]);
+  const start=Date.now();
+  await p.compile();
+  assert.equal(p.prompts.length,1000);
+  assert.ok(Date.now()-start<8000,'took '+(Date.now()-start)+' ms');
 });
