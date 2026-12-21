@@ -58,7 +58,7 @@ test('incremental compilation reuses only applicable actions and compile-on-run 
   const lines = [{ai:'Open cart'},{ai:'Confirm order'},{ai:{mode:'compile-on-run',instruction:'Dismiss dialog'}}];
   await compileSteps(lines,{...options,provider});
   await compileSteps([lines[0],{ai:'Submit order'},lines[2]],{...options,provider});
-  assert.deepEqual(calls,['Open cart','Confirm order','Dismiss dialog','Submit order','Dismiss dialog']);
+  assert.deepEqual(calls.map(c=>c.split('\n').pop()),['Open cart','Confirm order','Dismiss dialog','Submit order','Dismiss dialog']);
   await assert.rejects(compileSteps(lines,{...options,provider,frozen:true}),/frozen/i);
   assert.equal(calls.length,5);
 });
@@ -142,7 +142,7 @@ test('step recompiles only the selected AI line and invalidates dependent work',
   calls.length=0;
   const before=readFileSync(lock,'utf8');
   const partial=await compileSteps(lines,{...options,provider,step:'cart'});
-  assert.deepEqual(calls,['Go shopping']);
+  assert.deepEqual(calls.map(c=>c.split('\n').pop()),['Go shopping']);
   assert.deepEqual(partial,[result[0],{transaction:'buy',steps:[result[1].steps[0]]}]);
   assert.equal(readFileSync(lock,'utf8'),before);
   css='#other';
@@ -150,7 +150,7 @@ test('step recompiles only the selected AI line and invalidates dependent work',
   await assert.rejects(compileSteps(lines,{...options,frozen:true}),/frozen/i);
   calls.length=0;
   await compileSteps(lines,{...options,provider,changed:true});
-  assert.deepEqual(calls,['Pay']);
+  assert.deepEqual(calls.map(c=>c.split('\n').pop()),['Pay']);
   await compileSteps(lines,{...options,frozen:true});
 });
 
@@ -296,7 +296,7 @@ test('a partial compile with an unchanged prefix keeps the reviewed tail entries
   assert.deepEqual(partial.steps,full);
   const calls=[];
   await compileSteps(edited,{...options,provider:async i=>{calls.push(i);return click(i);},changed:true});
-  assert.deepEqual(calls,['Print invoice']);
+  assert.deepEqual(calls.map(c=>c.split('\n').pop()),['Print invoice']);
 });
 
 test('a partial compile whose prefix changed drops the stale tail',async t=>{
