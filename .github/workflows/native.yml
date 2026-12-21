@@ -25,7 +25,7 @@ jobs:
             k6_sha256: 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
     runs-on: ${{ matrix.runner }}
     # The amd64 job also runs the full MCP client suite and offline package restore.
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
