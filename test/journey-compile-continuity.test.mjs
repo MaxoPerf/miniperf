@@ -176,3 +176,26 @@ test('a long scenario compiles in near-linear time',async t=>{
   assert.equal(p.prompts.length,1000);
   assert.ok(Date.now()-start<8000,'took '+(Date.now()-start)+' ms');
 });
+
+// A local value repeated in prose is masked in the step's own prompt; it must be masked in the earlier-steps block too.
+async function leaks(t,first,reply){
+  const p=await free(t,[go,{ai:first},{ai:'Submit the form'}]);
+  const prompts=[];
+  await compileJourney(join(p.root,'p.yaml'),{scenario:'s',signal:t.signal,provider:{compile:async text=>{prompts.push(text);return prompts.length===1?reply:[{click:{css:'#go'}}];}}});
+  assert.equal(prompts.length,2);
+  return prompts;
+}
+
+test('a typed input repeated in prose never reaches a later prompt',async t=>{
+  const prompts=await leaks(t,{instruction:`Enter ${secret} into the Name field`,action:'type',input:secret},[{type:{css:'#nm',value:'__MINIPERF_LOCAL_INPUT__'}}]);
+  assert.doesNotMatch(prompts[0],/SEEDED/);
+  assert.match(prompts[1],/^steps\[1\] "Enter __MINIPERF_LOCAL_INPUT__ into the Name field" => /m);
+  assert.doesNotMatch(prompts[1],/SEEDED/);
+});
+
+test('form input values repeated in prose never reach a later prompt',async t=>{
+  const prompts=await leaks(t,{instruction:`Type Zq7-Ann-Lee into #nm and Paris into #city`,action:['type','type'],formInputs:{'#nm':'Zq7-Ann-Lee','#city':'Paris'}},
+    [{type:{css:'#nm',value:'__MINIPERF_LOCAL_INPUT__'}},{type:{css:'#city',value:'__MINIPERF_LOCAL_INPUT__'}}]);
+  assert.match(prompts[1],/^steps\[1\] /m);
+  assert.doesNotMatch(prompts[1],/Zq7|Paris/);
+});

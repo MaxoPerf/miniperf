@@ -376,3 +376,16 @@ test('P2 a type into a field that became read-only is a timeout and never ACTION
   const page=await notSent(t,'x','type','Product',()=>{document.querySelector('[aria-label]').readOnly=true;});
   assert.equal(await page.locator('[aria-label]').inputValue(),'sensitive-value');
 });
+
+// Main's wait driver only needs a visible target, so a disabled one must not hit the type/click pre-dispatch checks.
+test('a wait on a visible disabled target passes at once',native,async t=>{
+  const browser=await chromium.launch({executablePath});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.route('https://shop.example/**',route=>route.fulfill({contentType:'text/html',body:'<h1>Welcome</h1><button disabled>Purchase</button>'}));
+  await page.goto('https://shop.example/');
+  const start=Date.now();
+  await evaluateRuntime({action:'act',instruction:'Wait for Purchase',runtimeOperation:'wait',runtimeArguments:{timeout:'1s'}},page,
+    async(_,e)=>select(e,'Purchase'),t.signal);
+  assert.ok(Date.now()-start<5000,'took '+(Date.now()-start)+' ms');
+});
