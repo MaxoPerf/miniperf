@@ -27,9 +27,9 @@ Tests: `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED` in `test/journey-runtime.test.mjs`,
 
 ## Recover from an uncertain action
 
-`RUNTIME_AI_TARGET_UNCERTAIN` and `RUNTIME_AI_ASSERTION_UNCERTAIN` mean no action ran. Name the control more precisely, or ask a question the visible evidence answers. `RUNTIME_AI_ACTION_UNCERTAIN` and `RUNTIME_AI_RECEIPT_UNCONFIRMED` mean an action may have run. Check the effect in the application before retrying.
+`RUNTIME_AI_TARGET_UNCERTAIN` and `RUNTIME_AI_ASSERTION_UNCERTAIN` mean no action ran. Name the control more precisely, or ask a question the visible evidence answers. `RUNTIME_AI_ACTION_UNCERTAIN` and `RUNTIME_AI_RECEIPT_UNCONFIRMED` mean an action may have run. Check the effect in the application before retrying. A follow-up to a refused connection is `RUNTIME_AI_REQUEST_FAILED` and did not run. [Error codes](errors.md#uncertain) has the full table and the cases that stay uncertain.
 
-Tests: `RUNTIME_AI_TARGET_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_ASSERTION_UNCERTAIN` in `test/http-journey-runtime.test.mjs`, `RUNTIME_AI_ACTION_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_RECEIPT_UNCONFIRMED` in `test/journey-api-broker.test.mjs`.
+Tests: `RUNTIME_AI_TARGET_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_ASSERTION_UNCERTAIN` in `test/http-journey-runtime.test.mjs`, `RUNTIME_AI_ACTION_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_RECEIPT_UNCONFIRMED` in `test/journey-api-broker.test.mjs`. Browser and producer cases: `test/journey-uncertain-browser.test.mjs`, `test/journey-uncertain-producers.test.mjs`, `test/journey-uncertain-registry.test.mjs`, `test/journey-uncertain-cli.test.mjs`.
 
 ## Missing capability
 
