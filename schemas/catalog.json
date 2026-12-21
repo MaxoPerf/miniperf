@@ -222397,6 +222397,165 @@
     "changes": "Initial version of the plan and compile --executor --json output."
   },
   {
+    "id": "journey-freeze-receipt",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project freeze --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-freeze-receipt:1.0.0",
+      "title": "Reviewed freeze preview or applied frozen bundle",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frozenRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "runtimeAI": {
+          "type": "object"
+        },
+        "resourceReview": {
+          "type": "object"
+        },
+        "scheduledCalls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compilerNamespacesOmitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compilerToolsOmitted": {
+          "const": true
+        }
+      },
+      "required": [
+        "revision",
+        "entry",
+        "instructions",
+        "actions",
+        "frozenRevision"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:56f53c07a793696795c5a49bf87ea12c3ed51ea541f4ae44c66ea27ff7d0240c",
+    "changes": "Initial version of the project freeze --json output."
+  },
+  {
+    "id": "journey-activate-review",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "project activate --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-activate-review:1.0.0",
+      "title": "Scenario-target activation comparison or applied receipt",
+      "type": "object",
+      "properties": {
+        "local": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "bundle": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "scenario": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "scenario": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "before": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "after": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "scenario",
+              "id",
+              "before",
+              "after"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "local",
+        "bundle",
+        "scenario",
+        "active",
+        "revision",
+        "scenarios",
+        "changes"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:5f9f84381ec93acff4a19afd2e8d9ffba77aea9736d658851f9c812e7d45019d",
+    "changes": "Initial version of the project activate --json output."
+  },
+  {
     "id": "cloud-review-file",
     "version": "1.1.0",
     "owner": "miniperf",

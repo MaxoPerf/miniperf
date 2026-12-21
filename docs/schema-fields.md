@@ -331,6 +331,24 @@ Changes:
 - 1.2.0: Add an optional selected sample tier. The wire discriminator remains 1.0.0. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 - 1.3.0: Add an optional original CLI verdict. The wire discriminator remains 1.0.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 
+## `journey-activate-review`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `local` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `bundle` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `scenario` | string or null | yes | none |  |
+| `active` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `scenarios` | array of string | yes | none |  |
+| `changes` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project activate --json output.
+
 ## `journey-bundle`
 
 Version 1.0.0, owner miniperf. Unknown fields are rejected.
@@ -393,6 +411,27 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial plan --correlate JSON output.
+
+## `journey-freeze-receipt`
+
+Version 1.0.0, owner miniperf. Extra fields are allowed.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `entry` | string | yes | none |  |
+| `instructions` | integer | yes | none | minimum 0 |
+| `actions` | integer | yes | none | minimum 0 |
+| `frozenRevision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `runtimeAI` | object | no | none |  |
+| `resourceReview` | object | no | none |  |
+| `scheduledCalls` | integer | no | none | minimum 0 |
+| `compilerNamespacesOmitted` | integer | no | none | minimum 0 |
+| `compilerToolsOmitted` | `true` | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial version of the project freeze --json output.
 
 ## `journey-lock`
 
