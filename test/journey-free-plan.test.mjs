@@ -116,7 +116,6 @@ test('allowance lookup rejects stale or inconsistent replies and never follows r
   for(const [status,body] of [
     [200,{...receipt,resetAt:'2000-01-01T00:00:00.000Z'}],
     [200,{...receipt,remaining:31}],
-    [200,{...receipt,unexpected:'private-response'}],
     [302,receipt]
   ]){
     reply.status=status;
@@ -129,6 +128,16 @@ test('allowance lookup rejects stale or inconsistent replies and never follows r
     });
     assert.equal(calls.length,before+1);
   }
+});
+
+// Additive reply fields are tolerated (public contract compatibility), dropped and never printed.
+test('allowance lookup ignores additive reply fields without printing them',async t=>{
+  const {check,receipt,reply}=await fixture(t);
+  reply.status=200;
+  reply.body={...receipt,unexpected:'private-response'};
+  const out=await check('--json');
+  assert.doesNotMatch(out,/private-response/);
+  assert.ok(JSON.parse(out));
 });
 
 const free=args=>['plan','--check-free','--json',...args];
