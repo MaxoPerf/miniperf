@@ -364,7 +364,7 @@ export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manif
   const load=async(ctx:LifecycleContext)=>{
     if(format==='manifest-v1'){
       const limits=spoolLimits();
-      spool=new EventSpool(limits.memory,limits.total);
+      spool=new EventSpool(limits.memory,limits.total,project);
       const events=spool;
       let ordered:(()=>Iterator<SampleEvent>|AsyncIterator<SampleEvent>)|undefined;
       try{await readShards(project,file,ctx.signal,manifestFormats,{

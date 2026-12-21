@@ -1,7 +1,7 @@
 import {createReadStream} from 'node:fs';
-import {mkdtemp,open,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,open,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import type {SampleEvent} from '@maxoperf/miniperf-sdk';
 import {replayGauge,type ReplayGauge} from '../replay-concurrency.js';
@@ -44,7 +44,8 @@ export class EventSpool {
   private rows:SampleEvent[]=[];
   private runs:string[]=[];
   private directory?:string;
-  constructor(readonly memory:number,readonly total:number){}
+  /** `base` is where runs go: MINIPERF_SPILL_DIR, else <project>/.miniperf/tmp (disk-backed), else the OS temp directory. */
+  constructor(readonly memory:number,readonly total:number,private readonly project?:string){}
 
   get pending(){return this.rows.length;}
 
@@ -56,10 +57,17 @@ export class EventSpool {
     if(this.spillable&&this.rows.length>=this.memory)await this.spill();
   }
 
+  private async base(){
+    const env=process.env.MINIPERF_SPILL_DIR;
+    const base=env?resolve(env):this.project?join(resolve(this.project),'.miniperf','tmp'):tmpdir();
+    if(env||this.project)await mkdir(base,{recursive:true,mode:0o700});
+    return base;
+  }
+
   private async spill(){
     if(!this.rows.length)return;
     this.rows.sort((a,b)=>a.timestamp-b.timestamp);
-    this.directory??=await mkdtemp(join(tmpdir(),'miniperf-manifest-'));
+    this.directory??=await mkdtemp(join(await this.base(),'miniperf-manifest-'));
     const path=join(this.directory,'run-'+this.runs.length);
     const file=await open(path,'wx',0o600);
     try{
