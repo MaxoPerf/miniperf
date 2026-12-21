@@ -59,13 +59,13 @@ test('browser judge cannot combine with assert-jsonpath', () => {
   assert.match(result.reason, /cannot combine with assert-jsonpath/);
 });
 
-test('project schema 1.25.0 accepts a judge on request steps, with or without deterministic keys', () => {
+test('project schema 1.26.0 accepts a judge on request steps, with or without deterministic keys', () => {
   const project = judge => ({ version: 1, scenarios: { s: { steps: [{ request: { url: 'https://x.invalid/', ...judge } }] } } });
   const ok = { judge: { rubric: 'names the item', threshold: 0.8, samples: 3, vote: 'majority',
     judges: [{ provider: 'anthropic' }], baseline: { run: 'latest', max_score_drop: 0.05 }, budget: { max_cost_usd: 0.02, timeout_ms: 15000 } } };
-  assert.equal(inferVersion('journey-project', project(ok)), '1.25.0');
-  assert.deepEqual(validate('journey-project', '1.25.0', project(ok)), []);
-  assert.deepEqual(validate('journey-project', '1.25.0', project({ ...ok, assert: { contains: 'x' } })), []);
-  assert.ok(validate('journey-project', '1.25.0', project({ judge: { rubric: '' } })).length);
-  assert.ok(validate('journey-project', '1.25.0', project({ judge: { rubric: 'x'.repeat(2001) } })).length);
+  assert.equal(inferVersion('journey-project', project(ok)), '1.26.0');
+  assert.deepEqual(validate('journey-project', '1.26.0', project(ok)), []);
+  assert.deepEqual(validate('journey-project', '1.26.0', project({ ...ok, assert: { contains: 'x' } })), []);
+  assert.ok(validate('journey-project', '1.26.0', project({ judge: { rubric: '' } })).length);
+  assert.ok(validate('journey-project', '1.26.0', project({ judge: { rubric: 'x'.repeat(2001) } })).length);
 });

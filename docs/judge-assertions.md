@@ -2,7 +2,7 @@
 
 A `judge` block scores an API response against a rubric you write in plain language. It runs only after every deterministic key on the same step passed, so a status, `assert` or schema failure is always reported as such and never reaches a model. Use it for checks a fixed rule cannot make, such as "the summary names the order and a delivery date".
 
-The block works on `request`, `websocket` and `grpc` steps in schema 1.25.0, with the status, headers and body of the response as evidence. Browser steps and native load drivers do not accept `judge:` yet: a `judge` there fails loudly. The scoring pipeline already accepts browser and load evidence shapes, but nothing feeds them at run time.
+The block works on `request`, `websocket` and `grpc` steps in schema 1.26.0, with the status, headers and body of the response as evidence. Browser steps and native load drivers do not accept `judge:` yet: a `judge` there fails loudly. The scoring pipeline already accepts browser and load evidence shapes, but nothing feeds them at run time.
 
 Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`.
 

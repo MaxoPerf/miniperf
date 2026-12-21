@@ -732,9 +732,9 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
-function release125Schema(){
+function release126Schema(){
   const schema=structuredClone(reportingSchema('1.24.0'));
-  schema.$id='urn:miniperf:journey-project:1.25.0';
+  schema.$id='urn:miniperf:journey-project:1.26.0';
   const judge:Shape=object({
     rubric:{type:'string',minLength:1,maxLength:2000},
     threshold:{type:'number',minimum:0,maximum:1},
@@ -751,9 +751,9 @@ function release125Schema(){
 }
 export const journeyContracts = [
   {
-    kind:'project', version:'1.25.0' as const,
+    kind:'project', version:'1.26.0' as const,
     changes:'Add an optional judge block that scores a response against a rubric after the deterministic checks pass.',
-    schema:release125Schema(),
+    schema:release126Schema(),
   },
   {
     kind:'project', version:'1.24.0' as const,
