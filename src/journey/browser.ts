@@ -738,8 +738,11 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       signal.throwIfAborted();
       try {
         if(trial) {
+          // Playwright skips actionability when the control is already in the requested state.
+          if((action==='check'||action==='uncheck')&&await el.isChecked(probe()).catch(()=>undefined)===(action==='check')) return;
           if(enabled&&!await el.isEnabled(probe())) throw new errors.TimeoutError('disabled');
-          await el.hover({...probe(),trial:true});
+          // The stability check needs a few animation frames, which a busy page delivers slowly.
+          await el.hover({timeout:Math.max(250,remaining(deadline)),trial:true});
           return;
         }
         if(fill||action==='select') {
@@ -892,6 +895,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           requireInput(Array.isArray(spec.points)&&spec.points.length>1&&spec.points.length<=2002,'expected drag points as a list of x and y');
           const [first,...rest]=(spec.points as unknown[]).map(value=>point(value??null)!);
           await ready(action,source,spec,stepDeadline,limit);
+          opts.timeout=Math.max(250,stepDeadline-Date.now());
           dispatch();
           // A stroke follows its own path inside source, so it needs the raw mouse.
           await source.hover({...opts,position:first});
@@ -903,6 +907,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         }
         await ready(action,source,spec,stepDeadline,limit);
         await ready(action,target,spec,stepDeadline,limit);
+        opts.timeout=Math.max(250,stepDeadline-Date.now());
         dispatch();
         // Libraries that start a drag after a few pixels need more than one move.
         return source.dragTo(target,{...opts,...(sourcePosition||targetPosition?{sourcePosition,targetPosition,steps:10}:{})});
@@ -1148,7 +1153,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       // Playwright call logs contain arguments, including typed secrets and URLs.
       if (error instanceof Error && error.name === 'AssertionError') throw error;
       // Raised before anything was sent: its text is already safe and final.
-      if (error instanceof DOMException && error.name === 'TimeoutError') throw error;
+      if (error instanceof DOMException && error.name === 'TimeoutError' && (error as {safeMessage?:boolean}).safeMessage === true) throw error;
       const message = error instanceof BrowserInputError ? error.message :
         error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';

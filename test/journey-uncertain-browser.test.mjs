@@ -22,7 +22,7 @@ const page=`<title>Uncertain</title>
 <input id="name"><input id="hid" style="display:none"><input id="dinp" disabled><input id="ro" readonly value="x">
 <select id="sel"><option>a</option><option>b</option></select>
 <select id="hsel" style="display:none"><option>a</option></select><select id="dsel" disabled><option>a</option></select>
-<input id="box" type="checkbox"><input id="hbox" type="checkbox" style="display:none">
+<input id="box" type="checkbox"><input id="hbox" type="checkbox" style="display:none"><input id="hon" type="checkbox" checked style="display:none">
 <a id="dl" href="/file.txt" download="got.txt">dl</a><a id="hdl" style="display:none" href="/file.txt" download="got.txt">hdl</a>
 <div id="src" draggable="true">src</div><div id="dst" ondragover="event.preventDefault()" ondrop="event.preventDefault();window.dropped=1">dst</div>
 <div id="hdst" style="display:none">hdst</div><div class="wrap"><div id="cdst">cdst</div><i></i></div>
@@ -152,6 +152,26 @@ for(const [name,options,skip] of [
     await s.execute({click:{target:'#slow',timeout:'3s'}});
     assert.ok(Date.now()-start>=900);
     assert.equal(await evaluate('window.clicked'),2);
+  });
+
+  test(`P1 ${name}: check and uncheck of a control already in the requested state are not gated`,{skip,timeout:60000},async t=>{
+    const {s,evaluate}=await open(t);
+    await s.execute({check:{target:'#hon',timeout:'3s'}});
+    await s.execute({uncheck:{target:'#hbox',timeout:'3s'}});
+    assert.equal(await evaluate("document.getElementById('hon').checked"),true);
+    assert.equal(await evaluate("document.getElementById('hbox').checked"),false);
+    // A change that is still needed keeps the gate.
+    await notSent(s,'check','#hbox',reasons.hidden);
+    await notSent(s,'uncheck','#hon',reasons.hidden);
+  });
+
+  test(`P1 ${name}: a page with slow animation frames does not starve the hover trial`,{skip:skip||name!=='chrome'&&'Chrome only',timeout:60000},async t=>{
+    const {s,evaluate}=await open(t,'6s');
+    await evaluate("(function f(){const t=performance.now();while(performance.now()-t<80);requestAnimationFrame(f)})()");
+    const start=Date.now();
+    await s.execute({click:{target:'#b'}});
+    assert.ok(Date.now()-start<5500,`took ${Date.now()-start}ms`);
+    assert.equal(await evaluate('window.clicked'),1);
   });
 
   test(`P1 ${name}: strict-mode and invalid selectors are failures, not uncertain`,{skip},async t=>{

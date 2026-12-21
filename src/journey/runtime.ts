@@ -373,7 +373,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             checkSource();
             const release=options.acquire?.();
             const start=performance.now();
-            const timeout=Math.min(options.acquire?2000:20000,Math.max(1,clock.remaining()));
+            // Each wait gets what is left of the budget, not a fresh copy of it.
+            const timeout=()=>Math.min(options.acquire?2000:20000,Math.max(1,clock.remaining()));
             let value:unknown;
             try {
               if(mode==='read'){
@@ -382,11 +383,11 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
                 reasonCode='read';
               }else{
                 // Nothing is sent until the target can take input; a failure here was not delivered.
-                if(mode==='type')for(const state of ['visible','enabled','editable'] as const)await target.waitForElementState(state,{timeout});
-                else {await target.waitForElementState('enabled',{timeout});await target.hover({timeout,trial:true});}
+                if(mode==='type')for(const state of ['visible','enabled','editable'] as const)await target.waitForElementState(state,{timeout:timeout()});
+                else {await target.waitForElementState('enabled',{timeout:timeout()});await target.hover({timeout:timeout(),trial:true});}
                 dispatched=true;
-                if(mode==='type')await target.fill(input as string,{timeout});
-                else await target.click({timeout});
+                if(mode==='type')await target.fill(input as string,{timeout:timeout()});
+                else await target.click({timeout:timeout()});
                 if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
                 reasonCode=mode==='type'?'typed':'clicked';
               }
