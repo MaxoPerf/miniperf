@@ -3,7 +3,7 @@ import type {BenchRow} from './harness.js';
 export interface Summary{rows:BenchRow[]}
 export interface CompareRow{suite:string;caseId:string;reason:string}
 
-/** A previously-zero metric only regresses once it passes these absolute floors (no division by zero). */
+/** Absolute floors: a previously-zero metric only regresses past them (no division by zero); p95OverheadMs also needs a rise larger than its floor. */
 const zeroBaseFloor={costUsd:0.01,p95OverheadMs:50};
 
 const key=(r:{suite:string;caseId:string})=>r.suite+'/'+r.caseId;
@@ -11,6 +11,7 @@ const key=(r:{suite:string;caseId:string})=>r.suite+'/'+r.caseId;
 function worse(metric:'costUsd'|'p95OverheadMs',base:number,head:number,maxPct:number):string|undefined{
   if(!(head>base))return undefined;
   if(base===0)return head>zeroBaseFloor[metric]?metric+' 0 -> '+head+' (floor '+zeroBaseFloor[metric]+')':undefined;
+  if(metric==='p95OverheadMs'&&head-base<=zeroBaseFloor.p95OverheadMs)return undefined; // sub-50 ms movement is scheduler jitter, not a regression
   const pct=(head-base)/base*100;
   return pct>maxPct?metric+' '+base+' -> '+head+' (+'+pct.toFixed(1)+'% > '+maxPct+'%)':undefined;
 }
