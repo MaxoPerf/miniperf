@@ -34,12 +34,13 @@ function resolvedScenario(plan: ApiNativePlan, executor: Executor) {
       throw Error(`Use public scenario names and step IDs in portable ${engines[executor].label} projects`);
   }
 
-  return {steps: steps.map(({id, assertions, extract, query, ...request}) => ({
+  return {steps: steps.map(({id, assertions, extract, query, ttl, ...request}) => ({
     id,
     request: {
       ...request,
       ...(extract && {extract: Object.fromEntries(Object.entries(extract).map(([name, path]) =>
         [name, !Array.isArray(path) ? path : '$' + path.map(key => typeof key === 'number' ? '[' + key + ']' : '.' + key).join('')]))}),
+      ...(ttl && {correlation: Object.fromEntries(Object.entries(ttl).map(([name, ms]) => [name, {ttl: ms / 1000}]))}),
       ...(query && {query: Object.fromEntries(Object.entries(query).map(([key, variable]) =>
         [key, '${' + variable + '}']))}),
     },

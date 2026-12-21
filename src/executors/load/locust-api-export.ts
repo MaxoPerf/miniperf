@@ -23,7 +23,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const steps=plan.steps.map(step=>{
     const {headers,body}=validateNativePayload(step);
     const {id,url,method,status,assertions,extract,query,data}=step;
-    return {id,url,method,status,extract,query,data,headers,body,thinkTime:step.thinkTimeMs,
+    return {id,url,method,status,extract,query,data,headers,body,...(step.ttl&&{ttl:step.ttl}),thinkTime:step.thinkTimeMs,
       ...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload}),...(acts&&{origin:new URL(url).origin}),
       checks:assertions.map(({id,action,save,headers,body})=>acts?{id,action,save,headers,body}:id)};
   });
@@ -39,7 +39,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const correlated=steps.some(step=>step.extract||step.query);
   const extract=correlated ? `
                 if "extract" in step:
-                    extract(response, step["extract"], variables)` : '';
+                    extract(response, step["extract"], variables, step.get("ttl"))` : '';
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
   const think=steps.some(step=>step.thinkTime);
   const {index,count}=plan.shard??{index:0,count:1};

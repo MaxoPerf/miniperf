@@ -9,7 +9,7 @@ export function k6RequestSource(steps:ReturnType<typeof apiNativePlan>['steps'])
   const requests=steps.map(step=>{
     const payload=validateNativePayload(step);
     const {id,method,url,status,extract,query,data}=step;
-    return {id,method,url,status,extract,query,data,...payload,
+    return {id,method,url,status,extract,query,data,...payload,...(step.ttl&&{ttl:step.ttl}),
       ...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload})};
   });
   const uploads=requests.some(step=>step.upload);
@@ -33,7 +33,7 @@ export const k6Rate = "import { Rate } from 'k6/metrics';\nconst extraction = ne
 export const k6Extract = `    if (step.extract) {
       let passed = false;
       try {
-        bindings.extract(response, step.extract);
+        bindings.extract(response, step.extract, step.ttl);
         passed = true;
       } finally {
         extraction.add(passed, tags);
