@@ -33,6 +33,21 @@ const inspectPage=`function(options){
   return {metadata,ids,destinations,url:location.href};
 }`;
 
+// Name each field that moved between two reads. Print numbers and booleans, never strings
+// or URLs, because names and text come from the page under test.
+export function changedFields(a:any,b:any,path:string):string[] {
+  if(isDeepStrictEqual(a,b))return [];
+  if(a&&b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b))
+    return [...new Set([...Object.keys(a),...Object.keys(b)])].flatMap(key=>changedFields(a[key],b[key],path+'.'+key));
+  const show=(value:unknown)=>typeof value==='number'||typeof value==='boolean'?String(value):typeof value;
+  return [path+' '+show(a)+' -> '+show(b)];
+}
+function targetChanged(where:string,detail:string[]) {
+  if(process.env.MINIPERF_NATIVE_DIAG)process.stderr.write('miniperf-diag selenium target changed in '+where+': '+
+    (detail.slice(0,20).join('; ')||'no field differs')+'\n');
+  return Error('RUNTIME_AI_TARGET_CHANGED');
+}
+
 /** One ChromeDriver session per user and iteration, launched after the v3 handshake. */
 export async function startSeleniumDriver(origin:string,secrets:string[],stop:AbortSignal,browser:'chrome'|'chromium'='chrome') {
   if(browser!=='chrome'&&browser!=='chromium')throw Error('Unsupported reviewed browser');
@@ -190,7 +205,7 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         const {result,exceptionDetails}=await cdp('Runtime.callFunctionOn',{executionContextId,functionDeclaration:inspectPage,
           arguments:[{value:{maskSelector:mask,maxBytes:10240,secrets}}],returnByValue:true});
         if(exceptionDetails||!result?.value?.metadata)throw Error('RUNTIME_AI_EVIDENCE_UNAVAILABLE');
-        if(result.value.url!==url)throw Error('RUNTIME_AI_TARGET_CHANGED');
+        if(result.value.url!==url)throw targetChanged('read',['url']);
         return result.value;
       }
       async function capture(){
@@ -204,7 +219,8 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         let raw:string;
         try {raw=await command(signal,'GET','/screenshot');}
         finally {await execute(signal,'document.getElementById(arguments[0])?.remove()',[styleId]);}
-        if(await checkPage(signal)!==url||!isDeepStrictEqual(before,await read()))throw Error('RUNTIME_AI_TARGET_CHANGED');
+        const moved=await checkPage(signal)!==url,after=await read();
+        if(moved||!isDeepStrictEqual(before,after))throw targetChanged('capture',[...moved?['url']:[],...changedFields(before,after,'read')]);
         return {snapshot:before,png:maskImage(raw,before.metadata)};
       }
       const before=await capture();
@@ -214,7 +230,9 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
       const {value}=await send(evidence,signal);
       async function verify(){
         const after=await capture();
-        if(!isDeepStrictEqual(before.snapshot,after.snapshot)||!before.png.equals(after.png))throw Error('RUNTIME_AI_TARGET_CHANGED');
+        const pixels=before.png.equals(after.png);
+        if(!isDeepStrictEqual(before.snapshot,after.snapshot)||!pixels)
+          throw targetChanged('verify',[...pixels?[]:['png'],...changedFields(before.snapshot,after.snapshot,'snapshot')]);
       }
       await verify();
       await confirm(observationId,value,signal);

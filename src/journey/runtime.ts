@@ -55,7 +55,7 @@ export interface RuntimeOptions {
 }
 
 export class RuntimeFailure extends Error {
-  constructor(reason:string) { super('RUNTIME_AI_'+reason); }
+  constructor(reason:string,options?:ErrorOptions) { super('RUNTIME_AI_'+reason,options); }
 }
 
 // Node identities stay in the page handle. Never send element HTML, URLs, form
