@@ -62,6 +62,19 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf browser` | Manage local browsers and [existing remote sessions](../guides/browser-sessions.md#control-an-existing-remote-session). |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
 
+### Plugin registry commands
+
+| Command | Purpose |
+| --- | --- |
+| `plugin search QUERY [--kind KIND] [--json] [--offline]` | Match registry entries by name or summary; `--kind` filters by contributed kind. `--offline` reads the cached index. |
+| `plugin list [--json]` | List plugins installed in the project and whether each signature verifies. |
+| `plugin verify PATH` | Check a package folder's signature and manifest without running its code. |
+| `plugin install NAME[@VERSION] [--yes] [--file PATH]` | Preview the package, publisher and capabilities, then install it. Without `--yes` nothing is installed. `--file` installs a local tarball. |
+| `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
+| `plugin remove NAME` | Uninstall a plugin. |
+
+`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
+
 For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
 
 ## Native AI control exports
@@ -109,19 +122,6 @@ miniperf runtime serve --frozen journey.yaml --export scripts --allow-generated 
 Expect one completed iteration and a single notification on a fresh shop. Check the [receipts](results.md#inspect-ai-decisions) and effects before retrying any interrupted launch. To launch the reviewed journey directly, use `miniperf run journey.yaml --executor k6 --frozen --allow-generated` with the same explicit provider options. This starts another test. Its decision limit comes from [the reviewed peak demand](journey.md#review-demand-and-permission). The `--runtime-budget` option applies only to driverless native HTTP assertions. Stop the shop with Ctrl+C after your last run.
 
 For any [AI flow control](journey.md#ai-flow-control) journey, `miniperf run journey.yaml --frozen --strict-replay` refuses live questions before traffic. Use `--strict-replay` or `-strict-replay` with a frozen journey when inference is forbidden.
-
-### Plugin registry commands
-
-| Command | Purpose |
-| --- | --- |
-| `plugin search QUERY [--kind KIND] [--json] [--offline]` | Match registry entries by name or summary; `--kind` filters by contributed kind. `--offline` reads the cached index. |
-| `plugin list [--json]` | List plugins installed in the project and whether each signature verifies. |
-| `plugin verify PATH` | Check a package folder's signature and manifest without running its code. |
-| `plugin install NAME[@VERSION] [--yes] [--file PATH]` | Preview the package, publisher and capabilities, then install it. Without `--yes` nothing is installed. `--file` installs a local tarball. |
-| `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
-| `plugin remove NAME` | Uninstall a plugin. |
-
-`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
 
 ## Choose a YAML format
 
