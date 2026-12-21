@@ -35,7 +35,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const payload=(steps.some(step=>step.headers!==undefined||step.body!==undefined) ? `
                                      headers=step.get("headers"),
                                      data=step["body"].encode("utf-8") if "body" in step else None,` : '')+(uploads ? `
-                                     files={step["upload"]["field"]: (step["upload"]["filename"], step["upload"]["content"].encode("utf-8"), step["upload"]["contentType"])} if "upload" in step else None,` : '');
+                                     files={step["upload"]["field"]: (step["upload"]["filename"], base64.b64decode(step["upload"]["base64"]) if "base64" in step["upload"] else step["upload"]["content"].encode("utf-8"), step["upload"]["contentType"])} if "upload" in step else None,` : '');
   const correlated=steps.some(step=>step.extract||step.query);
   const extract=correlated ? `
                 if "extract" in step:
@@ -100,7 +100,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const follow=acts ? `
             self.follow(step["origin"], choice, pending, iteration, variables)` : '';
   const script=`# Run with: locust -f locustfile.py --headless --only-summary
-import itertools
+${uploads?'import base64\n':''}import itertools
 import json
 import os
 import re

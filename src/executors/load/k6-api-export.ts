@@ -124,7 +124,7 @@ function withData(url, data) {
 `:'';
   const request=data?send.replace('step.url','step.data ? withData(step.url, step.data) : step.url'):send;
   const main=`// Run with: k6 run main.js
-import http from 'k6/http';
+import http from 'k6/http';${uploads?"\nimport { b64decode as miniperfDecode } from 'k6/encoding';":''}
 import exec from 'k6/execution';
 import { check, fail${ramp||think||retries?', sleep':''} } from 'k6';
 ${bridge?"import { evaluate, runtimeThresholds"+(acts?', fits':'')+" } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n"+k6Rate:''}
@@ -144,7 +144,7 @@ export const options = {
 const steps = ${JSON.stringify(steps,null,2)};
 ${uploads?`
 function bodyOf(step) {
-  return step.upload ? { [step.upload.field]: http.file(step.upload.content, step.upload.filename, step.upload.contentType) } :
+  return step.upload ? { [step.upload.field]: http.file(step.upload.base64 === undefined ? step.upload.content : miniperfDecode(step.upload.base64, 'std'), step.upload.filename, step.upload.contentType) } :
     (step.body ?? null);
 }
 `:''}${dataset}${follow}

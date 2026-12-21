@@ -67,7 +67,7 @@ export interface ApiNativePlan {
     /** Runs after the scenario's other steps, even when one failed. */
     cleanup?:true;
     /** One multipart file part. */
-    upload?:{field:string;filename:string;contentType:string;content:string};
+    upload?:{field:string;filename:string;contentType:string}&({content:string;base64?:undefined}|{base64:string;content?:undefined});
     /** Authored location of a step expanded from an if or repeat block. */
     path?:(string|number)[];
     /** Query parameter to dataset.column. */
@@ -356,17 +356,21 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
   }
   if(spec.upload!==undefined){
     const upload=fields(spec.upload,where+'.upload');
-    only(upload,['field','filename','contentType','content'],where+'.upload');
-    const {field,filename,contentType='application/octet-stream',content}=upload;
+    only(upload,['field','filename','contentType','content','base64'],where+'.upload');
+    const {field,filename,contentType='application/octet-stream',content,base64}=upload;
+    // Exactly one body: literal text, or canonical base64 decoded to at most 32 KiB of raw bytes.
+    const raw=typeof base64==='string'&&base64&&/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)?Buffer.from(base64,'base64'):undefined;
+    const text=content as string,encoded=base64 as string;
+    const body=(content===undefined)!==(base64===undefined)&&(base64===undefined?typeof content==='string'&&!!content&&Buffer.byteLength(text)<=32768:!!raw&&raw.length>0&&raw.length<=32768&&raw.toString('base64')===encoded);
     if(typeof field!=='string'||!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(field)||privateField.test(field)||
        typeof filename!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(filename)||
        typeof contentType!=='string'||!/^[a-z]+\/[a-z0-9.+-]+$/i.test(contentType)||
-       typeof content!=='string'||!content||Buffer.byteLength(content)>32768)
-      throw Error(where+'.upload requires a public field, filename, optional contentType and 1–32768 bytes of literal content');
-    validateApiLiteral(content,where+'.upload.content');
+       !body)
+      throw Error(where+'.upload requires a public field, filename, optional contentType and 1–32768 bytes of literal content or canonical base64');
+    if(content!==undefined)validateApiLiteral(text,where+'.upload.content');
     if(!/^(POST|PUT|PATCH)$/.test(method)||payload.body!==undefined||payload.headers?.['content-type']!==undefined)
       throw Error(where+'.upload requires POST, PUT or PATCH without body, json or a content-type header');
-    result.upload={field,filename,contentType,content};
+    result.upload=base64===undefined?{field,filename,contentType,content:text}:{field,filename,contentType,base64:encoded};
   }
   if(spec.cleanup!==undefined){
     if(spec.cleanup!==true)throw Error(where+'.cleanup must be true when specified');
