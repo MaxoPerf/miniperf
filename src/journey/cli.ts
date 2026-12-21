@@ -451,6 +451,7 @@ export async function journeyCommand(command:string,args:string[]) {
         const {initialDecisions,peakDemand,perIteration}=estimate;
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
+        if('sampledDecisions' in estimate)console.log('  Sampled runtime AI · '+quantity(estimate.sampledDecisions as number|null,'sampled decision')+' of '+quantity(initialDecisions,'initial decision'));
       }
       for(const use of s.pageUses??[])
         console.log('  '+use.path+' · '+JSON.stringify(use.target)+' · '+JSON.stringify(use.file)+' · '+use.stamp.slice(0,12));

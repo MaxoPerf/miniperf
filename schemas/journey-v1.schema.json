@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.26.0",
+  "$id": "urn:miniperf:journey-project:1.27.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -959,6 +959,85 @@
             }
           ],
           "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
+        },
+        "load": {
+          "type": "object",
+          "properties": {
+            "protocolVus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "browserVus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "duration": {
+              "type": "string",
+              "minLength": 1
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "runtimeAi": {
+          "type": "object",
+          "properties": {
+            "sampling": {
+              "type": "object",
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "cohort",
+                    "iterationsEvery"
+                  ]
+                },
+                "users": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterationsEvery": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "strategy"
+              ],
+              "additionalProperties": false
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "max_decisions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_cost_usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "stop_on_exhaust": {
+                  "const": "hard"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "compile_majority": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         }
       },
       "required": [

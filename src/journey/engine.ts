@@ -16,11 +16,13 @@ import {judgeResponse,splitJudge} from './judge-step.js';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
-import {decisionClock,decisionsPerRun,decisionsPerStep} from './decision-budget.js';
+import {aiAccount,budgetCounter,decisionClock,decisionsPerRun,decisionsPerStep} from './decision-budget.js';
+import {evidenceKey,runtimeGate,sampledOutReceipt,type RuntimeAiPolicy} from './runtime-sampling.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
+import {MixedState} from './mixed-load.js';
 import {createPacer,parseThinkTime} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -53,6 +55,7 @@ function healFromStep(value:unknown){
 interface RunOptions {
   /** Run-level frozen replay: browser steps never enter the AI fallback rungs. */
   frozen?:boolean;
+  onWarning?:(message:string)=>void;
   /** Plugin hook contributions resolved by the host. */
   pluginHooks?:import('../plugin-hooks.js').PluginHookRunner;
   debug?:{
@@ -253,7 +256,21 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   let coordinator:Awaited<ReturnType<typeof connectShared>>|undefined;
   const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
-  const budget={remaining:decisionsPerRun};
+  // The scenario's runtimeAi block configures this run: decision limit, cost limit, sampling and verdict reuse.
+  const policy=(plans.find(plan=>plan.scenario.runtimeAi)?.scenario.runtimeAi??{}) as RuntimeAiPolicy;
+  const limit=policy.budget?.max_decisions??decisionsPerRun;
+  const budget={remaining:limit};
+  const mixed=new MixedState();
+  const warn=options.onWarning??(message=>process.emitWarning(message));
+  const counter=budgetCounter(budget,policy.budget?.max_cost_usd,warn);
+  const account=aiAccount(budget,limit,counter);
+  const gate=runtimeGate(policy,warn);
+  const halt=new AbortController();
+  signal=AbortSignal.any([signal,halt.signal]);
+  const checkBudget=()=>{if(counter.exhausted.exhausted&&policy.budget?.stop_on_exhaust==='hard'&&!halt.signal.aborted)
+    halt.abort(new Error('Runtime AI budget exhausted: '+counter.exhausted.reason));};
+  const count=(kind:'protocol'|'browser')=>plans.filter(plan=>plan.mixed===kind).reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0);
+  const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{})];
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
@@ -334,7 +351,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       // Preserve the shared object captured by variable defaults.
       Object.assign(vars.shared.values,snapshot);
     }
-    const cookies=new Map<string,string>();
+    const cookies=plan.mixed?mixed.cookies:new Map<string,string>();
     // A later response can echo an earlier request. Keep the masks per user
     // across iterations, but never carry the response across step lists.
     const masks=apiUsers.has(plan)?new Set(sensitive.filter(Boolean)):undefined;
@@ -526,11 +543,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const node=plan.runtimeNodes?.get(s);
           if(!node)throw Error('Missing compiled runtime identity');
           const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
-          const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
+          type Receipt=Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0];
+          const record=(receipt:Omit<Receipt,'outcome'>&{outcome:Receipt['outcome']|'skipped'})=>{
             const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:plan.executor==='http'?'http':browserName,...receipt};
+            account.add(receipt);checkBudget();
+            if(receipt.outcome==='skipped')return;
             overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
             receipts.push(JSON.stringify({...row,step:label}));
-            options.onRuntimeReceipt?.(row);
+            options.onRuntimeReceipt?.(row as typeof row&{outcome:Receipt['outcome']});
           };
           // Inference hooks run off the decision clock. Their errors surface as themselves.
           const clock=decisionClock();
@@ -545,6 +565,17 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               record({invocationId:randomUUID(),outcome:'operational_failure',reasonCode:'RUNTIME_AI_'+reason,
                 decisions:0,aiMs:0,actionMs:0});
               throw new RuntimeFailure(reason);
+            }
+            const key=mode==='assert'&&source?evidenceKey(node.stepId,JSON.stringify(source.response)):undefined;
+            const sampled=gate.sampled(id,iterationNumber);
+            if(key&&!sampled){
+              // As in the bridge, only compile_majority reuses an agreed verdict for a sampled-out iteration.
+              const known=gate.majority?gate.known(key):undefined;
+              if(known){
+                record({invocationId:randomUUID(),outcome:known.outcome,reasonCode:known.reasonCode,decisions:0,aiMs:0,actionMs:0,deduplicated:true});
+                if(known.outcome==='assertion_failed')throw new AssertionError({message:known.reasonCode});
+              }else record({invocationId:randomUUID(),...sampledOutReceipt,actionMs:0});
+              return;
             }
             const receipt=await hooks.phase('Decision',async()=>{
               if(!source||unsafe||!masks)return refuse('EVIDENCE_UNAVAILABLE');
@@ -571,6 +602,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               }
               const {observationId,choice,...result}=await execute(provider as ApiRuntimeProvider);
               const receipt={...result,invocationId:observationId,actionMs:0};
+              if(key&&(receipt.outcome==='passed'||receipt.outcome==='assertion_failed'))
+                gate.settle(key,{outcome:receipt.outcome,reasonCode:receipt.reasonCode},true);
               if(receipt.outcome!=='passed'){
                 record(receipt);
                 if(receipt.outcome==='assertion_failed')throw new AssertionError({message:receipt.reasonCode});
@@ -625,6 +658,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),clock.off)},
                 // Short environment values such as "1" are not secrets and would black out the page.
                 userSignal,access,{budget,clock,onReceipt:record,
+                  sample:{gate,vu:id,iteration:iterationNumber,onSkipped:skipped=>record({...skipped,actionMs:0})},
                   secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],...managed});
             return hooks.phase('Decision',()=>assignment?.broker
               ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,userSignal,record,execute)
@@ -712,6 +746,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       for(const [index,raw] of steps.entries()) try {
         userSignal.throwIfAborted();
         if(coordinator)await refresh();
+        if(plan.mixed)mixed.sync(scope);
         scope.step={};
         const s=fields(raw,'step');
         const kind=actions.get(s);
@@ -742,6 +777,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         throw error;
       }
       await rest();
+      if(plan.mixed)mixed.sync(scope);
     }
     // A failed assertion or cleanup is still a failure after this user was cancelled.
     function drained(error:unknown){
@@ -895,7 +931,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(participants?.signal.aborted)throw participantError;
         const rejected=results.find(r=>r.status==='rejected');
         if(rejected) throw rejected.reason;
-        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{})}));
+        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus,...(plans.some(plan=>plan.scenario.runtimeAi)||account.summary().aiDecisions.count?account.summary():{})}));
       });} finally {
         if(plugins)try {await aggregate();} finally {await exportEvidence();}
       }
