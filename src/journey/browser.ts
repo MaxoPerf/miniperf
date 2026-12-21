@@ -198,8 +198,7 @@ async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill
           } else {
             // A timed-out trial click can leak a click event on Firefox.
             // Hover checks hit testing and stability without pressing a button.
-            // The stability check needs animation frames, which a busy page delivers slowly.
-            await candidate.hover({timeout:Math.max(250,remaining(deadline)),trial:true});
+            await candidate.hover({...probe(),trial:true});
           }
           ready=candidate;
           found?.(position);

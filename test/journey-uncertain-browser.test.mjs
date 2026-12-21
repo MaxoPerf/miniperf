@@ -232,5 +232,15 @@ if(chrome) {
     assert.equal(await s.page.evaluate('window.clicked'),1);
   };
   test('P1 chrome: a page with slow animation frames does not starve the hover trial',{timeout:60000},t=>slow(t,{click:{target:'#b'}}));
-  test('P1 chrome: a page with slow animation frames does not starve the hover trial of an array target',{timeout:60000},t=>slow(t,{click:{target:[{css:'#missing'},{css:'#b'}]}}));
+  test('P1 chrome: a covered first alternative fails over to the next one quickly',{timeout:60000},async t=>{
+    const {url,dir}=await fixture(t);
+    const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
+    t.after(()=>s.close());
+    await s.execute({go:url});
+    await s.page.evaluate("for(const id of ['cov','b'])document.getElementById(id).addEventListener('click',()=>{window.which=id})");
+    const start=Date.now();
+    await s.execute({click:{target:[{css:'#cov'},{css:'#b'}]}});
+    assert.ok(Date.now()-start<3000,`took ${Date.now()-start}ms`);
+    assert.equal(await s.page.evaluate('window.which'),'b');
+  });
 }
