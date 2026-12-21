@@ -24,8 +24,7 @@ test('imported JavaScript blocks keep their body as one explicit script instruct
     const {yaml}=importAIInstructions(header+'\n  Click the row\n    then read it\nClick #done');
     const steps=parse(yaml).scenarios.main.steps.flatMap(block=>block.steps);
     assert.equal(steps.length,2);
-    // Indentation under a line without a colon is flattened to its level, as in the hosted editor.
-    assert.deepEqual(steps[0].ai,{instruction:'JavaScript block:\n'+header+'\n  Click the row\n  then read it',action:['scriptEval']});
+    assert.deepEqual(steps[0].ai,{instruction:'JavaScript block:\n'+header+'\n  Click the row\n    then read it',action:['scriptEval']});
     assert.equal(steps[1].ai.instruction,'Click #done');
   }
   assert.throws(()=>importAIInstructions('For each row:'),/indented body/);
@@ -45,7 +44,7 @@ test('any other indented block header opens a JavaScript block, native headers k
   assert.equal(steps('Repeat 2 times:\n  Click #a')[0].repeat,2);
   assert.throws(()=>importAIInstructions('Repeat five times:\n  Click #a'),/Expected Repeat N times/);
   assert.throws(()=>importAIInstructions('@runtime Each row:\n  Click it'),/without pins or modes/);
-  assert.deepEqual(steps('Each row\n  Click it').map(step=>step.ai.instruction),['Each row','Click it']);
+  assert.throws(()=>importAIInstructions('Each row\n  Click it'),/line 2/);
   // Without an indented body a trailing colon is ordinary text.
   assert.equal(steps('Click the link named Note:')[0].ai.instruction,'Click the link named Note:');
 });
