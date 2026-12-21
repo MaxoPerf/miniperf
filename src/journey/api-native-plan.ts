@@ -233,7 +233,7 @@ export function responseSelector(value:unknown,status:unknown):ResponseSelector|
 
 // An absolute path of 1-8 unprefixed element names, optionally ending in /@attribute.
 const xmlSteps=/^(?:\/[A-Za-z_][A-Za-z0-9_-]{0,63}){1,8}(?:\/@[A-Za-z_][A-Za-z0-9_-]{0,63})?$/;
-function xmlSelector(value:unknown):{xml:string}|undefined {
+export function xmlSelector(value:unknown):{xml:string}|undefined {
   if(!value||typeof value!=='object'||Array.isArray(value))return;
   const keys=Reflect.ownKeys(value);
   const path=keys.length===1&&keys[0]==='xml'?Object.getOwnPropertyDescriptor(value,'xml')?.value:undefined;
