@@ -732,9 +732,9 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
-function release125Schema(){
+function release128Schema(){
   const schema=structuredClone(reportingSchema('1.24.0'));
-  schema.$id='urn:miniperf:journey-project:1.25.0';
+  schema.$id='urn:miniperf:journey-project:1.28.0';
   const scenario=(schema.$defs as Record<string,Shape>).scenario;
   const added=withYamlAliases({type:'object',properties:{recordedResponses:object({
     sha256:{type:'string',pattern:'^[0-9a-f]{64}$',description:'SHA-256 of the sibling NAME.recordedResponses.json manifest.'},
@@ -744,9 +744,9 @@ function release125Schema(){
   scenario.allOf=[...(scenario.allOf as Shape[]??[]),...(added.allOf as Shape[]??[])];
   return schema;
 }
-function release126Schema(){
-  const schema=structuredClone(release125Schema());
-  schema.$id='urn:miniperf:journey-project:1.26.0';
+function release129Schema(){
+  const schema=structuredClone(release128Schema());
+  schema.$id='urn:miniperf:journey-project:1.29.0';
   const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
   step.properties.intent={...object({
     summary:{type:'string',minLength:1,maxLength:400,description:'What the step is for, in the source\'s own words.'},
@@ -754,9 +754,9 @@ function release126Schema(){
   },['summary']),description:'Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it.'};
   return schema;
 }
-function release127Schema(){
-  const schema=structuredClone(release126Schema());
-  schema.$id='urn:miniperf:journey-project:1.27.0';
+function release130Schema(){
+  const schema=structuredClone(release129Schema());
+  schema.$id='urn:miniperf:journey-project:1.30.0';
   const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
   step.properties.visualIgnore=step.properties['visual-ignore']={type:'array',items:{type:'string',minLength:1,maxLength:400},maxItems:50,
     description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
@@ -764,19 +764,19 @@ function release127Schema(){
 }
 export const journeyContracts = [
   {
-    kind:'project', version:'1.27.0' as const,
+    kind:'project', version:'1.30.0' as const,
     changes:'Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot.',
-    schema:release127Schema(),
+    schema:release130Schema(),
   },
   {
-    kind:'project', version:'1.26.0' as const,
+    kind:'project', version:'1.29.0' as const,
     changes:'Allow advisory step intent metadata from miniperf record --from session or openapi.',
-    schema:release126Schema(),
+    schema:release129Schema(),
   },
   {
-    kind:'project', version:'1.25.0' as const,
+    kind:'project', version:'1.28.0' as const,
     changes:'Record captured HTTP responses for a scenario imported with miniperf record --from har.',
-    schema:release125Schema(),
+    schema:release128Schema(),
   },
   {
     kind:'project', version:'1.24.0' as const,

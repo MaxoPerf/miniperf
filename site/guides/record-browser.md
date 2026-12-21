@@ -74,7 +74,7 @@ miniperf run recorded.yaml --deterministic --baseline main
 
 The run answers browser requests from the project's `recordedResponses` (an unrecorded request fails the run and names `METHOD URL`), freezes `Date`, `Math.random` and `crypto.randomUUID`, waits for `aria-busy` and skeleton markers to clear, and compares a masked screenshot per step with `.miniperf/baselines/main`. It exits 3 and names the changed regions when a step drifts. Pass `--update-baseline` to accept the change. A project with no `recordedResponses` prints a notice and keeps the live network.
 
-To keep a volatile area out of the diff, add selectors to the step (journey-project 1.27.0):
+To keep a volatile area out of the diff, add selectors to the step (journey-project 1.30.0):
 
 ```yaml
 - click: {css: '#place-order'}

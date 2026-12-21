@@ -46,7 +46,7 @@ test('record --from session saves the steps a live recording of the same events 
     {dialog:{mode:'accept',prompt:'yes'}},{click:{css:'#del'}}
   ]);
   parseProject(text,out);
-  assert.equal(inferVersion('journey-project',parse(text)),'1.26.0');
+  assert.equal(inferVersion('journey-project',parse(text)),'1.29.0');
 });
 
 test('record --from session rejects invalid files, unknown fields and a bad start url',async t=>{

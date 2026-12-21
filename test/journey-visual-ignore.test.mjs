@@ -18,9 +18,9 @@ async function fixture(t,ignore) {
   return {root,file};
 }
 
-test('visualIgnore needs journey-project 1.27.0 and passes through compile and freeze unread',async t=>{
+test('visualIgnore needs journey-project 1.30.0 and passes through compile and freeze unread',async t=>{
   const f=await fixture(t,['.clock','#ad']);
-  assert.equal(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.27.0');
+  assert.equal(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.30.0');
   await compileJourney(f.file,{signal:t.signal,correlation:{off:true},
     provider:{async compile(){return [{request:{method:'GET',url:'http://127.0.0.1:9/cart'}}];}}});
   const preview=await previewJourneyFreeze(f.file);
@@ -32,7 +32,7 @@ test('visualIgnore needs journey-project 1.27.0 and passes through compile and f
 
 test('a project without visualIgnore keeps its earlier schema version',async t=>{
   const f=await fixture(t);
-  assert.notEqual(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.27.0');
+  assert.notEqual(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.30.0');
 });
 
 import {createServer} from 'node:http';

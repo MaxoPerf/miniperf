@@ -28,7 +28,7 @@ const compileOne=(t,f)=>compileJourney(f.file,{signal:t.signal,correlation:{off:
 test('intent survives compile, freeze and frozen replay, and replay ignores it',async t=>{
   const intent={summary:'Open the cart',role:'button',label:'Cart'};
   const f=await fixture(t,intent);
-  assert.equal(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.26.0');
+  assert.equal(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.29.0');
   await compileOne(t,f);
   const preview=await previewJourneyFreeze(f.file);
   const output=join(f.root,'frozen');
@@ -42,6 +42,6 @@ test('intent survives compile, freeze and frozen replay, and replay ignores it',
 
 test('a project without intent keeps its earlier schema version',async t=>{
   const f=await fixture(t);
-  assert.notEqual(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.26.0');
+  assert.notEqual(inferVersion('journey-project',parse(await readFile(f.file,'utf8'))),'1.29.0');
   await compileOne(t,f);
 });

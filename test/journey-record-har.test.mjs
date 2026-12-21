@@ -47,7 +47,7 @@ test('record --from har writes request steps, manifest and lock block without se
   assert.deepEqual(steps[0].request.headers,{'content-type':'application/json'});
   assert.deepEqual(steps[0].request.json,{sku:1});
   parseProject(text,out);
-  assert.equal(inferVersion('journey-project',project),'1.25.0');
+  assert.equal(inferVersion('journey-project',project),'1.28.0');
   const sidecar=await readFile(join(dir,'checkout.recordedResponses.json'),'utf8');
   const manifest=JSON.parse(sidecar);
   assert.equal(manifest.length,3);

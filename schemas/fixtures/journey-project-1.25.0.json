@@ -1,1 +1,0 @@
-[{"id":"journey-project","version":"1.25.0","value":{"version":1,"execution":[{"executor":"http","scenario":"s"}],"scenarios":{"s":{"steps":[{"request":{"url":"https://example.test/"}}],"recordedResponses":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000","count":1}}}}}]
