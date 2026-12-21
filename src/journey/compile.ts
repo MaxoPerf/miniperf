@@ -41,6 +41,8 @@ export interface CompileOptions {
   file: string;
   scenario: string;
   frozen: boolean;
+  /** Reviewed-action previews carry the same intent and policy stamp that a pinned replay carries. */
+  stampPolicy?: boolean;
   signal: AbortSignal;
   /** Inspect only locally resolvable actions. Never contact an inference provider or write a lock. */
   preview?: boolean;
@@ -648,7 +650,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'>){
   const pins=new Map<object,Record<string,unknown>[]>();
   const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true},undefined,pins);
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -1055,7 +1057,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
-          activeSteps.push({...identity,...active});
+          // Only browser pins replay as stamped actions: HTTP requests and scheduled calls replay without the stamp.
+          activeSteps.push({...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...active});
         }
         if(reviewed)pins!.set(step,reviewed);
         generatedAction=generated;
