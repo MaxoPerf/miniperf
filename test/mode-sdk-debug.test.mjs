@@ -11,7 +11,7 @@ for (const [prefix,mode] of [['@auto ','auto'],['@compiled ','compiled'],['@onru
   test(`public SDK preserves ${mode ?? 'default'} and restricted debug refuses it`,()=>{
     const source=prefix+'If the order is confirmed:\n  Click continue';
     const yaml=importAIInstructions(source).yaml;
-    const condition=parse(yaml).scenarios.main.steps[0].if;
+    const condition=parse(yaml).scenarios.main.steps[0].steps[0].if;
     assert.equal(condition.ai,'the order is confirmed');
     assert.equal(condition.mode,mode);
     assert.throws(()=>debugPlan({path:'test.yaml',text:yaml},'http://127.0.0.1:8080'),/Debug requires/);

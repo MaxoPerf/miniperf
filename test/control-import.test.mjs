@@ -7,12 +7,12 @@ import {parseProject} from '../dist/journey/project.js';
 
 test('explicit runtime If imports as a question while native If remains deterministic', () => {
   const source = '@runtime If the cookie banner is visible:\n  Click accept\nOtherwise:\n  Click continue\nIf loop.first:\n  Click start';
-  const steps = parse(importAIInstructions(source).yaml).scenarios.main.steps;
+  const steps = parse(importAIInstructions(source).yaml).scenarios.main.steps[0].steps;
   assert.deepEqual(steps[0].if, {ai:'the cookie banner is visible',mode:'runtime'});
   assert.equal(steps[0].else.length, 1);
   assert.equal(steps[1].if, 'loop.first');
   const implicit = importAIInstructions('If the cookie banner is visible:\n  Click accept');
-  assert.deepEqual(parse(implicit.yaml).scenarios.main.steps[0].if,{ai:'the cookie banner is visible'});
+  assert.deepEqual(parse(implicit.yaml).scenarios.main.steps[0].steps[0].if,{ai:'the cookie banner is visible'});
   assert.throws(() => importAIInstructions('If banner visible:\n  Click accept'), /line 1/);
   const rows = importAIEditorLines([{lineId:'a',text:'If the cookie banner is visible:',executionMode:'runtime'}, {lineId:'b',text:'Click accept',depth:1}]);
   assert.deepEqual(parse(rows.yaml).scenarios.main.steps[0].steps[0].if, {ai:'the cookie banner is visible',mode:'runtime'});
@@ -36,7 +36,7 @@ test('nested Otherwise keeps source IDs and variable casing without a network co
     {lineId:'continue',depth:2,text:'Click continue'}
   ]);
   assert.deepEqual(rows.separators,[{line:4,id:'separator',parentId:'cookie'}]);
-  for(const outer of [parse(imported.yaml).scenarios.main.steps[0],parse(rows.yaml).scenarios.main.steps[0].steps[0]]){
+  for(const outer of [parse(imported.yaml).scenarios.main.steps[0].steps[0],parse(rows.yaml).scenarios.main.steps[0].steps[0]]){
     assert.equal(outer.if,'IsFirst');
     assert.deepEqual(outer.then[0].if,{ai:'the cookie banner is visible',mode:'runtime'});
     assert.equal(outer.then[0].else[0].ai.instruction,'Click continue');
@@ -46,14 +46,14 @@ test('nested Otherwise keeps source IDs and variable casing without a network co
 });
 
 test('runtime prose accepts possessives and contractions outside quoted colons',()=>{
-  assert.deepEqual(parse(importAIInstructions("@runtime If the item isn't available:\n  Click accept").yaml).scenarios.main.steps[0].if,{ai:"the item isn't available",mode:"runtime"});
+  assert.deepEqual(parse(importAIInstructions("@runtime If the item isn't available:\n  Click accept").yaml).scenarios.main.steps[0].steps[0].if,{ai:"the item isn't available",mode:"runtime"});
   const question="the customer's item isn't marked 'don't buy: reserved'";
-  const steps=parse(importAIInstructions('@runtime If '+question+': Click accept').yaml).scenarios.main.steps;
+  const steps=parse(importAIInstructions('@runtime If '+question+': Click accept').yaml).scenarios.main.steps[0].steps;
   assert.deepEqual(steps[0].if,{ai:question,mode:'runtime'});
   assert.equal(steps[0].then[0].ai.instruction,'Click accept');
-  const native=parse(importAIInstructions("If label == 'Sale: today': Click accept").yaml).scenarios.main.steps[0];
+  const native=parse(importAIInstructions("If label == 'Sale: today': Click accept").yaml).scenarios.main.steps[0].steps[0];
   assert.equal(native.if,"label == 'Sale: today'");
-  assert.deepEqual(parse(importAIInstructions("If the item isn't available:\n  Click accept").yaml).scenarios.main.steps[0].if,{ai:"the item isn't available"});
+  assert.deepEqual(parse(importAIInstructions("If the item isn't available:\n  Click accept").yaml).scenarios.main.steps[0].steps[0].if,{ai:"the item isn't available"});
   assert.throws(()=>importAIInstructions('If the item is:\n  Click accept'),/native boolean/);
 });
 
@@ -67,7 +67,7 @@ for(const prefix of ['', 'auto', 'runtime', 'compiled', 'compile-on-run', 'onrun
       lineId:'row'+index,text,depth:index===1?1:0,...(prefix?{executionMode:prefix}:{}),...(index?{}:{guidance})
     }));
     const raw=rows.map(({text,depth})=>'  '.repeat(depth)+label+text).join('\n');
-    const imported=parse(importAIInstructions(raw).yaml).scenarios.main.steps;
+    const imported=parse(importAIInstructions(raw).yaml).scenarios.main.steps[0].steps;
     const editor=parse(importAIEditorLines(rows).yaml).scenarios.main.steps[0].steps;
     for(const [gate,call] of [imported,editor]){
       assert.deepEqual(gate.if,{ai:question,...(mode?{mode}:{})});
@@ -105,7 +105,7 @@ test('runtime import never substitutes click for another operation',()=>{
       assert.throws(run,/line 1:.*YAML/,text);
   }
   for(const [text,action] of [['Tap Buy','act'],['Click Buy','act'],['Check availability','assert'],['Is the order confirmed?','assert']]){
-    assert.deepEqual(parse(importAIInstructions('@runtime '+text).yaml).scenarios.main.steps[0].ai,{instruction:text,mode:'runtime',action});
+    assert.deepEqual(parse(importAIInstructions('@runtime '+text).yaml).scenarios.main.steps[0].steps[0].ai,{instruction:text,mode:'runtime',action});
   }
 });
 
@@ -115,7 +115,7 @@ test('inline code fragments require explicit source, including under a nested If
     assert.throws(()=>importAIEditorLines([{lineId:'a',text}]),/line 1:/,text);
   }
   for(const text of ['Verify "run()"','Click #open','Type data:code into the discount code field','Enter ${user.name} in the field'])
-    assert.equal(parse(importAIInstructions(text).yaml).scenarios.main.steps[0].ai.instruction,text);
+    assert.equal(parse(importAIInstructions(text).yaml).scenarios.main.steps[0].steps[0].ai.instruction,text);
 });
 
 test('declarative If keeps literal one-time codes away from the compiler',()=>{

@@ -619,6 +619,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.
+  let warned=false;
+  if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning){warned=true;options.onWarning?.(warning);}}
   checkAuthoredDrivers(bundle,options.trustTools);
   if(options.expectedDriver!==undefined)requireControlDriver(bundle,options.expectedDriver);
   const hasControls=bundle.plans.some(plan=>plan.controls?.length);
@@ -760,7 +763,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(bundle.plans.some(plan=>plan.executor==='http'&&(plan.controls?.length||plan.runtimeNodes?.size)))
       checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
   }
-  if(!assignment){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
+  if(!assignment&&!warned){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
   if(hookSnapshot){
     if(previewJourneyBundle(path).revision!==hookSnapshot.summary.revision)
       throw Error('Reviewed native extension files changed during preparation');

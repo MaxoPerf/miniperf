@@ -961,7 +961,7 @@ for (const [prefix,mode] of [['@auto ','auto'],['@compiled ','compiled'],['@onru
     const response=await client.callTool({name:'project_validate',arguments:{path:'condition.yaml'}});
     assert.equal(response.isError,undefined);
     assert.equal(body(response).valid,true);
-    const condition=parse(await readFile(join(dir,'condition.yaml'),'utf8')).scenarios.main.steps[0].if;
+    const condition=parse(await readFile(join(dir,'condition.yaml'),'utf8')).scenarios.main.steps[0].steps[0].if;
     assert.equal(condition.ai,'the order is confirmed');
     assert.equal(condition.mode,mode);
   });
