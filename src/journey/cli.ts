@@ -278,8 +278,11 @@ export async function journeyCommand(command:string,args:string[]) {
     else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
     else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
   }
+  let external=false;
   function expandDriverlessApi(source:string){
-    const {yaml,hasControls}=expandNativeApi(source,dirname(file));
+    const {yaml,hasControls,pins,sources}=expandNativeApi(source,dirname(file));
+    // Reading flows or instructions from other files makes a different project. Normalising a prompt does not.
+    external=Object.keys(pins).length>0||Object.values(sources).some(row=>row.file!==''||row.calls.length>0);
     if(hasControls){
       if(v['check-free'])throw Error('Free evaluation does not support AI control journeys.');
       if(command!=='plan')throw Error('AI control journeys require one matching execution.driver. Review and compile the journey before using --frozen with --executor.');
@@ -446,7 +449,7 @@ export async function journeyCommand(command:string,args:string[]) {
       files['source-map.json']=apiSourceMap(v.executor,plan);
       summary.files.push('source-map.json');
     }
-    if(config||v.frozen||!sameProject(yaml,expanded)){
+    if(config||v.frozen||external||!sameProject(yaml,expanded)){
       Object.assign(files,{'reviewed.yaml':yaml});
       summary.files.push('reviewed.yaml');
     }

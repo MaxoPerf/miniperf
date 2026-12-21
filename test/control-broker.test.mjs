@@ -23,7 +23,7 @@ test('managed visit confirms each decision and terminal before returning', async
   const {join}=await import('node:path');
   const {once}=await import('node:events');
   const {openControlVisit}=await import('../dist/journey/broker.js');
-  const dir=await mkdtemp(join(process.env.TMPDIR,'broker-test-'));
+  const dir=await mkdtemp(join((await import('node:os')).tmpdir(),'broker-test-'));
   const path=join(dir,'s');
   const node={controlVersion:1,id:'a',path:'steps[0]',kind:'if',question:'Ready?',evidence:'page',children:['then','else']};
   const events=[];
@@ -137,7 +137,7 @@ test('managed preflight must reject an insufficient grant before opening any vis
   const {join}=await import('node:path');
   const {once}=await import('node:events');
   const {checkControlGrant}=await import('../dist/journey/broker.js');
-  const dir=await mkdtemp(join(process.env.TMPDIR,'preflight-'));
+  const dir=await mkdtemp(join((await import('node:os')).tmpdir(),'preflight-'));
   const path=join(dir,'s');
   const node={controlVersion:1,id:'a',path:'steps[0]',kind:'if',question:'Ready?',evidence:'page',children:['then']};
   const revision='a'.repeat(64),broker={path,handshake:'b'.repeat(64),revision};

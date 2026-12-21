@@ -53,6 +53,12 @@ jobs:
           printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
           tar -xzf k6.tar.gz
           echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
+          echo "MINIPERF_K6_PATH=$RUNNER_TEMP/k6-v0.54.0-linux-amd64/k6" >> "$GITHUB_ENV"
+      - name: Install the Chromium that this package's Playwright selects
+        run: node node_modules/playwright-core/cli.js install chromium
+      # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
+      - name: Allow Chrome's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test:affected
       - run: npm run pack:cli
       - run: node scripts/ci/release-inventory.mjs
