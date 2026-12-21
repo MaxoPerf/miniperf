@@ -255,6 +255,27 @@ test('publishing reconnects a bounded number of times and a lost tunnel revokes 
   assert.ok(!JSON.stringify(audit).includes('mptt_'));
 });
 
+function fakeTunnels(){
+  const dones=[],loader=()=>({runTunnelClient(options){
+    const done=Promise.withResolvers();
+    dones.push({options,done});
+    return {url:Promise.resolve('https://'+dones.length+'.example.test'),done:done.promise,async close(){done.resolve(0);}};
+  }});
+  return {dones,loader};
+}
+
+test('a lost tunnel names its own capability in the post-loss diagnostics, not the other published one',async t=>{
+  const {audit,start}=await setup(t);
+  const fake=fakeTunnels();
+  const {bridge}=await start({allow:['shop','hidden'],publish:['shop','hidden'],tunnelLoader:fake.loader});
+  assert.equal(fake.dones.length,2);
+  // Lose the second published tunnel ("hidden"); the first ("shop") stays healthy.
+  fake.dones[1].done.resolve(0);
+  assert.equal(await bridge.stopped,'tunnel_lost');
+  const lost=audit.find(e=>e.event==='tunnel_lost');
+  assert.equal(lost.capability,'hidden');
+});
+
 test('journey --expose allows bounded reconnects',async()=>{
   const fake=fakeTunnel();
   cliTunnels([],['shop=3000'],[],fake.loader).shop();
