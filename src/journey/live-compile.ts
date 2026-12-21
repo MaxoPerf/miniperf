@@ -30,6 +30,8 @@ import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type P
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
+// The one page identity every live-target comparison uses: a hash-only change is the same page, a new query, path or origin is not.
+const bare=(href:string)=>{const u=new URL(href);u.hash='';return u.href;};
 export type LiveEvidence={url:string;targets:Target[];
   forms:{css:string;type:string;label:string}[];headings:{css:string}[];done?:object[]};
 /** A step the browser pass cannot run. Without --live, compile falls back to offline. */
@@ -420,7 +422,6 @@ export function liveDriver(bundle:Project,options:Settings){
     return {all,targets,page,url:page.url()};
   }
   // Everything a provider may see: no query, values, heading text or hidden fields.
-  const bare=(href:string)=>{const u=new URL(href);u.hash='';return u.href;};
   const moved=()=>Error('Invalid or changed live target. Review the current page.');
   async function look(){
     const current=await observe();
