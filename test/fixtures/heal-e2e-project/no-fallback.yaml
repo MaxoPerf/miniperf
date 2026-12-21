@@ -1,0 +1,20 @@
+execution:
+  - scenario: shop
+scenarios:
+  shop:
+    browser: chromium
+    steps:
+      - go: "${env.SITE}/"
+      - ai:
+          instruction: Click checkout
+          mode: auto
+          ai_fallback: false
+          heal:
+            max_attempts: 1
+            confidence: 0.9
+            review_diff: true
+      - ai:
+          instruction: Order confirmation is visible
+          action: assert
+          mode: runtime
+          heal: forbidden

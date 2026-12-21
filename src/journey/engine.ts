@@ -14,7 +14,7 @@ import {AssertionError} from 'node:assert';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
-import {decisionClock,decisionsPerRun} from './decision-budget.js';
+import {decisionClock,decisionsPerRun,decisionsPerStep} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
@@ -28,7 +28,7 @@ import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
-import {sharedFields,type SharedAction} from './declarations.js';
+import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {protocolRequest,type ProtocolKind} from './protocols.js';
 import {checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
@@ -36,9 +36,21 @@ import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
+import {healDefaults} from './flows.js';
+import type {Rung} from './heal.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
+// Step-level heal settings in authored snake_case; absent means the permissive default.
+function healFromStep(value:unknown){
+  const h=(value&&typeof value==='object'?value:{}) as Record<string,unknown>;
+  return {maxAttempts:typeof h.max_attempts==='number'?h.max_attempts:healDefaults.maxAttempts,
+    confidence:typeof h.confidence==='number'?h.confidence:healDefaults.confidence,
+    reviewDiff:typeof h.review_diff==='boolean'?h.review_diff:healDefaults.reviewDiff};
+}
+
 interface RunOptions {
+  /** Run-level frozen replay: browser steps never enter the AI fallback rungs. */
+  frozen?:boolean;
   /** Plugin hook contributions resolved by the host. */
   pluginHooks?:import('../plugin-hooks.js').PluginHookRunner;
   debug?:{
@@ -628,7 +640,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
         },
         async browser(s) {
-          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,...action}=s;
+          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,intent,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
           const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
@@ -639,7 +651,42 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
           const loads=['go','back','forward','reload'].some(key=>action.action===key||Object.hasOwn(action,key));
           const opens=action.action==='openWindow'||Object.hasOwn(action,'openWindow');
-          const execute=()=>active.execute(resolved,scope);
+          // Rungs 3-4 need a provider that can decide on page evidence. A managed broker grants decisions per
+          // reviewed node, so heal escalation stays off there rather than guessing a grant.
+          const evaluator=!assignment?.broker&&typeof provider?.decide==='function'?provider as Evaluator:undefined;
+          const verb=typeof action.action==='string'?action.action:Object.keys(action).find(key=>(browserActions as readonly string[]).includes(key));
+          // Rungs 3-4 perform the action through the runtime decision loop, so the fence against replaying an
+          // uncertain mutation and the decision budget stay the single source of truth. Only the verbs the loop
+          // can express escalate; a secret entry never reaches a provider.
+          const inner=resolved[verb??''];
+          const spec=inner&&typeof inner==='object'?inner as Fields:resolved;
+          const typed=verb==='type'&&typeof (spec.text??spec.value)==='string'?String(spec.text??spec.value):undefined;
+          const loopMode=['click','doubleClick','contextClick'].includes(String(verb))?'act' as const:typed!==undefined?'type' as const:undefined;
+          const rung=(decisions:number):Rung<never>|undefined=>evaluator&&loopMode&&typeof intent==='string'&&(async()=>{
+            const rungClock=decisionClock();
+            // The rung gets its own slice of the run budget and hands back what it did not spend.
+            const slice={remaining:budget?Math.min(decisions,budget.remaining):decisions};
+            const before=slice.remaining;
+            try{
+              await runRuntimeStep({instruction:intent,action:loopMode,...(typed!==undefined&&{input:typed})},typed,active,
+                {supportsVision:evaluator.supportsVision,decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off)},
+                userSignal,undefined,{budget:slice,clock:rungClock,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
+            }catch(error){
+              // Nothing was touched when the provider is unsure of the target, so the next rung may try.
+              if(error instanceof Error&&error.message==='RUNTIME_AI_TARGET_UNCERTAIN')return undefined;
+              throw error;
+            }finally{if(budget)budget.remaining-=before-slice.remaining;}
+            return {performed:true,to:{instruction:intent},confidence:1,reason:'the runtime decision loop performed the step'};
+          })||undefined;
+          const execute=()=>active.execute(resolved,scope,{
+            narrow:rung(1),full:rung(decisionsPerStep),
+            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,
+            heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
+            // A heal rides the receipt channel as a row with its own step and heal fields.
+            onHeal:heal=>{
+              const row={scenario:name,stepId:id??label,iteration:iterationNumber,browser:browserName,step:label,heal};
+              receipts.push(JSON.stringify(row));
+            }});
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
         }
       };

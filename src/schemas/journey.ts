@@ -732,7 +732,35 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
+// frozen replays a pin and never spends AI. ai_fallback and heal bound what a step may spend when it cannot.
+function policySchema(){
+  const schema=structuredClone(reportingSchema('1.24.0'));
+  schema.$id='urn:miniperf:journey-project:1.25.0';
+  const widen=(node:unknown):void=>{
+    if(Array.isArray(node))return node.forEach(widen);
+    if(!node||typeof node!=='object')return;
+    const o=node as Record<string,unknown>;
+    if(Array.isArray(o.enum)&&o.enum.length===4&&o.enum.includes('compile-on-run')&&o.enum.includes('runtime'))o.enum=[...o.enum,'frozen'];
+    Object.values(o).forEach(widen);
+  };
+  widen(schema);
+  const policy={
+    ai_fallback:{type:'boolean',description:'false forbids model calls when a pinned step cannot replay.'},
+    heal:{anyOf:[{const:'forbidden'},object({
+      max_attempts:{type:'integer',minimum:1},confidence:{type:'number',minimum:0,maximum:1},review_diff:{type:'boolean'},
+    })],description:'Bounded self-healing of a broken pin. assert steps only accept forbidden.'},
+  };
+  const defs=schema.$defs as Record<string,{properties?:Shape;anyOf?:{properties?:Shape}[]}>;
+  Object.assign(defs.ai.properties as Shape,policy);
+  Object.assign(defs.step.anyOf![1].properties as Shape,policy);
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.25.0' as const,
+    changes:'Add frozen mode plus per-step ai_fallback and heal policy.',
+    schema:policySchema(),
+  },
   {
     kind:'project', version:'1.24.0' as const,
     changes:'Allow != to flag a transaction metric that differs from its threshold.',

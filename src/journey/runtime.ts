@@ -33,7 +33,9 @@ export interface RuntimeOptions {
     reasonCode:string; decisions:number; aiMs:number; actionMs:number;
     // Browser steps only. The parts do not overlap: inference, tool calls, browser driver
     // work, action dispatch and waiting for the application.
-    toolMs?:number; driverMs?:number; appMs?:number})=>void;
+    toolMs?:number; driverMs?:number; appMs?:number;
+    // Only when the provider reports usage; never emitted as 0.
+    heal?:import('./heal.js').HealEvent; tokens?:number; cost?:number})=>void;
 }
 
 export class RuntimeFailure extends Error {

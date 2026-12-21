@@ -481,7 +481,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.24.0, owner miniperf. Unknown fields are rejected.
+Version 1.25.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -545,6 +545,7 @@ Changes:
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 - 1.23.0: Add cumulative transaction failure criteria for native journeys. Migrating from 1.22.0: no declared field was removed, newly required or retyped.
 - 1.24.0: Allow != to flag a transaction metric that differs from its threshold. Migrating from 1.23.0: no declared field was removed, newly required or retyped.
+- 1.25.0: Add frozen mode plus per-step ai_fallback and heal policy. Migrating from 1.24.0: no declared field was removed, newly required or retyped.
 
 ## `journey-run-result`
 

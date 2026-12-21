@@ -682,7 +682,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const ai = typeof step.ai === 'string' ? {instruction:step.ai} : step.ai;
       if (!isMap(ai) || typeof ai.instruction !== 'string' || !ai.instruction.trim()) throw Error(where+': missing AI instruction');
       const instruction = ai.instruction.trim();
-      const mode = ai.mode ?? step.mode ?? options.mode ?? 'auto';
+      const authoredMode = ai.mode ?? step.mode ?? options.mode ?? 'auto';
+      // frozen replays the compiled twin like compiled, and also tells the run never to escalate to AI heal.
+      const frozenStep = authoredMode === 'frozen';
+      const mode = frozenStep ? 'compiled' : authoredMode;
       if (!modes.some(value=>value === mode)) throw Error(where+': invalid AI mode');
       function progress(decision:CompileProgress['decision']){
         options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision});
@@ -732,14 +735,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         continue;
       }
       const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
+      const policy={...(typeof instruction==='string'&&{intent:instruction}),...(frozenStep&&{mode:'frozen'}),...(ai.ai_fallback!==undefined&&{ai_fallback:ai.ai_fallback}),...(ai.heal!==undefined&&{heal:ai.heal})};
       const group=(steps:Action[])=>({...metadata,transaction:metadata.label??id,steps});
       if(pinnedAction){
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
         const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
         const children=selected.map(({action,id:child},i)=>grouped
-          ?{id:id+'.'+(child??i+1),...('storeText' in action||'storeValue' in action
+          ?{id:id+'.'+(child??i+1),...policy,...('storeText' in action||'storeValue' in action
               ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
-          :{...metadata,...action});
+          :{...metadata,...policy,...action});
         const active=grouped?group(children):children[0];
         let announced=false;
         jobs.set(pathId,async execute=>{

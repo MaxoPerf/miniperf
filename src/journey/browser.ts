@@ -14,12 +14,20 @@ import {optionsSchema,browserActions} from './declarations.js';
 import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
 import {isObject} from '../plan.js';
+import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './heal.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
 
 export function isBrowserStep(step: Spec): boolean {
   return typeof step.action === 'string' ? actions.has(step.action) : Object.keys(step).some(k => actions.has(k));
+}
+
+/** How a compiled action may escalate when its pinned locators no longer resolve. */
+export interface HealOptions extends HealPolicy {
+  onHeal?:(event:HealEvent)=>void;
+  narrow?:Rung<Locator|ElementHandle>;
+  full?:Rung<Locator|ElementHandle>;
 }
 
 class BrowserInputError extends Error {}
@@ -159,13 +167,13 @@ function obstructed(nodes:Node[]) {
 // Probe in authored order. Only trial interactions can fail over; once dispatched,
 // a real click or fill must never be replayed against a different element.
 async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
-  deadline:number,signal:AbortSignal):Promise<Locator|undefined> {
+  deadline:number,signal:AbortSignal,found?:(index:number)=>void):Promise<Locator|undefined> {
   const choices=alternatives(frame,targets).map(choice=>choice.filter({visible:true}));
   const probe=()=>({timeout:Math.min(250,remaining(deadline))});
   retry: while(true) {
     signal.throwIfAborted();
     let ready:Locator|undefined;
-    search: for(const choice of choices) {
+    search: for(const [position,choice] of choices.entries()) {
       for(const candidate of await choice.all()) {
         try {
           if(!await candidate.isEnabled(probe())) continue;
@@ -177,6 +185,7 @@ async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill
             await candidate.hover({...probe(),trial:true});
           }
           ready=candidate;
+          found?.(position);
           break search;
         } catch(error) {
           if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
@@ -658,7 +667,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
   }
 
-  async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void) {
+  async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
     const value = isObject(raw) ? undefined : raw;
     const opts = {timeout:limit};
     const evaluate = (source:unknown) => frame.evaluate(string(source));
@@ -828,11 +837,37 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if(Array.isArray(target) && (click || fill || condition==='clickable' || condition==='notclickable')) {
         const deadline=Date.now()+limit;
         const mode=fill ? 'fill' : condition==='notclickable' ? 'notclickable' : 'click';
-        const ready=await readyAlternative(frame,target,mode,deadline,signal);
-        if(waiting) return;
-        requireInput(ready,'missing actionable target');
-        opts.timeout=remaining(deadline);
-        el=ready;
+        if(waiting) {
+          await readyAlternative(frame,target,mode,deadline,signal);
+          return;
+        }
+        // The first locator is the intent; later ones are semantic alternatives. A step without a
+        // policy keeps today's behaviour: any pinned alternative resolves silently.
+        const ladder={targets:target,narrow:heal?.narrow,full:heal?.full,pinned:async()=>{
+          let index=0;
+          try {
+            const ready=await readyAlternative(frame,target,mode,deadline,signal,at=>{index=at;});
+            return ready&&{element:ready,index};
+          } catch(error) {
+            // Without a provider rung, exhaustion keeps its deadline error.
+            if(error instanceof errors.TimeoutError&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
+            throw error;
+          }
+        }};
+        let element:Locator|ElementHandle;
+        if(heal) {
+          const found=await resolveWithFallback(ladder,heal,{isAssert:false,fail:message=>new BrowserInputError(message),onHeal:heal.onHeal});
+          // The runtime decision loop already performed the action, so there is nothing left to dispatch.
+          if(found.performed) return;
+          element=found.element!;
+        } else {
+          const ready=await readyAlternative(frame,target,mode,deadline,signal);
+          requireInput(ready,'missing actionable target');
+          element=ready;
+        }
+        // A provider rung can resolve after the pinned search spent its deadline.
+        opts.timeout=Date.now()<deadline?remaining(deadline):limit;
+        el=element;
       } else el=await pick(frame,target,limit,condition);
     }
     // A selector probe can safely time out. Once handed to Playwright a
@@ -952,7 +987,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   // Names the unbounded call that is running, so an expired deadline says which one hung.
   let stage='';
-  async function execute(step:Spec,scope?:Spec):Promise<unknown> {
+  async function execute(step:Spec,scope?:Spec,heal?:HealOptions):Promise<unknown> {
     stage='';
     signal.throwIfAborted();
     requireInput(!closing,'browser session closed');
@@ -984,7 +1019,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             if(action==='assertEval'&&!changes.ok)mismatch();
             return changes.value;
           }
-          return perform(action,raw,spec,limit,()=>{dispatched=true;});
+          return perform(action,raw,spec,limit,()=>{dispatched=true;},heal);
         })(),
         new Promise<never>((_,reject) => {
           timer = setTimeout(() => {
