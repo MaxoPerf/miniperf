@@ -15,8 +15,16 @@ export async function checkCommand(argv:string[]):Promise<number>{
   if(positionals.length>1)throw new CliArgumentError('Usage: '+usage);
   const file=resolve(positionals[0]??'miniperf.yaml');
   const {diagnoseProject}=await import('./project.js');
-  const found=diagnoseProject(readFileSync(file,'utf8'),file)
+  const source=readFileSync(file,'utf8');
+  const found=diagnoseProject(source,file)
     .map(item=>({line:item.range.start.line+1,column:item.range.start.character+1,message:item.message}));
+  // Dataset capacity, as `project_validate` checks it. The LSP does not.
+  if(!found.length)try{
+    const {parseProject}=await import('../journey/project.js');
+    const {prepareDatasets}=await import('../journey/variables.js');
+    const bundle=parseProject(source,file);
+    prepareDatasets(bundle.project,bundle.root,bundle.plans);
+  }catch(error){found.push({line:1,column:1,message:(error as Error).message});}
   if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('editor-check',
     {schemaVersion:'1.0.0',file,valid:!found.length,diagnostics:found})));
   else if(!found.length)console.log('OK '+file);

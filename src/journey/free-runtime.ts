@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {allowanceAvailable,allowanceCode,allowanceFreeRemaining,allowanceResetAt} from '../schemas/mcp-free-allowance.js';
 import type {ApiRuntimeProvider} from './api-runtime.js';
 import {aiJson} from './ai-json.js';
 import {parseStrictJson} from './strict-json.js';
@@ -12,7 +13,7 @@ export interface FreeRuntimeOptions {
 }
 
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const allowance=z.object({remaining:z.number().int().min(0).max(30),freeRemaining:z.number().int().nonnegative(),resetAt:z.iso.datetime()});
+const allowance=z.object({remaining:z.number().int().min(0).max(30),freeRemaining:allowanceFreeRemaining,resetAt:allowanceResetAt});
 const grant=allowance.extend({code:z.literal('admitted'),execution:z.string().regex(/^[a-f0-9]{64}$/),token:z.string().regex(/^[\w-]{43}$/),expiresAt:z.iso.datetime()});
 const result=allowance.extend({code:z.literal('ok'),decision});
 const unavailable=()=>Error('Free runtime unavailable. Check the API origin or select another runtime provider.');
@@ -76,7 +77,7 @@ async function readReply(response:Response){
 }
 
 const availability=allowance.extend({
-  code:z.enum(['available','exhausted']),remaining:z.literal(30),
+  code:allowanceCode,remaining:allowanceAvailable,
 }).strict();
 
 /** Read current anonymous capacity without reserving a session or submitting a project. */

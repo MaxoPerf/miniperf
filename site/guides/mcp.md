@@ -2,7 +2,7 @@
 
 Give your agent access to a local MiniPerf workspace over Model Context Protocol (MCP). In this walkthrough, the agent creates a test, runs a request that returns 404, previews a repair, and runs it again. You approve each write and each run.
 
-The MCP client starts `miniperf mcp` over standard input and output. You don’t need a MaxoPerf account or an inference key for the server. Your agent may send tool arguments and results to its own model. Use disposable fixtures, review your client permissions, and keep secrets out of prompts and files.
+The MCP client starts `miniperf mcp` over standard input and output. You don’t need a MaxoPerf account or an inference key for the server. Each tool’s permission and inputs are in the [tool reference](../../agent-skill/references/tools.md). Your agent may send tool arguments and results to its own model. Use disposable fixtures, review your client permissions, and keep secrets out of prompts and files.
 
 ## Connect a workspace
 

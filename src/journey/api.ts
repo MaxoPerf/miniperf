@@ -15,7 +15,7 @@ import type {PageSuggestion} from './page-suggestions.js';
 import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,bindManifest,type Assignment} from './managed.js';
-import {liveDriver} from './live-compile.js';
+import {liveDriver,LiveUnsupported} from './live-compile.js';
 import {createTools} from './tools.js';
 import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
@@ -37,10 +37,14 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
+type CompileSettings=Settings & {
+  /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
+  secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
-  plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
+  plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;onWarning?:(message:string)=>void;
+  /** Unset compiles in a browser only with allowGenerated and sharePage. false is always offline. */
+  live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean;onWarning?:(message:string)=>void};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
@@ -85,6 +89,9 @@ async function pluginRunner({plugins,pluginDir,pluginTimeoutMs}:Pick<CompileSett
   return new PluginHookRunner(registry.hooks,pluginTimeoutMs);
 }
 
+const browserPass=(options:CompileSettings)=>options.live===true||options.live===undefined&&!options.preview&&!options.frozen&&
+  !!options.allowGenerated&&!!options.sharePage&&!Object.keys(options.tunnels??{}).length;
+
 async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
   {targets,batch,explicit}=compilationSession(bundle)) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
@@ -92,39 +99,79 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if(options.compileProvider&&typeof options.compileProvider.compile!=='function') throw Error('Compiler must implement compile');
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
   if((step!==undefined||until!==undefined)&&targets.size!==1) throw Error('Select one scenario with --scenario');
-  if(options.onQuestion&&!options.live) throw Error('Compiler questions require live compilation');
-  if(options.sharePage&&!options.live) throw Error('--share-page requires --live');
+  const forced=options.live===true,pass=browserPass(options);
+  if(options.onQuestion&&!pass) throw Error('Compiler questions require live compilation');
+  if(options.sharePage&&!forced){
+    if(preview||frozen) throw Error('--share-page requires --live');
+    if(!options.allowGenerated) throw Error('--share-page requires --allow-generated or --live');
+  }
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   if(frozen&&requiresFreshCompilation(bundle))
     throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use miniperf project freeze to save a separate copy.');
   const generated:string[]=[];
-  const live=options.live?liveDriver(
-    {...bundle,plans:Array.from(targets.values(),t=>t.plans[0])},
-    {...options,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider}
-  ):undefined;
+  // One driver per scenario. Auto uses the first browser of a scenario.
+  const drivers=new Map<string,ReturnType<typeof liveDriver>>();
+  const driver=(plan:Project['plans'][number])=>liveDriver(
+    {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
+    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider});
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
-  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
+  let secrets=options.secrets;
+  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
+  const compile=({plans,inputs}:NonNullable<ReturnType<typeof targets.get>>,precheck?:boolean,nodes=new Map<object,ReturnType<typeof runtimeNode>>())=>{
+    const [plan]=plans;
+    signal.throwIfAborted();
+    return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
+      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
+      evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
+      onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor)),
+      live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+      provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
+      toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
+      onProviderActions:id=>generated.push(plan.name+'.'+id)
+    },batch);
+  };
+  let browsed=false;
   try {
-    for(const {plans,inputs} of targets.values()) {
-      const [plan]=plans;
-      signal.throwIfAborted();
+    // Every scenario is checked before the first one sends traffic.
+    if(forced) for(const [name,{plans:[plan]}] of targets) drivers.set(name,driver(plan));
+    if(pass){
+      let unsupported:string|undefined;
+      for(const [name,target] of targets){
+        const open=await compile(target,true);
+        const [plan]=target.plans;
+        if(forced||!open.length||plan.executor==='http') continue;
+        try {
+          const probe=driver(plan);
+          // Secrets are asked for only once a browser pass is known to be possible and needed.
+          if(options.secretSource&&secrets===options.secrets){
+            await probe.close();
+            secrets=await options.secretSource();
+            sensitive.push(...Object.values(secrets));
+            drivers.set(name,driver(plan));
+          }else drivers.set(name,probe);
+        }
+        catch(error){
+          if(!(error instanceof LiveUnsupported)) throw error;
+          unsupported??=error.message;
+        }
+      }
+      if(unsupported) options.onWarning?.('Compiling offline: '+unsupported);
+    }
+    browsed=drivers.size>0;
+    for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
-      const steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
-        ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,
-        onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor)),
-        live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
-        provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
-        toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
-        onProviderActions:id=>generated.push(plan.name+'.'+id)
-      },batch);
-      for(const row of plans){
+      const steps=await compile(target,false,nodes);
+      await drivers.get(name)?.finish();
+      await drivers.get(name)?.close();
+      drivers.delete(name);
+      for(const row of target.plans){
         row.steps=steps;
         row.runtimeNodes=nodes;
       }
     }
-  } finally {await Promise.all([live?.close(),tools?.close()]);}
+  } finally {await Promise.all([...Array.from(drivers.values(),live=>live.close()),tools?.close()]);}
   // Live compilation can already have side effects. Check again before publishing the lock.
-  if((compiler||live)&&!preview&&!frozen){
+  if((compiler||browsed)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
     for(const plan of fresh.plans){
       if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(targets.get(plan.name)?.inputs))
@@ -218,7 +265,7 @@ function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false)
 
 export async function compileJourney(path:string,options:CompileSettings) {
   if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
-  if(options.evaluateRuntime&&options.live!==true)throw Error('Use --evaluate-runtime with compile --live');
+  if(options.evaluateRuntime&&!browserPass(options))throw Error('Use --evaluate-runtime with compile --live, or with --allow-generated --share-page');
   if((options.runtimeProvider||options.freeRuntime)&&!options.evaluateRuntime)
     throw Error('Runtime providers require run or compile --live --evaluate-runtime');
   if(options.provider&&options.runtimeProvider)throw Error('Choose a shared provider or separate providers');

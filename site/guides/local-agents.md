@@ -104,7 +104,16 @@ To exercise the failure case, temporarily move `examples/api/journey/forest.svg`
 
 ## Separate credentials and providers
 
-Use phase-specific options to choose different agents. Supply secrets through your environment or a secret manager. Pass the variable **name** to MiniPerf. In a fresh example directory, compile with Claude Code, inspect the lock, then evaluate with Codex.
+Save each agent as an AI profile (a named bundle of provider, model and key variable name) and select it by name. The `--compile-api-key-env` and `--runtime-api-key-env` flags below remain as per-run overrides. Supply secrets through your environment or a secret manager. Pass the variable **name** to MiniPerf.
+
+```sh
+miniperf ai use writer --provider claude --model sonnet --api-key-env ANTHROPIC_API_KEY
+miniperf ai use reader --provider codex --api-key-env CODEX_API_KEY
+miniperf ai use writer --compile-only
+miniperf ai use reader --runtime-only
+```
+
+With those defaults saved, `miniperf compile` and `miniperf run --frozen` need no provider flags. A flag for a phase replaces that phase's saved default, so `--compile-provider writer` or `--runtime-provider reader` also works per run. The commands below spell out the same settings as flags. In a fresh example directory, compile with Claude Code, inspect the lock, then evaluate with Codex.
 
 ```sh
 miniperf compile examples/api/journey/forest-agent.yaml \
@@ -130,7 +139,7 @@ miniperf run examples/api/journey/forest-agent.yaml --frozen \
   --runtime-provider cursor --runtime-api-key-env CURSOR_API_KEY --json
 ```
 
-Phase-specific options require an explicit key binding to pass an API key. A shared `--provider` and `ai probe` can inherit the corresponding CLI key from the environment. Probe a custom key binding with `--api-key-env NAME`. Use either shared flags or phase-specific flags in a command. Mixing them fails validation.
+Phase-specific options and AI profiles require an explicit key binding to pass an API key. A shared `--provider` and `ai probe` can inherit the corresponding CLI key from the environment. Probe a custom key binding with `--api-key-env NAME`. Use either shared flags or phase-specific flags in a command. Mixing them fails validation.
 
 ## Call an inference API directly
 

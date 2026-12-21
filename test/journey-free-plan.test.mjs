@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -39,15 +39,20 @@ async function fixture(t){
       if(new URL(url).origin!==${JSON.stringify(origin)})process.exit(88);
       return send(url,...args);
     };`;
+  const env={};
   async function cli(command,...args){
     const result=await promisify(execFile)(process.execPath,[
       '--import','data:text/javascript,'+encodeURIComponent(guard),resolve('dist/cli.js'),command,file,...args
     ],{cwd,timeout:15000,env:{PATH:process.env.PATH,HOME:cwd,MAXOPERF_TOKEN:'private-token',
-      MAXOPERF_ACCOUNT_ID:'private-account',OPENAI_API_KEY:'private-api-key'}});
+      MAXOPERF_ACCOUNT_ID:'private-account',OPENAI_API_KEY:'private-api-key',...env}});
     return result.stdout;
   }
   const check=(...args)=>cli('plan','--check-free','--runtime-endpoint',origin,...args);
-  return {calls,receipt,reply,cli,check,origin,write};
+  const save=async config=>{
+    await mkdir(join(cwd,'.config','miniperf'),{recursive:true});
+    await writeFile(join(cwd,'.config','miniperf','config.json'),typeof config==='string'?config:JSON.stringify(config));
+  };
+  return {calls,receipt,reply,cli,check,origin,write,env,save};
 }
 
 // feature: commands/plan
@@ -124,4 +129,87 @@ test('allowance lookup rejects stale or inconsistent replies and never follows r
     });
     assert.equal(calls.length,before+1);
   }
+});
+
+const free=args=>['plan','--check-free','--json',...args];
+const getsOnce=(calls,origin)=>assert.deepEqual(calls.map(c=>[c.method,c.url]),[['GET','/v1/miniperf/runtime/allowance']],origin);
+const noHost=async(invoke,calls)=>{
+  await assert.rejects(invoke,error=>error.code===88);
+  assert.deepEqual(calls,[]);
+};
+
+// feature: commands/plan
+test('check-free asks the origin a journey run would use: saved, environment or profile',async t=>{
+  const {calls,cli,origin,env,save}=await fixture(t);
+  await save({runtime:{provider:'maxoperf',endpoint:origin}});
+  await cli(...free([]));
+  getsOnce(calls);
+  calls.length=0;
+  await save({});
+  for(const prefix of ['RUNTIME','AI']){
+    for(const key of Object.keys(env))delete env[key];
+    Object.assign(env,{['MINIPERF_'+prefix+'_PROVIDER']:'maxoperf',['MINIPERF_'+prefix+'_ENDPOINT']:origin});
+    await cli(...free([]));
+    getsOnce(calls);
+    calls.length=0;
+  }
+  for(const key of Object.keys(env))delete env[key];
+  await save({runtime:{provider:'maxoperf',profile:'mine',endpoint:origin},profiles:{mine:{provider:'maxoperf',endpoint:origin}}});
+  await cli(...free([]));
+  getsOnce(calls);
+  calls.length=0;
+  await cli(...free(['--runtime-provider','mine']));
+  getsOnce(calls);
+});
+
+test('a named maxoperf profile selects the origin and the flag wins over saved settings',async t=>{
+  const {calls,cli,origin,save}=await fixture(t);
+  await save({profiles:{mine:{provider:'maxoperf',endpoint:origin}}});
+  await cli(...free(['--runtime-provider','mine']));
+  getsOnce(calls);
+  calls.length=0;
+  await save({runtime:{provider:'maxoperf',endpoint:'https://saved.example'}});
+  await cli(...free(['--runtime-endpoint',origin]));
+  getsOnce(calls);
+  calls.length=0;
+  await save({runtime:{provider:'maxoperf',endpoint:origin}});
+  await noHost(()=>cli(...free(['--runtime-provider','maxoperf'])),calls);
+});
+
+test('another provider, or an endpoint without a maxoperf provider, never receives the check',async t=>{
+  const {calls,cli,origin,env,save}=await fixture(t);
+  await save({runtime:{provider:'openai',endpoint:origin,apiKeyEnv:'OPENAI_API_KEY'}});
+  await noHost(()=>cli(...free([])),calls);
+  await save({});
+  Object.assign(env,{MINIPERF_RUNTIME_PROVIDER:'openai',MINIPERF_RUNTIME_ENDPOINT:origin});
+  await noHost(()=>cli(...free([])),calls);
+  delete env.MINIPERF_RUNTIME_PROVIDER;
+  await noHost(()=>cli(...free([])),calls);
+});
+
+test('check-free rejects any other provider kind or profile before a request',async t=>{
+  const {calls,cli,origin,save}=await fixture(t);
+  await save({profiles:{other:{provider:'openai',endpoint:origin,apiKeyEnv:'OPENAI_API_KEY'}}});
+  for(const args of [['--runtime-provider','openai'],['--runtime-provider','other'],['--runtime-provider','missing'],
+    ['--runtime-provider','openai','--runtime-endpoint',origin],['--runtime-provider','other','--runtime-endpoint',origin],
+    ['--runtime-budget','6'],['--runtime-model','x']]){
+    await assert.rejects(()=>cli(...free(args)),error=>error.code===1);
+    assert.deepEqual(calls,[]);
+  }
+});
+
+test('check-free reads config.json only when no flag names the endpoint or provider',async t=>{
+  const {calls,cli,origin,save}=await fixture(t);
+  await save('{broken');
+  await cli(...free(['--runtime-endpoint',origin]));
+  await cli(...free(['--runtime-provider','maxoperf','--runtime-endpoint',origin]));
+  assert.equal(calls.length,2);
+  calls.length=0;
+  await assert.rejects(()=>cli(...free([])),error=>/Cannot read/.test(error.stderr)&&error.code===1);
+  assert.deepEqual(calls,[]);
+});
+
+test('--check-free help says --executor plans do not read saved or env settings',async t=>{
+  const {cli}=await fixture(t);
+  assert.match(await cli('plan','--help'),/--executor plans do not read them/);
 });
