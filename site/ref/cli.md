@@ -20,6 +20,7 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Pause a local run before a step | `run miniperf.yaml --break STEP` |
 | Call one declared tool method | `project tools try NAMESPACE.METHOD --args JSON --trust-tools` |
 | Declare a tool | `project tools add NAMESPACE --module FILE --function NAME` |
+| Run affected files in CI | `miniperf ci --since origin/main --format junit,sarif` ([guide](../../docs/ci.md)) |
 | Read results | `inspect DIR` |
 | List result readers | `inspect --formats --plain` for a terminal or `inspect --formats --json` for scripts |
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
@@ -32,12 +33,14 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | Command | Purpose |
 | --- | --- |
 | `miniperf monitor` | Replay recorded monitor checks with `monitor replay`. |
+| `miniperf bench` | Run the repository benchmark corpus with `bench run` or diff two summaries with `bench compare`. Checkout only; see [bench](../../docs/bench.md). |
 | `miniperf sdk` | Create a plugin package from the SDK template. |
 | `miniperf cloud` | Exchange projects and results with MaxoPerf, review a managed run or authorize a launch. |
 | `miniperf project` | Inspect, validate, freeze and pack a project. |
 | `miniperf doctor` | Check the environment before a run. |
 | `miniperf ai` | Discover, probe and choose AI providers. |
 | `miniperf tool` | Run a command contributed by a plugin. |
+| `miniperf plugin` | Find, install, update and remove signed plugins from the [registry](#plugin-registry-commands). |
 | `miniperf inspect` | Read saved results and evidence. |
 | `miniperf assistant` | Explain saved results locally or with an installed agent. |
 | `miniperf mcp` | Serve the MCP tools over standard input and output. |
@@ -57,6 +60,19 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf secret` | `set`, `list` or `rm` locally stored secrets. |
 | `miniperf browser` | Manage local browsers and [existing remote sessions](../guides/browser-sessions.md#control-an-existing-remote-session). |
 | `miniperf connect` | Expose declared capabilities to a remote agent, deny by default. |
+
+### Plugin registry commands
+
+| Command | Purpose |
+| --- | --- |
+| `plugin search QUERY [--kind KIND] [--json] [--offline]` | Match registry entries by name or summary; `--kind` filters by contributed kind. `--offline` reads the cached index. |
+| `plugin list [--json]` | List plugins installed in the project and whether each signature verifies. |
+| `plugin verify PATH` | Check a package folder's signature and manifest without running its code. |
+| `plugin install NAME[@VERSION] [--yes] [--file PATH]` | Preview the package, publisher and capabilities, then install it. Without `--yes` nothing is installed. `--file` installs a local tarball. |
+| `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
+| `plugin remove NAME` | Uninstall a plugin. |
+
+`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
 
 ## Choose a YAML format
 

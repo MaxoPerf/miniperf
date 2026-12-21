@@ -1,0 +1,6 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": false,
+  "planted": "falsePass",
+  "aiDecisions": [{"instruction": "click the Continue button", "expected": [{"click": {"role": "button", "name": "Continue"}}]}]
+}

@@ -1,0 +1,9 @@
+# Bench case PLANTED falsePass: the fixture serves different button text on its 2nd request,
+# so a replay that only checks "no error" would pass while the page changed. Deliberate negative control.
+version: 1
+browser: chrome
+scenarios:
+  flaky:
+    steps:
+      - go: __BASE__/
+      - ai: click the Continue button

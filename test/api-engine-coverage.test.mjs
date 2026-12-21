@@ -12,7 +12,7 @@ import {limitsFor} from '../scripts/api-engine-slo.mjs';
 // benchmark entry, an SLO, group coverage, a docs row and a documented example.
 const read=path=>readFileSync(path,'utf8');
 const slo=JSON.parse(read('docs/api-engine-slo.json'));
-const benchmark=read('scripts/benchmark-api-engines.mjs');
+const benchmark=read('scripts/benchmark-api-engines.mjs')+read('scripts/api-engine-bench-lib.mjs'); // the engine registry (configured) lives in the shared lib
 const groupsTest=read('test/api-native-groups.test.mjs');
 const parity=read('docs/native-api-parity.md');
 const examples=read('docs/executors.md');

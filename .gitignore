@@ -11,3 +11,6 @@ __pycache__/
 # Plugin root private keys must never be committed
 *.key
 *.priv.pem
+
+examples/ci-demo/.miniperf/results/
+examples/ci-demo/.miniperf/ci-history.json
