@@ -252,7 +252,7 @@ export async function exchangeCommand(args:string[]){
     const {compareJourneyCompilation,activateJourneyCompilation}=await import('./activation.js');
     const result=apply?await activateJourneyCompilation(local??entry,path,{scenario,revision:revision!,backup:backup!}):
       await compareJourneyCompilation(local??entry,path,{scenario,showSource:values['show-source']});
-    console.log(JSON.stringify(result,null,values.json?0:2));
+    console.log(JSON.stringify((await import('../schemas/index.js')).published('journey-activate-review',result),null,values.json?0:2));
     return 0;
   }
   if(values.backup!==undefined)throw Error(help);
@@ -355,7 +355,7 @@ export async function exchangeCommand(args:string[]){
     const {previewJourneyFreeze,freezeJourney,freezeReceipt}=await import('./freeze.js');
     const result=output&&revision?await freezeJourney(path??entry,output,revision):
       await previewJourneyFreeze(path??entry);
-    console.log(JSON.stringify(freezeReceipt(result),null,values.json?0:2));
+    console.log(JSON.stringify((await import('../schemas/index.js')).published('journey-freeze-receipt',freezeReceipt(result)),null,values.json?0:2));
     return 0;
   }
   if(action==='diff'&&path&&!output){

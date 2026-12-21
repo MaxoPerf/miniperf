@@ -185,6 +185,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | project-bundle-summary | 1.0.0 | miniperf | `sha256:3f6f9cd1e0fcfa67325a30afc277fbc82f10d515d472bb742cce947f69859f4b` | Initial version of the project pack, inspect and unpack --json output. |
 | project-bundle-diff | 1.0.0 | miniperf | `sha256:622f6448a23b5fb60722cb8d3d6e9d26171ef2666bef3a3395285a7c40b4d4b5` | Initial version of the project diff --json output. |
 | journey-native-groups | 1.0.0 | miniperf | `sha256:816f8416b79eecdf497fedfab171d4822c27144d5ab6669cceec7ed0f6ec8984` | Initial version of the plan and compile --executor --json output. |
+| journey-freeze-receipt | 1.0.0 | miniperf | `sha256:56f53c07a793696795c5a49bf87ea12c3ed51ea541f4ae44c66ea27ff7d0240c` | Initial version of the project freeze --json output. |
+| journey-activate-review | 1.0.0 | miniperf | `sha256:5f9f84381ec93acff4a19afd2e8d9ffba77aea9736d658851f9c812e7d45019d` | Initial version of the project activate --json output. |
 | cloud-review-file | 1.1.0 | miniperf | `sha256:90305315876f606650a08530b21d47cb14b27cc4cb4cd18aeed84076571a2c58` | Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. |
 | monitor-recording | 1.1.0 | miniperf | `sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d` | Add optional gap reason, which recordings already carried. |
 

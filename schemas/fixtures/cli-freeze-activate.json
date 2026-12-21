@@ -1,0 +1,41 @@
+[
+  {
+    "id": "journey-freeze-receipt",
+    "version": "1.0.0",
+    "value": {
+      "revision": "7f320894062835d4c91284b347c39949663c176894de9b86b67009c551828415",
+      "entry": "miniperf.yaml",
+      "frozenRevision": "e90989d0edd194a83cb2bd56263411a4f7a4cbdf668f0098aac0940a8511535b",
+      "instructions": 1,
+      "actions": 1
+    }
+  },
+  {
+    "id": "journey-activate-review",
+    "version": "1.0.0",
+    "value": {
+      "local": "49732f313d0e2f11e14ffcccf48d5805ec560acd12f52a63d3518e629433a99b",
+      "bundle": "5351606882d8da5ceca8bddecd94e1e44b3923b3911ee5505c247ba733641e07",
+      "scenario": null,
+      "active": "5351606882d8da5ceca8bddecd94e1e44b3923b3911ee5505c247ba733641e07",
+      "revision": "120f0e7d1cb0f100c815c7a5b31eb86636bb45f4fa219b5d42ab5af116651fc2",
+      "scenarios": ["cart"],
+      "changes": [
+        {
+          "scenario": "cart",
+          "id": "add",
+          "before": {
+            "state": "active",
+            "sourceHash": "sha256:7d70e432f0aa7932fe81c11768e1f60aa21091edfb183236cef3dd9805de5407",
+            "outputHash": "sha256:fa0c00213b00abd2b48b6223e74425b35f9197e0d6fd34e670fe3652cf98d3ed"
+          },
+          "after": {
+            "state": "active",
+            "sourceHash": "sha256:7d70e432f0aa7932fe81c11768e1f60aa21091edfb183236cef3dd9805de5407",
+            "outputHash": "sha256:5906e85b672a7eb3bdb9b14fa022ef57b1e9275130643da82fd6a6883f7f20b3"
+          }
+        }
+      ]
+    }
+  }
+]
