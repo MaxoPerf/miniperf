@@ -1,0 +1,5 @@
+# Called from browser-v1.yaml. The two paths deliberately share the same button.
+steps:
+  - if: {ai: 'Is the status pending?'}
+    then: [{click: {css: '#next'}}]
+    else: [{click: {css: '#next'}}]

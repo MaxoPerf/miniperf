@@ -4,6 +4,8 @@ import {interpolate} from './variables.js';
 
 type Operand = (scope:Fields)=>unknown;
 type Predicate = (scope:Fields)=>boolean;
+// Exporters can check the complete expression with representative values before launch.
+type Preflight = {literal:(text:string)=>void};
 
 function boolean(value:unknown):boolean {
   if(typeof value!=='boolean') throw Error('Expected a boolean condition');
@@ -33,7 +35,7 @@ function compare(left:unknown, op:string, right:unknown):boolean {
 
 // Parse the authored expression once. Bind values only when executing a selected
 // branch, so untrusted outputs never become executable source or operators.
-function expression(source:string,onVariable?:(path:string)=>void):Predicate {
+function expression(source:string,onVariable?:(path:string)=>void,preflight?:Preflight):Predicate {
   const pattern=/\s+|===?|!==?|<=?|>=?|&&|\|\||[()!]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}|[a-zA-Z_]\w*(?:\.\w+)*/y;
   const tokens:string[]=[];
   if (source.length>8192) throw Error('Condition exceeds 8192 characters');
@@ -63,6 +65,7 @@ function expression(source:string,onVariable?:(path:string)=>void):Predicate {
         value=JSON.parse(token[0]==='"'?token:'"'+token.slice(1,-1).replace(/\\'|\\.|"/g,
           s=>s==="\\'" ? "'" : s==='"' ? '\\"' : s)+'"');
       } catch {throw Error('Invalid string literal in condition');}
+      preflight?.literal(value);
       return ()=>value;
     }
     if (/^[-\d]/.test(token)) {
@@ -86,8 +89,16 @@ function expression(source:string,onVariable?:(path:string)=>void):Predicate {
       const left=result;
       const op=tokens[index++];
       const right=parse(precedence[op]+1);
-      if(op==='&&') result=scope=>boolean(left(scope)) && boolean(right(scope));
-      else if(op==='||') result=scope=>boolean(left(scope)) || boolean(right(scope));
+      if(op==='&&'||op==='||'){
+        result=scope=>{
+          const a=boolean(left(scope));
+          // During preflight both operands must have boolean types, even when
+          // this particular representative value would short-circuit.
+          if(!preflight && (op==='&&'?!a:a))return a;
+          const b=boolean(right(scope));
+          return op==='&&'?a&&b:a||b;
+        };
+      }
       else result=scope=>compare(left(scope),op,right(scope));
     }
     return result;
@@ -97,14 +108,14 @@ function expression(source:string,onVariable?:(path:string)=>void):Predicate {
   return scope=>boolean(evaluate(scope));
 }
 
-export function condition(value:unknown,onVariable?:(path:string)=>void):Predicate {
+export function condition(value:unknown,onVariable?:(path:string)=>void,preflight?:Preflight):Predicate {
   if (typeof value==='boolean') return ()=>value;
-  if (typeof value==='string') return expression(value,onVariable);
+  if (typeof value==='string') return expression(value,onVariable,preflight);
   const spec=fields(value,'condition');
   if (Object.hasOwn(spec,'expression')) {
     only(spec,['expression'],'condition');
     if(typeof spec.expression!=='string') throw Error('Expected condition expression');
-    return expression(spec.expression,onVariable);
+    return expression(spec.expression,onVariable,preflight);
   }
   const comparisons:Record<string,string>={equals:'==',notEquals:'!=',gt:'>',gte:'>=',lt:'<',lte:'<=',contains:'contains'};
   const key=Object.keys(spec).find(k=>Object.hasOwn(comparisons,k));

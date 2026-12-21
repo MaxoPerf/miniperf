@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 import {createHash} from 'node:crypto';
 import {exactTemplate} from './header-template.js';
 import {profileValues} from './variables.js';
@@ -9,7 +10,7 @@ import {deterministic} from './deterministic.js';
 // HTTP and browser rows can share deterministic actions. Runtime decisions
 // (including auto instructions a provider may defer) need different evidence.
 function needsExecutor(plan:Journey){
-  if(plan.resolution.some(row=>row.mode==='runtime'))return true;
+  if(plan.controls?.length||plan.resolution.some(row=>row.mode==='runtime'))return true;
   let ambiguous=false;
   countSteps(plan.steps,step=>{
     if(step.ai===undefined)return;
@@ -42,7 +43,7 @@ function headerWrites({file,project,plans}:Project,plan:Journey){
       if(row.repeat!==undefined||row['for-each']!==undefined)add(row.index);
       if(row.repeat!==undefined)add((row.counter as Fields|undefined)?.name);
       for(const request of [row.request,row.websocket,row.grpc])if(request!==undefined)requests.push(request);
-      for(const key of ['steps','then','else','otherwise','do'])if(Array.isArray(row[key]))local(row[key]);
+      for(const slot of childSlots(row))local(slot.steps);
     }
   }
   hooks(project.hooks);
@@ -318,8 +319,8 @@ export function authoredInputs(bundle:Project,plan:Journey){
     for(const [index,value] of steps.entries()){
       const path=parent+'['+index+']';
       const row=fields(value,'step');
-      const children=['steps','then','else','otherwise','do'].filter(key=>Array.isArray(row[key]));
-      for(const [key,field] of Object.entries(row))if(!children.includes(key))scan(field);
+      const children=childSlots(row);
+      for(const [key,field] of Object.entries(row))if(!children.some(slot=>slot.key===key||slot.key.startsWith(key+'.')))scan(field);
       const predicate=row.if??row.assert;
       if(typeof predicate==='string'||(predicate&&typeof predicate==='object'&&Object.hasOwn(predicate,'expression')))
         condition(predicate,name=>pending.add(name));
@@ -332,7 +333,7 @@ export function authoredInputs(bundle:Project,plan:Journey){
       }
       const digest=fingerprint();
       if(digest)stepInputs[path]=digest;
-      for(const key of children)walk(row[key] as unknown[],path+'.'+key);
+      for(const slot of children)walk(slot.steps,path+'.'+slot.key);
     }
   }
   walk(plan.steps,'steps');

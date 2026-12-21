@@ -85,6 +85,9 @@ def flags(command,options,glossary,items):
             for name in ('api-key-env','api-key-header','endpoint','model'):
                 journey[phase+'-'+name]=glossary[name]+' Applies to '+phase+' only.'
         journey['frozen']+=' Optional switch. For a local run without an explicit executor, `MINIPERF_FROZEN=1` also enables it. A missing or stale required lock fails. [Review and recompile](guide-compilation.html) before retrying. Runtime steps still evaluate.'
+        journey['runtime-budget']+=' An explicit journey driver uses the frozen decision limit and rejects this override.'
+        journey['executor']+=' See [AI control exports](ref-cli.html#native-ai-control-exports) for engine requirements and a local example.'
+        journey['strict-replay']+=' Refuses [AI flow control](ref-journey.html#ai-flow-control) and live assertions before traffic.'
         journey['secret']+=' In MiniPerf 0.1.1 or later, scope stored values with `miniperf secret set NAME --for PROJECT.yaml`. If `miniperf.yaml` is missing from the current directory, omitting `--for` grants access to every project.'
         saving=' To save new probes, use bare `--correlate` with `--save-recordings FILE`. Saving is incompatible with `--correlate FILE` and `--no-correlate`.'
         journey['correlate']+=(' On compile, the bare form takes no value and requires two dashes. It forces linking even for an existing lock. '
@@ -93,7 +96,18 @@ def flags(command,options,glossary,items):
         journey['no-correlate']=glossary['no-correlate']+' Omit both `--correlate` forms and `--save-recordings`. Compilation may still use a provider.'
         glossary=glossary|journey
         usage=usage.splitlines()[0]
-        body.append('## Native HTTP export\n\nUse `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. Use `run --executor` with explicit generated-code permission and a budget for live decisions. See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
+        body.append(
+            '## Native HTTP export\n\nFor a driverless API project, omit `driver` from the YAML. '
+            'Use `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. '
+            'Use `miniperf compile api.yaml --executor k6 --output scripts` to create a new directory offline. '
+            'Choose k6, jmeter, locust or gatling. Reuse HTTP steps with `use` and `with`. '
+            'Inspect the expanded `reviewed.yaml` before running. Requests support scoped headers and a text or JSON payload for POST, PUT and DELETE. '
+            'For a portable project, add `--portable`. JMeter, Locust and Gatling packages carry only resolved YAML steps. '
+            'Use `run --executor` with explicit generated-code permission and a budget for live decisions.\n\n'
+            'For an explicit journey driver, [freeze and export the AI control journey](ref-cli.html#native-ai-control-exports) '
+            'with `compile --frozen` and use the frozen decision limit. '
+            'See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. '
+            'See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
         body.insert(3,'Start the library server in a separate terminal with `node examples/api/journey/server.mjs` before replay. Planning prints the intended workload. Compilation can write a lock or use a provider. Running sends traffic.')
     heading='## Command syntax'
     if ' ' in command and command!='plan compile run':
@@ -137,6 +151,10 @@ def marker(anchor):
 def option_table(command,options,glossary,items,prefix=''):
     overrides={
         'connect':{'project':'Journey file to check for live connection requirements. Preview only. Omit `--allow`.'},
+        'runtime serve':{
+            'frozen':'Required. Verify the reviewed journey and lock before launch.',
+            'allow-generated':'Required. Permit execution of the verified native export.',
+            'runtime-provider':'Required. Approve an evaluator for this run. Saved defaults and free assertion access cannot authorize decisions.'},
         'browser serve':{'version':'Require this browser version.','lease':'Session duration. Without a lease, close manually with Ctrl+C.'},
         'flow extract':{'scenario':'Required scenario name.','steps':'Required inclusive step range, for example 2-4.','name':'Required name for the extracted flow.','write':'Apply the changes. Omit for a preview.'},
         'watch plan':{'executor':'Select an engine to plan. Watching never starts a run.'},
@@ -210,6 +228,7 @@ def option_table(command,options,glossary,items,prefix=''):
 # Commands that share a manual reference page and have no separate recording.
 inline={
     'ai use':('miniperf ai use --show','Save a provider with `miniperf ai use PROVIDER`.'),
+    'runtime serve':('miniperf runtime serve --frozen journey.yaml --export DIR --runtime-provider NAME --allow-generated','[Run a reviewed export](#native-ai-control-exports) once. A live provider may incur charges.'),
     'browser serve':('miniperf browser serve NAME','Starts a local browser. Keep its endpoint private. Close with Ctrl+C.'),
     'connect':('miniperf connect connect.yaml','Review the preview before exposing any capability.'),
     'check':('miniperf check miniperf.yaml','Fix the first diagnostic at its reported line and column.'),
@@ -351,13 +370,6 @@ def schema_fields(node,definitions,scopes,prefix='',visited=()):
         ref=node['$ref'].split('/')[-1]
         if ref not in scopes and ref not in visited:
             yield from schema_fields(definitions[ref],definitions,scopes,prefix,(*visited,ref))
-    for union in ('anyOf','oneOf','allOf'):
-        for choice in node.get(union,[]):
-            yield from schema_fields(choice,definitions,scopes,prefix,visited)
-    if 'items' in node:
-        yield from schema_fields(node['items'],definitions,scopes,prefix,visited)
-    if 'additionalProperties' in node:
-        yield from schema_fields(node['additionalProperties'],definitions,scopes,prefix+'<name>.',visited)
     for name,field in node.get('properties',{}).items():
         if '-' in name:continue
         kebab=re.sub(r'([a-z0-9])([A-Z])',r'\1-\2',name).lower()
@@ -367,6 +379,17 @@ def schema_fields(node,definitions,scopes,prefix='',visited=()):
             for rule in node.get('allOf',[]))
         yield prefix+name,field,alt,required
         yield from schema_fields(field,definitions,scopes,prefix+name+'.',visited)
+    for union in ('anyOf','oneOf','allOf','prefixItems'):
+        for choice in node.get(union,[]):
+            yield from schema_fields(choice,definitions,scopes,prefix,visited)
+    if 'items' in node:
+        yield from schema_fields(node['items'],definitions,scopes,prefix,visited)
+    if 'additionalProperties' in node:
+        yield from schema_fields(node['additionalProperties'],definitions,scopes,prefix+'<name>.',visited)
+    # A predicate selects a form. Only the two results declare its fields.
+    # Visit the fallback first to preserve the existing entries for shared keys.
+    for branch in ('else','then'):
+        yield from schema_fields(node.get(branch),definitions,scopes,prefix,visited)
 
 
 def schema_entries(key,text,schema,items,actions):
@@ -415,7 +438,9 @@ def schema_entries(key,text,schema,items,actions):
             alts[path]=kebab
             anchor='field-'+path.replace('<name>','name').replace('.','-')
             aliases=[path.removesuffix(name)+kebab] if kebab else []
-            if path.startswith('ai.compiled.scriptEval.'):aliases.extend(spelling_paths(path)[1:])
+            if path.startswith('ai.compiled.scriptEval.') or (scope=='step' and nested and relative.split('.')[0] in actions):
+                aliases.extend(spelling_paths(path)[1:])
+            if path=='step.until.ai':aliases.append('until.ai')
             # A kebab-aliased parent object also accepts the kebab spelling of its children's paths.
             parts=path.split('.')
             if len(parts)>1:
@@ -528,7 +553,8 @@ def manual_fields(key,text,items,fmt):
     # appear in the workload spelling grammar. Their table defines the context.
     tables={
         'journey':{'Datasets and allocation':'dataset','HTTP request keys':'request',
-                   'API assertions, extraction and saved responses':'request'},
+                   'API assertions, extraction and saved responses':'request',
+                   'Fields in AI conditions':''},
         'browser':{'Browser action options':''},
         'workload':{'Top-level keys':'','Run settings':'settings','Execution fields':'execution',
                     'Scenario fields':'scenario','HTTP request fields':'request',
@@ -600,6 +626,7 @@ def references(*,include_commands=True):
                     items.append(entry('result',anchor,'Exit '+value,'CLI','Exit codes'))
                 text=text.replace('| '+code+' |','| '+tags+code+' |',1)
         if key=='journey':
+            items.append(entry('journey','ai-flow-control','AI flow control','Journey YAML','Branching and loops'))
             text=vocabulary(text,data['pluginHookEvents'],items,'hook','SDK','Hook events','Plugin hook events')
         if key in ('workload','modules'):meta['format']='Workload YAML'
         if key=='modules':

@@ -1,0 +1,59 @@
+name: Native control compatibility
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-control-versions.yml'
+      - 'scripts/ci/control-versions.*'
+      - 'scripts/ci/load-python.txt'
+      - 'scripts/ci/install-jvm-load.sh'
+      - '.github/workflows/native.yml'
+      - '.github/workflows/native-load.yml'
+      - 'test/control-versions*.mjs'
+      - 'test/control-parity.test.mjs'
+      - 'test/control-native-extensions.test.mjs'
+      - 'test/qualify-control-effects.mjs'
+      - 'test/mcp-client.mjs'
+      - 'test/fixtures/control-browser-tools.mjs'
+      - 'src/**'
+      - 'packages/sdk/**'
+      - 'package*.json'
+      - 'tsconfig.json'
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [k6, k6-browser, jmeter, locust, gatling, playwright, selenium]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.driver == 'jmeter' || matrix.driver == 'gatling'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-python@v5
+        if: matrix.driver == 'locust'
+        with:
+          python-version: '3.11.15'
+      - name: Allow Chrome's own sandbox on this runner
+        if: contains(matrix.driver, 'selenium') || contains(matrix.driver, 'k6-browser')
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci && npm run build
+      - run: node scripts/ci/control-versions.mjs ${{ matrix.driver }}
+        env:
+          TMPDIR: ${{ runner.temp }}

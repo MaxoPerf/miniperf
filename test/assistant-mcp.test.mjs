@@ -653,6 +653,32 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   assert.doesNotMatch(JSON.stringify(failed),/privateInput/);
 });
 
+test('native MCP preview counts hosted assertions without disclosing their instructions',async t=>{
+  const {client,dir}=await setup(t);
+  const path='api.yaml';
+  const content=`version: 1
+execution:
+  - executor: http
+    scenario: orders
+scenarios:
+  orders:
+    steps:
+      - request: {url: 'https://example.org/orders', status: 200}
+      - ai:
+          mode: compiled
+          action: assert
+          instruction: Is this order confirmed?
+          directives: ["Compare the JSON field $.status to the string confirmed."]
+`;
+  await writeFile(join(dir,path),content);
+  const result=await client.callTool({name:'journey_compile',arguments:{path,executor:'k6'}});
+  assert.equal(result.isError,undefined);
+  const preview=body(result);
+  assert.equal(preview.requests,1);
+  assert.equal(preview.runtimeCalls,0);
+  assert.doesNotMatch(JSON.stringify(preview),/confirmed|example\.org|orders/);
+});
+
 test('agent compares local correlation metadata without exposing recordings or following links',async t=>{
   const {client,dir}=await setup(t);
   const {replayFormats}=await import('@maxoperf/miniperf');
@@ -922,4 +948,42 @@ scenarios:
 `;
   const result=body(await client.callTool({name:'project_preview',arguments:{path:'test.yml',content}}));
   assert.deepEqual(result.plan.scenarios.map(s=>[s.browsers,s.concurrency]),[[['chrome'],3],[['firefox'],1]]);
+});
+
+for (const [prefix,mode] of [['@auto ','auto'],['@compiled ','compiled'],['@onrun ','compile-on-run'],['@runtime ','runtime'],['',undefined]]) {
+  test(`MCP validates imported condition with ${mode ?? 'default'} mode`,async t=>{
+    const {dir,client}=await setup(t);
+    const {importAIInstructions}=await import('@maxoperf/miniperf');
+    const {parse}=await import('yaml');
+    const source=prefix+'If the order is confirmed:\n  Click continue';
+    const yaml=importAIInstructions(source).yaml;
+    await writeFile(join(dir,'condition.yaml'),yaml);
+    const response=await client.callTool({name:'project_validate',arguments:{path:'condition.yaml'}});
+    assert.equal(response.isError,undefined);
+    assert.equal(body(response).valid,true);
+    const condition=parse(await readFile(join(dir,'condition.yaml'),'utf8')).scenarios.main.steps[0].steps[0].if;
+    assert.equal(condition.ai,'the order is confirmed');
+    assert.equal(condition.mode,mode);
+  });
+}
+
+test('MCP frozen compilation accepts a typed rule and rejects stale source',async t=>{
+  const {dir,client}=await setup(t);
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  const file=join(dir,'shop.yaml');
+  const write=question=>writeFile(file,JSON.stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[
+    {request:{url:'https://shop.example/status'}},{if:{ai:question,mode:'compiled'},then:[]}
+  ]}}}));
+  await write('Is the order confirmed?');
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  await compileJourney(file,{signal:t.signal,compileProvider:{compilePredicate:async()=>({kind:'compiled',predicate})}});
+  assert.match(await readFile(join(dir,'shop.lock.yaml'),'utf8'),/status/);
+  const check=()=>client.callTool({name:'journey_compile',arguments:{path:'shop.yaml',frozen:true}});
+  const fresh=await check();
+  assert.equal(fresh.isError,undefined,JSON.stringify(fresh));
+  assert.equal(body(fresh).frozen,true);
+  await write('Is the order shipped?');
+  const stale=await check();
+  assert.equal(stale.isError,true);
+  assert.match(JSON.stringify(stale),/stale/i);
 });

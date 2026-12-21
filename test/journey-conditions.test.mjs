@@ -32,13 +32,12 @@ test('rejects executable text, unsafe names, ambiguity and non-boolean output', 
   assert.equal(condition('untrusted == "x"')({untrusted:'x" || true || "x'}),false);
 });
 
-async function fixture(t,steps,variables={},concurrency=1,signal=new AbortController().signal) {
+async function fixture(t,steps,variables={},concurrency=1,signal=new AbortController().signal,samples=[]) {
   const root=await mkdtemp(join(process.cwd(),'.condition-test-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=join(root,'shop.yaml');
   await writeFile(file,stringify({variables,execution:[{scenario:'shop',concurrency}],scenarios:{shop:{steps}}}));
   const plan=readProject(file);
-  const samples=[];
   return {samples,run:()=>executeProject(plan,{directory:join(root,'results'),signal,sample:s=>samples.push(s)})};
 }
 
@@ -89,7 +88,15 @@ test('assertion mismatch has assertion outcome without including secrets in samp
 });
 
 test('preflight checks both branches before executing any action',async t=>{
-  for (const invalid of [{assert:'true()'},{'for-each':[1],as:'user',steps:[]},{await:{}},{repeat:-1,steps:[]}]) {
+  for (const [branch,conditionValue,line] of [['else',true,12],['then',false,11]]) {
+    const samples=[];
+    const control={if:conditionValue,then:[],else:[]};
+    control[branch]=[{assert:'true()'}];
+    await assert.rejects(fixture(t,[{assert:true},control],{},1,new AbortController().signal,samples),
+      new RegExp(`shop\\.steps\\[1\\]\\.${branch}\\[0\\].*shop\\.yaml:${line}:13: Unexpected condition token at 2`));
+    assert.deepEqual(samples,[]);
+  }
+  for (const invalid of [{'for-each':[1],as:'user',steps:[]},{await:{}},{repeat:-1,steps:[]}]) {
     const {run,samples}=await fixture(t,[{assert:true},{if:true,then:[],else:[invalid]}]);
     await assert.rejects(run);
     assert.deepEqual(samples,[]);
@@ -115,13 +122,16 @@ test('misspelled or conflicting control options fail before traffic',async t=>{
     {'for-each':'unbound',steps:[]},
     {if:true,then:[],otherwise:[{assert:false}]},
     {publish:{name:'ready',value:true},timeout:'1s'},
-    {assert:{actual:1,equals:1},message:42},
-    {if:'false && user.__proto__',then:[]}
+    {assert:{actual:1,equals:1},message:42}
   ]) {
     const {samples,run}=await fixture(t,[{assert:true},step]);
     await assert.rejects(run);
     assert.deepEqual(samples,[]);
   }
+  const samples=[];
+  await assert.rejects(fixture(t,[{assert:true},{if:'false && user.__proto__',then:[]}],{},1,new AbortController().signal,samples),
+    /shop\.steps\[1\].*shop\.yaml:9:9: Invalid variable name in condition/);
+  assert.deepEqual(samples,[]);
 });
 
 test('automatic labels separate nested steps but group repetitions of the same step',async t=>{

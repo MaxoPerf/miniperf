@@ -1,0 +1,28 @@
+# Review the same controls on a changing order page. Use a vision provider for a live run.
+version: 1
+execution: [{executor: browser, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - go: 'http://127.0.0.1:41421/orders/17'
+      - decide: {ai: 'Is the order confirmed?'}
+        save: confirmed
+      - if: '${confirmed}'
+        then: [{click: {css: '#next'}}]
+        else: [{waitFor: {ai: 'Is the order confirmed?', maxAttempts: 4, timeout: 12s}}]
+      - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
+        save: status
+      - switch: {ai: 'What is the order status?'}
+        cases:
+          confirmed: [{click: {css: '#receipt'}}]
+          pending: [{click: {css: '#notify'}}]
+          cancelled: [{click: {css: '#return'}}]
+      - while: {ai: 'Is the status pending?'}
+        maxAttempts: 2
+        timeout: 10s
+        steps: [{click: {css: '#next'}}]
+      - use: ./browser-nested-v1.yaml
+      - repeat: 2
+        until: {ai: 'Is the status confirmed?'}
+        timeout: 10s
+        steps: [{click: {css: '#next'}}]

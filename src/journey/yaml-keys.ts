@@ -16,6 +16,7 @@ function aliases(...keys:string[]) {
 }
 const literal:Rule={};
 const timeout:Rule={aliases:aliases('timeoutMs')};
+const tool:Rule={...timeout,fields:{functions:{values:{aliases:aliases('readOnly')}}}};
 const server:Rule={aliases:aliases('expectedVersion')};
 const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin','credentialsRef')};
 const hooks:Rule={aliases:aliases(...projectEvents,...addedProjectEvents,...loopEvents)};
@@ -40,10 +41,12 @@ const formInputs:Rule={};
 const compiled:Rule={aliases:aliases(...browserActions),fields:actions};
 const steps:Rule={};
 steps.items={
-  aliases:aliases(...browserActions,...controlActions,...actionOptions,'visualIgnore'),
+  aliases:aliases(...browserActions,...controlActions,...actionOptions,'maxAttempts','visualIgnore'),
   fields:{
     ...actions,...targets,steps,then:steps,else:steps,do:steps,hooks,request,websocket:protocol,grpc:protocol,
     if:condition,assert:condition,await:timeout,pop:timeout,barrier:timeout,
+    while:condition,until:condition,switch:condition,decide:condition,cases:{values:steps},
+    waitFor:{...action,aliases:aliases(...actionOptions,'maxAttempts')},
     'for-each':{fields:{elements:choices}},
     ai:{aliases:aliases('formInputs'),fields:{formInputs,compiled:{...compiled,items:compiled}}},
   },
@@ -55,7 +58,7 @@ const scenario:Rule={
 const project:Rule={
   aliases:aliases('variablesLifetime','headerRules','driverVersion'),
   fields:{
-    browser,hooks,scenarios:{values:scenario},tools:{values:timeout},
+    browser,hooks,scenarios:{values:scenario},tools:{values:tool},
     mcp:{fields:{servers:{values:server}}},
   },
 };
@@ -96,5 +99,5 @@ function normalize(value:unknown,root:Rule):unknown {
 
 export function normalizeProjectKeys(value:unknown):unknown {return normalize(value,project);}
 export function normalizeFlowKeys(value:unknown):unknown {return normalize(value,flow);}
-export function normalizeToolKeys(value:unknown):unknown {return normalize(value,timeout);}
+export function normalizeToolKeys(value:unknown):unknown {return normalize(value,tool);}
 export function normalizeServerKeys(value:unknown):unknown {return normalize(value,server);}

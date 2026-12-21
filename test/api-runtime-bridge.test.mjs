@@ -117,12 +117,12 @@ test('pending scopes are bounded, cancel before dispatch and cannot spend after 
   }
 });
 
-function post(bridge,attempt,{path='/v2/evaluate',input=response,raw,method='POST',trailers}={}){
+function post(bridge,attempt,{path='/v2/evaluate',input=response,raw,method='POST',trailers,headers}={}){
   const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
   return new Promise((resolve,reject)=>{
     const req=request({host:'127.0.0.1',port,path,method,headers:{
       authorization:'Bearer '+token,'content-type':'application/json',
-      ...(attempt!==undefined&&{'X-MiniPerf-Attempt':attempt}),
+      ...(attempt!==undefined&&{'X-MiniPerf-Attempt':attempt}),...headers,
       ...(trailers&&{trailer:attemptHeader,'transfer-encoding':'chunked'}),
     }},res=>{
       let text='';
@@ -135,6 +135,25 @@ function post(bridge,attempt,{path='/v2/evaluate',input=response,raw,method='POS
     req.end(raw??JSON.stringify(input));
   });
 }
+
+for(const protocol of [1,2])test('v'+protocol+' retains per-observation masking across native and host checks',async t=>{
+  const {bridge,calls}=await fixture(t,{protocol,dedupe:true,maxCallsPerUser:4});
+  const path=protocol===1?'/evaluate':'/v2/evaluate';
+  const publicBody='{"order":"accepted"}';
+  for(const invalid of ['0',['1','1']]){
+    const rejected=await post(bridge,protocol===2?first:undefined,{path,headers:{'X-MiniPerf-Redacted':invalid}});
+    assert.equal(rejected.status,400);
+  }
+  const privateBody='{"order":"accepted","password":"sensitive"}';
+  for(const [iteration,[body,masked]] of [[publicBody,true],[publicBody,false],[privateBody,false],[privateBody,true]].entries()){
+    const attempt=protocol===2?String(iteration).repeat(32):undefined;
+    const headers=masked?{'X-MiniPerf-Redacted':'1'}:{};
+    const result=await post(bridge,attempt,{path,input:{...response,body,iteration},headers});
+    assert.equal(result.status,200);
+  }
+  assert.deepEqual(calls.map(({evidence:e})=>[e.redacted,e.response.body]),
+    [[true,publicBody],[false,publicBody],[true,publicBody],[true,publicBody]]);
+});
 
 test('bridge protocol is explicit and never falls back to another endpoint',async t=>{
   for(const protocol of [0,null,'2',3])await assert.rejects(fixture(t,{protocol}),/protocol/i);

@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {gatlingPom} from '../executors/classic/gatling-generated.js';
+import {defaultGatlingVersion,type GatlingVersion} from '../executors/load/gatling-api-pom.js';
 
 const probes:Record<string,{variable:string;binary:string;args:string[];version:RegExp}>={
   k6:{variable:'MINIPERF_K6_PATH',binary:'k6',args:['version'],version:/^k6 v(\d+\.\d+\.\d+)/m},
@@ -9,10 +9,10 @@ const probes:Record<string,{variable:string;binary:string;args:string[];version:
 };
 
 /** A pinned project never runs on another driver. Unknown counts as a mismatch. */
-export async function requireDriverVersion(executor:string,pinned:string,signal:AbortSignal){
+export async function requireDriverVersion(executor:string,pinned:string,signal:AbortSignal,gatlingVersion:GatlingVersion=defaultGatlingVersion){
   let found:string|undefined;
   // Gatling is the dependency MiniPerf writes into the build, not an installed binary.
-  if(executor==='gatling')found=/gatling-charts-highcharts<\/artifactId><version>([^<]+)</.exec(gatlingPom)?.[1];
+  if(executor==='gatling')found=gatlingVersion;
   else{
     const probe=probes[executor];
     const output=await promisify(execFile)(process.env[probe.variable]||probe.binary,probe.args,

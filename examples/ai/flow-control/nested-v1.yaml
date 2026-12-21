@@ -1,0 +1,8 @@
+# Called from v1.yaml. Only a pending order enters the status wait.
+steps:
+  - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
+  - if: {ai: 'Is the order pending?'}
+    then:
+      - use: ./status-v1.yaml
+    else:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}

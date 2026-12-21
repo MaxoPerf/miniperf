@@ -1,14 +1,17 @@
+import {rewriteChildren} from './edits.js';
 import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {stringify} from 'yaml';
 import {compileJourney,inspectFrozenPlan} from './api.js';
-import {compileSteps,lockPath,reviewedActions} from './compile.js';
+import {compileSteps,compileReviewedSnapshot,lockPath,reviewedActions} from './compile.js';
 import {compilationInputs} from './dependencies.js';
 import {journeyBundle,restoreJourney} from './exchange.js';
 import {referencedToolNamespaces} from './tool-pins.js';
 import {fields,readProject} from './project.js';
+import {freezeScopedCalls} from './frozen-flows.js';
+import {childSlots,controlNode,preparedControl,preparedHttpAssertion} from './control.js';
 
 type Row=Record<string,unknown>;
 
@@ -22,8 +25,18 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       const step=list[index];
       if(!step||typeof step!=='object')continue;
       const row=step as Row;
-      for(const key of ['steps','then','else','otherwise','do'])
-        if(Array.isArray(row[key]))visit(row[key]);
+      const control=controlNode(row,'snapshot');
+      if(control){
+        delete row.modeSource;
+        const question=fields(row[control.kind],control.kind);
+        delete question.modeSource;
+        if(control.mode==='compile-on-run' && preparedControl(row)?.mode==='compiled' ||
+           control.mode==='auto' && preparedControl(row)?.mode==='runtime'){
+          question.mode=preparedControl(row)!.mode;
+          if(row.mode===control.mode)delete row.mode;
+        }
+      }
+      for(const slot of childSlots(row))visit(slot.steps);
       if(row.ai===undefined)continue;
       const ai=typeof row.ai==='string'?{instruction:row.ai}:fields(row.ai,'ai');
       delete row.instructions;
@@ -39,6 +52,12 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       }
       delete ai.formInputs;
       delete ai.data;
+      if('httpAssert' in compiled[0]){
+        // Rules remain in the lock. Only verified replay can seed the snapshot.
+        delete row.mode;
+        row.ai={...ai,mode:'compiled',action:'assert'};
+        continue;
+      }
       if(compiled.length===1&&'runtime' in compiled[0]){
         row.ai={...ai,mode:'runtime',action:'assert'};
         continue;
@@ -52,7 +71,8 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       }
       const first=compiled[0];
       const action=compiled.every(item=>'assertText' in item)?'assert':
-        compiled.length===1&&'type' in first?'type':'act';
+        compiled.length===1&&'type' in first?'type':
+        compiled.length===1&&('storeText' in first||'storeValue' in first)?'read':'act';
       const pinned:Row={...ai,mode:'compiled',action,compiled,
         ...(action==='type'?{input:fields(first.type,'type').value}:{})};
       if(Array.isArray(pinned.tools)&&pinned.tools.length){
@@ -72,6 +92,17 @@ function comparable(steps:unknown[]):unknown[]{
   return steps.map(step=>{
     if(!step||typeof step!=='object')return step;
     const row={...step as Row};
+    const control=controlNode(row,'snapshot');
+    if(control){
+      delete row.modeSource;
+      const question={...fields(row[control.kind],control.kind)};
+      delete question.modeSource;
+      if(control.mode==='compile-on-run' || control.mode==='auto' && preparedControl(step as Row)?.mode==='runtime'){
+        question.mode=preparedControl(step as Row)?.mode??question.mode;
+        if(row.mode===control.mode)delete row.mode;
+      }
+      row[control.kind]=question;
+    }
     // The record form {summary,...} is advisory and ignored by the engine. A string intent is sent to the provider by heal, so it must match.
     if(row.intent!==undefined&&typeof row.intent!=='string')delete row.intent;
     if(row.ai!==undefined){
@@ -81,10 +112,27 @@ function comparable(steps:unknown[]):unknown[]{
       delete ai.instructions;
       row.ai=ai;
     }
-    for(const key of ['steps','then','else','otherwise','do'])
-      if(Array.isArray(row[key]))row[key]=comparable(row[key]);
-    return row;
+    return rewriteChildren(row,comparable);
   });
+}
+
+// Object metadata is deliberately absent from serialized YAML. Compare the
+// verified bindings separately so a rebuilt lock cannot silently alter a rule.
+function controlBindings(steps:unknown[]):unknown[]{
+  const bindings:unknown[]=[];
+  const visit=(list:unknown[])=>{
+    for(const value of list){
+      if(!value||typeof value!=='object')continue;
+      const row=value as Row;
+      const binding=preparedControl(row);
+      if(binding)bindings.push(binding);
+      const assertion=preparedHttpAssertion(row);
+      if(assertion)bindings.push({httpAssert:assertion.predicate});
+      for(const slot of childSlots(row))visit(slot.steps);
+    }
+  };
+  visit(steps);
+  return bindings;
 }
 
 async function snapshot(input:string,write?:{output:string;revision:string}){
@@ -105,12 +153,19 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const compilerGrants=new Map<Row,string[]>();
     let instructions=0,actions=0,scheduledCalls=0;
     const expected=new Map<string,unknown[]>();
+    const expectedBindings=new Map<string,unknown[]>();
+    const reviewedTrees=new Map<string,unknown[]>();
+    const scopedCopies:Array<()=>Promise<void>>=[];
     for(const plan of plans){
       if(expected.has(plan.name))continue;
       const {pins,resolved}=await reviewedActions(plan.steps,{
         ...compilationInputs(bundle,plan),file,signal,scenario:plan.name,projectTools:project.tools,api:plan.executor==='http'
       });
+      if(plan.controls?.some(node=>node.destination&&/^flow\._\d+\./.test(node.destination)))
+        scopedCopies.push(freezeScopedCalls(bundle,plan,pins));
+      reviewedTrees.set(plan.name,resolved);
       expected.set(plan.name,comparable(resolved));
+      expectedBindings.set(plan.name,controlBindings(resolved));
       instructions+=pins.size;
       for(const list of pins.values())actions+=list.length;
       scheduledCalls+=pinSteps(plan.steps,pins,compilerGrants);
@@ -119,7 +174,8 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       delete plan.scenario.directives;
       delete plan.scenario.instructions;
     }
-    if(!instructions)throw Error('No generated actions or scheduled calls to freeze. Compile the full project first.');
+    const hasControls=plans.some(plan=>plan.controls?.length);
+    if(!instructions&&!hasControls)throw Error('No generated actions or scheduled calls to freeze. Compile the full project first.');
     // Resolve every invocation before pruning. Hooks, other scenarios and
     // scheduled calls can share a namespace or server with the compiler.
     const retained=new Set(plans.flatMap(({scenario})=>
@@ -161,17 +217,27 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       delete workspace.directives;
       delete workspace.instructions;
     }
+    for(const copy of scopedCopies)await copy();
     await writeFile(file,stringify(project,{lineWidth:0,aliasDuplicateObjects:false}));
     await rm(lockPath(file));
-    await compileJourney(file,{signal});
+    if(hasControls||[...expectedBindings.values()].some(list=>list.length)){
+      const rewritten=readProject(file);
+      for(const plan of rewritten.plans){
+        const reviewed=reviewedTrees.get(plan.name);
+        if(!reviewed)throw Error('Missing reviewed scenario. Keep the original project.');
+        await compileReviewedSnapshot(plan.steps,{...compilationInputs(rewritten,plan),file,signal,
+          scenario:plan.name,projectTools:rewritten.project.tools,api:plan.executor==='http'},reviewed);
+      }
+    }else await compileJourney(file,{signal});
     const inspection=await inspectFrozenPlan(file,signal);
     if(compilerToolsOmitted&&inspection.permissions.includes('tools'))
       throw Error('Frozen execution still requires tool access. Keep the original project.');
     const rebuilt=readProject(file);
     for(const plan of rebuilt.plans){
       const replay=await compileSteps(plan.steps,{...compilationInputs(rebuilt,plan),file,signal,
-        frozen:true,scenario:plan.name,projectTools:rebuilt.project.tools});
-      if(!isDeepStrictEqual(comparable(replay),expected.get(plan.name)))
+        frozen:true,scenario:plan.name,projectTools:rebuilt.project.tools,api:plan.executor==='http'});
+      if(!isDeepStrictEqual(comparable(replay),expected.get(plan.name)) ||
+         !isDeepStrictEqual(controlBindings(replay),expectedBindings.get(plan.name)))
         throw Error('Frozen execution differs from the reviewed actions. Keep the original project.');
     }
     const frozen=journeyBundle(file);
@@ -179,7 +245,10 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     if(journeyBundle(input).summary.revision!==revision)throw Error('Project revision changed during freeze.');
     if(write)await restoreJourney(frozen,resolve(write.output),frozenRevision);
     const resources=inspection.mcpResources;
+    const hasRuntimeControls=[...expectedBindings.values()].some(bindings=>
+      bindings.some(binding=>(binding as {mode?:string}).mode==='runtime'));
     return {entry,revision,instructions,actions,frozenRevision,
+      ...(hasRuntimeControls?{runtimeAI:{mode:'decide' as const,runBudget:inspection.decisionBudget}}:{}),
       ...(resources?{resourceReview:{
         sha256:resources.sha256,
         worker:resources.reads.reduce((sum,read)=>sum+read.worker,0),
@@ -197,8 +266,9 @@ export function freezeJourney(file:string,output:string,revision:string){return 
 // Keep agent confirmations and CLI previews on the same bounded allowlist.
 export function freezeReceipt(result:Awaited<ReturnType<typeof snapshot>>){
   const {revision,entry,frozenRevision,instructions,actions,compilerToolsOmitted,
-    compilerNamespacesOmitted,scheduledCalls,resourceReview}=result;
+    compilerNamespacesOmitted,scheduledCalls,resourceReview,runtimeAI}=result;
   return {revision,entry,frozenRevision,instructions,actions,
+    ...(runtimeAI?{runtimeAI}:{}),
     ...(compilerToolsOmitted?{compilerToolsOmitted}:{}),
     ...(compilerNamespacesOmitted?{compilerNamespacesOmitted}:{}),
     ...(scheduledCalls?{scheduledCalls}:{}),

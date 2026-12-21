@@ -1,14 +1,15 @@
 import {constants, existsSync} from 'node:fs';
 import {access, stat} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {isAbsolute,join,resolve} from 'node:path';
 import {parseArgs} from '../cli-options.js';
 import {cliLauncher} from '../native-tools.js';
 import {BrowserSelectionError,playwrightExecutable,playwrightInstallCommand} from './browser.js';
 import {browserConfiguration, countSteps, requiresBrowser, fields, readProject} from './project.js';
-import {explainDeferred} from './compile.js';
+import {reviewOfflinePlan} from './api.js';
 import {agentCommands,createProvider,maxAgents,pluginProvider} from './provider.js';
 import {resolvePluginPackage} from '../plugins.js';
-import {estimateRuntime,runtimeDemand} from './decision-budget.js';
+import {controlNode} from './control.js';
+import {billableControl,estimateRequests,runtimeDemand} from './decision-budget.js';
 import {parseCost,requestCost} from './probe.js';
 import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
 import {lookupSecret} from './secret-defaults.js';
@@ -74,8 +75,10 @@ async function browserInstalled(name:string,headless=true) {
 }
 
 function requirements(steps:unknown[],http:boolean) {
-  let browser=false, runtime=false;
-  countSteps(steps,(row,kind)=>{
+  let browser=false, runtime=false,liveControls=false;
+  countSteps(steps,(row,kind,path)=>{
+    const control=controlNode(row,path);
+    if(control)liveControls ||= billableControl(row,control,http?'http':'browser');
     if(kind==='ai'){
       const ai=typeof row.ai==='string'?{}:fields(row.ai,'ai');
       const live=(ai.mode??row.mode)==='runtime';
@@ -84,7 +87,7 @@ function requirements(steps:unknown[],http:boolean) {
     }
     browser ||= requiresBrowser(row,kind);
   });
-  return {browser,runtime};
+  return {browser,runtime,liveControls};
 }
 
 type Status='ok'|'warning'|'error';
@@ -124,16 +127,13 @@ export async function doctorCommand(args:string[]):Promise<number> {
   else if (!positionals.length && !existsSync(file)) check('project','warning','Pass a project path or create miniperf.yaml for project checks.');
   else try {
     const bundle=readProject(file,v.scenario,v.browsers?.split(','));
-    explainDeferred(bundle);
+    reviewOfflinePlan(bundle,true);
     const {project,root,plans}=bundle;
     if (plans.some(p=>!p.steps.length)) throw Error('Empty scenario');
     check('project','ok',plans.length+' execution plan(s) parsed.');
-    const {peakDemand}=runtimeDemand(plans.map(estimateRuntime));
-    if(peakDemand!==0){
+    const {peakDemand:maxRequests}=runtimeDemand(plans.map(estimateRequests));
+    if(maxRequests!==0){
       const concurrentUsers=plans.reduce((sum,p)=>sum+p.concurrency*p.browsers.length,0);
-      // Each decision can spend four more turns on host tool results.
-      const turns=project.tools||project.mcp?5:1;
-      const maxRequests=peakDemand===null?null:peakDemand*turns;
       estimate={concurrentUsers,maxRequests,maxCostUsd:requestCost(maxRequests,price)};
       check('capacity','ok',(maxRequests===null?'Runtime request count has no fixed bound':'Up to '+maxRequests+' runtime provider requests')+
         ' from '+concurrentUsers+' concurrent users. Compilation is extra. '+(estimate.maxCostUsd===null?
@@ -165,13 +165,42 @@ export async function doctorCommand(args:string[]):Promise<number> {
     }
     for (const plan of plans) {
       const needs=requirements(plan.steps,plan.executor==='http');
-      needsRuntime ||= needs.runtime;
-      needsVisual ||= needs.runtime&&plan.executor!=='http';
+      const controls=!!plan.controls?.length;
+      needsRuntime ||= needs.runtime||needs.liveControls;
+      needsVisual ||= (needs.runtime||needs.liveControls)&&plan.executor!=='http';
+      if(controls){
+        const driver=plan.browserDriver??plan.driver;
+        if(needs.liveControls)check('provider','warning','AI controls need explicit decide access. Review the evidence and pass --runtime-provider when running.');
+        if(driver){
+          check('driver','warning','Review the '+driver+' program and target before using --allow-generated. Versions are not verified offline.');
+          const tool=driver==='k6-browser'?'k6':driver==='selenium'?'chromedriver':driver;
+          if(tool==='gatling'){
+            const project=process.env.MINIPERF_GATLING_PROJECT;
+            const maven=process.env.MINIPERF_GATLING_PATH??(project&&join(project,'mvnw'));
+            const repo=process.env.MINIPERF_GATLING_MAVEN_REPOSITORY??(project&&join(project,'.m2','repository'));
+            if(!maven||!repo||!isAbsolute(maven)||!isAbsolute(repo)||!await installed(maven)||
+               !await stat(repo).then(info=>info.isDirectory(),()=>false))
+              check('driver','error','Set MINIPERF_GATLING_PROJECT or specify the offline Maven executable and repository.');
+          }else if(tool!=='playwright'){
+            const key=tool==='chromedriver'?undefined:'MINIPERF_'+tool.toUpperCase()+'_PATH';
+            const path=key&&process.env[key];
+            if(!(path?isAbsolute(path)&&await installed(path):await cliLauncher(tool,process.env.PATH??'')))
+              check('driver','error','Install '+tool+' on PATH'+(key?' or set '+key+' to its absolute path.':'.'));
+          }
+          if(plan.browserDriver){
+            const name=driver==='playwright'?'chromium':'chrome';
+            const custom=process.env.MINIPERF_TEST_CHROME;
+            if(!(custom?await installed(custom):await browserInstalled(name)))
+              check('browser','error','Install '+name+' for '+driver+' or set MINIPERF_TEST_CHROME to its executable.');
+            continue;
+          }
+        }
+      }
       const config=browserConfiguration(project,plan.scenario).options;
       if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har','recording'].some(k=>k in config)) {
         check('trust','warning','Review project tools and browser settings before running with --trust-tools.');
       }
-      if (!needs.browser) continue;
+      if (!needs.browser&&!(controls&&plan.executor!=='http')) continue;
       const video=config.video || (config.recording as {video?:unknown}|undefined)?.video;
       if (video && !config.wsEndpoint && !await browserInstalled('ffmpeg'))
         check('browser','error','Install the video encoder with '+playwrightInstallCommand('ffmpeg')+'.');

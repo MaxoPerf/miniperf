@@ -169,7 +169,7 @@ export function announceDetected(provider:string,json=false){
 }
 
 /** Fill the CLI's flag bag for one role. Returns true when a provider was set. */
-export function applyAiDefaults(v:Record<string,any>,input:Omit<ResolveInput,'flags'>):boolean{
+export function applyAiDefaults(v:Record<string,any>,input:Omit<ResolveInput,'flags'>&{onDetected?:()=>void}):boolean{
   const json=!!(v.json&&v.progress);
   const prefix=input.role+'-';
   if(v.provider!==undefined)return false;
@@ -183,7 +183,7 @@ export function applyAiDefaults(v:Record<string,any>,input:Omit<ResolveInput,'fl
   if(settings.apiKeyEnv!==undefined)v[prefix+'api-key-env']=settings.apiKeyEnv;
   if(settings.apiKeyHeader!==undefined)v[prefix+'api-key-header']=settings.apiKeyHeader;
   if(settings.stream)v[prefix+'stream']=true;
-  if(source==='detected')announceDetected(settings.provider,json);
+  if(source==='detected'){input.onDetected?.();announceDetected(settings.provider,json);}
   return true;
 }
 

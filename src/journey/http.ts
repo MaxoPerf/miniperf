@@ -345,11 +345,11 @@ export function expectsStatus(spec:Record<string,unknown>):boolean {
 
 export type HttpRuntimeEvidence = {
   origin:string;
-  response:{status:number;body:string;headers:Record<string,string>};
+  response:{method?:string;status:number;body:string;headers:Record<string,string>};
   secrets:string[];
 };
 
-type Capture = {origin:string; secrets?:Set<string>};
+type Capture = {origin:string; method?:string; secrets?:Set<string>};
 
 // Inspect effective wire values on every hop. Redirects can echo values from
 // before credential stripping and a retry can receive a different trace ID.
@@ -560,6 +560,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     span?.received();
     if(capture?.secrets){
       capture.origin=url.origin;
+      capture.method=method;
       try{collectEchoes(capture.secrets,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);}
       catch{
         // Fail closed for AI without changing the outcome of an ordinary HTTP request.
@@ -656,7 +657,7 @@ export async function checkedRequest(input:Record<string,unknown>,ctx:Context,br
   // Never attach these inputs to a saved response, hook summary or error.
   if(capture?.secrets)onEvidence?.({
     origin:capture.origin,secrets:[...capture.secrets],
-    response:{status:response.status,body:response.body,headers:{...response.headers}},
+    response:{...(capture.method==='HEAD'&&{method:capture.method}),status:response.status,body:response.body,headers:{...response.headers}},
   });
   return response;
 }

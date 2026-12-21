@@ -71,3 +71,29 @@ test('the compiler subpath loads no Node or third-party module',()=>{
       assert.match(from,/^\.\/[a-z-]+\.js$/,file);
   }
 });
+
+test('editor mode prefixes preserve explicit Auto, exact identity and hosted onrun spelling',()=>{
+  const text='@auto Use login\nUse login\n@compile-on-run If Is it ready?: @runtime Click Buy\n@compiled Verify receipt';
+  const lines=parseAiStepLines(text);
+  assert.deepEqual(lines.map(row=>row.executionMode),['auto',undefined,'onrun','runtime','compiled']);
+  assert.deepEqual(parseAiStepLines(linesToText(lines),lines),lines);
+  assert.equal(parseAiStepLines('Use login',lines)[0].lineId,lines[1].lineId);
+  assert.equal(parseAiStepLines('@auto Use login',lines)[0].lineId,lines[0].lineId);
+  assert.equal(linesToText(lines),'1: @auto Use login\n2: Use login\n3: @onrun If Is it ready?:\n4:   @runtime Click Buy\n5: @compiled Verify receipt');
+});
+
+test('inline editor questions keep quoted colons and contractions',()=>{
+  for(const title of ["'don\'t buy: reserved'",'“Vente: 3”','"Say \\"wait: now\\""']) {
+    const header="If Is the customer's label "+title+"?:";
+    const lines=parseAiStepLines(header+' @auto Verify it');
+    assert.deepEqual(lines.map(row=>row.text),[header,'Verify it']);
+    assert.deepEqual(parseAiStepLines(linesToText(lines),lines),lines);
+  }
+});
+
+test('inline editor questions keep a backslash-escaped colon outside quotes',()=>{
+  const header=String.raw`If the label contains Sale\: today:`;
+  const lines=parseAiStepLines(header+' Click Buy');
+  assert.deepEqual(lines.map(row=>row.text),[header,'Click Buy']);
+  assert.deepEqual(parseAiStepLines(linesToText(lines),lines),lines);
+});

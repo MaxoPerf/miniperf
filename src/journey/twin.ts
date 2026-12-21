@@ -60,11 +60,6 @@ const twin=z.union([
 export const maxCompiledActions=40;
 export const generatedKinds=['click','assertText','assert-text','go','wait','press','type'] as const;
 
-// The action a plain-language verb names. "Check" can tick a box or check text, so it names none.
-export function runtimeVerb(instruction:string){
-  return /^(assert|verify)\s/i.test(instruction)?'assert':/^(click|select|tap|scroll)\s/i.test(instruction)?'act':undefined;
-}
-
 export class InvalidRuntimeAction extends Error {
   readonly diagnostic;
   constructor(where:string, message:string) {
@@ -76,7 +71,7 @@ export class InvalidRuntimeAction extends Error {
 // Check the effective mode after expanding flows, before collecting provider jobs.
 // This also protects archived sources written by older clients.
 export function runtimeAction(ai:Record<string,unknown>,where:string) {
-  // Never infer write permission from the prompt or an inactive pin.
+  // The prompt and inactive pins cannot authorize a live operation.
   const action=ai.action===undefined?'assert':ai.action;
   if(ai.action===undefined&&ai.input!==undefined)
     throw new InvalidRuntimeAction(where,'Set action: type to provide runtime input.');
@@ -90,7 +85,7 @@ export function runtimeAction(ai:Record<string,unknown>,where:string) {
 export class InvalidActionSequence extends Error {
   readonly diagnostic = {
     code:'invalid_action_sequence',
-    message:'Use an action sequence of 1–40 generated browser actions. Remove runtime mode, input and compiled pins.',
+    message:'Use an action sequence of 1–40 generated browser actions. Declare only supported operations and their required inputs.',
   };
   constructor(where:string) {
     super(where+': invalid action sequence for generated browser actions');
@@ -100,7 +95,7 @@ export class InvalidActionSequence extends Error {
 // An ordered intent constrains generated actions. It never authorizes tools,
 // pinned alternatives or a runtime decision instead of compilation.
 export function actionSequence(ai:Record<string,unknown>,mode:unknown,where:string) {
-  const sequence=ai.action;
+  const sequence=mode!=='runtime'&&ai.action==='click'?['click']:ai.action;
   if(!Array.isArray(sequence))return;
   // A page script is one explicit source-owned step. It never mixes with other generated actions.
   const script=ai.allow===undefined&&sequence.length===1&&sequence[0]==='scriptEval';
@@ -117,7 +112,7 @@ const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 /** Validate every alternative before visiting any browser, including inactive pins. */
 export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown,where:string){
   if(ai.compiled===undefined) return;
-  if(mode==='compile-on-run') throw Error(where+': remove ai.compiled before selecting compile-on-run');
+  if(mode==='compile-on-run')throw Error(where+': remove ai.compiled before selecting compile-on-run');
   const list=Array.isArray(ai.compiled)?ai.compiled:[ai.compiled];
   if(!list.length||list.length>maxCompiledActions)
     throw Error(where+': ai.compiled needs 1 to '+maxCompiledActions+' actions');

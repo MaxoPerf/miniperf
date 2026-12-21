@@ -1,0 +1,37 @@
+# Review saved decisions, polling and a nested HTTP flow against shop.mjs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
+      - decide: {ai: 'Is the order confirmed?'}
+        save: confirmed
+      - if: '${confirmed}'
+        then: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]
+        else:
+          - waitFor:
+              ai: 'Is the order confirmed?'
+              refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
+              maxAttempts: 4
+              timeout: 12s
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
+      - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
+        save: status
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status'}
+      - switch: {ai: 'What is the order status?'}
+        cases:
+          confirmed: [{request: {url: 'http://127.0.0.1:41421/orders/17/receipt', method: POST}}]
+          pending: [{request: {url: 'http://127.0.0.1:41421/orders/17/notify', method: POST}}]
+          cancelled: [{request: {url: 'http://127.0.0.1:41421/orders/17/return', method: POST}}]
+      - while: {ai: 'Is the order pending?'}
+        refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
+        maxAttempts: 2
+        timeout: 10s
+        steps: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]
+      - use: ./nested-v1.yaml
+      - repeat: 2
+        until: {ai: 'Is the order confirmed?'}
+        refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
+        timeout: 10s
+        steps: [{request: {url: 'http://127.0.0.1:41421/orders/17/status'}}]

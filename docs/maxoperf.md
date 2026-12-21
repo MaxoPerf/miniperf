@@ -8,6 +8,8 @@ Check the [MaxoPerf upload workflow](https://maxoperf.com/docs/academy/by-engine
 
 For an existing private preview, see [Control a remote browser session](../site/guides/browser-sessions.md#control-an-existing-remote-session). This requires compatible development builds of MiniPerf and the MaxoPerf API.
 
+For a [managed AI decision review](../site/guides/approve-runtime.md#approve-managed-runtime-ai), the CLI and SDK bind the approved grant, inspected controls, synchronization requirement and launch key to one confirmation. Only the original runtime policy and ordinary launch fields go back to MaxoPerf. The server verifies the proof for the registered revision. A different review needs fresh approval.
+
 Run your workload locally with `miniperf checkout.yml`. To use a saved MaxoPerf test, supply its test, project and workspace IDs on the command line. This keeps local runs independent of hosted credentials. Set `MAXOPERF_API_URL`, `MAXOPERF_ACCOUNT_ID` and `MAXOPERF_API_KEY` in your environment. Set `MAXOPERF_CONSOLE_URL` to your console origin to print a link when the API accepts a run.
 
 ```sh

@@ -228,3 +228,30 @@ test('documented Playwright install commands pin the shipped release',async()=>{
   assert.ok(documented.length);
   assert.deepEqual([...new Set(documented)],[version]);
 });
+
+test('doctor requires an explicit decision provider and checks native prerequisites without a launch',async t=>{
+  const {put,run,env,cwd}=await fixture(t);
+  const local=['--provider','local','--model','fixture','--endpoint','http://127.0.0.1:1/v1'];
+  const request=id=>({id,request:{url:'https://example.invalid/'+id,status:202}});
+  const steps=[request('order'),{if:{ai:'Private order question?'},then:[request('ship')]}];
+  const save=driver=>put('shop.yaml',{version:1,execution:[{scenario:'shop',executor:'http',driver}],scenarios:{shop:{steps}}});
+  await save(undefined);
+  const missing=await run('doctor','shop.yaml','--json');
+  assert.equal(missing.code,1);
+  assert.deepEqual(JSON.parse(missing.stdout).checks.filter(c=>c.status==='error').map(c=>c.name),['provider']);
+  const ready=await run('doctor','shop.yaml','--json',...local);
+  assert.equal(ready.code,0,ready.stdout);
+  assert.match(ready.stdout,/decide/);
+  assert.doesNotMatch(ready.stdout,/Private order question|example\.invalid/);
+  assert.equal(JSON.parse(ready.stdout).estimate.maxRequests,1);
+  await save('k6');
+  env.MINIPERF_K6_PATH=join(cwd,'missing-k6');
+  const absent=await run('doctor','shop.yaml','--json',...local);
+  assert.equal(absent.code,1);
+  assert.match(absent.stdout,/MINIPERF_K6_PATH/);
+  await put('missing-k6','#!/bin/sh\necho called > invocation\n');
+  const installed=await run('doctor','shop.yaml','--json',...local);
+  assert.equal(installed.code,0,installed.stdout);
+  assert.match(installed.stdout,/--allow-generated/);
+  assert.ok(!(await readdir(cwd)).includes('invocation'));
+});

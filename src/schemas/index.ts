@@ -1,10 +1,20 @@
+import {publishedPredicate} from './journey-rule.js';
+import {lockSchema} from '../journey/artifacts.js';
+import {decisionFields,decisionGrant,reviewedControls} from './cloud-controls.js';
 import {addedProjectEvents} from '../journey/declarations.js';
 import {exactTemplate} from '../journey/header-template.js';
-import {isNativeApiEngine} from '../journey/project.js';
+import {isBrowserDriver,isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
-import {journeyOutputs} from './journey-output.js';
-import {journeyContracts, runtimeAssertion} from './journey.js';
+import {journeyOutputs,controlJourneyOutputs,modeJourneyOutputs} from './journey-output.js';
+import {childSlots,controlNode,isQuestion} from '../journey/control.js';
+import {isPromptQuestion,normalizePromptStep} from '../journey/prompt-source.js';
+import {runtimeSequence} from '../journey/runtime-sequence.js';
+import {actionSequence,runtimeAction} from '../journey/twin.js';
+import {apiIntentRequest,runtimeRequestGrant} from '../journey/api-request-intent.js';
+import {condition} from '../journey/conditions.js';
+import {normalizeProjectKeys} from '../journey/yaml-keys.js';
+import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
@@ -14,12 +24,13 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
-import {cloudSchemas,cloudReviewV12,cloudReviewV11,legacyCloudReview,legacyCloudStatus,legacyCloudTransfer} from './mcp-cloud.js';
+import {cloudSchemas,cloudReviewV13,cloudReviewV12,cloudReviewV11,legacyCloudReview,legacyCloudStatus,legacyCloudTransfer} from './mcp-cloud.js';
 import {operatorSchemas} from './mcp-operator.js';
 import {dataFormats} from './data-formats.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
 export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
+export {decisionReplySchema} from './decision-reply.js';
 import { createHash } from 'node:crypto';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
@@ -274,10 +285,14 @@ for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,
       entries.push({...entries.at(-1)!,version:'1.2.0',schema:updated,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(updated)).digest('hex'),
         changes:'Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0.'});
-      const regional={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.3.0'};
+      const regional={...z.toJSONSchema(cloudReviewV13[direction as 'input'|'output']),$id:'urn:miniperf:'+id+':1.3.0'};
       entries.push({...entries.at(-1)!,version:'1.3.0',schema:regional,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(regional)).digest('hex'),
         changes:'Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0.'});
+      const decisions={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.4.0'};
+      entries.push({...entries.at(-1)!,version:'1.4.0',schema:decisions,
+        digest:'sha256:'+createHash('sha256').update(JSON.stringify(decisions)).digest('hex'),
+        changes:'Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0.'});
     }
   }
 }
@@ -353,10 +368,39 @@ for(const [id,[command,shape]] of Object.entries(journeyOutputs)){
     schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
     changes:'Initial '+command+' JSON output.'});
 }
+for(const [id,shape] of Object.entries(controlJourneyOutputs)){
+  const schema={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.1.0'};
+  entries.push({id,version:'1.1.0',owner:'miniperf',producers:[journeyOutputs[id as keyof typeof controlJourneyOutputs][0]+' CLI'],consumers:['local automation'],
+    schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:id==='journey-native-summary'?'Support reviewed browser exports with dynamic request counts.':
+      id==='journey-plan'?'Identify plans containing bounded AI controls.':'Represent case descendants in outcome positions.'});
+}
+for(const [id,{shape,version,changes}] of Object.entries(modeJourneyOutputs)){
+  const prior=entries.find(entry=>entry.id===id)!;
+  const schema={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':'+version};
+  entries.push({...prior,version,schema,changes,
+    digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex')});
+}
 for(const {id,title,producers,consumers,changes,shape} of dataFormats){
   const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':1.0.0',title,...shape};
   entries.push({id,version:'1.0.0',owner:'miniperf',producers,consumers,schema,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
+}
+{
+  const prior=entries.find(e=>e.id==='cloud-review-file')!;
+  const schema=structuredClone(prior.schema) as any;
+  schema.$id='urn:miniperf:cloud-review-file:1.1.0';
+  schema.properties.schemaVersion={anyOf:[schema.properties.schemaVersion,{const:'1.1.0'}]};
+  const fields=z.strictObject({decisionGrant,controls:reviewedControls,syncStartRequired:z.boolean()});
+  const decisionTest=z.toJSONSchema(fields);
+  Object.assign(schema.properties.test.properties,decisionTest.properties);
+  schema.allOf=[{
+    if:{properties:{schemaVersion:{const:'1.1.0'}}},
+    then:{properties:{test:{required:decisionTest.required}}},
+    else:{properties:{test:(prior.schema.properties as Record<string,Schema>).test}},
+  }];
+  entries.push({...prior,version:'1.1.0',schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement.'});
 }
 {
   // The recorder has always written the optional gap reason; 1.0.0 omitted it.
@@ -379,10 +423,12 @@ function entryFor(id: string, version: string) {
   if (!entry) throw new Error(`Unknown schema ${id}@${version}`);
   return entry;
 }
-/** Producer gate: return the value only when it matches the 1.0.0 schema published for it. */
+/** Validate the wire format before printing a producer's result. */
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
-  const errors = validate(id, '1.0.0', JSON.parse(JSON.stringify(value)));
+  const wire=JSON.parse(JSON.stringify(value));
+  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
+  const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
 }
@@ -394,6 +440,68 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  // The generated grammar cannot encode all Zod refinements, including
+  // safe JSON paths, reserved names and distinct case outputs.
+  if(id==='journey-lock'&&version==='1.4.0'){
+    const lock=lockSchema.safeParse(value);
+    if(!lock.success)return ['Invalid journey lock'];
+    for(const scenario of Object.values(lock.data.scenarios)){
+      for(const rule of [...scenario.controls??[],...scenario.inactiveControls??[]])
+        if(rule.mode==='compiled'&&!publishedPredicate.safeParse(rule.predicate).success)return ['Invalid control rule at '+rule.path];
+    }
+  }
+  const modes=modeOutputVersion(id,value);
+  if(modes&&(version!==modes||!record(value)||value.schemaVersion!==modes))
+    return ['AI control output requires '+id+' '+modes];
+  if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
+    return ['Invalid control summary'];
+  if(id==='journey-project'&&version!=='1.33.0'&&hasJourneyFeature(value,'release133'))
+    return ['AI modes and prompt shorthand require journey-project 1.33.0'];
+  if(id==='journey-project'&&(version==='1.33.0'||version==='1.32.0'&&hasJourneyFeature(value,'release132'))){
+    // Unit conversion, URL interpretation and public text rules are also used
+    // by the planner. Validate only authored step slots, never request bodies.
+    try{
+      type Scope={ai?:{mode?:string}};
+      const normalized=normalizeProjectKeys(value) as Scope&{workspace?:Scope;scenarios:Record<string,Scope&{steps:unknown[]}>};
+      function visit(steps:unknown[],base:string,inherited?:string){
+        for(const [index,raw] of steps.entries()){
+          const path=base+'['+index+']';
+          const step=version==='1.33.0'?normalizePromptStep(raw,path):raw;
+          if(typeof step==='string'&&/^\s*use\s+\S/i.test(step))continue;
+          if(!record(step))throw Error(path+': expected a step or an unambiguous instruction');
+          const node=controlNode(step,path);
+          if(version==='1.33.0'){
+            if(!node&&typeof step.if==='string')condition(step.if);
+            if(record(step.ai)){
+              const ai=step.ai,mode=ai.mode??step.mode??inherited;
+              if(['runtimeOperation','runtimeArguments','runtime-operation','runtime-arguments'].some(key=>key in ai))throw Error(path+': runtime operation metadata cannot be authored');
+              if(mode==='runtime'){
+                if(Array.isArray(ai.action)||Object.hasOwn(ai,'formInputs'))runtimeSequence(step,mode,path,path);
+                else if(ai.action==='request'){
+                  // Files resolve only during preparation. Check literal grants
+                  // here without opening a path or substituting any variables.
+                  const {instructions,directives,...owner}=ai;
+                  const {instructions:outerFiles,directives:outer,...row}=step;
+                  const guidance=[outer,directives].flat().filter(text=>typeof text==='string');
+                  runtimeRequestGrant({...row,ai:{...owner,mode,directives:guidance}},path);
+                }
+                else runtimeAction(ai,path);
+              }else if(ai.action==='request'&&ai.allow===undefined)apiIntentRequest(String(ai.instruction));
+              else actionSequence(ai,mode,path);
+            }
+          }
+          for(const slot of childSlots(step))visit(slot.steps,path+'.'+slot.key,inherited);
+        }
+      }
+      for(const scenario of Object.values(normalized.scenarios))
+        visit(scenario.steps,'steps',scenario.ai?.mode??normalized.ai?.mode??normalized.workspace?.ai?.mode);
+    }catch(error){return [(error as Error).message];}
+  }
+  if (id === 'cloud-review-file' && version === '1.1.0') {
+    const review=value as {schemaVersion:string;test:Record<string,unknown>};
+    if(review.schemaVersion==='1.0.0')return validate(id,'1.0.0',review);
+    if(!decisionFields.safeParse(review.test).success)return ['Invalid decision review'];
+  }
   if (id === 'inference-request') return inferenceRequestErrors(value as InferenceRequest);
   if (id === 'inference-event') return inferenceEventErrors(value as InferenceEvent);
   if (id === 'scenario-kpi' && version !== '1.0.0') {
@@ -475,8 +583,10 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 ];
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
-  const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+function hasJourneyFeature(project:unknown,field:'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+  if(field==='release132'&&record(project)&&Array.isArray(project.execution)&&
+     project.execution.some(row=>record(row)&&(row.driver==='selenium'||row.driver==='k6-browser')))return true;
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
   if(field==='frameOrigin'){
@@ -530,6 +640,9 @@ function hasJourneyFeature(project:unknown,field:'release131'|'release130'|'rele
     project.execution.some(row=>record(row)&&isNativeApiEngine(row.driver));
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
     Object.values(project.mcp.servers).some(server=>record(server)&&Object.hasOwn(server,'tunnel'));
+  if(field==='release133'&&record(project)&&record(project.tools)&&Object.values(project.tools).some(
+    tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
+      spec=>record(spec)&&('readOnly' in spec||'read-only' in spec))))return true;
   if(field==='resource')return record(project)&&record(project.tools)&&Object.values(project.tools).some(
     tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
       spec=>record(spec)&&Object.hasOwn(spec,'resource')));
@@ -539,9 +652,34 @@ function hasJourneyFeature(project:unknown,field:'release131'|'release130'|'rele
   const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
   if(files(project)||(record(project)&&files(project.workspace)))return true;
   const aiMode = (scope: unknown) => record(scope) && record(scope.ai) ? scope.ai.mode : undefined;
-  function visit(steps:unknown, inherited:unknown):boolean {
+  const guided=(scope:unknown)=>record(scope)&&('directives' in scope||'instructions' in scope);
+  type Scope={inherited:unknown;guidance:boolean;http:boolean};
+  function visit(steps:unknown,scope:Scope):boolean {
+    const {inherited,guidance,http}=scope;
     return Array.isArray(steps)&&steps.some(step=>{
-      if(!record(step))return false;
+      if(!record(step))return field==='release133'&&typeof step==='string'&&!/^\s*use\s+\S/i.test(step);
+      if(field==='release133'){
+        const runtime=(aiMode(step)??step.mode??inherited)==='runtime';
+        if(record(step.ai)){
+          const {action,allow,compiled,input}=step.ai;
+          if(!runtime&&Array.isArray(step.ai.tools)&&step.ai.tools.some(record))return true;
+          if(runtime&&('formInputs' in step.ai||'form-inputs' in step.ai))return true;
+          if(action==='click'||action==='request'&&(runtime||allow===undefined))return true;
+          if(runtime&&Array.isArray(action))return true;
+          if(!runtime&&compiled===undefined&&allow===undefined&&
+              (action==='read'||action==='type'&&input!==undefined||http&&(action==='assert'||action===undefined)))return true;
+        }
+        if(http&&!runtime&&typeof step.ai==='string'&&!/^\s*use\s+/i.test(step.ai))return true;
+        for(const key of ['if','waitFor','wait-for','switch','decide','while','until','assert']){
+          const owner=step[key];
+          if(typeof owner==='string'&&isPromptQuestion(owner))return true;
+          if(key!=='assert'&&isQuestion(owner)&&(inherited!==undefined||guidance||
+            [step,owner].some(scope=>guided(scope)||record(scope)&&'mode' in scope)))return true;
+        }
+      }
+      if(field==='release132'&&(['decide','switch','while','until'].some(k=>Object.hasOwn(step,k))||
+        record(step.if)&&Object.hasOwn(step.if,'ai')||
+        [step.waitFor,step['wait-for']].some(wait=>record(wait)&&Object.hasOwn(wait,'ai'))))return true;
       if(files(step)||files(step.ai))return true;
       if(added(step))return true;
       if(field==='lookups'&&record(step.ai)&&Array.isArray(step.ai.tools)&&step.ai.tools.some(record))return true;
@@ -556,16 +694,21 @@ function hasJourneyFeature(project:unknown,field:'release131'|'release130'|'rele
           [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
-      return ['steps','do','then','else'].some(k=>visit(step[k], inherited));
+      return ['steps','do','then','else','otherwise'].some(k=>visit(step[k],scope))||
+        record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,scope));
     });
   }
   if(!record(project)||!record(project.scenarios))return false;
   const inherited = aiMode(project) ?? aiMode(project.workspace);
-  return Object.values(project.scenarios).some(s=>record(s)&&(added(s)||files(s)||visit(s.steps, aiMode(s) ?? inherited)));
+  const http=new Set(field==='release133'&&Array.isArray(project.execution)?
+    project.execution.flatMap(row=>record(row)&&row.executor==='http'?[row.scenario]:[]):[]);
+  return Object.entries(project.scenarios).some(([name,s])=>record(s)&&(added(s)||files(s)||visit(s.steps,{
+    inherited:aiMode(s)??inherited,guidance:guided(s)||guided(project)||guided(project.workspace),http:http.has(name)
+  })));
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
-  if (id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request') return minimumVersion(id,value);
   if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
@@ -574,15 +717,35 @@ export function inferVersion(id: string, value: unknown): Version {
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
+function modeOutputVersion(id:string,value:unknown){
+  if((id==='journey-plan'||id==='journey-compile')&&record(value)){
+    const {version}=modeJourneyOutputs[id];
+    if(value.schemaVersion===version)return version;
+    const updated=(rows:unknown)=>Array.isArray(rows)&&rows.some(row=>record(row)&&
+      ['executionMode','modeSource','resolution','guidance','predicate'].some(key=>Object.hasOwn(row,key)));
+    if((value.schemaVersion==='1.0.0'||id==='journey-plan'&&value.schemaVersion==='1.1.0')&&
+      Array.isArray(value.scenarios)&&value.scenarios.some(s=>record(s)&&
+        (updated(s.controls)||record(s.runtimeAI)&&updated(s.runtimeAI.controls))))return version;
+  }
+}
 export function minimumVersion(id: string, value: unknown): Version {
   if(Object.hasOwn(journeyOutputs,id)){
-    const numeric=id.startsWith('journey-correlation-');
+    const modes=modeOutputVersion(id,value);
+    if(modes)return modes;
+    if(Object.hasOwn(controlJourneyOutputs,id)&&value&&typeof value==='object'&&
+       'schemaVersion' in value&&value.schemaVersion==='1.1.0')return '1.1.0';
+    const numeric=id.startsWith('journey-correlation-')||id==='journey-native-control-map';
     if(!value||typeof value!=='object'||Array.isArray(value)||
       (numeric? !('version' in value)||value.version!==1 : !('schemaVersion' in value)||value.schemaVersion!=='1.0.0'))
       throw Error('Unsupported '+id+' version');
+    if(id==='journey-native-summary'&&'executor' in value&&isBrowserDriver(value.executor))return '1.1.0';
+    if(id==='journey-plan'&&'scenarios' in value&&Array.isArray(value.scenarios)&&value.scenarios.some(s=>
+      s&&typeof s==='object'&&'runtimeAI' in s&&s.runtimeAI&&typeof s.runtimeAI==='object'&&
+      ('hasControls' in s.runtimeAI||'controls' in s.runtimeAI)))return '1.1.0';
+    if(id==='journey-outcome'&&'position' in value&&typeof value.position==='string'&&value.position.includes('.cases.'))return '1.1.0';
     return '1.0.0';
   }
-  if (id.startsWith('mcp-cloud-') && value && typeof value === 'object' && 'schemaVersion' in value) {
+  if ((id === 'cloud-review-file' || id.startsWith('mcp-cloud-')) && value && typeof value === 'object' && 'schemaVersion' in value) {
     if (typeof value.schemaVersion !== 'string') throw new Error('Unsupported MCP cloud schema version');
     return entryFor(id, value.schemaVersion).version;
   }
@@ -622,6 +785,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release133'))return '1.33.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'release132'))return '1.32.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release131'))return '1.31.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release130'))return '1.30.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release129'))return '1.29.0';
@@ -655,7 +820,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(!validate(id,'1.2.0',value).length)return '1.2.0';
     if(!validate(id,'1.3.0',value).length)return '1.3.0';
-    if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
+    if(!validate(id,'1.4.0',value).length)return '1.4.0';
     if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
@@ -691,8 +856,9 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   if (source && before.$id !== after.$id && after.$id === 'urn:miniperf:'+source.id+':'+newVersion) {
     // Compare across the published alias expansion in two verified steps.
     // Later additions must still preserve every spelling and conflict guard.
-    if(source.id==='journey-project'&&old[0]===1&&old[1]<3&&next[0]===1&&next[1]>3){
-      const bridge=entryFor('journey-project','1.3.0');
+    if(source.id==='journey-project'&&old[0]===1&&next[0]===1&&
+       (old[1]<3&&next[1]>3||old[1]<32&&next[1]===33)){
+      const bridge=entryFor('journey-project',old[1]<3?'1.3.0':'1.32.0');
       return [
         ...checkCompatibility(before,bridge.schema,oldVersion,bridge.version,bridge.changes),
         ...checkCompatibility(bridge.schema,after,bridge.version,newVersion,change)
@@ -706,6 +872,18 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     }
   }
   const walk = (a: Schema, b: Schema, path: string) => {
+    // Compare the entire historical step grammar after peeling off exactly the
+    // newly claimed action forms. Narrowing a legacy branch still fails.
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0'].includes(newVersion)){
+      for(const selector of [...(newVersion==='1.33.0'?scalarSelectors:[]),...controlSelectors]){
+        if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
+        if(same(a.if,selector)&&a.then&&a.else&&Object.keys(a).length===3){
+          walk(a.then as Schema,b.then as Schema,path+'/control');
+          a=a.else as Schema;
+        }else additive=true;
+        b=b.else as Schema;
+      }
+    }
     if (path === '$/schemaVersion' && widensLiteralVersions(a, b)) {
       additive = true;
       return;
@@ -735,15 +913,29 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else if (key !== '$id') metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // A guard for a newly introduced wire discriminator cannot narrow the old version.
+      else if(key==='allOf'&&a.allOf===undefined&&oldRequired.includes('schemaVersion')&&
+          typeof oldProps.schemaVersion?.const==='string'&&Array.isArray(b.allOf)&&b.allOf.every(guard=>{
+            const version=guard?.if?.properties?.schemaVersion?.const;
+            const restored=guard?.else?.properties;
+            return typeof version==='string'&&version!==oldProps.schemaVersion.const&&guard.then!==undefined&&
+              restored&&Object.keys(restored).every(name=>same(restored[name],oldProps[name]))&&
+              same(guard,{if:{properties:{schemaVersion:{const:version}}},then:guard.then,else:{properties:restored}});
+          })) additive=true;
       // A closed method declaration can gain optional fields. Recurse so changes
       // to existing parameter types, required keys or constraints still fail.
-      else if(key==='additionalProperties'&&source?.id==='journey-project'&&path==='$/$defs/tool/functions'&&
+      else if(key==='additionalProperties'&&
+        ((source?.id==='journey-project'&&path==='$/$defs/tool/functions')||
+         (typeof before.$id==='string'&&/^urn:miniperf:journey-lock:1\.[0-3]\.0$/.test(before.$id)&&
+          after.$id==='urn:miniperf:journey-lock:1.4.0'&&path==='$/scenarios'))&&
         (a[key] as Schema)?.additionalProperties===false&&(b[key] as Schema)?.additionalProperties===false)
         walk(a[key] as Schema,b[key] as Schema,path+'/*');
       // Runtime already rejects generated action lists. Only the exact
       // transition from a required action to an assertion default is additive.
       else if (key === 'then' && source?.id === 'journey-project' && path === '$/$defs/ai' &&
           same(a.then, {required:['action']}) && same(b.then, runtimeAssertion)) additive = true;
+      else if(key==='then'&&source?.id==='journey-project'&&path==='$/$defs/ai'&&same(a.then,runtimeAssertion)&&b.then)
+        walk(a.then as Schema,b.then as Schema,path+'/then');
       // A threshold guard cannot affect an older criterion if its required
       // operator was outside the old enum. Retain every prior guard and reject else.
       else if (key==='allOf' && source?.id==='journey-project' && path==='$/reporting/*/criteria/*' &&
@@ -756,7 +948,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&
-          (path==='$' || path==='$/$defs/scenario' || path==='$/$defs/ai' || path==='$/$defs/step/mapping/request' || path==='$/$defs/execution' || path==='$/$defs/browser/mapping' || path==='$/$defs/projectHooks') &&
+          (path==='$/$defs/tool/functions/*' || path==='$' || path==='$/$defs/scenario' || path==='$/$defs/ai' || path==='$/$defs/step/mapping/request' || path==='$/$defs/execution' || path==='$/$defs/browser/mapping' || path==='$/$defs/projectHooks') &&
           Array.isArray(b.allOf) && (a.allOf===undefined || Array.isArray(a.allOf)) &&
           ((a.allOf??[]) as unknown[]).every((item,i)=>same(item,(b.allOf as unknown[])[i])) &&
           b.allOf.slice((a.allOf as unknown[]|undefined)?.length??0).every(guard=>{
@@ -778,9 +970,11 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       else if(key==='oneOf'&&path==='$/events/*'&&Array.isArray(a.oneOf)&&Array.isArray(b.oneOf)&&a.oneOf.length===b.oneOf.length)
         a.oneOf.forEach((branch:Schema,i:number)=>walk(branch,(b.oneOf as Schema[])[i],path+'/'+i));
       else if(key==='anyOf'&&source?.id==='journey-project'&&(path==='$/$defs/step'||path==='$/$defs/browser')&&
-          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===2&&b.anyOf.length===2&&
-          same(a.anyOf[0],b.anyOf[0])&&a.anyOf[1]?.properties&&b.anyOf[1]?.properties)
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===2&&b.anyOf.length>=2&&
+          same(a.anyOf[0],b.anyOf[0])&&a.anyOf[1]?.properties&&b.anyOf[1]?.properties){
         walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
+        if(b.anyOf.length>2)additive=true;
+      }
       else if (key === 'anyOf' && Array.isArray(a[key]) && Array.isArray(b[key]) &&
         (a[key] as unknown[]).every((v,i)=>same(v,(b[key] as unknown[])[i]))) additive = true;
       else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;

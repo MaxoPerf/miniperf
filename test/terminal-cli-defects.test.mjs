@@ -24,6 +24,8 @@ test('help, mistyped commands, missing options and invalid steps explain themsel
   const check = run('check');
   assert.equal(check.status, 1);
   assert.match(check.stdout, /needs one of: .*request/);
+  assert.match(check.stdout, /Unknown key reqest.*needs one of: .*request/);
+  assert.equal(check.stdout.match(/\^{6}/g)?.length, 1, 'one source excerpt per typo');
   assert.match(check.stdout, /reqest[^\n]*\n[^\n]*\^{6}\n[^\n]*did you mean "request"\?/);
   assert.doesNotMatch(check.stdout, /must have required property/);
   assert.ok(JSON.parse(run('check', '--json').stdout).diagnostics.length > 3, 'JSON keeps every diagnostic');

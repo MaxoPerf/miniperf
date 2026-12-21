@@ -8,6 +8,16 @@ import {evaluateRuntime} from '../dist/journey/runtime.js';
 import {createProvider} from '../dist/journey/provider.js';
 import {runRuntimeStep} from '../dist/journey/runtime-step.js';
 
+// LIVE_PROVIDER=codex LIVE_MODEL=<model> node scripts/live-runtime-eval.mjs --controls
+// Uses the installed Codex CLI on synthetic loopback data only. Optionally select
+// a comma-separated subset with MINIPERF_CONTROL_DRIVERS.
+if(process.argv[2]==='--controls'){
+  if(process.argv.length!==3)throw Error('Pass only --controls');
+  const {qualifyControls}=await import('./ci/qualify-controls.mjs');
+  await qualifyControls(true);
+  process.exit(0);
+}
+
 const key=process.env.OR_KEY,exe=process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome';
 const model=process.env.LIVE_MODEL||'openai/gpt-4o';
 if(!key)throw Error('Set OR_KEY');
