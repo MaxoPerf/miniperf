@@ -259,6 +259,7 @@ jobs:
         if: matrix.k6_arch == 'amd64'
         env:
           MINIPERF_CONTROL_DRIVERS: playwright,selenium,k6-browser
+          MINIPERF_NATIVE_DIAG: '1'
         run: |
           # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

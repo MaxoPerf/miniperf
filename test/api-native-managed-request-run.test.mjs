@@ -11,8 +11,7 @@ import {stringify} from 'yaml';
 import {runBrokeredNativeApi} from '../dist/journey/api-native-run.js';
 
 for (const variant of ['approved','denied','wrong digest','no ack']) {
-  test(`real k6 managed request: ${variant}`,{timeout:60000},async t=>{
-    assert.ok(process.env.MINIPERF_K6_PATH,'real k6 binary required');
+  test(`real k6 managed request: ${variant}`,{timeout:60000,skip:!process.env.MINIPERF_K6_PATH&&'Requires k6'},async t=>{
     const dir=await mkdtemp(join(tmpdir(),'managed-run-'));
     let effects=0;
     const app=http((req,res)=>{effects++;res.writeHead(200);res.end('ok');});

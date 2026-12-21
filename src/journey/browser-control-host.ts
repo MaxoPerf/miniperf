@@ -94,7 +94,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
       const chrome=process.env.MINIPERF_TEST_CHROME;
       const child=spawn(k6?process.env.MINIPERF_K6_PATH??'k6':process.execPath,k6?
         ['run','--quiet','--address','','--no-usage-report','--out','json','--system-tags','method,status,scenario',script]:[script],{
-        cwd,detached:process.platform!=='win32',windowsHide:true,stdio:['ignore',k6?'pipe':'ignore','ignore',fd.fd,k6?'ignore':'pipe'],
+        cwd,detached:process.platform!=='win32',windowsHide:true,stdio:['ignore',k6?'pipe':'ignore',process.env.MINIPERF_NATIVE_DIAG?'pipe':'ignore',fd.fd,k6?'ignore':'pipe'],
         env:{...(k6&&{K6_NO_SUMMARY:'true'}),PATH:process.env.PATH,HOME:cwd,TMPDIR:tmpdir(),MINIPERF_TEST_CHROME:chrome,
           ...(program.browser==='chromium'&&{MINIPERF_RUNTIME_CHROMIUM_PATH:chromium.executablePath()}),
           ...(process.platform==='win32'&&{LOCALAPPDATA:process.env.LOCALAPPDATA,ProgramFiles:process.env.ProgramFiles,
@@ -102,6 +102,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
           PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH,
           MINIPERF_RUNTIME_SAMPLES:'1',...environment}});
       const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
+      let diag='';child.stderr?.on('data',c=>{diag=(diag+c).slice(-1500);}); // TEMPORARY diagnostics
       let error=false,stopping:Promise<void>|undefined;
       const stop=()=>{stopping??=stopChild(child,closed,2000).catch(()=>{error=true;});};
       child.once('error',()=>{error=true;});
@@ -135,7 +136,7 @@ async function launch(program:ReturnType<typeof browserControlProgram>,user:numb
       if(error||code!==0||pending||!samples){
         const exit=code??child.signalCode??'unknown';
         const detail=error||pending?', process or sample stream error':'';
-        throw Error(program.driver+' native browser failed (exit '+exit+', samples '+samples+detail+'). Check driver availability and control receipts.');
+        throw Error(program.driver+' native browser failed (exit '+exit+', samples '+samples+detail+'). Check driver availability and control receipts.'+(diag?' stderr: '+diag:''));
       }
     }finally{await fd.close();}
   }finally{await rm(cwd,{recursive:true,force:true});}
