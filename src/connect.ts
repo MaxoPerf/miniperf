@@ -501,8 +501,10 @@ export async function startBridge(options:BridgeOptions){
         audit('call',{capability:label,operation,outcome:(result as {isError?:boolean}).isError?'error':'ok'});
         return result;
       }catch(error){
-        // A peer that answered with an invalid-params or unknown-method error never ran the call.
-        const refused=error instanceof McpError&&(error.code===ErrorCode.InvalidParams||error.code===ErrorCode.MethodNotFound);
+        // A peer that answered with an invalid-params or unknown-method error never ran the call. The client
+        // also throws InvalidParams after the tool ran, when its structured result misses the declared schema.
+        const refused=error instanceof McpError&&(error.code===ErrorCode.MethodNotFound||
+          error.code===ErrorCode.InvalidParams&&!/Structured content does not match|Failed to validate structured content/.test(error.message));
         audit('call',{capability:label,operation,outcome:write&&!refused?'uncertain':'error'});
         throw Error('Local capability call failed. Verify the outcome before retrying.');
       }
