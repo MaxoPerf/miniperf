@@ -47,6 +47,6 @@ test('a failed deterministic key returns deterministic_precheck_failed',()=>{
 });
 
 test('miniperf check accepts one project with a judge block',()=>{
-  const out=spawnSync(process.execPath,[resolve('dist/cli.js'),'check','examples/journey/judge.yaml'],{encoding:'utf8'});
+  const out=spawnSync(process.execPath,[resolve('dist/cli.js'),'check','examples/api/journey/judge.yaml'],{encoding:'utf8'});
   assert.equal(out.status,0,out.stdout+out.stderr);
 });

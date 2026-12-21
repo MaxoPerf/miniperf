@@ -10,7 +10,7 @@ browser:
   credentialsRef: env:BROWSERSTACK_USER_AND_KEY
 ```
 
-Runnable example: [`examples/journey/cloud-provider.yaml`](../examples/journey/cloud-provider.yaml).
+Runnable example: [`examples/api/journey/cloud-provider.yaml`](../examples/api/journey/cloud-provider.yaml).
 
 ## Credentials
 

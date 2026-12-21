@@ -6,7 +6,7 @@ The block works on `request`, `websocket` and `grpc` steps in schema 1.26.0, wit
 
 Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`.
 
-[`examples/journey/judge.yaml`](../examples/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
+[`examples/api/journey/judge.yaml`](../examples/api/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
 
 ```yaml
 judge:
