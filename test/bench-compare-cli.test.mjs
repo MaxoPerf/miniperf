@@ -49,7 +49,7 @@ test('D5 two identical bench runs compare clean (exit 0), via the CLI',async t=>
   const d=await scratch(t);
   const a=join(d,'a'),b=join(d,'b');
   for(const out of [a,b]){const r=await run(['bench','run','--suite','browser,api','--out',out,'--repeats','1']);assert.equal(r.code,0,r.stderr);}
-  const r=await run(['bench','compare','--base',join(a,'summary.json'),'--head',join(b,'summary.json')]);
+  const r=await run(['bench','compare','--base',join(a,'summary.json'),'--head',join(b,'summary.json'),'--max-regression','100000']); // wall-clock p95 is host-noise; pass, cost and missing-case checks stay exact
   assert.equal(r.code,0,r.stdout+r.stderr);
   assert.match(r.stdout,/no regressions/i);
 });
