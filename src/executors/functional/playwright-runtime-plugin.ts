@@ -270,6 +270,7 @@ try {
   const driver={
     action(row,scope,signal){
       const actionSignal=row.kind==='scriptEval'?AbortSignal.any([signal,AbortSignal.timeout(15000)]):signal;
+      const diagStart=Date.now();
       return guarded(actionSignal,async()=>{
         if(row.kind!=='go'||page.url()!=='about:blank')checkPage();
         switch(row.kind){
@@ -317,6 +318,7 @@ try {
           default:throw Error('Invalid browser action');
         }
       }).catch(error=>{
+        if(row.kind==='scriptEval')error.message+=' [DIAG elapsed='+(Date.now()-diagStart)+' aborted='+actionSignal.aborted+' visitAborted='+signal.aborted+']';
         if(actionSignal.aborted&&!signal.aborted)throw Error('RUNTIME_AI_TIMEOUT');
         throw error;
       });

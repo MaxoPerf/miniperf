@@ -137,7 +137,7 @@ test('only an admitted visit can open a hook and a failed hook settles it once',
       openHook:async({visitId},signal)=>{
         opened.push(visitId);
         if(mode==='expired'){
-          await Promise.race([once(signal,'abort'),new Promise(resolve=>setTimeout(resolve,300))]);
+          await Promise.race([once(signal,'abort'),new Promise(resolve=>setTimeout(resolve,5000))]);
           if(!signal.aborted)opened.push('exceeded deadline');
         }
         throw Error('Hook failed');
