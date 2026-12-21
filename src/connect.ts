@@ -286,7 +286,7 @@ export async function startBridge(options:BridgeOptions){
     ];
   }
 
-  async function close(reason:string){
+  async function close(reason:string,capability?:string){
     if(closing)return;
     closing=true;
     ended=reason;
@@ -294,7 +294,7 @@ export async function startBridge(options:BridgeOptions){
     lifetime.abort();
     const results=await Promise.allSettled([registration?.end(),...release()]);
     const clean=results.every(r=>r.status==='fulfilled');
-    audit(reason,{outcome:clean?'closed':'cleanup_unconfirmed'});
+    audit(reason,{...(capability?{capability}:{}),outcome:clean?'closed':'cleanup_unconfirmed'});
     if(clean)resolveStopped(reason);else rejectStopped(Error('Connect cleanup could not be confirmed'));
   }
 
@@ -575,7 +575,7 @@ export async function startBridge(options:BridgeOptions){
           onEvent:event=>{if(event.type==='reconnecting'||event.type==='online'&&event.reconnected)
             audit(event.type==='online'?'reconnected':'reconnecting',{capability:label});}});
         tunnels.push(handle);
-        handle.done.then(()=>{void close('tunnel_lost').catch(()=>{});},()=>{void close('tunnel_lost').catch(()=>{});});
+        handle.done.then(()=>{void close('tunnel_lost',label).catch(()=>{});},()=>{void close('tunnel_lost',label).catch(()=>{});});
         const waited=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
         publicOrigin=await new Promise<string>((done,fail)=>{
           waited.addEventListener('abort',()=>fail(Error('Tunnel did not become ready: '+label)),{once:true});
