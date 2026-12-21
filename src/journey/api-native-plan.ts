@@ -278,7 +278,7 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
       const path=apiCorrelationPath(value)??responseSelector(value,spec.status)??xmlSelector(value);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId}, {text: orderId}, {setCookie: sid}, {xml: /orders/order/@id} or {html: csrf}');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId}, {text: orderId}, {setCookie: sid}, {xml: /orders/order/@id} or {html: formRef}');
       if(Array.isArray(path))formats.add('json');
       else if('form' in path)formats.add('form');
       else if('text' in path)formats.add('text');

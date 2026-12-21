@@ -46,3 +46,19 @@ test('declared sharing and malformed expiry fail before any traffic',()=>{
     [[],/correlation must be a mapping/],
   ]) assert.throws(()=>compileNativeApi(project(correlation),'k6'),message,JSON.stringify(correlation));
 });
+
+test('a Locust branch condition goes through the ttl-aware equality check',()=>{
+  const yaml=stringify({
+    version:1,
+    execution:[{executor:'http',scenario:'shop',concurrency:1,iterations:1}],
+    scenarios:{shop:{steps:[
+      {id:'me',request:{url:'https://example.test/me',status:200,extract:{role:'$.role'},correlation:{role:{ttl:5}}}},
+      {if:{var:'role',equals:'admin'},then:[{id:'admin',request:{url:'https://example.test/admin',status:200}}],
+        else:[{id:'user',request:{url:'https://example.test/user',status:200}}]},
+    ]}},
+  });
+  const files=Object.values(compileNativeApi(yaml,'locust').files).join('\n');
+  assert.match(files,/is_value\(variables, when\["var"\], when\["equals"\]\)/);
+  assert.match(files,/from miniperf_correlation import extract, is_value, query/);
+  assert.doesNotMatch(files,/variables\.get\(when\["var"\]\)/);
+});

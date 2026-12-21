@@ -110,7 +110,7 @@ from locust import HttpUser, LoadTestShape, constant, events, task
 from locust.exception import ${acts?'RescheduleTask, ':''}StopUser
 from locust.runners import LocalRunner
 
-${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${ids.length ? bridge : ''}
+${correlated ? 'from miniperf_correlation import extract, is_value, query\n' : ''}${ids.length ? bridge : ''}
 plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
 users = plan["users"]
 iterations = plan["iterations"]
@@ -198,7 +198,7 @@ ${advanced?`    def run_steps(self, iteration):
             if failed and not step.get("cleanup"):
                 continue
             when = step.get("when")
-            if when and (variables.get(when["var"]) == when["equals"]) == when.get("negate", False):
+            if when and is_value(variables, when["var"], when["equals"]) == when.get("negate", False):
                 continue
             if not self.run_step(step, iteration, variables):
                 failed = True

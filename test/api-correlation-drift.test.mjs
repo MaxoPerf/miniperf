@@ -70,3 +70,20 @@ test('plan --correlate FILE --repair prints the diff, exits 1 on drift and never
   assert.doesNotMatch(result.stdout+result.stderr,/SECRET-VALUE/);
   assert.equal(await readFile(join(cwd,'api.yaml'),'utf8'),yaml);
 });
+
+test('--repair without plan --correlate FILE is a usage error, not ignored', async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const cwd=await mkdtemp(join(tmpdir(),'drift-usage-'));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  await writeFile(join(cwd,'api.yaml'),yaml);
+  const cli=join(import.meta.dirname,'../dist/cli.js');
+  for(const args of [['plan','api.yaml','--repair'],['compile','api.yaml','--repair','--correlate','x.json'],['plan','api.yaml','--repair','--correlate','']]){
+    const result=await promisify(execFile)('node',[cli,...args],{cwd}).catch(error=>error);
+    assert.notEqual(result.code,0,args.join(' '));
+    assert.match(result.stderr,/Use --repair with plan FILE --correlate FRESH\.json/,args.join(' '));
+  }
+});

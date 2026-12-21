@@ -160,6 +160,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate))
     throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');
   if(!compileCorrelation&&(v['no-correlate']||v['save-recordings']!==undefined))throw Error('Use --no-correlate and --save-recordings with compile');
+  if(v.repair&&(command!=='plan'||!v.correlate?.trim()))throw Error('Use --repair with plan FILE --correlate FRESH.json');
   if(!compileCorrelation&&(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation'])){
     const plan=command==='plan';
     const allowed=['json','correlate','output',...(plan?['repair','compile-provider','compile-model','compile-endpoint',
