@@ -23,7 +23,7 @@ export const candidates = {
 
 const run = (binary, ...args) => execFileSync(binary, args, {encoding:'utf8', timeout:120000});
 const fetchFile = (dir, url, sha256) => cachedPackageFile(join(dir, sha256), {
-  urls:[url], sha256, signal:AbortSignal.timeout(150000),
+  urls:[url], sha256, signal:AbortSignal.timeout(600000),
 });
 
 async function loadTool(dir, name, version) {
