@@ -22,6 +22,10 @@ A lock does not depend on the engine that replays it. `test/journey-compile-engi
 
 A live compile never guesses between identical controls: it fails and writes no lock. A lost or rejected provider behaves the same way. A draft compiled with `--until` cannot run with `--frozen`.
 
+### Hosted defaults
+
+A MaxoPerf test exports its default AI mode as the project `ai.mode` and each scenario's default as the scenario `ai.mode`: hosted `compiled`, `runtime` and `onrun` become `compiled`, `runtime` and `compile-on-run`, and `auto` is never written. `plan --explain` then reports `scenario` or `project` as the mode source, exactly as it does for a hand-written project. Importing a project's `ai.mode` back into a hosted test is not yet mapped.
+
 ## Compare, activate and roll back
 
 Review is available to agents as `compilation_compare` and `compilation_activate`, and to code as `compareJourneyCompilation` and `activateJourneyCompilation`. Compare lists the changed steps without revealing provider replies. Activation needs the revision from the comparison, writes a backup of the current project to a new `.json` file first, then replaces the lock. Compare against that backup and activate it again to roll back; the earlier lock bytes are restored.
