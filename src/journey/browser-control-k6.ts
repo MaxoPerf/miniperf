@@ -15,6 +15,20 @@ type Observation={id:string;url:string;navigation:number;world:Awaited<ReturnTyp
 const changed=()=>new RuntimeFailure('TARGET_CHANGED');
 const timeoutMs=18000;
 
+async function readPort(file:string,signal:AbortSignal){
+  const end=Date.now()+5000;
+  for(;;){
+    try{
+      const text=await readFile(file,'utf8');
+      // The file is complete once it has the port line and the browser path line.
+      if(text.split(/\r?\n/).filter(Boolean).length>=2)return text;
+    }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT'||Date.now()>end)throw error;}
+    if(Date.now()>end)throw changed();
+    signal.throwIfAborted();
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+}
+
 // The native driver executes the actions in a private browser for each iteration.
 // The host observes the same target through a separate CDP connection.
 export async function startK6Evidence({origin,signal,secrets,browser='chrome',executablePath,driver='k6-browser',seleniumNoSandbox=false}:Options){
@@ -41,7 +55,9 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
     const prefix='--user-data-dir=';
     const profile=command.arguments.find(arg=>arg.startsWith(prefix))?.slice(prefix.length);
     if(!profile)throw changed();
-    const [port,path]=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/);
+    // Chrome writes DevToolsActivePort after the browser command line is already
+    // answerable, so a loaded host can read it too early. Wait for the file.
+    const [port,path]=(await readPort(join(profile,'DevToolsActivePort'),signal)).split(/\r?\n/);
     if(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535||!/^\/devtools\/browser\/[a-f0-9-]+$/.test(path))throw changed();
     const ws='ws://127.0.0.1:'+port+path;
     observer=await chromium.connectOverCDP(ws,{timeout:5000});

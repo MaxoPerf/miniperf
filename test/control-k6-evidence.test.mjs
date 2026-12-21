@@ -255,3 +255,22 @@ test('host observes opposite compiled decisions and rejects a changed page',{ski
   if(failure)throw failure;
   assert.equal(code,0);
 });
+
+// CI flake: on a loaded runner Chrome published DevToolsActivePort after the host had already
+// asked for the profile path, and the single read failed. The host now waits for the file.
+test('the host waits for Chrome to publish its DevTools port',{skip:process.platform==='win32',timeout:30000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'k6-late-port-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const wrapper=join(dir,'chrome');
+  const real=join(dir,'real');
+  // Chrome writes its port into a different profile. A helper copies it into the reported one 700 ms later.
+  await writeFile(wrapper,`#!/bin/sh
+for a in "$@"; do case "$a" in --user-data-dir=*) P="\${a#--user-data-dir=}";; esac; done
+( while [ ! -s ${JSON.stringify(real)}/DevToolsActivePort ]; do sleep 0.05; done; sleep 0.7; cp ${JSON.stringify(real)}/DevToolsActivePort "$P/DevToolsActivePort" ) &
+exec ${JSON.stringify(executablePath)} "$@" --user-data-dir=${JSON.stringify(real)}
+`);
+  await chmod(wrapper,0o755);
+  const verifier=await startK6Evidence({origin:'https://example.test',signal:t.signal,secrets:[],executablePath:wrapper});
+  t.after(()=>verifier.close());
+  assert.match(verifier.environment.K6_BROWSER_WS_URL,/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\//);
+});
