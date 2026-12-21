@@ -47,6 +47,8 @@ test('rejects broken blocks and unsupported decisions without exposing the input
   for (const text of [
     'Otherwise: Click #a',
     'Repeat 2 times:',
+    '  Click #a',
+    'Click #a\n  Click #b',
     'If the banner is visible: Click #a',
     'If true: Click #a\nElse: Click #b\nElse: Click #c',
     'Use',
@@ -56,7 +58,9 @@ test('rejects broken blocks and unsupported decisions without exposing the input
     '@other Click #a',
     'Repeat many times: Click #a',
     'Repeat 1 time:\n  Repeat 1 time:\n    Repeat 1 time:\n      Repeat 1 time:\n        Repeat 1 time:\n          Click #a',
+    'Click #a\n# Next\n  Click #b',
     'Type "PRIVATE" into #password',
+    'Click #a\n   Click #b',
     '# empty',
   ]) {
     assert.throws(
