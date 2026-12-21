@@ -14,6 +14,10 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "bench": {
+     "doc": "docs/bench.md",
+     "test": "test/bench-run-cli.test.mjs"
+    },
     "plugin": {
      "doc": "site/guides/extending.md",
      "test": "test/plugin-registry-cli.test.mjs"

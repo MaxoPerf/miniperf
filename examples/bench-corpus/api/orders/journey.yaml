@@ -1,0 +1,7 @@
+# Bench case: read an order over HTTP.
+version: 1
+execution: [{executor: http, scenario: orders, iterations: 1}]
+scenarios:
+  orders:
+    steps:
+      - ai: {instruction: Fetch order 17, allow: {origins: ["__BASE__"], methods: [GET]}}

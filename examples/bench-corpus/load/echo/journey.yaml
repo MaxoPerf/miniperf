@@ -1,0 +1,7 @@
+# Bench case: loopback load scenario. Throughput is measured live by the harness (no stored baseline).
+version: 1
+execution: [{executor: http, scenario: echo, concurrency: 2, duration: 2s}]
+scenarios:
+  echo:
+    steps:
+      - request: {method: GET, url: "__BASE__/echo"}

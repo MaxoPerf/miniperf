@@ -1,0 +1,5 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [{"instruction": "check the heading says Hello", "expected": [{"assertText": {"locators": [{"by": "id", "value": "title"}], "expected": "Hello"}}]}]
+}

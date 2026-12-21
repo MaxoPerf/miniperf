@@ -1,0 +1,8 @@
+# Bench case: one page, one assertion.
+version: 1
+browser: chrome
+scenarios:
+  hello:
+    steps:
+      - go: __BASE__/
+      - ai: check the heading says Hello

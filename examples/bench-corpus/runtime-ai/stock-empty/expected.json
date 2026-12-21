@@ -1,0 +1,5 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [{"instruction": "The item is in stock", "expected": [{"kind": "assertion", "outcome": "fail"}]}]
+}

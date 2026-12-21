@@ -32,6 +32,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | Command | Purpose |
 | --- | --- |
 | `miniperf monitor` | Replay recorded monitor checks with `monitor replay`. |
+| `miniperf bench` | Run the repository benchmark corpus with `bench run` or diff two summaries with `bench compare`. Checkout only; see [bench](../../docs/bench.md). |
 | `miniperf sdk` | Create a plugin package from the SDK template. |
 | `miniperf cloud` | Exchange projects and results with MaxoPerf, review a managed run or authorize a launch. |
 | `miniperf project` | Inspect, validate, freeze and pack a project. |

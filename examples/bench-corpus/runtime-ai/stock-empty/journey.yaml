@@ -1,0 +1,8 @@
+# Bench case: runtime AI must fail an out-of-stock response.
+version: 1
+execution: [{executor: http, scenario: stock, iterations: 1}]
+scenarios:
+  stock:
+    steps:
+      - request: {method: GET, url: "__BASE__/stock"}
+      - ai: {mode: runtime, instruction: The item is in stock}

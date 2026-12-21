@@ -1,0 +1,5 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [{"instruction": "The order is paid", "expected": [{"kind": "assertion", "outcome": "pass"}]}]
+}
