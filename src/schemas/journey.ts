@@ -160,8 +160,10 @@ const step = {
     },
   ],
 };
+// Browser provider keys arrived in 1.31.0. Older readers must not gain them.
+const providerKeys={provider:true,capabilities:true,credentialsRef:true} as const;
 const { $schema: browserDraft, ...browserOptions } =
-  z.toJSONSchema(optionsSchema.omit({frameOrigin:true}));
+  z.toJSONSchema(optionsSchema.omit({frameOrigin:true,...providerKeys}));
 const { $schema: serverDraft, ...server } = z.toJSONSchema(legacyServerSchema);
 const { $schema: toolDraft, ...tool } = z.toJSONSchema(toolSchema);
 // Freeze earlier readers before adding the resource binding.
@@ -477,7 +479,7 @@ function frameOriginSchema(){
   const schema=headerTemplateSchema();
   schema.$id='urn:miniperf:journey-project:1.18.0';
   const browser=(schema.$defs as {browser:{anyOf:Shape[]}}).browser;
-  const {$schema,...options}=z.toJSONSchema(optionsSchema);
+  const {$schema,...options}=z.toJSONSchema(optionsSchema.omit(providerKeys));
   browser.anyOf[1]=withYamlAliases({...options,properties:{...options.properties,name:browserName}});
   return schema;
 }
@@ -705,6 +707,14 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
+function providerSchema(){
+  const schema=structuredClone(release130Schema());
+  schema.$id='urn:miniperf:journey-project:1.31.0';
+  const browser=(schema.$defs as {browser:{anyOf:Shape[]}}).browser;
+  const {$schema,...options}=z.toJSONSchema(optionsSchema);
+  browser.anyOf[1]=withYamlAliases({...options,properties:{...options.properties,name:browserName}});
+  return schema;
+}
 function reportingSchema(version:'1.23.0'|'1.24.0'){
   const schema=structuredClone(release122Schema());
   schema.$id='urn:miniperf:journey-project:'+version;
@@ -815,6 +825,11 @@ function release130Schema(){
   return schema;
 }
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.31.0' as const,
+    changes:'Select a cloud browser provider with browser.provider, capabilities and credentialsRef.',
+    schema:providerSchema(),
+  },
   {
     kind:'project', version:'1.30.0' as const,
     changes:'Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot.',

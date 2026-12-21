@@ -16,6 +16,9 @@ import {reasonPhrase} from '../error-identity.js';
 import {isObject} from '../plan.js';
 import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './heal.js';
 import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
+import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
+import {cloudSessionProviders as vendorSessionProviders} from './session-providers-cloud.js';
+import {appiumProvider} from './session-providers-appium.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -305,8 +308,9 @@ export function validateBrowser(name:string,options:Spec) {
   const config = parsed.data;
   const timeout = ms(config.timeout ?? '15s');
   requireSelection(!config.cdp || engine === chromium,'CDP requires Chromium');
-  requireSelection(!(config.cdp && config.wsEndpoint),'choose one remote browser transport');
-  requireSelection(!(config.cdp || config.wsEndpoint) || !(config.executablePath || config.headless !== undefined),
+  requireSelection([config.provider,config.cdp,config.wsEndpoint].filter(Boolean).length<2,'choose one remote browser transport: provider, cdp or wsEndpoint');
+  requireSelection(!config.credentialsRef && !config.capabilities || config.provider,'credentialsRef and capabilities need provider');
+  requireSelection(!(config.cdp || config.wsEndpoint || config.provider) || !(config.executablePath || config.headless !== undefined),
     'remote sessions cannot set launch options');
   const device = config.device && Object.hasOwn(devices,config.device) ? devices[config.device] : undefined;
   requireSelection(config.device === undefined || device,'unknown browser device');
@@ -337,16 +341,31 @@ export function playwrightInstallCommand(id:string):string {
   return `npx playwright-core@${resolveModule('playwright-core/package.json').version} install ${id}`;
 }
 
+/** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
+export const cloudSessionProviders:BrowserSessionProvider[]=[...vendorSessionProviders(),appiumProvider()];
+/** WebDriver-only vendors never serve journeys, even before an adapter exists. */
+const webDriverOnly=new Set(['saucelabs','appium']);
+const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
+
+/** Reads the `env:NAME` credential. Only NAME appears in errors, never the value. */
+function resolveCredentialsRef(ref:string|undefined):void {
+  if(ref===undefined) return;
+  const name=ref.slice(4);
+  if(!process.env[name]) throw new SessionError('auth-failed','Missing '+name);
+}
+
 export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun) {
   signal.throwIfAborted();
-  const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
+  const validated=validateBrowser(name,options);
+  const {normalized,engine,timeout,device,channel}=validated;
+  let config=validated.config;
   const recording=config.recording;
   requireInput(!(recording || artifactDir!==undefined) || !(config.trace || config.har || config.video),
     'Use boolean recording flags instead of recording paths');
   const enabled=recording && (recording.har || recording.video || recording.trace);
   requireInput(!enabled || artifactDir?.trim(),'Browser recording requires a trusted artifact directory');
   // Playwright reports a missing encoder as an uncaught exception from the first page. Refuse before launch.
-  if((recording?.video || config.video) && !config.wsEndpoint) {
+  if((recording?.video || config.video) && !config.wsEndpoint && !config.provider) {
     const ffmpeg=playwrightExecutable('ffmpeg');
     requireInput(ffmpeg && existsSync(ffmpeg),'Video recording needs the Playwright encoder. Run '+playwrightInstallCommand('ffmpeg'));
   }
@@ -359,6 +378,25 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const trace=dir && recording?.trace ? join(dir,randomUUID()+'.zip') : config.trace;
   const har=dir && recording?.har ? join(dir,randomUUID()+'.har') : config.har;
   const video=dir && recording?.video ? dir : config.video;
+  let providerSession:{manager:BrowserSessionManager,id:string}|undefined;
+  const releaseProvider=()=>providerSession?providerSession.manager.close(providerSession.id):Promise.resolve();
+  if(config.provider) {
+    const id=config.provider;
+    if(webDriverOnly.has(id)) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
+    const manager=new BrowserSessionManager(cloudSessionProviders);
+    const provider=cloudSessionProviders.find(p=>p.id===id);
+    if(!provider) throw new SessionError('provider-unavailable',`No session provider ${id} is registered`);
+    if(provider.capabilities().protocols?.playwright===false) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
+    resolveCredentialsRef(config.credentialsRef);
+    const session=await manager.launch(id,{browser:normalized,...(config.version?{version:config.version}:{}),...(config.capabilities?{capabilities:config.capabilities}:{}),
+      ...(config.credentialsRef?{credentialsRef:config.credentialsRef}:{})},signal);
+    providerSession={manager,id:session.id};
+    try {
+      signal.throwIfAborted();
+      requireSelection(session.endpoint||session.cdpEndpoint,'provider returned no Playwright or CDP endpoint');
+      config=session.endpoint?{...config,wsEndpoint:session.endpoint}:{...config,cdp:session.cdpEndpoint};
+    } catch(error) {await releaseProvider().catch(()=>undefined);throw error;}
+  }
   let browser: Browser;
   const launchTimeout=fixture ? Math.max(15000,timeout) : timeout;
   try {
@@ -371,6 +409,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           handleSIGINT:false,handleSIGTERM:false,timeout:launchTimeout});
   } catch (error) {
     if(dir) await discardRecording(dir);
+    await releaseProvider().catch(()=>undefined);
     signal.throwIfAborted();
     if (error instanceof errors.TimeoutError) {
       const remote=config.cdp || config.wsEndpoint;
@@ -402,7 +441,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       signal.removeEventListener('abort',cancel);
       try {
         try { await finishContext(); }
-        finally { await browser.close(); }
+        finally { try { await browser.close(); } finally { await releaseProvider(); } }
         if(dir && trace && tracing) {
           await copyFile(trace,join(dir,'trace.zip'),constants.COPYFILE_EXCL);
           await rm(trace);

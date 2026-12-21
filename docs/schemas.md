@@ -101,6 +101,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.31.0 | miniperf | `sha256:f7d114969961032caf0fd4c759026e9641d0b1cdfa7c31738ce0165addf28c8d` | Select a cloud browser provider with browser.provider, capabilities and credentialsRef. |
 | journey-project | 1.30.0 | miniperf | `sha256:91064e3aff11c452b5fd4f8872657bafa58d01ef94140690912d26c578029c05` | Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. |
 | journey-project | 1.29.0 | miniperf | `sha256:7c5d5a8b4899fc7fe2f2bf2003a6b02f0c153c150ca582c4f2634c4718b9fcb7` | Allow advisory step intent metadata from miniperf record --from session or openapi. |
 | journey-project | 1.28.0 | miniperf | `sha256:68c7f6f5a8305648d52895cfad372b8f413bed5cd1953d07b7b93cb29dfc6008` | Record captured HTTP responses for a scenario imported with miniperf record --from har. |

@@ -475,7 +475,7 @@ const uses120:((scope:Record<string,unknown>)=>boolean)[]=[
 ];
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   if(field==='rowBrowser')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&Object.hasOwn(row,'browser'));
@@ -516,6 +516,12 @@ function hasJourneyFeature(project:unknown,field:'release130'|'release129'|'rele
   }
   if(field==='release128')return record(project)&&record(project.scenarios)&&
     Object.values(project.scenarios).some(scenario=>record(scenario)&&Object.hasOwn(scenario,'recordedResponses'));
+  if(field==='release131'){
+    const keys=['provider','capabilities','credentialsRef','credentials-ref'];
+    const chosen=(scope:unknown)=>record(scope)&&record(scope.browser)&&keys.some(key=>Object.hasOwn(scope.browser as object,key));
+    return record(project)&&(chosen(project)||[project.scenarios,project.execution].some(group=>
+      record(group)||Array.isArray(group)?Object.values(group as object).some(chosen):false));
+  }
   if(field==='release124')return record(project)&&Array.isArray(project.reporting)&&project.reporting.some(
     entry=>record(entry)&&Array.isArray(entry.criteria)&&entry.criteria.some(rule=>record(rule)&&rule.condition==='!='));
   if(field==='release123')return record(project)&&project.reporting!==undefined;
@@ -616,6 +622,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release131'))return '1.31.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release130'))return '1.30.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release129'))return '1.29.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release128'))return '1.28.0';
