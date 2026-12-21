@@ -176,7 +176,9 @@ export function validateNativePayload(step: {
 }
 
 /** The multipart body of a reviewed `upload`. Field, filename and type are already restricted by the plan. */
-export function multipartUpload({field,filename,contentType,content}:{field:string;filename:string;contentType:string;content:string}){
+export function multipartUpload({field,filename,contentType,content}:{field:string;filename:string;contentType:string;content?:string}){
+  // Text bodies only: a binary part would be corrupted by string handling, so refuse it.
+  if(content===undefined)throw Error('Binary upload is not emitted for this engine');
   let boundary = 'miniperf-upload';
   while (content.includes(boundary)) boundary += '-x';
   return {

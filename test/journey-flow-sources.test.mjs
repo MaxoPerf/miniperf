@@ -166,7 +166,7 @@ test('imported MaxoPerf lines keep literal quotes and run onrun on Use lines onl
   assert.deepEqual(called.with,{PATH:'C:\\temp',DIR:'C:\\Users',TOKEN:'${secret.READER}'});
   assert.equal(called.mode,'compile-on-run');
   assert.equal(inherited.mode,undefined);
-  assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].mode,'compile-on-run');
+  assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].steps[0].mode,'compile-on-run');
   assert.throws(()=>step([{lineId:'a',text:'Click Buy',executionMode:'onrun'}]),/Use line only/);
   assert.throws(()=>importAIInstructions('@onrun Click Buy'),/Use line only/);
   assert.throws(()=>importAIInstructions('Use open with A="x'),/flow name and arguments/);

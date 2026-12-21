@@ -25,6 +25,7 @@ import {resolve} from 'node:path';
 import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises';
 import type {LifecycleContext,SampleEvent} from '@maxoperf/miniperf-sdk';
 import {importFunctional} from './import-functional.js';
+import {EventSpool,spoolLimits} from './import-spool.js';
 import {importGatling} from './import-gatling.js';
 import {grinderSamples,importGrinder} from './import-grinder.js';
 import {importLocust,locustEvents} from './import-locust.js';
@@ -108,7 +109,7 @@ export function replayFormats(){
   return {
     detected:Object.keys(detectedReaders),
     producers:reportInventory(),
-    manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats],aggregateFormats:[...aggregateFormats],
+    manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents:spoolLimits().total,memoryEvents:spoolLimits().memory,formats:[...manifestFormats],aggregateFormats:[...aggregateFormats],
       streaming:{formats:[...streamFormats],maxBytes:maxStreamBytes,maxTextRecordBytes:maxShardBytes,maxEventBytes:maxStreamEventBytes}},
     workerStatistics:{format:'locust-workers',...workerLimits},
     remoteCases:{journal:'cases.ndjson',reports:{...remoteReports},maxBytes,maxEvents,maxLineBytes:1024*1024},
@@ -220,7 +221,7 @@ async function snapshot(path:string,signal:AbortSignal,limit=maxBytes){
   }finally{await fd.close();}
 }
 
-async function collectShards(rows:SampleEvent[],shards:Shard[],id:string,ref:string|undefined,ctx:LifecycleContext,readCompleted:CompletedReader,scenario:Config,mode?:GatlingGroups,progress?:ImportProgressSink){
+async function collectShards(spool:EventSpool,shards:Shard[],id:string,ref:string|undefined,ctx:LifecycleContext,readCompleted:CompletedReader,scenario:Config,mode?:GatlingGroups,progress?:ImportProgressSink){
   const {signal}=ctx;
   if(mode && !shards.some(s=>s.format==='gatling-text'||s.format==='gatling-binary'))throw Error('gatling-groups requires a Gatling report');
   const aggregates=shards.some(s=>aggregateFormats.includes(s.format));
@@ -228,6 +229,7 @@ async function collectShards(rows:SampleEvent[],shards:Shard[],id:string,ref:str
     throw Error('Keep aggregate reports separate from individual samples');
   if(aggregates && shards.some(s=>s.offsetMs%1000))
     throw Error('Aggregate clock offsets must be whole seconds');
+  spool.spillable=!aggregates;
   const history=aggregates ? replayRows(false) : undefined;
   let runId:string|undefined,seen=0;
   const runners=new Map<string,string>();
@@ -242,10 +244,10 @@ async function collectShards(rows:SampleEvent[],shards:Shard[],id:string,ref:str
         throw Error('Invalid adjusted timestamp for worker '+worker);
       return adjusted;
     }
-    const start=rows.length;
+    const start=spool.count;
     let measured=false;
     async function collect(row:SampleEvent){
-      if(++seen>maxEvents)throw Error('Manifest exceeds 100,000 events');
+      if(++seen>spool.limit)throw Error('Manifest exceeds '+spool.limit.toLocaleString('en-US')+' events');
       if(seen%progressEvery===0){progress?.({phase:'validating',events:seen,done:false});await tick(undefined,{signal});}
       const timestamp=adjust(row.timestamp);
       if(history){
@@ -292,7 +294,9 @@ async function collectShards(rows:SampleEvent[],shards:Shard[],id:string,ref:str
         if(eventBytes>maxStreamEventBytes)throw Error('Streamed manifest events exceed 64 MiB');
         Object.assign(event,structuredClone(event));
       }
-      rows.push(event);
+      await spool.push(event);
+      // Spilled events leave memory, so the in-memory byte budget starts over.
+      if(spool.pending===0)eventBytes=0;
     }
     if(!Buffer.isBuffer(data)){
       await readCompleted(format,data,{...ctx,signal,emit:collect});
@@ -310,27 +314,32 @@ async function collectShards(rows:SampleEvent[],shards:Shard[],id:string,ref:str
     }else{
       await readCompleted(format,data,{...ctx,signal,emit:collect});
     }
-    if(start===rows.length || (history && !measured))throw Error('Worker report contains no measurements');
+    if(start===spool.count || (history && !measured))throw Error('Worker report contains no measurements');
   }
   if(history){
     const timed=reconcileUntimed([...history.replayKpis.values()],[]);
     for(const sampleKind of ['transaction','request','step'] as const)summarizeKpiRows(timed,{sampleKind});
     materializeOutcomeRows(timed as unknown as Config[],false);
   }
-  rows.sort((a,b)=>a.timestamp-b.timestamp);
+  const ordered=await spool.finish();
   // A named sample generates a COMBINED rollup. Reject a second source of
   // that same rollup before an earlier worker can appear to have succeeded.
   const rollups=new Map<string,boolean>();
   let second=-1;
-  for(const row of rows){
-    if(row.kind!=='observation')continue;
-    const current=Math.floor(row.timestamp/1000);
-    if(current!==second){rollups.clear();second=current;}
-    const key=JSON.stringify([row.sampleKind,row.stepLabel??'']);
-    const literal=row.label==='COMBINED';
-    if(rollups.has(key)&&rollups.get(key)!==literal)throw Error('Overlapping COMBINED and named samples in worker reports');
-    rollups.set(key,literal);
-  }
+  const pass=ordered();
+  try{
+    for(let next=await pass.next();!next.done;next=await pass.next()){
+      const row=next.value;
+      if(row.kind!=='observation')continue;
+      const current=Math.floor(row.timestamp/1000);
+      if(current!==second){rollups.clear();second=current;}
+      const key=JSON.stringify([row.sampleKind,row.stepLabel??'']);
+      const literal=row.label==='COMBINED';
+      if(rollups.has(key)&&rollups.get(key)!==literal)throw Error('Overlapping COMBINED and named samples in worker reports');
+      rollups.set(key,literal);
+    }
+  }finally{await pass.return?.();}
+  return ordered;
 }
 
 type Config=Record<string,unknown>;
@@ -351,15 +360,19 @@ export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manif
   if(typeof id!=='string'||!id)throw Error('Native replay requires a scenario ID');
   const ref=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   const project=String(config.projectDir??process.cwd());
-  let rows:Iterator<SampleEvent>|AsyncIterator<SampleEvent>|undefined,paused=false,pace=0,emitted=0;
+  let spool:EventSpool|undefined,rows:Iterator<SampleEvent>|AsyncIterator<SampleEvent>|undefined,paused=false,pace=0,emitted=0;
   const load=async(ctx:LifecycleContext)=>{
     if(format==='manifest-v1'){
-      const events:SampleEvent[]=[];
-      await readShards(project,file,ctx.signal,manifestFormats,{
+      const limits=spoolLimits();
+      spool=new EventSpool(limits.memory,limits.total,project);
+      const events=spool;
+      let ordered:(()=>Iterator<SampleEvent>|AsyncIterator<SampleEvent>)|undefined;
+      try{await readShards(project,file,ctx.signal,manifestFormats,{
         formats:streamFormats,
-        consume:shards=>collectShards(events,shards,id,ref,ctx,readCompleted,scenario,mode,progress),
-      },{directoryFormat,duplicates:option('duplicates'),warning:config.warning as ((message:string)=>void)|undefined,manifest:source.manifest});
-      return events.values();
+        consume:async shards=>{ordered=await collectShards(events,shards,id,ref,ctx,readCompleted,scenario,mode,progress);},
+      },{directoryFormat,duplicates:option('duplicates'),warning:config.warning as ((message:string)=>void)|undefined,manifest:source.manifest});}
+      catch(error){await spool.cleanup();throw error;}
+      return ordered!();
     }
     if(isRemoteFormat(format))return remoteSnapshot(format,resolve(project,file),id,ref,scenario,ctx.signal);
     if(format==='locust-workers'){
@@ -407,6 +420,6 @@ export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manif
       }
       return false;
     },
-    async shutdown(){await rows?.return?.();rows=undefined;},
+    async shutdown(){await rows?.return?.();rows=undefined;await spool?.cleanup();spool=undefined;},
   };
 }

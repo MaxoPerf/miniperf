@@ -23,7 +23,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const steps=plan.steps.map(step=>{
     const {headers,body}=validateNativePayload(step);
     const {id,url,method,status,assertions,extract,query,data}=step;
-    return {id,url,method,status,extract,query,data,headers,body,thinkTime:step.thinkTimeMs,
+    return {id,url,method,status,extract,query,data,headers,body,...(step.ttl&&{ttl:step.ttl}),thinkTime:step.thinkTimeMs,
       ...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload}),...(acts&&{origin:new URL(url).origin}),
       checks:assertions.map(({id,action,save,headers,body})=>acts?{id,action,save,headers,body}:id)};
   });
@@ -35,11 +35,11 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const payload=(steps.some(step=>step.headers!==undefined||step.body!==undefined) ? `
                                      headers=step.get("headers"),
                                      data=step["body"].encode("utf-8") if "body" in step else None,` : '')+(uploads ? `
-                                     files={step["upload"]["field"]: (step["upload"]["filename"], step["upload"]["content"].encode("utf-8"), step["upload"]["contentType"])} if "upload" in step else None,` : '');
+                                     files={step["upload"]["field"]: (step["upload"]["filename"], base64.b64decode(step["upload"]["base64"]) if "base64" in step["upload"] else step["upload"]["content"].encode("utf-8"), step["upload"]["contentType"])} if "upload" in step else None,` : '');
   const correlated=steps.some(step=>step.extract||step.query);
   const extract=correlated ? `
                 if "extract" in step:
-                    extract(response, step["extract"], variables)` : '';
+                    extract(response, step["extract"], variables, step.get("ttl"))` : '';
   const ids=plan.steps.flatMap(step=>step.assertions.map(check=>check.id));
   const think=steps.some(step=>step.thinkTime);
   const {index,count}=plan.shard??{index:0,count:1};
@@ -100,7 +100,7 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const follow=acts ? `
             self.follow(step["origin"], choice, pending, iteration, variables)` : '';
   const script=`# Run with: locust -f locustfile.py --headless --only-summary
-import itertools
+${uploads?'import base64\n':''}import itertools
 import json
 import os
 import re
@@ -110,7 +110,7 @@ from locust import HttpUser, LoadTestShape, constant, events, task
 from locust.exception import ${acts?'RescheduleTask, ':''}StopUser
 from locust.runners import LocalRunner
 
-${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${ids.length ? bridge : ''}
+${correlated ? 'from miniperf_correlation import extract, is_value, query\n' : ''}${ids.length ? bridge : ''}
 plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
 users = plan["users"]
 iterations = plan["iterations"]
@@ -198,7 +198,7 @@ ${advanced?`    def run_steps(self, iteration):
             if failed and not step.get("cleanup"):
                 continue
             when = step.get("when")
-            if when and (variables.get(when["var"]) == when["equals"]) == when.get("negate", False):
+            if when and is_value(variables, when["var"], when["equals"]) == when.get("negate", False):
                 continue
             if not self.run_step(step, iteration, variables):
                 failed = True
