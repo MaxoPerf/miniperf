@@ -31,7 +31,7 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 | 1 | Unexpected error. |
 | 2 | Usage or configuration error. |
 | 3 | A failure criterion or assertion was breached. |
-| 4 | `--frozen` drift: a selected project's lock is stale or missing. |
+| 4 | `--frozen` drift: a selected project's lock is stale or missing. Only `ci` uses 4; `miniperf run --frozen` still exits 1. |
 
 When several files fail, the worst code wins (4 beats 3).
 

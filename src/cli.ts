@@ -160,5 +160,5 @@ try {
   }
   // A failed criterion is a verdict (3), not a tool failure.
   const usageError = error instanceof CliArgumentError || String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS');
-  process.exitCode = usageError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : (error as {exitCode?:unknown})?.exitCode === 4 ? 4 : 1;
+  process.exitCode = usageError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
 }

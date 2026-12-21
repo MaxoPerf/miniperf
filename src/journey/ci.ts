@@ -4,8 +4,6 @@ import {parseArgs} from 'node:util';
 import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {CliArgumentError} from '../arguments.js';
 
-/** A frozen compile found a stale or missing lock: its own exit code, so CI can tell it from a failed test. */
-export class FrozenDriftError extends Error { exitCode = 4 as const; }
 export interface CiSelection { selected: string[]; skipped: {file:string; reason:string}[]; fullRun: boolean; reason?: string }
 export interface CiFileResult { file:string; exitCode:0|1|2|3|4; journeys: {id:string; passed:boolean; quarantined?:string}[] }
 export interface CiResult { exitCode:0|1|2|3|4; selection: CiSelection; perFile: CiFileResult[] }
@@ -62,6 +60,8 @@ export async function selectCiFiles(options:{root:string;tests:string;since?:str
 function exitCodeOf(error:unknown):Code{
   const code=(error as {exitCode?:unknown})?.exitCode;
   if(code===3||code===4) return code;
+  // `run --frozen` keeps its published exit 1; only `ci` reports lock drift as 4.
+  if(/frozen compilation lock/.test(String((error as {message?:unknown})?.message))) return 4;
   return error instanceof CliArgumentError||String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS')?2:1;
 }
 

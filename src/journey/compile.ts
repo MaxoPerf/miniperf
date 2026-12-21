@@ -2,7 +2,6 @@ import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {compilationInputs} from './dependencies.js';
-import {FrozenDriftError} from './ci.js';
 import type {Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actions,compiledActions,scriptActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
@@ -612,12 +611,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   if(frozen&&drift.message){
     const locations=options.dependencyTrace?.locate(affected,session.sourceText())??'';
-    throw new FrozenDriftError(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift.message+').'+locations+' Recompile the project first.');
+    throw Error(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift.message+').'+locations+' Recompile the project first.');
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
   const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
   const sourceHash = scenarioHash(base,steps,options.stepInputs);
-  const stale = (where:string) => new FrozenDriftError(where+': frozen compilation lock is stale or missing. Recompile the project first.');
+  const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
   const inactive:Entry[]=[];

@@ -8,7 +8,6 @@ import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {FrozenDriftError} from '../dist/journey/ci.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const exec=promisify(execFile);
@@ -31,18 +30,13 @@ async function setup(t){
   return {root,project,ci,run,write:(f,s)=>writeFileSync(join(root,f),s)};
 }
 
-test('FrozenDriftError carries exit code 4 and a name',()=>{
-  const e=new FrozenDriftError('x');
-  assert.equal(e.exitCode,4);assert.ok(e instanceof Error);
-});
-
-test('a stale lock exits 4 through ci --frozen and run --frozen, a criterion breach exits 3',async t=>{
+test('a stale lock exits 4 through ci --frozen but stays 1 through run --frozen, a criterion breach exits 3',async t=>{
   const s=await setup(t);
   s.write('a.yaml',s.project('/x'));
   assert.equal(await s.run('compile','a.yaml'),0);
   assert.equal(await s.run('run','a.yaml','--frozen'),0);
   s.write('a.yaml',s.project('/changed'));
-  assert.equal(await s.run('run','a.yaml','--frozen'),4);
+  assert.equal(await s.run('run','a.yaml','--frozen'),1);
   assert.equal((await s.ci('--frozen')).code,4);
   s.write('a.yaml',s.project('/x',true));
   assert.equal((await s.ci()).code,3);
