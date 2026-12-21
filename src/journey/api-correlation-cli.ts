@@ -6,6 +6,7 @@ import {join,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {discoverApiCorrelation,parseCorrelationJson} from './api-correlation.js';
 import {approveApiCorrelation} from './api-correlation-lock.js';
+import {detectCorrelationDrift} from './api-correlation-drift.js';
 import type {createProvider} from './provider.js';
 
 export async function readApiFile(path:string,maxBytes:number):Promise<string>{
@@ -27,8 +28,10 @@ export async function readApiFile(path:string,maxBytes:number):Promise<string>{
   }finally{await fd.close();}
 }
 
+const drifted0=(report:string)=>JSON.parse(report).drifted.length?1:0;
+
 export async function correlationCommand(options:{
-  file:string; recordings:string; reviewFile?:string; json?:boolean; signal:AbortSignal;
+  file:string; recordings:string; reviewFile?:string; json?:boolean; signal:AbortSignal; repair?:boolean;
   provider?:Pick<ReturnType<typeof createProvider>,'selectCorrelation'>;
   approval?:{digest:string;ids:string[];output:string;acceptAmbiguous?:boolean};
 }){
@@ -38,6 +41,18 @@ export async function correlationCommand(options:{
   let recordings:unknown;
   try{recordings=parseCorrelationJson(raw);}catch{throw Error('Invalid correlation JSON. Supply an array of recordings without duplicate keys.');}
   const {approval,signal}=options;
+  if(options.repair){
+    // One fresh run of the approved project. Report only: a project is never rewritten here.
+    const report=JSON.stringify(detectCorrelationDrift(yaml,recordings));
+    if(options.reviewFile)await writeFile(options.reviewFile,report+'\n',{mode:0o600,flag:'wx',signal});
+    if(options.json)console.log(report);
+    else{
+      const {drifted}=JSON.parse(report);
+      console.log(drifted.length+' drifted binding'+(drifted.length===1?'':'s')+' · nothing was changed');
+      for(const d of drifted)console.log(d.step+' '+d.variable+' '+d.selector+' · '+d.reason+(d.repair?'\n'+d.repair.diff:''));
+    }
+    return drifted0(report);
+  }
   signal.throwIfAborted();
   if(approval){
     let {digest,ids}=approval;
