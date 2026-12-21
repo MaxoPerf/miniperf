@@ -1,0 +1,15 @@
+execution:
+  - scenario: shop
+scenarios:
+  shop:
+    browser: chromium
+    steps:
+      - go: "${env.SITE}/"
+      - label: Click checkout
+        click:
+          - css: "#checkout"
+          - css: "button.buy"
+      - label: Order confirmation is visible
+        assert:
+          css: "#confirmation"
+          text: Order placed

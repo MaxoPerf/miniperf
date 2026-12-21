@@ -49,6 +49,20 @@ Suggest existing local flows that expand to exactly the authored steps, or previ
 Inputs · `path*`, `scenario*`, `detach`
 <!-- contract 4546cee8e75a88689ab8af6af0602b626cdc409bde287637b80ebb436bf18b37 -->
 
+### `inspect_heal`
+
+List the heal events a retained run recorded: what changed, the axis (deterministic or ai), attempt and confidence. Offline; no test execution.
+
+Inputs · `runId*`
+<!-- contract 0354fa73385d1f6b35f403e4356eb3a2a22251bbebdf90fc1614d4af463da351 -->
+
+### `inspect_policy`
+
+Show the effective mode, ai_fallback and heal policy of every step in a workspace journey project with the scope that set it. Offline; no test execution.
+
+Inputs · `project*`
+<!-- contract 7e5795b0c712d640f22cfd4003e187c7e0f221c5f18781fc1f026ed253eed0eb -->
+
 ### `journey_compile`
 
 Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with k6, jmeter, locust or gatling to check a standalone load project. Use correlate to compare recorded JSON, public ID headers, Location query fields, URL-encoded forms and key=value text locally. Returns candidate metadata without captured values.

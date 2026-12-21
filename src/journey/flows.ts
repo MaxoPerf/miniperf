@@ -14,7 +14,22 @@ type Fields = Record<string, unknown>;
 export interface FlowPin { sha256: string; content: string }
 type Scope='workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary';
 type Guidance={scope:Scope;text:string;file?:string;index:number};
-type Mode={mode:string;modeSource:Scope|'default'|'lock'};
+export type HealConfig={maxAttempts:number;confidence:number;reviewDiff:boolean};
+export const healDefaults:HealConfig={maxAttempts:1,confidence:0.8,reviewDiff:true};
+type Mode={mode:string;modeSource:Scope|'default'|'lock';aiFallback?:boolean;heal?:HealConfig|'forbidden'};
+// ai_fallback and heal ride the same override chain as mode: the nearest scope that sets one wins.
+function healOf(value:unknown,scope:Scope):HealConfig|'forbidden'{
+  if(value==='forbidden')return value;
+  const h=value as Record<string,unknown>;
+  const keys=['max_attempts','confidence','review_diff'];
+  if(h&&typeof h==='object'&&!Array.isArray(h)&&Object.keys(h).every(k=>keys.includes(k))
+    &&(h.max_attempts===undefined||Number.isInteger(h.max_attempts)&&(h.max_attempts as number)>=1)
+    &&(h.confidence===undefined||typeof h.confidence==='number'&&h.confidence>=0&&h.confidence<=1)
+    &&(h.review_diff===undefined||typeof h.review_diff==='boolean'))
+    return {maxAttempts:(h.max_attempts as number)??healDefaults.maxAttempts,confidence:(h.confidence as number)??healDefaults.confidence,
+      reviewDiff:(h.review_diff as boolean)??healDefaults.reviewDiff};
+  throw Error('Invalid heal in '+scope+": use 'forbidden' or {max_attempts>=1, confidence 0..1, review_diff}");
+}
 // Only a well-formed list is shown. Execution rejects anything else.
 function reviewedDestinations(value:unknown){
   const allow=apiDestinations.extend({calls:apiAllow.shape.calls.optional()}).safeParse(value);
@@ -483,11 +498,19 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
       throw Error('directives must contain non-empty strings or {file: path}');
     })];
   }
-  function choose(parent:Mode|undefined,mode:unknown,scope:Scope):Mode|undefined{
-    if(mode===undefined) return parent;
-    if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run',...(options.nativeApi?['compile']:[])].includes(mode))
-      throw Error('Invalid AI mode in '+scope);
-    return {mode,modeSource:scope};
+  function choose(parent:Mode|undefined,mode:unknown,scope:Scope,policy?:Fields):Mode|undefined{
+    let next=parent;
+    if(mode!==undefined){
+      if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run',...(options.nativeApi?['compile']:['frozen'])].includes(mode))
+        throw Error('Invalid AI mode in '+scope);
+      next={...parent,mode,modeSource:scope};
+    }
+    if(policy?.ai_fallback!==undefined){
+      if(typeof policy.ai_fallback!=='boolean')throw Error('Invalid ai_fallback in '+scope);
+      next={mode:'auto',modeSource:'default',...next,aiFallback:policy.ai_fallback};
+    }
+    if(policy?.heal!==undefined)next={mode:'auto',modeSource:'default',...next,heal:healOf(policy.heal,scope)};
+    return next;
   }
   function pageLocator(target:unknown,path:string) {
     if (typeof target!=='string') return;
@@ -621,7 +644,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           let bound:unknown[];
           try { bound=bindFlow({...flow,steps:authored},step.with??{},aliases(flow,step.save),charge); }
           catch(error) { throw Error(`${key}: ${(error as Error).message}`); }
-          const chosen=choose(choose(mode,flow.mode,'flow'),step.mode,'call');
+          const chosen=choose(choose(mode,flow.mode,'flow',flow),step.mode,'call',step);
           const inherited=[...directives,...guidance({...flow,directives:templates(flow.directives,own)},key,'flow',own),
             ...guidance(step,file,'call',local)];
           checkDirectivePaths(authored,bound);
@@ -670,14 +693,18 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step',local),...guidance(ai,file,'ai',local),...temporary];
           if(charge)for(const item of effective)charge(item.text);
-          const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
+          const chosen=choose(choose(mode,step.mode,'step',step),ai.mode,'ai',ai);
+          let action=ai.action??(chosen?.mode==='runtime'?'assert':undefined);
+          if(action==='assert'&&[ai.heal,step.heal].some(h=>h!==undefined&&h!=='forbidden'))
+            throw Error(output+": assert steps cannot set heal; only 'forbidden' or omitted");
           if(file.startsWith('maxoperf://') && ai.mode===undefined){
             // Versioned workspace AI lines carry the hosted editor's legacy verb
             // contract. A new plain scalar and a local AI instruction do not.
             if(chosen?.mode==='runtime' && ai.action===undefined && typeof raw!=='string'){
-              const action=runtimeVerb(String(ai.instruction));
-              if(!action)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
-              step.ai=ai={...ai,action};
+              const verb=runtimeVerb(String(ai.instruction));
+              if(!verb)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
+              step.ai=ai={...ai,action:verb};
+              action=verb;
             }
             // Workspace pins are versioned alternatives. Fresh compilation ignores
             // them after validating their structure and compatibility.
@@ -697,12 +724,20 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           resolution.push({
             ...(pinned?{compiled:chosen?.mode==='runtime'?'inactive' as const:'active' as const}:{}),
             path:output,source:sources[output],...(typeof step.id==='string'?{id:step.id}:{}),...reviewedDestinations(ai.allow),
-            ...(chosen??{mode:'auto',modeSource:'default'}),guidance:effective
+            ...(chosen??{mode:'auto',modeSource:'default'}),aiFallback:chosen?.aiFallback??true,
+            heal:action==='assert'?'forbidden' as const:chosen?.heal??healDefaults,guidance:effective
           });
+          // Compiled actions run as browser steps that carry only the ai step's own policy fields, so the
+          // inherited policy is written onto the ai step. The run and the explain output then agree.
+          const policy:Fields={
+            ...(chosen?.aiFallback!==undefined&&ai.ai_fallback===undefined&&step.ai_fallback===undefined&&{ai_fallback:chosen.aiFallback}),
+            ...(chosen?.heal!==undefined&&action!=='assert'&&ai.heal===undefined&&step.heal===undefined&&
+              {heal:chosen.heal==='forbidden'?chosen.heal:{max_attempts:chosen.heal.maxAttempts,confidence:chosen.heal.confidence,review_diff:chosen.heal.reviewDiff}})
+          };
           // Preserve authored key order for existing lock fingerprints.
           const inheritedMode=mode!==undefined?step.mode??mode.mode:ai.mode===undefined?step.mode:undefined;
-          if(inheritedMode!==undefined||effective.length){
-            step.ai={...(inheritedMode===undefined?{}:{mode:inheritedMode}),...ai,
+          if(inheritedMode!==undefined||effective.length||Object.keys(policy).length){
+            step.ai={...(inheritedMode===undefined?{}:{mode:inheritedMode}),...ai,...policy,
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }

@@ -31,6 +31,9 @@ export const optionsSchema = z
       .describe('Require this exact HTTP(S) origin for child frame text inputs. Include a non-default port and omit paths.'),
     cdp: z.string().url(),
     version: z.string().min(1),
+    provider: z.enum(['browserstack','lambdatest','browserbase','saucelabs','appium']),
+    capabilities: z.record(z.string(), z.string()),
+    credentialsRef: z.string().regex(/^env:[A-Z][A-Z0-9_]*$/),
   })
   .partial();
 

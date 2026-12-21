@@ -66,7 +66,7 @@ function generatedOperation(step:object){
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & Partial<Pick<ReturnType<typeof import('./provider.js').createProvider>,'compilePredicate'>> & {supportsVision?:boolean};
-type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
+type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
   /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */

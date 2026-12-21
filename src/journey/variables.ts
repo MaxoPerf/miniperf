@@ -510,6 +510,12 @@ export function scriptInputs(scope:Scope,read:string[],reset:string[]) {
   };
 }
 
+/** Variables this iteration has written, for the mixed-load broker. */
+export function writtenValues(scope:Scope):Scope{
+  const written=bindings.get(scope)?.written??new Set<string>();
+  return Object.fromEntries([...written].filter(name=>Object.hasOwn(scope,name)).map(name=>[name,structuredClone(scope[name])]));
+}
+
 export function unsetVariable(scope:Scope,name:string){
   resetNames([name]);
   decisionWrites.get(scope)?.get(scope)?.delete(name);

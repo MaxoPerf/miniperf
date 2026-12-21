@@ -7,6 +7,10 @@ import {RuntimeFailure} from './runtime.js';
 
 export type JourneyOutcome=z.infer<(typeof controlJourneyOutputs)['journey-outcome']>;
 
+// A judge score shares the outcome stream as its own row kind: the frozen journey-outcome
+// 1.0.0 schema stays untouched and readers of outcome rows skip rows that carry `judgeKey`.
+export interface JudgeScoreRow {kind:'judge';timestampMs:number;judgeKey:string;judgeScore:number}
+
 export function interruption(error:unknown) {
   // Hooks may also have failed in cleanup. Retain the original action's verdict.
   for(let depth=0;depth<32&&error instanceof AggregateError;depth++)error=error.errors[0];
@@ -36,9 +40,10 @@ export function outcomeWriter(kpiPath:string,observe?:(event:JourneyOutcome)=>vo
     return writing;
   }
   return {
-    async record(event:JourneyOutcome) {
+    path,
+    async record(event:JourneyOutcome|JudgeScoreRow) {
       pending+=JSON.stringify(event)+'\n';
-      observe?.(event);
+      if(!('kind' in event))observe?.(event);
       if(pending.length>=65536)await flush();
     },
     async close(){try{await flush();}finally{await file?.close();}}

@@ -507,7 +507,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.26.0, owner miniperf. Unknown fields are rejected.
+Version 1.33.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -572,8 +572,15 @@ Changes:
 - 1.22.0: Pin the exact engine version of a native API run with execution driverVersion. Migrating from 1.21.2: no declared field was removed, newly required or retyped.
 - 1.23.0: Add cumulative transaction failure criteria for native journeys. Migrating from 1.22.0: no declared field was removed, newly required or retyped.
 - 1.24.0: Allow != to flag a transaction metric that differs from its threshold. Migrating from 1.23.0: no declared field was removed, newly required or retyped.
-- 1.25.0: Add bounded AI decision, branch and loop controls. Migrating from 1.24.0: check the value of `execution`, `#step`.
-- 1.26.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.25.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`; check the value of `#ai`.
+- 1.25.0: Add frozen mode plus per-step ai_fallback and heal policy. Migrating from 1.24.0: no declared field was removed, newly required or retyped.
+- 1.26.0: Add an optional judge block that scores a response against a rubric after the deterministic checks pass. Migrating from 1.25.0: no declared field was removed, newly required or retyped.
+- 1.27.0: Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario. Migrating from 1.26.0: no declared field was removed, newly required or retyped.
+- 1.28.0: Record captured HTTP responses for a scenario imported with miniperf record --from har. Migrating from 1.27.0: no declared field was removed, newly required or retyped.
+- 1.29.0: Allow advisory step intent metadata from miniperf record --from session or openapi. Migrating from 1.28.0: no declared field was removed, newly required or retyped.
+- 1.30.0: Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. Migrating from 1.29.0: no declared field was removed, newly required or retyped.
+- 1.31.0: Select a cloud browser provider with browser.provider, capabilities and credentialsRef. Migrating from 1.30.0: no declared field was removed, newly required or retyped.
+- 1.32.0: Add bounded AI decision, branch and loop controls. Migrating from 1.31.0: check the value of `execution`, `#step`.
+- 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
 
 ## `journey-run-result`
 

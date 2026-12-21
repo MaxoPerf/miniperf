@@ -18,7 +18,7 @@ const literal:Rule={};
 const timeout:Rule={aliases:aliases('timeoutMs')};
 const tool:Rule={...timeout,fields:{functions:{values:{aliases:aliases('readOnly')}}}};
 const server:Rule={aliases:aliases('expectedVersion')};
-const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin')};
+const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin','credentialsRef')};
 const hooks:Rule={aliases:aliases(...projectEvents,...addedProjectEvents,...loopEvents)};
 const condition:Rule={aliases:aliases('notEquals')};
 const request:Rule={
@@ -41,7 +41,7 @@ const formInputs:Rule={};
 const compiled:Rule={aliases:aliases(...browserActions),fields:actions};
 const steps:Rule={};
 steps.items={
-  aliases:aliases(...browserActions,...controlActions,...actionOptions,'maxAttempts'),
+  aliases:aliases(...browserActions,...controlActions,...actionOptions,'maxAttempts','visualIgnore'),
   fields:{
     ...actions,...targets,steps,then:steps,else:steps,do:steps,hooks,request,websocket:protocol,grpc:protocol,
     if:condition,assert:condition,await:timeout,pop:timeout,barrier:timeout,
@@ -52,8 +52,8 @@ steps.items={
   },
 };
 const scenario:Rule={
-  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime'),
-  fields:{browser,steps,hooks},
+  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime','recordedResponses','runtimeAi'),
+  fields:{browser,steps,hooks,load:{aliases:aliases('protocolVus','browserVus')},runtimeAi:{fields:{sampling:{aliases:aliases('iterationsEvery')}}}},
 };
 const project:Rule={
   aliases:aliases('variablesLifetime','headerRules','driverVersion'),

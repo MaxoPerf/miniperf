@@ -1,0 +1,22 @@
+# Judge one response against a rubric
+# The deterministic keys run first. The judge runs only when they pass, so an
+# unavailable or uncertain judge never hides a plain failure. The same block
+# works on a browser observation and on a sampled load response. Replace the
+# example origin and provider. The file holds no credential.
+version: 1
+name: judge order summary
+scenarios:
+  order:
+    steps:
+      - request:
+          url: https://shop.example.test/api/orders/A1
+          status: 200
+          assert-jsonpath: [{path: $.order, equals: A1}]
+          judge:
+            rubric: The summary names the order, its total and a delivery date in plain language.
+            threshold: 0.8
+            samples: 3
+            vote: majority
+            judges: [{provider: local}]
+            baseline: {run: latest, max_score_drop: 0.05}
+            budget: {max_cost_usd: 0.05, timeout_ms: 20000}

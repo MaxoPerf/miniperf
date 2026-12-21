@@ -144,3 +144,8 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     return {id:id as string|undefined,action};
   });
 }
+
+// The per-step AI policy as the CLI and MCP explain it.
+export function explainPolicy(r:{mode:string;modeSource:string;aiFallback?:boolean;heal?:unknown}) {
+  return {mode:r.mode,modeSource:r.modeSource,aiFallback:r.aiFallback??true,heal:r.heal};
+}

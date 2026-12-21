@@ -1,1 +1,1 @@
-[{"id":"journey-project","version":"1.25.0","value":{"version":1,"scenarios":{"shop":{"steps":[{"decide":{"ai":"Ready?"},"save":"ready"}]}}}}]
+[{"id":"journey-project","version":"1.25.0","value":{"version":1,"execution":[{"executor":"browser","scenario":"s"}],"scenarios":{"s":{"steps":[{"ai":{"instruction":"Click Buy","mode":"frozen","ai_fallback":false,"heal":{"max_attempts":1,"confidence":0.9,"review_diff":true}}},{"ai":{"instruction":"Order is visible","mode":"runtime","action":"assert","heal":"forbidden"}}]}}}}]

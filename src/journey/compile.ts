@@ -56,6 +56,8 @@ export interface CompileOptions {
   file: string;
   scenario: string;
   frozen: boolean;
+  /** Reviewed-action previews carry the same intent and policy stamp that a pinned replay carries. */
+  stampPolicy?: boolean;
   signal: AbortSignal;
   /** Inspect only locally resolvable actions. Never contact an inference provider or write a lock. */
   preview?: boolean;
@@ -784,7 +786,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'>){
   const pins=new Map<object,Record<string,unknown>[]>();
   const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true},undefined,pins);
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -1039,13 +1041,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       }
 
       hasAi = true;
-      if (Object.keys(step).some(k=>!['ai','id','mode','label','save','sensitive','hooks','directives','instructions'].includes(k))) {
+      if (Object.keys(step).some(k=>!['ai','id','mode','label','save','sensitive','intent','visualIgnore','hooks','directives','instructions'].includes(k))) {
         throw Error(where+': unsupported field alongside AI instruction');
       }
       const ai = typeof step.ai === 'string' ? {instruction:step.ai} : step.ai;
       if (!isMap(ai) || typeof ai.instruction !== 'string' || !ai.instruction.trim()) throw Error(where+': missing AI instruction');
       const instruction = ai.instruction.trim();
-      const mode = ai.mode ?? step.mode ?? options.mode ?? 'auto';
+      const authoredMode = ai.mode ?? step.mode ?? options.mode ?? 'auto';
+      // frozen replays the compiled twin like compiled, and also tells the run never to escalate to AI heal.
+      const frozenStep = authoredMode === 'frozen';
+      const mode = frozenStep ? 'compiled' : authoredMode;
       if (!modes.some(value=>value === mode)) throw Error(where+': invalid AI mode');
       function progress(decision:CompileProgress['decision']){
         options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision});
@@ -1143,15 +1148,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         continue;
       }
       const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
+      const policy={...(typeof instruction==='string'&&{intent:instruction}),...(frozenStep&&{mode:'frozen'}),...(ai.ai_fallback!==undefined&&{ai_fallback:ai.ai_fallback}),...(ai.heal!==undefined&&{heal:ai.heal})};
       const group=(steps:Action[])=>({...metadata,transaction:metadata.label??id,steps});
       if(pinnedAction){
         precedingRequest=false;
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
         const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
         const children=selected.map(({action,id:child},i)=>grouped
-          ?{id:id+'.'+(child??i+1),...('storeText' in action||'storeValue' in action
+          ?{id:id+'.'+(child??i+1),...policy,...('storeText' in action||'storeValue' in action
               ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
-          :{...metadata,...action});
+          :{...metadata,...policy,...action});
         if(!options.preview&&!options.preparation) children.forEach((child,index)=>
           operationOrigins.set(child,{path:pathId,index,total:pinnedAction.length}));
         const active=grouped?group(children):children[0];
@@ -1461,7 +1467,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
-          const row={...identity,...active};
+          const row={...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...active};
           if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
           activeSteps.push(row);
         }

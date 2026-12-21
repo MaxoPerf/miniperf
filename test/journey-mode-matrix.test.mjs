@@ -4,6 +4,7 @@ import {mkdtemp,writeFile,rm,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {stringify} from 'yaml';
 import {compileJourney,planJourney,runJourney} from '@maxoperf/miniperf';
+import {resolveFlows} from '../dist/journey/flows.js';
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 
 async function project(t,doc,flow){
@@ -81,4 +82,23 @@ test('a scalar click permits exactly one generated click',async t=>{
   await assert.rejects(compile([click,click]),/expected action sequence/);
   await assert.rejects(access(file.replace(/\.yaml$/,'.lock.yaml')));
   await compile([click]);
+});
+
+// covers: frozen mode and step policy resolve through the same override chain
+test('frozen resolves at every scope and explains its source with fallback and heal policy',async t=>{
+  const file=await project(t,{
+    ai:{mode:'frozen'},
+    scenarios:{shop:{steps:[
+      {ai:'Click Buy'},
+      {ai:'Click Cart',mode:'runtime'},
+      {ai:{instruction:'Click Pay',mode:'frozen',ai_fallback:false,heal:{max_attempts:1,confidence:0.9,review_diff:true}}}
+    ]}}
+  });
+  const plan=planJourney(file,{explain:true})[0].resolution;
+  assert.deepEqual(plan.map(r=>[r.mode,r.modeSource]),[['frozen','project'],['runtime','step'],['frozen','ai']]);
+  assert.deepEqual(plan.map(r=>r.aiFallback),[true,true,false]);
+  assert.deepEqual(plan[2].heal,{maxAttempts:1,confidence:0.9,reviewDiff:true});
+});
+test('hosted native export still rejects frozen',()=>{
+  assert.throws(()=>resolveFlows([{ai:'Click Buy',mode:'frozen'}],process.cwd(),{nativeApi:true}),/Invalid AI mode in step/);
 });

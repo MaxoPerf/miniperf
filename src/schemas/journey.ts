@@ -163,8 +163,10 @@ const step = {
     },
   ],
 };
+// Browser provider keys arrived in 1.31.0. Older readers must not gain them.
+const providerKeys={provider:true,capabilities:true,credentialsRef:true} as const;
 const { $schema: browserDraft, ...browserOptions } =
-  z.toJSONSchema(optionsSchema.omit({frameOrigin:true}));
+  z.toJSONSchema(optionsSchema.omit({frameOrigin:true,...providerKeys}));
 const { $schema: serverDraft, ...server } = z.toJSONSchema(legacyServerSchema);
 const { $schema: toolDraft, ...tool } = z.toJSONSchema(toolSchema);
 // Freeze earlier readers before adding the resource binding.
@@ -483,7 +485,7 @@ function frameOriginSchema(){
   const schema=headerTemplateSchema();
   schema.$id='urn:miniperf:journey-project:1.18.0';
   const browser=(schema.$defs as {browser:{anyOf:Shape[]}}).browser;
-  const {$schema,...options}=z.toJSONSchema(optionsSchema);
+  const {$schema,...options}=z.toJSONSchema(optionsSchema.omit(providerKeys));
   browser.anyOf[1]=withYamlAliases({...options,properties:{...options.properties,name:browserName}});
   return schema;
 }
@@ -756,8 +758,8 @@ export const scalarSelectors=['decide','switch','while','until','if','waitFor'].
   ]});
 });
 function controlProject(scoped=false){
-  const schema=structuredClone(reportingSchema('1.24.0'));
-  schema.$id='urn:miniperf:journey-project:1.25.0';
+  const schema=structuredClone(providerSchema());
+  schema.$id='urn:miniperf:journey-project:1.32.0';
   const executions=(schema.properties as {execution:{anyOf:Shape[]}}).execution;
   executions.anyOf.push({...list(object({
     executor:{const:'browser'},driver:values('playwright','selenium','k6-browser'),
@@ -794,7 +796,7 @@ function controlProject(scoped=false){
   }
   const defs=schema.$defs as Record<string,Shape>;
   if(scoped){
-    schema.$id='urn:miniperf:journey-project:1.26.0';
+    schema.$id='urn:miniperf:journey-project:1.33.0';
     (defs.step.anyOf as Shape[]).push({...string,maxLength:2000,pattern:'^\\s*\\S+\\s+[\\s\\S]*\\S',
       description:'A natural instruction. Use an explicit ai mapping for options.'});
     // Retain the complete 1.25 AI grammar as an alternative. The new
@@ -821,6 +823,14 @@ function controlProject(scoped=false){
       if:selectors[i],then:withYamlAliases(form),else:fallback,
     }),defs.step);
   }
+  return schema;
+}
+function providerSchema(){
+  const schema=structuredClone(release130Schema());
+  schema.$id='urn:miniperf:journey-project:1.31.0';
+  const browser=(schema.$defs as {browser:{anyOf:Shape[]}}).browser;
+  const {$schema,...options}=z.toJSONSchema(optionsSchema);
+  browser.anyOf[1]=withYamlAliases({...options,properties:{...options.properties,name:browserName}});
   return schema;
 }
 function reportingSchema(version:'1.23.0'|'1.24.0'){
@@ -850,16 +860,133 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
   };
   return schema;
 }
+// frozen replays a pin and never spends AI. ai_fallback and heal bound what a step may spend when it cannot.
+function policySchema(){
+  const schema=structuredClone(reportingSchema('1.24.0'));
+  schema.$id='urn:miniperf:journey-project:1.25.0';
+  const widen=(node:unknown):void=>{
+    if(Array.isArray(node))return node.forEach(widen);
+    if(!node||typeof node!=='object')return;
+    const o=node as Record<string,unknown>;
+    if(Array.isArray(o.enum)&&o.enum.length===4&&o.enum.includes('compile-on-run')&&o.enum.includes('runtime'))o.enum=[...o.enum,'frozen'];
+    Object.values(o).forEach(widen);
+  };
+  widen(schema);
+  const policy={
+    ai_fallback:{type:'boolean',description:'false forbids model calls when a pinned step cannot replay.'},
+    heal:{anyOf:[{const:'forbidden'},object({
+      max_attempts:{type:'integer',minimum:1},confidence:{type:'number',minimum:0,maximum:1},review_diff:{type:'boolean'},
+    })],description:'Bounded self-healing of a broken pin. assert steps only accept forbidden.'},
+  };
+  const defs=schema.$defs as Record<string,{properties?:Shape;anyOf?:{properties?:Shape}[]}>;
+  Object.assign(defs.ai.properties as Shape,policy);
+  Object.assign(defs.step.anyOf![1].properties as Shape,policy);
+  return schema;
+}
+function release126Schema(){
+  const schema=structuredClone(policySchema());
+  schema.$id='urn:miniperf:journey-project:1.26.0';
+  const judge:Shape=object({
+    rubric:{type:'string',minLength:1,maxLength:2000},
+    threshold:{type:'number',minimum:0,maximum:1},
+    samples:{type:'integer',minimum:1,maximum:5},
+    judges:{type:'array',minItems:1,maxItems:4,items:object({provider:string,model:string},['provider'])},
+    vote:values('majority','unanimous','any'),
+    baseline:object({run:string,max_score_drop:{type:'number',minimum:0,maximum:1}},['run','max_score_drop']),
+    budget:object({max_cost_usd:{type:'number',exclusiveMinimum:0},timeout_ms:{type:'integer',minimum:1}}),
+  },['rubric']);
+  judge.description='Semantic check of the response, run only after every deterministic key on this step passed.';
+  const props=(schema.$defs as {step:{anyOf:{properties:Record<string,{properties:Shape}>}[]}}).step.anyOf[1].properties;
+  for(const key of ['request','websocket','grpc'])props[key].properties.judge=judge;
+  return schema;
+}
+function mixedLoadSchema(){
+  const schema=structuredClone(release126Schema());
+  schema.$id='urn:miniperf:journey-project:1.27.0';
+  const count={type:'integer',minimum:0};
+  const sampling=object({strategy:values('cohort','iterationsEvery'),users:integer,iterationsEvery:integer},['strategy']);
+  const budget=object({max_decisions:count,max_cost_usd:{type:'number',minimum:0},stop_on_exhaust:{const:'hard'}});
+  Object.assign((schema.$defs as Record<string,any>).scenario.properties,withYamlAliases({type:'object',properties:{
+    load:object({protocolVus:count,browserVus:count,duration:string,regions:{...list(string),minItems:1}}),
+    runtimeAi:object({sampling,budget,compile_majority:{type:'boolean'}}),
+  }}).properties);
+  return schema;
+}
+function release128Schema(){
+  const schema=structuredClone(mixedLoadSchema());
+  schema.$id='urn:miniperf:journey-project:1.28.0';
+  const scenario=(schema.$defs as Record<string,Shape>).scenario;
+  const added=withYamlAliases({type:'object',properties:{recordedResponses:object({
+    sha256:{type:'string',pattern:'^[0-9a-f]{64}$',description:'SHA-256 of the sibling NAME.recordedResponses.json manifest.'},
+    count:{type:'integer',minimum:1,description:'Number of recorded responses in the manifest.'},
+  },['sha256','count'])}});
+  Object.assign(scenario.properties as Shape,added.properties);
+  scenario.allOf=[...(scenario.allOf as Shape[]??[]),...(added.allOf as Shape[]??[])];
+  return schema;
+}
+function release129Schema(){
+  const schema=structuredClone(release128Schema());
+  schema.$id='urn:miniperf:journey-project:1.29.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.intent={...object({
+    summary:{type:'string',minLength:1,maxLength:400,description:'What the step is for, in the source\'s own words.'},
+    role:{type:'string',minLength:1,maxLength:64},label:{type:'string',minLength:1,maxLength:200},
+  },['summary']),description:'Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it.'};
+  return schema;
+}
+function release130Schema(){
+  const schema=structuredClone(release129Schema());
+  schema.$id='urn:miniperf:journey-project:1.30.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.visualIgnore=step.properties['visual-ignore']={type:'array',items:{type:'string',minLength:1,maxLength:400},maxItems:50,
+    description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
+  return schema;
+}
 export const journeyContracts = [
   {
-    kind:'project', version:'1.26.0' as const,
+    kind:'project', version:'1.33.0' as const,
     changes:'Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests.',
     schema:controlProject(true),
   },
   {
-    kind:'project', version:'1.25.0' as const,
+    kind:'project', version:'1.32.0' as const,
     changes:'Add bounded AI decision, branch and loop controls.',
     schema:controlProject(),
+  },
+  {
+    kind:'project', version:'1.31.0' as const,
+    changes:'Select a cloud browser provider with browser.provider, capabilities and credentialsRef.',
+    schema:providerSchema(),
+  },
+  {
+    kind:'project', version:'1.30.0' as const,
+    changes:'Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot.',
+    schema:release130Schema(),
+  },
+  {
+    kind:'project', version:'1.29.0' as const,
+    changes:'Allow advisory step intent metadata from miniperf record --from session or openapi.',
+    schema:release129Schema(),
+  },
+  {
+    kind:'project', version:'1.28.0' as const,
+    changes:'Record captured HTTP responses for a scenario imported with miniperf record --from har.',
+    schema:release128Schema(),
+  },
+  {
+    kind:'project', version:'1.27.0' as const,
+    changes:'Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario.',
+    schema:mixedLoadSchema(),
+  },
+  {
+    kind:'project', version:'1.26.0' as const,
+    changes:'Add an optional judge block that scores a response against a rubric after the deterministic checks pass.',
+    schema:release126Schema(),
+  },
+  {
+    kind:'project', version:'1.25.0' as const,
+    changes:'Add frozen mode plus per-step ai_fallback and heal policy.',
+    schema:policySchema(),
   },
   {
     kind:'project', version:'1.24.0' as const,

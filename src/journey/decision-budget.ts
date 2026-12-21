@@ -17,7 +17,7 @@ function multiply(value:Count,n:Count):Count {
 }
 
 /** Work from expanded flow steps, so every call has its own effective mode. */
-type DemandPlan=Pick<Project['plans'][number],'steps'|'controls'|'loopFiles'|'concurrency'|'executor'> &
+type DemandPlan=Pick<Project['plans'][number],'steps'|'controls'|'loopFiles'|'concurrency'|'executor'>&Partial<Pick<Project['plans'][number],'scenario'>> &
     {browsers:readonly string[];pacing:{iterations:number|null}};
 
 export function deterministicLoopBound(row:Record<string,unknown>,files:DemandPlan['loopFiles']):Count {
@@ -75,7 +75,13 @@ function estimate(plan:DemandPlan,weight:Weight,reviewed=false){
   const limit=plan.executor==='http'?1:decisionsPerStep;
   const peakPerIteration=count(plan.steps,true);
   const peakDemand=multiply(multiply(peakPerIteration,plan.concurrency*plan.browsers.length),plan.pacing.iterations);
-  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand,...(hasControls?{hasControls:true}:{})};
+  const sampling=(plan.scenario?.runtimeAi as {sampling?:{strategy:string;users?:number;iterationsEvery?:number}}|undefined)?.sampling;
+  // Only a sampled scenario gains the field, so every other estimate keeps its shape.
+  const vus=plan.concurrency*plan.browsers.length,iterations=plan.pacing.iterations;
+  const sampled=sampling&&{sampledDecisions:multiply(perIteration,sampling.strategy==='cohort'
+    ?multiply(Math.min(sampling.users??1,vus),iterations)
+    :multiply(vus,iterations===null?null:Math.ceil(iterations/(sampling.iterationsEvery??1))))};
+  return {perIteration,initialDecisions,decisionsPerStep:limit,peakDemand,...(hasControls?{hasControls:true}:{}),...sampled};
 }
 
 export function estimateRuntime(plan:DemandPlan){return estimate(plan,(_,cost)=>cost);}
@@ -120,6 +126,25 @@ export function excessDecisionPath(plan:DemandPlan,remaining:number){
     else low=mid+1;
   }
   return paths[low];
+}
+
+/** One run's decision accounting from the receipts, for the result envelope. Cost is not reported by receipts. */
+export function aiAccount(budget:{remaining:number},limit=budget.remaining,counter?:ReturnType<typeof budgetCounter>){
+  let count=0,sampled=0,sampledOut=0,latency=0;
+  const outcomes:Record<string,number>={};
+  return {
+    add(r:{outcome:string;reasonCode?:string;decisions:number;aiMs:number;costUsd?:number}){
+      count++;counter?.addCost(r.costUsd);
+      if(r.reasonCode==='RUNTIME_AI_SAMPLED_OUT')sampledOut++;else sampled++;
+      latency+=r.aiMs;
+      outcomes[r.outcome]=(outcomes[r.outcome]??0)+1;
+    },
+    summary(){
+      return {aiDecisions:{count,sampled,sampledOut,latency,cost:counter?.cost??0,outcomes},
+        budget:{limit,spent:limit-budget.remaining,exhausted:(counter?.exhausted.exhausted)??budget.remaining<1,
+          ...(counter?.exhausted.reason&&{reason:counter.exhausted.reason})}};
+    }
+  };
 }
 
 export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){
@@ -214,4 +239,26 @@ export function reviewedDemand(plan:DemandPlan & {name:string},live:ReadonlySet<
     return peakDemand;
   };
   return {maxDecisions:bound(),owners:[...paths.values()].map(owner=>({owner,maxDecisions:bound(owner)}))};
+}
+
+/** Hard run budget over the bridge's own call counter (so `max_decisions` is never a second counter),
+ * plus an optional cost cap. A provider that reports no cost leaves the cap unset, said once. */
+export function budgetCounter(calls:{remaining:number},maxCostUsd?:number,warn?:(message:string)=>void){
+  let cost=0,costOver=false,warned=false;
+  return {
+    addCost(usd:number|undefined){
+      if(maxCostUsd===undefined)return;
+      if(usd===undefined||!Number.isFinite(usd)){
+        if(!warned)warn?.('Runtime AI provider reports no cost; max_cost_usd is not enforced.');
+        warned=true;return;
+      }
+      cost+=usd;
+      if(cost>=maxCostUsd)costOver=true;
+    },
+    get cost(){return cost;},
+    /** Why the run must stop, if it must. */
+    get exhausted():{exhausted:boolean;reason?:'max_cost_usd'|'max_decisions'}{
+      return costOver?{exhausted:true,reason:'max_cost_usd'}:calls.remaining<1?{exhausted:true,reason:'max_decisions'}:{exhausted:false};
+    },
+  };
 }

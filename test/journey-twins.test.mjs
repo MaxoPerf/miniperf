@@ -33,7 +33,7 @@ test('explicit twin stays out of runtime instructions and activates without a pr
   assert.deepEqual(report.generated,[]);
   assert.deepEqual(decisions,['pinned']);
   assert.equal(planJourney(file,{explain:true})[0].resolution[0].compiled,'active');
-  assert.deepEqual(await compileSteps([step],{...options,frozen:true}),[{id:'primary',...compiled}]);
+  assert.deepEqual(await compileSteps([step],{...options,frozen:true}),[{id:'primary',intent:'Choose cart',...compiled}]);
   compiled.click.locators[0].value='#other';
   await assert.rejects(compileSteps([step],{...options,frozen:true}),/stale/);
 });
@@ -188,7 +188,7 @@ test('ordered pins validate every child, retain parent hooks and strip inactive 
   const ai={instruction:'Check results',mode:'compiled',action:'assert',compiled:[{id:'one',...check},check]};
   const step={id:'verify',ai,hooks:{before:[]}};
   const [group]=await compileSteps([step],options);
-  assert.deepEqual(group,{id:'verify',transaction:'verify',hooks:step.hooks,steps:[{id:'verify.one',...check},{id:'verify.2',...check}]});
+  assert.deepEqual(group,{id:'verify',transaction:'verify',hooks:step.hooks,steps:[{id:'verify.one',intent:'Check results',...check},{id:'verify.2',intent:'Check results',...check}]});
   const [partial]=await compileSteps([step],{...options,until:'verify.one'});
   assert.deepEqual(partial.steps,group.steps.slice(0,1));
   assert.deepEqual(await compileSteps([step],{...options,step:'steps[0].ai.compiled[1]'}),[group]);
@@ -374,7 +374,7 @@ test('authored pins need no action or mode and preserve read destinations',async
     assert.deepEqual((await compileJourney(file,options)).generated,[]);
     const [result]=await compileSteps([step],{...options,frozen:true});
     const children=result.steps??[result];
-    assert.deepEqual(children.map(({id,...item})=>item),[actions].flat().map(({id,...item})=>({...item,...(save?{save}:{})})));
+    assert.deepEqual(children.map(({id,...item})=>item),[actions].flat().map(({id,...item})=>({...item,intent:'Check renewal',...(save?{save}:{})})));
   }
 });
 

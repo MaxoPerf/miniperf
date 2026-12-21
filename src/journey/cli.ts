@@ -31,8 +31,13 @@ import {countSteps,fields,isBrowserDriver,readProject,summarizeControls} from '.
 import {resolveSecrets} from './secret-defaults.js';
 import {nativeControlExport} from './native-control-export.js';
 import {planJourney,compileJourney,runJourney,frozenControlProject,requireControlDriver} from './api.js';
+import {finishRun,loadRecordedResponses,newDeterministicRun,seedFor} from './deterministic-replay.js';
+import {describeDrift,fileStore} from './baseline-diff.js';
+import {readFile} from 'node:fs/promises';
+import {checkProject} from './engine.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
+import {resolveJudgeSettings} from './judge.js';
 import {applyAiDefaults,expandProfile,resolveAi} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
@@ -88,10 +93,16 @@ const help = `miniperf plan|compile|run [project.yaml]
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
   --strict-replay       Reject runtime AI evaluation (requires --frozen)
+  --deterministic       Browser run: serve recordedResponses instead of the network, freeze Date and
+                        randomness, wait out aria-busy markers. Without recordedResponses the network is live
+  --baseline NAME       With --deterministic: compare a screenshot per step with .miniperf/baselines/NAME
+                        (written on first use). Drift exits 3
+  --update-baseline     With --deterministic: rewrite the baseline (name defaults to "default")
   --project-revision SHA256  Check a local frozen project and pin its results for upload
   --provider NAME       Kind or AI profile for both phases (miniperf ai use --help). Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Kind or AI profile for the compiler
   --runtime-provider NAME  Kind or AI profile for the evaluator
+  --judge-provider NAME    Default judge for judge: steps, with --judge-model, --judge-endpoint, --judge-api-key-env (or MINIPERF_JUDGE_PROVIDER, _MODEL, _ENDPOINT, _API_KEY_ENV)
   --runtime-provider maxoperf  Use free accountless visual or API evaluation for assertions
   --model NAME          Override for one run; per role --compile-model, --runtime-model
   --endpoint URL        Override for one run; per role --compile-endpoint, --runtime-endpoint
@@ -153,9 +164,10 @@ export async function journeyCommand(command:string,args:string[]) {
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,'strict-replay':flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
+    'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
+    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -181,6 +193,8 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated --share-page');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
+  if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
+    throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
@@ -576,6 +590,7 @@ export async function journeyCommand(command:string,args:string[]) {
         const {initialDecisions,peakDemand,perIteration}=estimate;
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
+        if('sampledDecisions' in estimate)console.log('  Sampled runtime AI · '+quantity(estimate.sampledDecisions as number|null,'sampled decision')+' of '+quantity(initialDecisions,'initial decision'));
       }
       for(const control of s.runtimeAI?.controls??s.controls??[])
         console.log('  '+describeControl(control));
@@ -637,7 +652,7 @@ export async function journeyCommand(command:string,args:string[]) {
         throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
       browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
     }
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
       secretSource:browserPass&&!v.live&&!assignment&&!secretFd&&!v.preview?()=>resolveSecrets(file,v.secret):undefined,
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,strictReplay:v['strict-replay'],provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
@@ -679,6 +694,16 @@ export async function journeyCommand(command:string,args:string[]) {
         if(saveFd!==undefined){closeSync(saveFd);if(statSync(v['save-recordings']!).size===0)unlinkSync(v['save-recordings']!);}
       }
     }
+    let deterministic:import('./deterministic-replay.js').DeterministicRun|undefined;
+    if(v.deterministic){
+      if(!checkProject(readProject(file,selection.scenario,selection.browsers,selection.directives),{trustTools:true,evaluator:true,apiEvaluator:true,workers:1}).browserUsers.size)
+        throw Error('--deterministic needs a browser scenario. This project only sends HTTP requests.');
+      const text=await readFile(file,'utf8');
+      const recorded=await loadRecordedResponses(file,text);
+      if(!recorded)console.error('No recorded responses in this project; the network is live. Clock, randomness and settling are still controlled.');
+      const name=v.baseline??(v['update-baseline']?'default':undefined);
+      deterministic=newDeterministicRun(seedFor(text),recorded,name===undefined?undefined:{name,store:fileStore(dirname(file),name),update:!!v['update-baseline']});
+    }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
     const interactive=!v.break&&!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
     const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
@@ -702,7 +727,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,expectedDriver,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
@@ -747,6 +772,17 @@ export async function journeyCommand(command:string,args:string[]) {
     if(!result) {
       console.log('Run stopped before it finished. Results: '+directory);
       return 1;
+    }
+    if(deterministic){
+      await finishRun(deterministic);
+      for(const entry of deterministic.report)console.error(describeDrift(entry));
+      if(v.json)console.error(JSON.stringify({deterministic:{report:deterministic.report,failures:deterministic.failures}}));
+      for(const failure of deterministic.failures)console.error(failure);
+      if(deterministic.report.length||deterministic.failures.length){
+        const bad=deterministic.report.length+deterministic.failures.length;
+        console.error('Run failed: '+bad+' deterministic check'+(bad===1?'':'s')+' failed'+(v.baseline?' against baseline "'+v.baseline+'"':'')+'. Results: '+directory);
+        return 3;
+      }
     }
     console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
     return 0;

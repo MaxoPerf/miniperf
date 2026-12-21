@@ -14,12 +14,24 @@ import {optionsSchema,browserActions} from './declarations.js';
 import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
 import {isObject} from '../plan.js';
+import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './heal.js';
+import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
+import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
+import {cloudSessionProviders as vendorSessionProviders} from './session-providers-cloud.js';
+import {appiumProvider} from './session-providers-appium.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
 
 export function isBrowserStep(step: Spec): boolean {
   return typeof step.action === 'string' ? actions.has(step.action) : Object.keys(step).some(k => actions.has(k));
+}
+
+/** How a compiled action may escalate when its pinned locators no longer resolve. */
+export interface HealOptions extends HealPolicy {
+  onHeal?:(event:HealEvent)=>void;
+  narrow?:Rung<Locator|ElementHandle>;
+  full?:Rung<Locator|ElementHandle>;
 }
 
 class BrowserInputError extends Error {}
@@ -159,13 +171,13 @@ function obstructed(nodes:Node[]) {
 // Probe in authored order. Only trial interactions can fail over; once dispatched,
 // a real click or fill must never be replayed against a different element.
 async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
-  deadline:number,signal:AbortSignal):Promise<Locator|undefined> {
+  deadline:number,signal:AbortSignal,found?:(index:number)=>void):Promise<Locator|undefined> {
   const choices=alternatives(frame,targets).map(choice=>choice.filter({visible:true}));
   const probe=()=>({timeout:Math.min(250,remaining(deadline))});
   retry: while(true) {
     signal.throwIfAborted();
     let ready:Locator|undefined;
-    search: for(const choice of choices) {
+    search: for(const [position,choice] of choices.entries()) {
       for(const candidate of await choice.all()) {
         try {
           if(!await candidate.isEnabled(probe())) continue;
@@ -177,6 +189,7 @@ async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill
             await candidate.hover({...probe(),trial:true});
           }
           ready=candidate;
+          found?.(position);
           break search;
         } catch(error) {
           if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
@@ -295,8 +308,9 @@ export function validateBrowser(name:string,options:Spec) {
   const config = parsed.data;
   const timeout = ms(config.timeout ?? '15s');
   requireSelection(!config.cdp || engine === chromium,'CDP requires Chromium');
-  requireSelection(!(config.cdp && config.wsEndpoint),'choose one remote browser transport');
-  requireSelection(!(config.cdp || config.wsEndpoint) || !(config.executablePath || config.headless !== undefined),
+  requireSelection([config.provider,config.cdp,config.wsEndpoint].filter(Boolean).length<2,'choose one remote browser transport: provider, cdp or wsEndpoint');
+  requireSelection(!config.credentialsRef && !config.capabilities || config.provider,'credentialsRef and capabilities need provider');
+  requireSelection(!(config.cdp || config.wsEndpoint || config.provider) || !(config.executablePath || config.headless !== undefined),
     'remote sessions cannot set launch options');
   const device = config.device && Object.hasOwn(devices,config.device) ? devices[config.device] : undefined;
   requireSelection(config.device === undefined || device,'unknown browser device');
@@ -327,16 +341,31 @@ export function playwrightInstallCommand(id:string):string {
   return `npx playwright-core@${resolveModule('playwright-core/package.json').version} install ${id}`;
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession) {
+/** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
+export const cloudSessionProviders:BrowserSessionProvider[]=[...vendorSessionProviders(),appiumProvider()];
+/** WebDriver-only vendors never serve journeys, even before an adapter exists. */
+const webDriverOnly=new Set(['saucelabs','appium']);
+const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
+
+/** Reads the `env:NAME` credential. Only NAME appears in errors, never the value. */
+function resolveCredentialsRef(ref:string|undefined):void {
+  if(ref===undefined) return;
+  const name=ref.slice(4);
+  if(!process.env[name]) throw new SessionError('auth-failed','Missing '+name);
+}
+
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun) {
   signal.throwIfAborted();
-  const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
+  const validated=validateBrowser(name,options);
+  const {normalized,engine,timeout,device,channel}=validated;
+  let config=validated.config;
   const recording=config.recording;
   requireInput(!(recording || artifactDir!==undefined) || !(config.trace || config.har || config.video),
     'Use boolean recording flags instead of recording paths');
   const enabled=recording && (recording.har || recording.video || recording.trace);
   requireInput(!enabled || artifactDir?.trim(),'Browser recording requires a trusted artifact directory');
   // Playwright reports a missing encoder as an uncaught exception from the first page. Refuse before launch.
-  if((recording?.video || config.video) && !config.wsEndpoint) {
+  if((recording?.video || config.video) && !config.wsEndpoint && !config.provider) {
     const ffmpeg=playwrightExecutable('ffmpeg');
     requireInput(ffmpeg && existsSync(ffmpeg),'Video recording needs the Playwright encoder. Run '+playwrightInstallCommand('ffmpeg'));
   }
@@ -349,6 +378,25 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const trace=dir && recording?.trace ? join(dir,randomUUID()+'.zip') : config.trace;
   const har=dir && recording?.har ? join(dir,randomUUID()+'.har') : config.har;
   const video=dir && recording?.video ? dir : config.video;
+  let providerSession:{manager:BrowserSessionManager,id:string}|undefined;
+  const releaseProvider=()=>providerSession?providerSession.manager.close(providerSession.id):Promise.resolve();
+  if(config.provider) {
+    const id=config.provider;
+    if(webDriverOnly.has(id)) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
+    const manager=new BrowserSessionManager(cloudSessionProviders);
+    const provider=cloudSessionProviders.find(p=>p.id===id);
+    if(!provider) throw new SessionError('provider-unavailable',`No session provider ${id} is registered`);
+    if(provider.capabilities().protocols?.playwright===false) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
+    resolveCredentialsRef(config.credentialsRef);
+    const session=await manager.launch(id,{browser:normalized,...(config.version?{version:config.version}:{}),...(config.capabilities?{capabilities:config.capabilities}:{}),
+      ...(config.credentialsRef?{credentialsRef:config.credentialsRef}:{})},signal);
+    providerSession={manager,id:session.id};
+    try {
+      signal.throwIfAborted();
+      requireSelection(session.endpoint||session.cdpEndpoint,'provider returned no Playwright or CDP endpoint');
+      config=session.endpoint?{...config,wsEndpoint:session.endpoint}:{...config,cdp:session.cdpEndpoint};
+    } catch(error) {await releaseProvider().catch(()=>undefined);throw error;}
+  }
   let browser: Browser;
   const launchTimeout=fixture ? Math.max(15000,timeout) : timeout;
   try {
@@ -361,6 +409,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           handleSIGINT:false,handleSIGTERM:false,timeout:launchTimeout});
   } catch (error) {
     if(dir) await discardRecording(dir);
+    await releaseProvider().catch(()=>undefined);
     signal.throwIfAborted();
     if (error instanceof errors.TimeoutError) {
       const remote=config.cdp || config.wsEndpoint;
@@ -392,7 +441,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       signal.removeEventListener('abort',cancel);
       try {
         try { await finishContext(); }
-        finally { await browser.close(); }
+        finally { try { await browser.close(); } finally { await releaseProvider(); } }
         if(dir && trace && tracing) {
           await copyFile(trace,join(dir,'trace.zip'),constants.COPYFILE_EXCL);
           await rm(trace);
@@ -438,6 +487,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       tracing = true;
     }
     context.on('page',answerDialogs);
+    if(deterministic) await installDeterminism(context,deterministic);
     page = await context.newPage();
     if(fixture) await fixture(page);
     signal.throwIfAborted();
@@ -454,6 +504,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   let firstOrigin: string | undefined;
   let layers:HeaderLayer[] = [];
   let intercepting = false;
+  const stubbing = !!deterministic?.recordedResponses;
   // Unscoped headers reach the first navigated origin. headerRules reach the URLs they name.
   function overrides(current:HeaderLayer[],url:URL,first:boolean) {
     const set:Record<string,string> = Object.create(null), drop:string[] = [];
@@ -519,13 +570,19 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       session.on('page',tab => { followRedirects(tab).catch(() => { /* closed popup */ }); });
       await Promise.all((await journeyWindows(session.pages())).map(followRedirects));
     }
-    if (intercepting || (!apmTrace && !active)) return;
+    if (intercepting || (!apmTrace && !active && !stubbing)) return;
     await blockServiceWorkers();
     await session.route('**/*',async route => {
       const request = route.request();
       const current = layers;
       try {
         const url = new URL(request.url());
+        if (stubbing && /^https?:$/.test(url.protocol)) {
+          // Deterministic replay: the manifest answers, and an unrecorded request never reaches the network.
+          const answer = recordedAnswer(deterministic!,request.method(),request.url());
+          if (answer) await route.fulfill(answer); else await route.abort();
+          return;
+        }
         const first = !!firstOrigin && url.origin === firstOrigin;
         const change = overrides(current,url,first);
         const traced = first ? apmTrace : undefined;
@@ -658,7 +715,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
   }
 
-  async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void) {
+  async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
     const value = isObject(raw) ? undefined : raw;
     const opts = {timeout:limit};
     const evaluate = (source:unknown) => frame.evaluate(string(source));
@@ -828,11 +885,37 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if(Array.isArray(target) && (click || fill || condition==='clickable' || condition==='notclickable')) {
         const deadline=Date.now()+limit;
         const mode=fill ? 'fill' : condition==='notclickable' ? 'notclickable' : 'click';
-        const ready=await readyAlternative(frame,target,mode,deadline,signal);
-        if(waiting) return;
-        requireInput(ready,'missing actionable target');
-        opts.timeout=remaining(deadline);
-        el=ready;
+        if(waiting) {
+          await readyAlternative(frame,target,mode,deadline,signal);
+          return;
+        }
+        // The first locator is the intent; later ones are semantic alternatives. A step without a
+        // policy keeps today's behaviour: any pinned alternative resolves silently.
+        const ladder={targets:target,narrow:heal?.narrow,full:heal?.full,pinned:async()=>{
+          let index=0;
+          try {
+            const ready=await readyAlternative(frame,target,mode,deadline,signal,at=>{index=at;});
+            return ready&&{element:ready,index};
+          } catch(error) {
+            // Without a provider rung, exhaustion keeps its deadline error.
+            if(error instanceof errors.TimeoutError&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
+            throw error;
+          }
+        }};
+        let element:Locator|ElementHandle;
+        if(heal) {
+          const found=await resolveWithFallback(ladder,heal,{isAssert:false,fail:message=>new BrowserInputError(message),onHeal:heal.onHeal});
+          // The runtime decision loop already performed the action, so there is nothing left to dispatch.
+          if(found.performed) return;
+          element=found.element!;
+        } else {
+          const ready=await readyAlternative(frame,target,mode,deadline,signal);
+          requireInput(ready,'missing actionable target');
+          element=ready;
+        }
+        // A provider rung can resolve after the pinned search spent its deadline.
+        opts.timeout=Date.now()<deadline?remaining(deadline):limit;
+        el=element;
       } else el=await pick(frame,target,limit,condition);
     }
     // A selector probe can safely time out. Once handed to Playwright a
@@ -952,7 +1035,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   // Names the unbounded call that is running, so an expired deadline says which one hung.
   let stage='';
-  async function execute(step:Spec,scope?:Spec):Promise<unknown> {
+  async function execute(step:Spec,scope?:Spec,heal?:HealOptions):Promise<unknown> {
     stage='';
     signal.throwIfAborted();
     requireInput(!closing,'browser session closed');
@@ -984,7 +1067,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             if(action==='assertEval'&&!changes.ok)mismatch();
             return changes.value;
           }
-          return perform(action,raw,spec,limit,()=>{dispatched=true;});
+          return perform(action,raw,spec,limit,()=>{dispatched=true;},heal);
         })(),
         new Promise<never>((_,reject) => {
           timer = setTimeout(() => {
@@ -1024,5 +1107,6 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     try {await element.click({timeout});await waitForEffects(frame,'click');}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
+  if (stubbing) await setHeaders([]);
   return {get page() { return page; }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

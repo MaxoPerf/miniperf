@@ -11,7 +11,7 @@ import {catalog,checkCompatibility,decisionReplySchema, inferVersion, validate} 
 import {planJourney} from '@maxoperf/miniperf';
 
 const project=steps=>({scenarios:{shop:{steps}}});
-const errors=steps=>validate('journey-project','1.25.0',project(steps));
+const errors=steps=>validate('journey-project','1.32.0',project(steps));
 
 test('AI control schemas accept bounded forms and infer the new reader',()=>{
   const steps=[
@@ -22,7 +22,7 @@ test('AI control schemas accept bounded forms and infer the new reader',()=>{
     {while:{ai:'More?'},maxAttempts:4,timeout:'15s',refresh:{url:'https://example.test/status'},steps:[]},
     {repeat:3,until:{ai:'Done?'},timeout:'10s',refresh:{url:'https://example.test/status'},steps:[]},
   ];
-  assert.equal(inferVersion('journey-project',project(steps)),'1.25.0');
+  assert.equal(inferVersion('journey-project',project(steps)),'1.32.0');
   assert.deepEqual(errors(steps),[]);
   assert.notDeepEqual(validate('journey-project','1.24.0',project([steps[0]])),[]);
 });
@@ -55,20 +55,20 @@ test('published open control fields stay valid in the additive schema',()=>{
 });
 
 test('compatibility gate still rejects narrowing an existing mapping when variants are appended',()=>{
-  const before=catalog.find(e=>e.id==='journey-project'&&e.version==='1.24.0').schema;
-  const after=structuredClone(catalog.find(e=>e.id==='journey-project'&&e.version==='1.25.0').schema);
-  assert.deepEqual(checkCompatibility(before,after,'1.24.0','1.25.0','Add controls'),[]);
+  const before=catalog.find(e=>e.id==='journey-project'&&e.version==='1.31.0').schema;
+  const after=structuredClone(catalog.find(e=>e.id==='journey-project'&&e.version==='1.32.0').schema);
+  assert.deepEqual(checkCompatibility(before,after,'1.31.0','1.32.0','Add controls'),[]);
   let legacy=after.$defs.step;
   while(legacy.else)legacy=legacy.else;
   legacy.anyOf[1].properties.if={type:'boolean'};
-  assert.notDeepEqual(checkCompatibility(before,after,'1.24.0','1.25.0','Add controls'),[]);
+  assert.notDeepEqual(checkCompatibility(before,after,'1.31.0','1.32.0','Add controls'),[]);
 });
 
 test('real examples validate and new controls reject mixed effects',async t=>{
   for(const name of ['v1','browser-v1']){
     const value=parse(await readFile(`examples/ai/flow-control/${name}.yaml`,'utf8'));
-    assert.deepEqual(validate('journey-project','1.25.0',value),[]);
-    assert.equal(inferVersion('journey-project',value),'1.25.0');
+    assert.deepEqual(validate('journey-project','1.32.0',value),[]);
+    assert.equal(inferVersion('journey-project',value),'1.32.0');
   }
   const root=await mkdtemp(join(process.cwd(),'.control-schema-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -203,8 +203,8 @@ test('native browser selection in a flow-only project selects the supported read
     const value={execution:[{driver,executor:'browser',scenario:'shop'}],...project([{use:'./nested.yaml'}])};
     const yaml=stringify(value);
     await writeFile(file,yaml);
-    if(driver!=='playwright')assert.equal(inferVersion('journey-project',value),'1.25.0');
-    assert.deepEqual(validate('journey-project','1.25.0',value),[]);
+    if(driver!=='playwright')assert.equal(inferVersion('journey-project',value),'1.32.0');
+    assert.deepEqual(validate('journey-project','1.32.0',value),[]);
     assert.deepEqual(diagnoseProject(yaml,file),[]);
     assert.equal(planJourney(file)[0].browserDriver,driver);
   }

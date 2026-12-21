@@ -41,6 +41,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf ai` | Discover, probe and choose AI providers. |
 | `miniperf tool` | Run a command contributed by a plugin. |
 | `miniperf plugin` | Find, install, update and remove signed plugins from the [registry](#plugin-registry-commands). |
+| `miniperf judge` | Score a labelled corpus of responses with the judge and report where it disagrees. |
 | `miniperf inspect` | Read saved results and evidence. |
 | `miniperf assistant` | Explain saved results locally or with an installed agent. |
 | `miniperf mcp` | Serve the MCP tools over standard input and output. |
@@ -52,7 +53,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |
 | `miniperf swagger2yaml` | Convert a Swagger description to YAML. |
 | `miniperf init` | Write a browser or API starter project without replacing a file. |
-| `miniperf record` | Record a browser or API session into a project. |
+| `miniperf record` | Record a browser or API session into a project, or import an existing capture with `--from har FILE`, `--from session FILE` (saved `{url, events[]}`) or `--from openapi FILE --example NAME`. |
 | `miniperf check` | Report problems with line and column. |
 | `miniperf watch` | Repeat the check or plan after each save. |
 | `miniperf flow` | Move scenario steps into a shared flow with `flow extract`. |

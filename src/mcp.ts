@@ -258,6 +258,14 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     if(workers!==undefined&&workerGroups!==undefined)throw Error('Choose either workers or workerGroups.');
     return service.inspectLoadBundle(path,revision,workers??workerGroups,extra.signal);
   }));
+  server.registerTool('inspect_policy',{description:'Show the effective mode, ai_fallback and heal policy of every step in a workspace journey project with the scope that set it. Offline; no test execution.',annotations:{readOnlyHint:true,openWorldHint:false},inputSchema:{project:z.string().min(1)}},async ({project})=>wrap(async()=>{
+    const {policyRows,confineToWorkspace}=await import('./inspect.js');
+    return policyRows(confineToWorkspace(options.workspace,project));
+  }));
+  server.registerTool('inspect_heal',{description:'List the heal events a retained run recorded: what changed, the axis (deterministic or ai), attempt and confidence. Offline; no test execution.',annotations:{readOnlyHint:true,openWorldHint:false},inputSchema:{runId:z.string().min(1).describe('Workspace-relative run directory')}},async ({runId})=>wrap(async()=>{
+    const {healRows,confineToWorkspace}=await import('./inspect.js');
+    return healRows(confineToWorkspace(options.workspace,runId));
+  }));
   server.registerTool('results_export_preview',{description:'Check an existing journey report and summarize external results without uploading or executing a test.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.externalSummary(path)));
   server.registerTool('results_import_preview',{
     description:'Read one saved results file in the workspace offline with a named reader and summarize what an import would record: events, transaction outcomes and time range. Optionally require a reader version. Writes nothing and runs nothing. Use miniperf import to record the results.',

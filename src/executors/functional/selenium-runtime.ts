@@ -627,6 +627,12 @@ def run_journey(driver, config, host_assert, capture):
         raise first_error
 
 def launch(config, proxy, capture):
+    if config.get('remoteUrl'):
+        browser = config.get('browser')
+        options = webdriver.SafariOptions() if browser == 'safari' else webdriver.FirefoxOptions() if browser == 'firefox' else webdriver.ChromeOptions()
+        for name, value in (config.get('capabilities') or {}).items():
+            options.set_capability(name, value)
+        return webdriver.Remote(command_executor=config['remoteUrl'], options=options)
     if config.get('browser') == 'safari':
         from selenium.webdriver.safari.service import Service as SafariService
         options = webdriver.SafariOptions()

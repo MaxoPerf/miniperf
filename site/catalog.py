@@ -39,7 +39,7 @@ short={
 }
 refs={
  'setup':'faq distribution native-tools schemas services-pip-install services-unpacker',
- 'agents':'assistants local-agents SKILL tools errors','ai':'ai-compiler ai-negative-journeys inference-providers runtime-assertion api-runtime',
+ 'agents':'assistants local-agents SKILL tools errors','ai':'ai-compiler ai-negative-journeys inference-providers runtime-assertion judge-assertions api-runtime',
  'browser':'functional-capabilities services-proxy-recorder editor','data':'schema-fields journeys journey-internals apiritif-expressions',
  'load':'live-control terminal journey-benchmark','engines':'reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand converters',
  'monitoring':'monitoring-sources monitoring-graphite monitoring-server-agent command datadog dynatrace elasticsearch influxdb loki mimir new-relic prometheus ssh','results':'result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',

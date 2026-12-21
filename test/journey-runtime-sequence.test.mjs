@@ -56,9 +56,9 @@ test('runtime form inputs lower to scoped local operations',()=>{
 
 test('runtime forms require the new project reader',()=>{
   const project={scenarios:{shop:{steps:[{ai:{mode:'runtime',instruction:'Fill the form',action:'type',formInputs:{'#name':'Alice','#city':'Paris'}}}]}}};
-  assert.equal(inferVersion('journey-project',project),'1.26.0');
-  assert.deepEqual(validate('journey-project','1.26.0',project),[]);
-  assert.notDeepEqual(validate('journey-project','1.25.0',project),[]);
+  assert.equal(inferVersion('journey-project',project),'1.33.0');
+  assert.deepEqual(validate('journey-project','1.33.0',project),[]);
+  assert.notDeepEqual(validate('journey-project','1.32.0',project),[]);
 });
 
 test('live compilation propagates form masks to browser evidence', {timeout:60000}, async t=>{

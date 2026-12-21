@@ -204,8 +204,15 @@ export async function doctorCommand(args:string[]):Promise<number> {
       const video=config.video || (config.recording as {video?:unknown}|undefined)?.video;
       if (video && !config.wsEndpoint && !await browserInstalled('ffmpeg'))
         check('browser','error','Install the video encoder with '+playwrightInstallCommand('ffmpeg')+'.');
+      if (typeof config.provider==='string') {
+        const ref=typeof config.credentialsRef==='string'?config.credentialsRef:undefined;
+        const name=ref?.slice(4);
+        const ok=!ref||(name!==undefined&&process.env[name]!==undefined&&process.env[name]!=='');
+        check('provider:'+config.provider,ok?'ok':'error',ok?'Provider configured. Verify connectivity separately.':'Set the environment variable '+name+' named by browser.credentialsRef.');
+      }
       for (const raw of plan.browsers) {
         const name=raw.toLowerCase()==='edge'?'msedge':raw.toLowerCase();
+        if (config.provider) continue;
         if (config.cdp||config.wsEndpoint)
           check('browser','warning','Remote '+name+' session configured. Verify connectivity separately.');
         else if (config.executablePath!==undefined) {
