@@ -340,7 +340,7 @@ try {
   if(/^RUNTIME_AI_[A-Z_]+$/.test(error?.message))throw error;
   // A fetch or signal that ran out of time is the deadline, not a failure of the reviewed page.
   if(error?.name==='TimeoutError'||error?.name==='AbortError')throw Error(stop.signal.aborted?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_TIMEOUT');
-  throw Error('Playwright control failed. Check the reviewed page, action and runtime host.');
+  throw Error('DIAG Playwright control failed ('+error?.name+') '+String(error?.message).slice(0,200)+' '+String(error?.stack).split('\n').slice(1,4).join('|'));
 }finally{await browser.close();}
 `;
 }
