@@ -14,7 +14,7 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 | --- | --- |
 | `--tests GLOB` | Project files to consider (default every `*.yml` and `*.yaml`). |
 | `--since REF` | Run only files affected by `git diff REF...HEAD`; without it every file runs. |
-| `--frozen` | Fail with exit code 4 when a selected project's lock is stale or missing. |
+| `--frozen` | Exit 4 (`ci` only) when a selected project's lock is stale or missing. |
 | `--env NAME` | Bind an environment variable into journeys (repeatable). A bare process variable is not visible to a journey without it. |
 | `--format junit,sarif` | Reports to write. `annotations.json` is always written. |
 | `--output DIR` | Directory for `ci.junit.xml`, `sarif.json` and `annotations.json`. |

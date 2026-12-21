@@ -17,7 +17,7 @@ echo '# changed' >> style.md
 miniperf run guidance.yaml --frozen --json
 ```
 
-The first command prints `Compiled 3 steps`. The last exits 4, the frozen-drift code, and prints `frozen compilation lock dependency drift (changed style.md)`. It names the stale steps and the position in the source. No traffic was sent. Recompile, review the new lock diff, then run again. A frozen run never silently recompiles.
+The first command prints `Compiled 3 steps`. The last exits 1 and prints `frozen compilation lock dependency drift (changed style.md)`. It names the stale steps and the position in the source. No traffic was sent. Recompile, review the new lock diff, then run again. A frozen run never silently recompiles.
 
 ## Recover from quota exhaustion
 

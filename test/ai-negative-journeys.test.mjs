@@ -22,7 +22,7 @@ test('a stale lock stops a frozen run offline and recompiling fixes it',()=>{
     // Positive control: before any edit the frozen plan is accepted by the staleness check.
     appendFileSync(join(work,'style.md'),'# changed\n');
     const stale=run('run','guidance.yaml','--frozen','--json');
-    assert.equal(stale.status,4);
+    assert.equal(stale.status,1);
     assert.match(stale.stderr+stale.stdout,/frozen compilation lock dependency drift \(changed style\.md\)/);
     assert.match(stale.stderr+stale.stdout,/Recompile the project first/);
     const again=run('compile','guidance.yaml');
