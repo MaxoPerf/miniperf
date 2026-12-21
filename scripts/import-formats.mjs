@@ -33,6 +33,7 @@ export async function page(){
     ]),
     '## Manifest limits','',
     'Spillable manifest rows keep up to '+manifest.memoryEvents.toLocaleString('en-US')+' events in memory (`MINIPERF_MANIFEST_MEMORY_EVENTS`) and allow up to '+manifest.maxEvents.toLocaleString('en-US')+' in total (`MINIPERF_MANIFEST_MAX_EVENTS`); aggregate and standalone rows are capped at '+snapshots.maxEvents.toLocaleString('en-US')+'.','',
+    'Whole-document formats (XML and JSON reports such as JUnit, NUnit, Robot, Newman, Mocha and Playwright) are read as one snapshot document by design, because the file is only valid once the producer closes it. Line-oriented formats are read in blocks. To import more than the per-file cap, split the report and list the parts in a `manifest-v1` document.','',
     '## Troubleshooting','',
     '- `no measurements`: the file parsed but holds no samples. Check that the run finished and the output option above was set.',
     '- `Incomplete ...` or `Invalid ...`: the final record is truncated or the format name is wrong. Copy the file after the producer exits.',

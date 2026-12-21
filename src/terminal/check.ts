@@ -32,6 +32,24 @@ function near(a: string, b: string): boolean {
   return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
 }
 
+const WIDTH = 120;
+
+/** Keep location and message readable in 120 columns: a long path takes its own line, the message wraps under it (a `needs one of:` list does not). */
+export function locate(place: string, message: string): string {
+  const safePlace = safe(place);
+  if ([...safePlace].length + 1 + [...message].length <= WIDTH) return `${safePlace} ${message}`;
+  // The list of step types stays one line, as before: wrapped it would bury a one-typo report and break grep and the did-you-mean.
+  if (message.includes(' needs one of: ')) return `${safePlace}\n  ${message}`;
+  const rows: string[] = [];
+  let row = '';
+  for (const word of message.split(' ')) {
+    if (row && [...row].length + 1 + [...word].length > WIDTH - 2) { rows.push(row); row = word; }
+    else row = row ? `${row} ${word}` : word;
+  }
+  if (row) rows.push(row);
+  return [safePlace, ...rows.map(part => '  ' + part)].join('\n');
+}
+
 export function checkReport(file: string, source: string, found: readonly Problem[], look: Look): string {
   const lines = source.split(/\r?\n/);
   const paint = (text: string, style: string) => {
@@ -42,7 +60,7 @@ export function checkReport(file: string, source: string, found: readonly Proble
   const problems = collapse(found);
   let out = paint(`${look.unicode ? '✗ ' : ''}${problems.length} problem${problems.length === 1 ? '' : 's'} in ${file}`, 'b rd') + '\n';
   for (const item of problems) {
-    out += '\n' + safe(`${file}:${item.line}:${item.column} ${item.message}`) + '\n';
+    out += '\n' + locate(`${file}:${item.line}:${item.column}`, safe(item.message)) + '\n';
     for (let n = Math.max(1, item.line - 1); n <= Math.min(lines.length, item.line + 1); n++) {
       out += paint(`${String(n).padStart(5)} ${look.unicode ? '│' : '|'} ${lines[n-1]}`, n === item.line ? '' : 'dim') + '\n';
       if (n !== item.line) continue;
