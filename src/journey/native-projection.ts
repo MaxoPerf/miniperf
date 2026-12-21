@@ -40,6 +40,7 @@ export function nativeProjection({project,plans}:Project):string|undefined {
     const path='steps['+index+']';
     if(step.request!==undefined){
       only(step,['id','request'],path);
+      if(fields(step.request,'request').judge!==undefined)throw Error('judge is not supported by native HTTP drivers');
       checkOrigin(fields(step.request,'request').url);
       // resolveFlows prefixes unnamed calls with steps[N]. Translate those
       // prefixes to the native flow spelling without changing source paths.

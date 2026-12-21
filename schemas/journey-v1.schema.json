@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.25.0",
+  "$id": "urn:miniperf:journey-project:1.26.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -1578,6 +1578,95 @@
                 "cleanup": {
                   "type": "boolean",
                   "description": "Run this native API step after the others, even after a failure."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "allOf": [
@@ -1907,6 +1996,95 @@
                   "minimum": 1000,
                   "maximum": 4999,
                   "description": "Expected close code. Waits for the server to close."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "required": [
@@ -2018,6 +2196,95 @@
                     }
                   ],
                   "description": "Expected gRPC status name or number. Defaults to OK."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "required": [

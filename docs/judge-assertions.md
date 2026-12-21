@@ -1,0 +1,34 @@
+# Judge assertions
+
+A `judge` block scores an API response against a rubric you write in plain language. It runs only after every deterministic key on the same step passed, so a status, `assert` or schema failure is always reported as such and never reaches a model. Use it for checks a fixed rule cannot make, such as "the summary names the order and a delivery date".
+
+The block works on `request`, `websocket` and `grpc` steps in schema 1.26.0, with the status, headers and body of the response as evidence. Browser steps and native load drivers do not accept `judge:` yet: a `judge` there fails loudly. The scoring pipeline already accepts browser and load evidence shapes, but nothing feeds them at run time.
+
+Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`.
+
+[`examples/journey/judge.yaml`](../examples/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
+
+```yaml
+judge:
+  rubric: The summary names the order, its total and a delivery date in plain language.
+  threshold: 0.8        # default 0.7
+  samples: 3            # 1 to 5, scores are averaged
+  vote: majority        # majority, unanimous or any, across judges
+  judges: [{provider: local}]
+  baseline: {run: latest, max_score_drop: 0.05}
+  budget: {max_cost_usd: 0.05, timeout_ms: 20000}
+```
+
+## Outcomes
+
+A judge step passes or fails on its score. Every other result is a stable code listed in [judge outcomes](errors.md#judge-outcomes): `deterministic_precheck_failed`, `judge_unavailable`, `judge_uncertain`, `judge_refused`, `budget_exhausted` and `score_regression`. None is retried automatically.
+
+`budget.max_cost_usd` fails closed: if a call's cost cannot be priced (a `byo`, `openai` or `anthropic` model missing from the price table, or a reply without token usage such as a streamed one), the judge stops with `budget_exhausted` and the reason `cost unknown, cannot enforce budget`. The `local` provider costs nothing and is always allowed. Without `max_cost_usd`, nothing changes.
+
+## Receipt
+
+Each result records the provider and model, the SHA-256 of the rubric, the sample and judge counts, the score, the time spent in the model and the cost. An unknown cost is left out, never recorded as zero.
+
+## What this does not do
+
+It does not replace deterministic checks, grant access to a page, or redact evidence. The caller redacts evidence before it reaches a judge. A baseline compares scores only. It never reads a stored response. For model decisions made during a run, see [runtime assertions](runtime-assertion.md).

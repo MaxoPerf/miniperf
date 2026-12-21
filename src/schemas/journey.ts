@@ -755,7 +755,29 @@ function policySchema(){
   Object.assign(defs.step.anyOf![1].properties as Shape,policy);
   return schema;
 }
+function release126Schema(){
+  const schema=structuredClone(policySchema());
+  schema.$id='urn:miniperf:journey-project:1.26.0';
+  const judge:Shape=object({
+    rubric:{type:'string',minLength:1,maxLength:2000},
+    threshold:{type:'number',minimum:0,maximum:1},
+    samples:{type:'integer',minimum:1,maximum:5},
+    judges:{type:'array',minItems:1,maxItems:4,items:object({provider:string,model:string},['provider'])},
+    vote:values('majority','unanimous','any'),
+    baseline:object({run:string,max_score_drop:{type:'number',minimum:0,maximum:1}},['run','max_score_drop']),
+    budget:object({max_cost_usd:{type:'number',exclusiveMinimum:0},timeout_ms:{type:'integer',minimum:1}}),
+  },['rubric']);
+  judge.description='Semantic check of the response, run only after every deterministic key on this step passed.';
+  const props=(schema.$defs as {step:{anyOf:{properties:Record<string,{properties:Shape}>}[]}}).step.anyOf[1].properties;
+  for(const key of ['request','websocket','grpc'])props[key].properties.judge=judge;
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.26.0' as const,
+    changes:'Add an optional judge block that scores a response against a rubric after the deterministic checks pass.',
+    schema:release126Schema(),
+  },
   {
     kind:'project', version:'1.25.0' as const,
     changes:'Add frozen mode plus per-step ai_fallback and heal policy.',

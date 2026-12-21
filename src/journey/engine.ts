@@ -11,6 +11,8 @@ import {traceSession} from './trace.js';
 import {brokerApiStep,brokerStep} from './broker.js';
 import {apiAllow,evaluateApiRuntime,type ApiRuntimeMode,type ApiRuntimeProvider} from './api-runtime.js';
 import {AssertionError} from 'node:assert';
+import {resolveJudgeSettings,type JudgeContext} from './judge.js';
+import {judgeResponse,splitJudge} from './judge-step.js';
 import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
@@ -78,6 +80,8 @@ interface RunOptions {
   env?:Record<string,string>;
   trustTools?:boolean;
   provider?:Partial<Evaluator & ApiRuntimeProvider>;
+  /** Judge providers and credentials for `judge:` steps. With none, a judge step fails as judge_unavailable. */
+  judge?:Pick<JudgeContext,'credentials'|'defaultJudge'|'endpoint'|'createProvider'>;
   onRuntimeReceipt?:(receipt:import('./runtime-step.js').ReplayReceipt)=>void;
   /** Once the result files exist, before any traffic. */
   onOutput?:(writer:LdjsonWriter)=>Promise<void>;
@@ -429,12 +433,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           evidence=data;
         }:undefined;
       }
+      const judgeRuntime=(position:string)=>({
+        ctx:{signal:userSignal,credentials:{},...(options.judge??resolveJudgeSettings())},outcomesPath:outcomes.path,record:outcomes.record,
+        key:{project:String(project.name??''),scenario:name,step:position},
+        redact:(text:string)=>[...vars.sensitive].reduce((out:string,secret)=>secret?out.split(String(secret)).join('[redacted]'):out,text),
+      });
       async function exchange(kind:ProtocolKind,s:Fields,position:string,label:string) {
-        const spec=fields(resolve(s[kind]),kind);
-        const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,timing=>{
+        const {rest:spec,judge}=splitJudge(fields(resolve(s[kind]),kind));
+        const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
-          return protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+          const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
             signal:userSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes},step);
+          if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
+          return reply;
         })) as Awaited<ReturnType<typeof protocolRequest>>;
         for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
         return response;
@@ -470,18 +481,20 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           resetVariables(scope,s.resetVariables);
         },
         async request(s,position,label) {
-          const spec=fields(resolve(s.request),'request');
+          const {rest:spec,judge}=splitJudge(fields(resolve(s.request),'request'));
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;
           const capture=captureEvidence();
           const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async (timing,onFailure)=>{
             const step=fields(scope.step,'step');
-            return checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
+            const reply=await checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
               signal:userSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,async onRetry(status,attempt){
                 step.retry={status,attempt};
                 await hooks.event('onRetry');
               }},context,step,capture);
+            if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
+            return reply;
           })) as Awaited<ReturnType<typeof checkedRequest>>;
           if(capture&&!evidence)unsafe=true;
           for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
