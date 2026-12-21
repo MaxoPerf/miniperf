@@ -91,7 +91,7 @@ Single selectors use one of `css`, `role` plus `name`, `label`, `testId`, or `te
 
 Timed waits accept `visible`, `notvisible`, `present`, `notpresent`, or `clickable`. Supply a positive integer of up to five digits followed by `ms` or `s`. Native waits default to visible and 30s. Generated timeouts other than `30s` must appear in the instruction. Generated variable references must also appear verbatim there. Most generated text fields accept 1–8,192 characters.
 
-An ordered intent has 1–40 entries and excludes `input`, `compiled`, and runtime mode. A provider cannot emit arbitrary tools, JavaScript, or HTTP steps in its generated action list.
+A compiled ordered intent has 1–40 entries and excludes `input` and `compiled`. Runtime also accepts an explicit ordered list of bounded operations; review each operation and its arguments before granting it. Runtime operation metadata is generated, not author-supplied. A provider cannot emit arbitrary tools, JavaScript, or HTTP steps in its generated action list.
 
 ## Reviewed actions in YAML
 
@@ -322,7 +322,7 @@ To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the exp
 
 ## HTTP journey assertions
 
-With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. Only assertions are supported. The SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
+With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. For [AI flow control](journey.md#ai-flow-control), ask with `if.ai`, `switch.ai` or `decide.ai`. These use a [version 3 decision](../../docs/api-runtime.md#return-a-typed-decision). For a runtime assertion the SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
 
 ## Freeze the HTTP driver for local and managed runs
 

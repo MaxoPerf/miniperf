@@ -98,7 +98,8 @@ test('HTTP formInputs must each be sent exactly once and synthetic data stays fi
   await f.write([f.ai({formInputs:{'#name':'Ada','#city':'Paris'}})]);
   for(const form of [{name:'Ada'},{name:'Ada',city:'Rome'},{name:'Ada',city:'Paris',extra:'x'}])
     await assert.rejects(f.compile({provider:f.compiler(f.post('/orders',form))}),/invalid or unsafe|formInputs/);
-  await f.compile({provider:f.compiler(f.post('/orders',{city:'Paris',name:'Ada'}))});
+  await f.compile({provider:f.compiler(f.post('/orders',{city:'__MINIPERF_LOCAL_INPUT__',name:'__MINIPERF_LOCAL_INPUT__'}))});
+  assert.doesNotMatch(f.prompts.at(-1).instruction,/Paris|Ada/);
   await f.run();
   assert.equal(f.hits[0].body,'city=Paris&name=Ada');
   assert.match(f.hits[0].type,/x-www-form-urlencoded/);

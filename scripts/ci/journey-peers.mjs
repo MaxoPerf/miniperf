@@ -48,7 +48,9 @@ async function cli(tag, cwd, ...args) {
     [peers[tag].cli, ...args, '--json'],
     {
       cwd,
-      env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: root },
+      // Invoke Node by absolute path. A contributor's installed AI agents
+      // must not change provider selection in this offline compatibility test.
+      env: { PATH: '', HOME: cwd, TMPDIR: root },
       timeout: 30000,
     },
   );
@@ -204,6 +206,39 @@ try {
     }
   }
   assert.equal(new Set(receipt.matrix.map((r) => r.revision)).size, 1);
+  // A legacy reader must never treat an AI condition as an ordinary
+  // comparison, or send even the initial request before rejecting the file.
+  const controls = join(root, 'controls');
+  await mkdir(controls);
+  await writeFile(
+    join(controls, 'miniperf.yaml'),
+    JSON.stringify({
+      version: 1,
+      execution: [{ executor: 'http', scenario: 'stock' }],
+      scenarios: {
+        stock: {
+          steps: [
+            { request: { url } },
+            { if: { ai: 'Is the book in stock?' }, then: [{ request: { url: url + '/buy' } }] },
+          ],
+        },
+      },
+    }),
+  );
+  await cli('current', controls, 'compile');
+  const controlLock = join(controls, 'miniperf.lock.yaml');
+  const lock = await digest(controlLock);
+  await assert.rejects(
+    cli('previous', controls, 'run', '--frozen'),
+    { code: 1, stderr: /stock: frozen compilation lock is stale or missing/ },
+  );
+  await assert.rejects(
+    cli('current', controls, 'run', '--frozen', '--strict-replay'),
+    /Strict replay cannot evaluate/,
+  );
+  assert.equal(await digest(controlLock), lock);
+  assert.deepEqual(hits, []);
+  receipt.controls = { lock, previous: 'rejected', strictReplay: 'rejected', requests: 0 };
   // The runner must refuse a new action list before any earlier request
   // is dispatched. The former one-action mapping remains portable.
   const checks = join(root, 'checks');

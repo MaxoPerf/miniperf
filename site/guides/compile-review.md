@@ -13,9 +13,19 @@ miniperf compile --provider local --endpoint http://127.0.0.1:8080/v1 --model MO
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time. HTTP assertions send the status and masked body. Visual checks send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
-Runtime AI runs for every user and iteration, so it slows a load test and adds provider load. When `plan` or a local `run` (journeys and native `--executor` runs) sees runtime AI steps with more than 10 users, it prints one warning on standard error and leaves `--json` output on standard output unchanged. Managed assignments are not warned. Move the check to a compiled step: write it as a normal sentence (`ai: "..."`) or an explicit assert or request, run `miniperf compile`, then replay with `--frozen`. Set `MINIPERF_RUNTIME_AI_WARN_USERS` to change the threshold of 10.
+Runtime AI runs for every user and iteration, so it slows a load test and adds provider load. When `plan` or a local `run` (journeys and native `--executor` runs) sees runtime AI steps with more than 10 users, it prints one warning on standard error and leaves `--json` output on standard output unchanged. Managed assignments are not warned. Move the check to a compiled step: write the check as a plain sentence with an inherited compiled mode or an explicit assert or request, run `miniperf compile`, then replay with `--frozen`. Set `MINIPERF_RUNTIME_AI_WARN_USERS` to change the threshold of 10.
 
 This development path supports local iteration and duration plans. Distributed control, full live-page compiler coverage, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
+
+## Review decisions with the SDK
+
+Use the read-only planning functions before approving a run. They expand reusable flows so two identical prompts in different steps have distinct paths.
+
+- `planJourneyPreparation(file, { signal })` lists the translations that could need a compiler. Keep this output private because it includes the instructions.
+- `planJourneyOwners(file, { signal })` lists the effective mode, its source, and any resolved rule or action for each step. An unresolved operation needs another review after compilation.
+- `planJourneyLive(file, { signal })` bounds live decisions across users and iterations. Mutually exclusive branches contribute the larger cost. An unresolved Auto step has no live permission.
+
+After compiling, pass `prepared: true` to the last two functions to verify the lock and review the resolved operations and live budget. For example, a compiled order check compares the current response to the approved rule on every visit. The lock contains no answer to the question. None of these planning calls grants permission to run, sends traffic to your target or invokes a provider.
 
 ## Diagnose and compile incrementally
 

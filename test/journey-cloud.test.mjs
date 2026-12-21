@@ -773,6 +773,20 @@ test('SDK and CLI share review digests and reject changed approvals before dispa
   }
 });
 
+test('cloud help and offline registration require explicit decision and origin approval',async t=>{
+  const {cli,state}=await fixture(t);
+  const {stdout}=await promisify(execFile)(process.execPath,['dist/cli.js','cloud','--help']);
+  assert.match(stdout,/--runtime-mode act\|assert\|decide/);
+  const args=['register','--revision','8'.repeat(64),'--region','us-east-1','--workers','1','--seconds','30',
+    '--output','review.json','--key','control-review','--runtime-mode','decide','--max-decisions','2'];
+  await assert.rejects(cli(...args,'--share-evidence'),/runtime-origin/);
+  args.push('--runtime-origin','https://shop.example');
+  await assert.rejects(cli(...args),/share-evidence/);
+  assert.deepEqual((await cli(...args,'--share-evidence')).runtime,
+    {origins:['https://shop.example'],modes:['decide'],maxDecisions:2,shareEvidence:true});
+  assert.equal(state.calls.length,0);
+});
+
 test('runtime approval is explicit, echoed exactly and bound to the launch digest',async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
@@ -1645,4 +1659,141 @@ test('a project moves to another workspace revision by revision, rebinding by na
   assert.deepEqual(moved.payload,origin1.payload);
   assert.deepEqual(state.source,origin1);
   assert.doesNotMatch(JSON.stringify(state.calls),/not-for-the-cloud/);
+});
+
+// Bug: a reviewed decision grant and control tree were refused by both managed clients.
+// Fix: bind the complete review, but send only the requested runtime policy back.
+const controlReview={
+  testId:'tst-0123456789',name:'e2e',revision:'a'.repeat(64),proof:'b'.repeat(64),
+  users:2,count:2,estimatedVuHours:1/3,browsers:[],
+  placement:{region:'us-east-1',count:2,runnerSize:'s',maxDurationMs:600000,syncStartSeconds:30},
+  decisionGrant:{origins:['https://shop.example'],modes:['assert','decide'],maxDecisions:6,shareEvidence:true},
+  syncStartRequired:true,
+  controls:{controlVersion:1,capability:'aiControlV1',target:'http',driver:'k6',controlSha256:'c'.repeat(64),demand:4,
+    nodes:[{scenario:'order',control:{controlVersion:1,id:'ready',path:'steps[1]',question:'Is the order ready?',
+      evidence:'http',kind:'waitFor',children:[],maxAttempts:2,timeoutMs:4000,intervalMs:500,
+      refresh:{method:'GET',url:'https://shop.example/status'}}}]}
+};
+
+test('decision reviews round trip through CLI registration, SDK recovery, launch, status and MCP',async t=>{
+  const setup=await fixture(t);
+  const {root,origin,state,cli,human}=setup;
+  const {managedJourneys}=await import('../dist/index.js');
+  const {validate}=await import('../dist/schemas/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_DECISION_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const {testId,revision,decisionGrant,controls}=controlReview;
+  const key='decision-start',path='review.json',run=['run',path,'--key',key];
+  state.override=(req,res,send)=>send(200,controlReview);
+  assert.deepEqual((await cli('register','--revision',revision,'--region','us-east-1','--workers','2','--seconds','600',
+    '--output',path,'--key','decision-save','--runtime-mode','assert','--runtime-mode','decide',
+    '--runtime-origin',decisionGrant.origins[0],'--max-decisions','6','--share-evidence','--apply')).test,controlReview);
+  assert.deepEqual(state.calls.at(-1).body.runtime,decisionGrant);
+  const review=JSON.parse(await readFile(join(root,path),'utf8'));
+  assert.equal(review.schemaVersion,'1.1.0');
+  assert.deepEqual(validate('cloud-review-file','1.1.0',review),[]);
+  assert.deepEqual(await sdk.review(testId),review);
+  const {confirm}=sdk.preview(review,key);
+  assert.equal((await cli(...run)).confirm,confirm);
+  const summary=await human(...run);
+  for(const entry of [confirm,'decide','k6','http','4','Synchronized start','waitFor','Is the order ready?',controls.controlSha256])
+    assert.ok(summary.includes(entry),entry);
+  const approval={key,confirm,authorizeLoad:true};
+  for(const mutate of [r=>r.controls.nodes[0].control.question='New question?',r=>r.controls.driver='locust',
+    r=>r.controls.controlSha256='f'.repeat(64),r=>r.decisionGrant.maxDecisions++,r=>r.controls.demand++]){
+    const changed=structuredClone(review);
+    mutate(changed.test);
+    await assert.rejects(sdk.launch(changed,approval),/confirm/i);
+  }
+  assert.equal(state.calls.length,2);
+  const {call,prompts}=await agent(t,setup,{write:false,launch:confirm});
+  await call('cloud_review',{testId,schemaVersion:'1.3.0'},true);
+  const meta=await call('cloud_review',{testId,schemaVersion:'1.4.0'});
+  assert.deepEqual(meta.decisionGrant,{originCount:1,modes:['assert','decide'],maxDecisions:6,shareEvidence:true});
+  assert.deepEqual(meta.controls,{controlVersion:1,target:'http',driver:'k6',count:1,demand:4});
+  assert.equal(meta.syncStartRequired,true);
+  assert.doesNotMatch(JSON.stringify(meta),/shop.example|order ready|cccccccc|bbbbbbbb/);
+  const receipt={status:'allocating',runId:'run-0000000001'};
+  state.override=(req,res,send)=>req.method==='GET'?send(200,controlReview):send(201,receipt);
+  await call('cloud_run',{path,key,apply:true});
+  assert.match(prompts[0],/decide/);
+  assert.match(prompts[0],/k6/);
+  assert.doesNotMatch(prompts[0],/shop.example|order ready/);
+  const {name,placement,users,proof}=controlReview;
+  const fields={name,revision,placement,users,proof,runtime:decisionGrant};
+  assert.deepEqual(state.calls.at(-1).body,{testId,engineKind:'miniperf',miniPerf:{...fields,projectId:scope.project,authorized:true}});
+  state.override=(req,res,send)=>send(200,{found:true,...receipt});
+  assert.equal((await sdk.status(review,key)).found,true);
+  assert.deepEqual(state.calls.at(-1).body,{testId,...fields});
+});
+
+// Bug: editing a saved decision review before preview could approve different behavior from the registered test.
+// Fix: compare every approved field with a fresh registration review before submitting the run.
+test('decision launches verify the current reviewed controls and grant on every attempt',async t=>{
+  const {state,origin}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const destination={origin,account:'account-1',project:'proj-1',name:'e2e'};
+  const tokenEnv='MINIPERF_CURRENT_REVIEW_TOKEN';
+  process.env[tokenEnv]=token;
+  t.after(()=>{delete process.env[tokenEnv]});
+  const sdk=managedJourneys({...destination,tokenEnv});
+  const saved={schemaVersion:'1.1.0',destination,test:controlReview};
+  const key='decision-start';
+  const reviewPath='/v1/projects/proj-1/miniperf/tests/'+controlReview.testId+'/review';
+  let registered=controlReview;
+  state.override=(req,res,send)=>req.url===reviewPath?send(200,registered):
+    send(201,{status:'allocating',runId:'run-0000000001'});
+  const launch=review=>sdk.launch(review,{key,confirm:sdk.preview(review,key).confirm,authorizeLoad:true});
+  for(const mutate of [
+    r=>r.controls.nodes[0].control.question='New question?',
+    r=>r.controls.nodes[0].control.refresh.url='https://shop.example/other',
+    r=>r.controls.driver='locust',r=>r.controls.demand++,r=>r.controls.controlSha256='f'.repeat(64),
+    r=>r.decisionGrant.origins.push('https://other.example'),r=>r.decisionGrant.maxDecisions++,
+    r=>r.proof='d'.repeat(64)
+  ]){
+    const changed=structuredClone(saved);
+    mutate(changed.test);
+    await assert.rejects(launch(changed),/registration review/i,String(mutate));
+    assert.deepEqual(state.calls.splice(0).map(c=>[c.method,c.path]),[['GET',reviewPath]]);
+  }
+
+  assert.equal((await launch(saved)).startsTest,true);
+  assert.deepEqual(state.calls.splice(0).map(c=>[c.method,c.path]),[['GET',reviewPath],['POST','/v1/runs']]);
+  registered={...registered,proof:'e'.repeat(64)};
+  await assert.rejects(launch(saved),/registration review/i);
+  registered={...registered,unexpected:true};
+  await assert.rejects(launch(saved),/review response/i);
+  assert.deepEqual(state.calls.map(c=>[c.method,c.path]),[['GET',reviewPath],['GET',reviewPath]]);
+});
+
+test('decision reviews reject incomplete, incompatible or over-budget controls and substituted grants',async t=>{
+  const {state,origin}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const destination={origin,account:'account-1',project:'proj-1',name:'e2e'};
+  const tokenEnv='MINIPERF_BAD_DECISION_TEST_TOKEN';
+  process.env[tokenEnv]=token;
+  t.after(()=>{delete process.env[tokenEnv]});
+  const sdk=managedJourneys({...destination,tokenEnv});
+  const {testId,decisionGrant,revision}=controlReview;
+  for(const mutate of [
+    r=>delete r.decisionGrant,r=>delete r.controls,r=>delete r.syncStartRequired,r=>r.syncStartRequired=false,
+    r=>r.runtime=decisionGrant,r=>r.decisionGrant.modes=['assert'],r=>r.decisionGrant.modes=['act','decide'],
+    r=>r.controls.nodes.push(r.controls.nodes[0]),r=>r.controls.demand=7,r=>r.controls.driver='selenium',
+    r=>r.controls.nodes[0].control.refresh.url='https://elsewhere.example/status',r=>r.controls.nodes[0].control.refresh.method='POST',
+    r=>r.controls.nodes[0].control.additional='secret',r=>r.controls.nodes[0].control.children=['then'],
+    r=>r.controls.nodes[0].control.maxAttempts=5,r=>r.controls.nodes[0].control.evidence='page',r=>r.publicEnv={X:'1'},
+    r=>r.secretRefs={PASS:'sec-0000000000'},r=>r.browsers=['chrome'],r=>r.controls.controlSha256='short'
+  ]){
+    const changed=structuredClone(controlReview);
+    mutate(changed);
+    state.override=(req,res,send)=>send(200,changed);
+    await assert.rejects(sdk.review(testId),/review/i,String(mutate));
+    assert.throws(()=>sdk.preview({schemaVersion:'1.1.0',destination,test:changed},'decision-start'),/review/i,String(mutate));
+  }
+  assert.throws(()=>sdk.preview({schemaVersion:'1.0.0',destination,test:controlReview},'decision-start'),/review/i);
+  state.override=(req,res,send)=>send(200,controlReview);
+  await assert.rejects(sdk.register({revision,region:'us-east-1',workers:2,seconds:600,key:'control-save',
+    runtime:{...decisionGrant,maxDecisions:5}}),/receipt/i);
 });

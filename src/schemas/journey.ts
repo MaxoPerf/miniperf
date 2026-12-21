@@ -1,8 +1,11 @@
+import {runtimeSequenceSchema} from '../journey/runtime-sequence.js';
+import {publishedPredicate} from './journey-rule.js';
+import {controlLabel,controlDestinationPattern} from '../journey/control.js';
 import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { archiveSchema, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -146,7 +149,7 @@ const protocolActions = ['websocket', 'grpc'];
 const step = {
   type: 'object',
   properties: fields,
-  ...one([...controlActions.filter((key) => !protocolActions.includes(key)), 'action', ...baseActions]),
+  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while'].includes(key)), 'action', ...baseActions]),
   allOf: [
     { if: { required: ['transaction'] }, then: { required: ['steps'] } },
     { if: { required: ['if'] }, then: { required: ['then'] } },
@@ -171,6 +174,9 @@ type ToolDefinition={properties:{functions:{additionalProperties:{properties:Rec
 const methodFields=(tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
 const resourceField=methodFields.resource;
 delete methodFields.resource;
+// The read-only declaration was introduced with 1.26; freeze prior readers.
+delete methodFields.readOnly;
+delete methodFields['read-only'];
 const execution = object(
   {
     scenario: string,
@@ -572,9 +578,9 @@ function addCompiledPauseAndScript(schema:ReturnType<typeof rowBrowserSchema>){
   ai.compiled.anyOf.push(...added,{type:'array',minItems:1,maxItems:maxCompiledActions,items:{anyOf:[...added,withYamlAliases(compiledItem)]}});
 }
 // Extend the published action union so every older lock stays valid unchanged.
-function pausedScriptLockSchema(){
+function pausedScriptLockSchema(includeReads=false){
   const schema=z.toJSONSchema(deferredLockSchema,{reused:'ref'});
-  const added=[pauseActions,scriptActions,requestActions].map(item=>{
+  const added=[pauseActions,scriptActions,requestActions,...(includeReads?[readActions,httpAssertionActions]:[])].map(item=>{
     const {$schema,...definition}=z.toJSONSchema(item);
     return definition;
   });
@@ -586,6 +592,17 @@ function pausedScriptLockSchema(){
   }
   visit(schema);
   return schema;
+}
+function predicateLockSchema(){
+  const schema=pausedScriptLockSchema(true);
+  const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
+  const compiled=compiledControlEntry.extend({predicate:publishedPredicate});
+  const active=z.union([compiled,controlEntry.options[1]]);
+  for(const [key,item] of [['controls',active],['inactiveControls',compiled]] as const){
+    const {$schema,...definition}=z.toJSONSchema(item);
+    scenarios.additionalProperties.properties[key]={type:'array',maxItems:100,items:definition};
+  }
+  return {...schema,$id:'urn:miniperf:journey-lock:1.4.0',title:'MiniPerf compilation lock'};
 }
 function addThinkTime(schema:ReturnType<typeof rowBrowserSchema>){
   const defs=schema.$defs as unknown as {scenario:Shape;step:{anyOf:{properties:{request:Shape}}[]}};
@@ -707,6 +724,107 @@ function release122Schema(){
   Object.assign(schema.properties as Shape,{driverVersion:pin,'driver-version':pin});
   return schema;
 }
+const hasKey=(key:string)=>({type:'object',required:[key]});
+const hasQuestion=(key:string)=>({...hasKey(key),properties:{[key]:hasKey('ai')}});
+// Each selector claims a new control form. All former action shapes go through
+// the original mapping, including ordinary if, repeat and selector waits.
+export const controlSelectors = [
+  hasKey('decide'),hasKey('switch'),hasKey('while'),hasKey('until'),hasQuestion('if'),
+  withYamlAliases(hasQuestion('waitFor')),
+];
+// JSON Schema bounds numbers directly. For unit-bearing strings, compare the
+// integer digits by length then lexically, and the fractional digits lexically.
+function exceedsTimeLimit(unit:string,whole:string,fraction:string){
+  const above=(limit:string,integer:boolean)=>Array.from(limit).flatMap((digit,i)=>{
+    if(digit==='9')return [];
+    const higher=digit==='8'?'9':'['+(Number(digit)+1)+'-9]';
+    const tail=integer?'[0-9]{'+(limit.length-i-1)+'}':'[0-9]*';
+    return limit.slice(0,i)+higher+tail;
+  });
+  const integers=['[1-9][0-9]{'+whole.length+',}',...above(whole,true)];
+  const excess=['(?:'+integers.join('|')+')(?:\\.[0-9]+)?'];
+  if(fraction)excess.push(whole+'\\.(?:'+above(fraction,false).join('|')+')');
+  return {pattern:'^0*(?:'+excess.join('|')+')'+unit+'$'};
+}
+// Scalar controls claim only question positions. Native if expressions and
+// selector waits remain on the existing grammar.
+const questionPattern='^\\s*[^#.\\[\\s]\\S*\\s+[\\s\\S]+\\?\\s*$';
+export const scalarSelectors=['decide','switch','while','until','if','waitFor'].map(key=>{
+  if(key==='if')return {...hasKey(key),properties:{if:{type:'string',pattern:questionPattern}}};
+  const selector={...hasKey(key),properties:{[key]:{type:'string'}}};
+  return key!=='waitFor'?selector:withYamlAliases({...selector,anyOf:[
+    {required:['maxAttempts']},{required:['refresh']},{required:['interval']},
+    {properties:{waitFor:{pattern:questionPattern}}},
+  ]});
+});
+function controlProject(scoped=false){
+  const schema=structuredClone(providerSchema());
+  schema.$id='urn:miniperf:journey-project:1.32.0';
+  const executions=(schema.properties as {execution:{anyOf:Shape[]}}).execution;
+  executions.anyOf.push({...list(object({
+    executor:{const:'browser'},driver:values('playwright','selenium','k6-browser'),
+    browser:values('chrome','chromium'),scenario:string,iterations:integer,concurrency:execution.properties.concurrency,
+  },['executor','driver','scenario'])),minItems:1,maxItems:1});
+  const question={...string,maxLength:2000,pattern:'^(?![\\s\\S]*\\$\\{)[\\s\\S]*\\S'};
+  const options=scoped?{mode,instructions:settings.instructions,directives:list({anyOf:[string,object({file:string},['file'])]})}:{};
+  const predicate=object({ai:question,...options},['ai']);
+  const label={...string,pattern:controlLabel.source};
+  const labels={type:'array',minItems:2,maxItems:100,uniqueItems:true,items:label};
+  const decision=object({ai:question,choices:labels,...options},['ai']);
+  const common={id:{...question,maxLength:512},label:string,hooks:ref('localHooks'),...options};
+  const refresh=object({url:{...string,maxLength:2048,pattern:'^https?://(?![^/?#]*@)(?!.*\\$\\{)[^/#?\\s]+[^#\\s]*$'},method:values('GET','HEAD')},['url']);
+  const time={anyOf:[{...integer,maximum:2147483647},{...string,
+    not:{anyOf:[exceedsTimeLimit('ms','2147483647',''),exceedsTimeLimit('s','2147483','647'),
+      exceedsTimeLimit('m','35791','39410')]},
+    pattern:'^(?!0+(?:\\.0+)?(?:ms|s|m)$)(?:[0-9]+(?:\\.0+)?ms|[0-9]+(?:\\.[0-9]{1,3}0*)?s|[0-9]+(?:\\.(?:[0-9]{1,4}|[0-9]{4}[05])0*)?m)$'}]};
+  const attempts={...integer,maximum:30};
+  const bounds={refresh,timeout:time,interval:time};
+  const loop={...common,hooks:ref('loopHooks'),...bounds,steps:block,do:block};
+  const save={...string,maxLength:2000,pattern:controlDestinationPattern.source};
+  const cases={type:'object',minProperties:2,maxProperties:100,propertyNames:label,additionalProperties:block};
+  function forms(scalar:boolean){
+    const test=scalar?question:predicate;
+    return [
+      object({...common,...(scalar?{decide:question,choices:labels}:{decide:decision}),save},['decide','save']),
+      object({...common,switch:test,cases},['switch','cases']),
+      {...object({...loop,while:test,maxAttempts:attempts},['while','maxAttempts','timeout']),...one(['steps','do'])},
+      {...object({...loop,repeat:attempts,until:test},['repeat','until','timeout']),...one(['steps','do'])},
+      object({...common,if:test,then:block,else:block},['if','then']),
+      scalar?object({...common,waitFor:question,...bounds,maxAttempts:attempts},['waitFor','maxAttempts','timeout']):
+        object({...common,waitFor:object({ai:question,...bounds,maxAttempts:attempts,...options},['ai','maxAttempts','timeout'])},['waitFor']),
+    ];
+  }
+  const defs=schema.$defs as Record<string,Shape>;
+  if(scoped){
+    schema.$id='urn:miniperf:journey-project:1.33.0';
+    (defs.step.anyOf as Shape[]).push({...string,maxLength:2000,pattern:'^\\s*\\S+\\s+[\\s\\S]*\\S',
+      description:'A natural instruction. Use an explicit ai mapping for options.'});
+    // Retain the complete 1.25 AI grammar as an alternative. The new
+    // branch widens runtime form support without altering published guards.
+    const previousAi=structuredClone(defs.ai);
+    const toolFields=(defs.tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
+    toolFields.readOnly={type:'boolean',description:'Declare a tool method read-only for required compile lookups.'};
+    toolFields['read-only']=toolFields.readOnly;
+    const method=(defs.tool as unknown as ToolDefinition).properties.functions.additionalProperties;
+    Object.assign(method,{allOf:[{not:{required:['readOnly','read-only']}}]});
+    const owner=defs.ai as {properties:{action:{anyOf:Shape[];description:string}};then:Shape};
+    const formRule=(owner as unknown as {allOf:Array<{if?:{anyOf?:Array<{required?:string[]}>};then?:{not?:{anyOf:Shape[]}}}>}).allOf.find(rule=>
+      rule.if?.anyOf?.some(item=>item.required?.includes('formInputs')));
+    if(!formRule?.then?.not)throw Error('Missing form input schema');
+    formRule.then.not.anyOf=formRule.then.not.anyOf.filter(rule=>!('properties' in rule));
+    const {$schema,...sequence}=z.toJSONSchema(runtimeSequenceSchema);
+    owner.properties.action.anyOf.push({const:'click'},sequence);
+    owner.properties.action.description='Ordered operations constrain generation or explicitly grant runtime effects. An omitted runtime action means assert.';
+    owner.then={properties:{action:{anyOf:[runtimeAssertion.properties.action,{const:'request'},sequence]}}};
+    defs.ai={anyOf:[previousAi,owner]};
+  }
+  for(const selectors of scoped?[controlSelectors,scalarSelectors]:[controlSelectors]){
+    defs.step=forms(selectors===scalarSelectors).reduceRight<Shape>((fallback,form,i)=>({
+      if:selectors[i],then:withYamlAliases(form),else:fallback,
+    }),defs.step);
+  }
+  return schema;
+}
 function providerSchema(){
   const schema=structuredClone(release130Schema());
   schema.$id='urn:miniperf:journey-project:1.31.0';
@@ -825,6 +943,16 @@ function release130Schema(){
   return schema;
 }
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.33.0' as const,
+    changes:'Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests.',
+    schema:controlProject(true),
+  },
+  {
+    kind:'project', version:'1.32.0' as const,
+    changes:'Add bounded AI decision, branch and loop controls.',
+    schema:controlProject(),
+  },
   {
     kind:'project', version:'1.31.0' as const,
     changes:'Select a cloud browser provider with browser.provider, capabilities and credentialsRef.',
@@ -995,6 +1123,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.4.0' as const,
+    schema:predicateLockSchema(),
+    changes:'Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules.',
   },
   {
     kind:'lock',version:'1.3.0' as const,

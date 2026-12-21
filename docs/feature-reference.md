@@ -36,6 +36,7 @@ Failure recovery: `docs/errors.md`.
 | `project` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `record` | `agent-skill/SKILL.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
 | `run` | `packages/sdk/README.md` | `test/journey-cli.test.mjs` | native run ramps a finite cohort, bounds admission rate and drains users |
+| `runtime` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, generated-code consent and local authority |
 | `sdk` | `packages/sdk/README.md` | `packages/sdk/test/monitor-conformance.test.mjs` | monitor scaffold rejects duplicate and unknown flags before creating files |
 | `secret` | `site/guides/bind-project.md` | `test/journey-secret-defaults.test.mjs` | secret set stores 0600, never prints, and a run uses it without --secret |
 | `soapui2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts a SoapUI interface and writes default output |
@@ -262,6 +263,7 @@ Failure recovery: `docs/errors.md`.
 | `click` | `agent-skill/SKILL.md` | `test/journey-live-compile.test.mjs` | a read-only instruction cannot be converted into a provider click |
 | `closeWindow` | `site/ref/browser.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `contextClick` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
+| `decide` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | a false decision survives a nested flow return and repeated reads |
 | `dialog` | `site/ref/browser.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
 | `doubleClick` | `docs/executors.md` | `test/yaml-alias-edits.test.mjs` | alias steps remain editable at their authored paths without rewriting data keys |
 | `download` | `site/guides/browser-sessions.md` | `test/journey-record-boundaries.test.mjs` | download is a 1.20 journey action with either spelling of the step |
@@ -304,6 +306,7 @@ Failure recovery: `docs/errors.md`.
 | `storeUrl` | `docs/executors.md` | `test/selenium-patch-values.test.mjs` | reviewed generated Selenium actions retain late data and reject malformed assertions and variable operations |
 | `storeValue` | `site/guides/frozen-replay.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `submit` | `site/guides/pinned-flows.md` | `test/api-portable-gatling.test.mjs` | portable workers and project compilation reject ambiguous labels and credential-like literals before upload |
+| `switch` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | HTTP switch chooses exactly each named case |
 | `switchFrame` | `docs/executors.md` | `test/journey-browser.test.mjs` | browser capability validation runs before allocation |
 | `switchWindow` | `docs/executors.md` | `test/selenium-flow-actions.test.mjs` | generated Selenium accepts nested blocks, window and frame actions, and Firefox |
 | `transaction` | `docs/services.md` | `test/final-stats-tiers.test.mjs` | transaction summaries take priority even when ramp exclusion removes all transactions |
@@ -315,6 +318,7 @@ Failure recovery: `docs/errors.md`.
 | `wait` | `site/guides/frozen-replay.md` | `test/journey-schema.test.mjs` | compiled wait and press fallbacks select a compatible reader only in journey steps |
 | `waitFor` | `site/guides/pack-requests.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `websocket` | `agent-skill/SKILL.md` | `test/journey-protocols.test.mjs` | journey steps run both protocols with variables, outcomes, bundles and the 1.20.0 schema |
+| `while` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | a true final while observation admits its last body then exhausts |
 
 ## pluginContributions
 
@@ -787,6 +791,7 @@ Failure recovery: `docs/errors.md`.
 | `executor` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | native CLI rejects changed flow contents before planning or writing an export |
 | `expiry` | `docs/maxoperf.md` | `test/journey-cloud-review.test.mjs` | cloud share --expiry sets the lifetime of the public link and rejects an unknown one |
 | `explain` | `site/guides/pinned-flows.md` | `test/http-journey-compile.test.mjs` | plan --explain lists the allowed destinations offline |
+| `export` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | runtime serve requires frozen input, an export, generated-code consent and local authority |
 | `expose` | `docs/assistants.md` | `test/journey-tunnels.test.mjs` | offline plans expose names only and CLI binds reviewed origins from the environment |
 | `format` | `docs/ci.md` | `test/ci-report.test.mjs` | JUnit counts match children and a quarantined failure is skipped with its real failure kept |
 | `frame-origin` | `site/guides/record-browser.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
@@ -873,6 +878,7 @@ Failure recovery: `docs/errors.md`.
 | `step` | `site/guides/compile-review.md` | `test/journey-flow-rewrite.test.mjs` | detaching the last pinned call removes the snapshot, and unpreservable calls fail |
 | `steps` | `docs/editor.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
 | `stream` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split provider settings reject ambiguous routing before any inference |
+| `strict-replay` | `site/ref/cli.md` | `test/control-clients.test.mjs` | strict replay identifies a nested flow without starting the target, driver or provider |
 | `suggest-pages` | `site/guides/page-map.md` | `test/journey-live-compile.test.mjs` | live review matches declared page maps by URL, literal title and selector before label |
 | `test` | `docs/journey-internals.md` | `test/journey-cloud-review.test.mjs` | cloud review rejects invalid selectors and unrelated approval flags before sending credentials |
 | `tests` | `docs/ci.md` | `test/ci-selection.test.mjs` | a change inside one project dependency set selects only that project |
@@ -909,16 +915,25 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_ACTION_UNCERTAIN` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | an oversized follow-up response fails |
 | `RUNTIME_AI_ASSERTION_FALSE` | `docs/errors.md` | `test/api-native-broker.test.mjs` | k6 stops after a broker assertion failure and retains the failed runtime check |
 | `RUNTIME_AI_ASSERTION_UNCERTAIN` | `docs/errors.md` | `test/http-journey-runtime.test.mjs` | HTTP journey records  |
+| `RUNTIME_AI_ATTEMPTS_EXHAUSTED` | `docs/errors.md` | `test/control-runtime.test.mjs` | a true final while observation admits its last body then exhausts |
+| `RUNTIME_AI_BROWSER_FAILED` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_BUDGET_EXCEEDED` | `docs/errors.md` | `test/journey-api-broker.test.mjs` | false assertions retain their KPI category and broker refusal codes survive provider wrapping |
 | `RUNTIME_AI_CALL_BUDGET_EXCEEDED` | `docs/errors.md` | `test/api-native-actions.test.mjs` | <engine> sends reviewed follow-ups, types input and reuses a read value |
 | `RUNTIME_AI_CANCELLED` | `docs/errors.md` | `test/api-runtime-bridge.test.mjs` | pending scopes are bounded, cancel before dispatch and cannot spend after expiry |
+| `RUNTIME_AI_CONTROL_FAILED` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
+| `RUNTIME_AI_CONTROL_PASSED` | `docs/errors.md` | `test/control-docs.test.mjs` | the guide runs the downloaded example, distinguishes false from failure and skips the other POST |
+| `RUNTIME_AI_DECISION_INVALID` | `docs/errors.md` | `test/control-clients.test.mjs` | failed decision keeps a distinct terminal without inventing a value |
 | `RUNTIME_AI_DECISION_LIMIT` | `docs/errors.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
+| `RUNTIME_AI_DECISION_UNCERTAIN` | `docs/errors.md` | `test/control-uncertainty.test.mjs` | Insufficient evidence fails the decision and skips all branches |
 | `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | `docs/errors.md` | `test/http-journey-runtime.test.mjs` | HTTP journey records  |
 | `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED` | `docs/errors.md` | `test/journey-runtime.test.mjs` | an exhausted free allowance fails the step as RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED |
 | `RUNTIME_AI_HOOK_FAILED` | `docs/errors.md` | `test/http-journey-runtime.test.mjs` | a throwing  |
+| `RUNTIME_AI_INVALID_RESPONSE` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_INVALID_STEP` | `docs/errors.md` | `test/journey-runtime.test.mjs` | rejects invalid modes, canceled steps and unsupported origins before inference |
+| `RUNTIME_AI_MASK_OVERLAY_FAILED` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_NOT_AUTHORIZED` | `docs/errors.md` | `test/api-native-broker.test.mjs` | k6 aborts on broker refusal without retrying or contacting another evaluator |
 | `RUNTIME_AI_OVERLOADED` | `docs/errors.md` | `test/api-runtime-queue.test.mjs` | a concurrency cap queues decisions and rejects overflow without calling the model |
+| `RUNTIME_AI_PAGE_SNAPSHOT_FAILED` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_PROVIDER_REFUSED` | `docs/errors.md` | `test/journey-api-runtime.test.mjs` | one reservation per attempted call, including uncertainty, stale output and provider errors |
 | `RUNTIME_AI_PROVIDER_UNAVAILABLE` | `docs/errors.md` | `test/http-journey-runtime.test.mjs` | HTTP journey records  |
 | `RUNTIME_AI_QUEUE_TIMEOUT` | `docs/errors.md` | `test/api-runtime-queue.test.mjs` | queue wait spends the decision deadline and never passes late work |
@@ -926,10 +941,12 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_REQUEST_DENIED` | `docs/errors.md` | `test/api-native-actions.test.mjs` | <engine> sends reviewed follow-ups, types input and reuses a read value |
 | `RUNTIME_AI_REQUEST_FAILED` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | a follow-up request the server rejects is recorded as RUNTIME_AI_REQUEST_FAILED |
 | `RUNTIME_AI_SAMPLED_OUT` | `docs/errors.md` | `test/api-runtime-queue.test.mjs` | sampling skips deterministically, only for a client that can be skipped, and never passes |
+| `RUNTIME_AI_SCREENSHOT_FAILED` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_SOURCE_CHANGED` | `docs/errors.md` | `test/journey-live-runtime.test.mjs` | live evaluation gives a runtime step only its own tool grants and rejects a superseded click |
 | `RUNTIME_AI_TARGET_CHANGED` | `docs/errors.md` | `test/http-journey-runtime.test.mjs` | a later HTTP assertion rejects an earlier response decision and records the failed check |
 | `RUNTIME_AI_TARGET_UNCERTAIN` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | an uncertain provider reply to an HTTP act step fails as RUNTIME_AI_TARGET_UNCERTAIN |
 | `RUNTIME_AI_TIMEOUT` | `docs/errors.md` | `test/api-runtime-bridge.test.mjs` | pending scopes are bounded, cancel before dispatch and cannot spend after expiry |
+| `RUNTIME_AI_UNISOLATED_EVIDENCE` | `docs/errors.md` | `test/control-runtime.test.mjs` | mixed control project refuses unsafe legacy evidence before disclosing secrets |
 | `RUNTIME_AI_VALUE_UNAVAILABLE` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/error-docs.test.mjs` | both spellings of one YAML key are refused as conflicting_yaml_keys |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |

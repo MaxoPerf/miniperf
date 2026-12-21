@@ -44,6 +44,24 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | <a id="runtime_ai_action_uncertain"></a>`RUNTIME_AI_ACTION_UNCERTAIN` | A click, type, follow-up request or AI tool call was sent and its result is unknown. | Check the effect first. |
 | <a id="runtime_ai_receipt_unconfirmed"></a>`RUNTIME_AI_RECEIPT_UNCONFIRMED` | A managed worker could not confirm the decision receipt, or its reply to the first decision request could not be read, so a decision may exist. MiniPerf reports this code and never `capture_failed` or success. | The action may have run. Check the effect first. |
 
+### AI flow control
+
+These development-build diagnostics cover [AI conditions](https://miniperf.io/library/ref-journey.html#ai-flow-control). A failed check never selects an alternative. Earlier requests, loop bodies and charges may have completed even when the final visit failed.
+
+| Code | Meaning | Next step |
+| --- | --- | --- |
+| <a id="runtime_ai_control_passed"></a>`RUNTIME_AI_CONTROL_PASSED` | The visit completed, including a valid false or an empty branch. | Read the decision value and skipped paths. No retry needed. |
+| <a id="runtime_ai_control_failed"></a>`RUNTIME_AI_CONTROL_FAILED` | A control, its selected steps or its deadline failed. | Check the last receipt and actual effects before repeating any write. |
+| <a id="runtime_ai_decision_invalid"></a>`RUNTIME_AI_DECISION_INVALID` | The reply has the wrong shape, type or label. | Return a boolean or one exact declared label for the current observation. |
+| <a id="runtime_ai_decision_uncertain"></a>`RUNTIME_AI_DECISION_UNCERTAIN` | The evaluator reports insufficient evidence. The decision stops and neither branch runs. | Clarify the question or wait for better evidence. Never treat uncertainty as false. |
+| <a id="runtime_ai_invalid_response"></a>`RUNTIME_AI_INVALID_RESPONSE` | A repeated check did not produce a boolean. | Check the provider contract and remove any string conversion. |
+| <a id="runtime_ai_attempts_exhausted"></a>`RUNTIME_AI_ATTEMPTS_EXHAUSTED` | The last allowed check did not finish the wait or loop. | Review the final answer and body count before increasing limits. A final while body may have run. |
+| <a id="runtime_ai_unisolated_evidence"></a>`RUNTIME_AI_UNISOLATED_EVIDENCE` | The browser cannot safely isolate sensitive values for this combination of runtime steps. | Separate the steps or use a supported isolated capture with synthetic data. |
+| <a id="runtime_ai_browser_failed"></a>`RUNTIME_AI_BROWSER_FAILED` | The native browser program stopped unexpectedly. | Inspect the driver log and check the page for completed actions. |
+| <a id="runtime_ai_page_snapshot_failed"></a>`RUNTIME_AI_PAGE_SNAPSHOT_FAILED` | The driver could not read a stable page snapshot. | Check the active window and supported page content. |
+| <a id="runtime_ai_mask_overlay_failed"></a>`RUNTIME_AI_MASK_OVERLAY_FAILED` | The browser could not apply the required mask. | Check page restrictions and capture support. Keep masking enabled. |
+| <a id="runtime_ai_screenshot_failed"></a>`RUNTIME_AI_SCREENSHOT_FAILED` | The browser could not capture the viewport. | Check the browser session and page readiness. |
+
 ## Tool call codes
 
 A failed tool call names one of these codes and never includes text from the peer. Check the tool's effect before you repeat a write.

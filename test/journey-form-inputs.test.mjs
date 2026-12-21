@@ -31,11 +31,14 @@ test('formInputs and form-inputs share one frozen review and retain exact input 
   let prompt;
   const result=await compileJourney(file,{signal:t.signal,compileProvider:{async compile(text){
     prompt=text;
-    return actions;
+    return [type('#checkout-city','__MINIPERF_LOCAL_INPUT__'),type('#checkout-postal','__MINIPERF_LOCAL_INPUT__'),submit];
   }}});
   assert.deepEqual(result.generated,['shop.checkout']);
   assert.ok(prompt.includes(instruction));
-  assert.ok(prompt.includes(JSON.stringify(formInputs)));
+  for(const [selector,value] of Object.entries(formInputs)){
+    assert.ok(prompt.includes(selector));
+    assert.ok(!prompt.includes(value));
+  }
   assert.match(prompt,/exactly once/i);
   assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,actions);
   const {'formInputs':inputs,...rest}=ai;
@@ -43,6 +46,28 @@ test('formInputs and form-inputs share one frozen review and retain exact input 
   await compileJourney(file,{signal:t.signal,frozen:true});
   await writeFile(file,document({...ai,'form-inputs':inputs}));
   await assert.rejects(compileJourney(file,{signal:t.signal}),/formInputs.*form-inputs/);
+});
+
+test('repeating a literal in prompt guidance keeps it local',async t=>{
+  const city='A.(B)[C]';
+  const {file}=await setup(t,{instruction:'Enter the supplied city',action:'type',formInputs:{'#city':city},directives:['Use '+city+' exactly']});
+  let prompt;
+  await compileJourney(file,{signal:t.signal,compileProvider:{async compile(text){
+    prompt=text;
+    return [type('#city','__MINIPERF_LOCAL_INPUT__')];
+  }}});
+  assert.ok(!prompt.includes(city));
+  assert.match(prompt,/Use __MINIPERF_LOCAL_INPUT__ exactly/);
+});
+
+test('short fixture values preserve ordinary selector guidance',async t=>{
+  const {file}=await setup(t,{instruction:'Choose a matching address field',formInputs:{'#city':'a','#note':' '}});
+  let prompt;
+  await compileJourney(file,{signal:t.signal,compileProvider:{async compile(text){
+    prompt=text;
+    return ['#city','#note'].map(css=>type(css,'__MINIPERF_LOCAL_INPUT__'));
+  }}});
+  assert.match(prompt,/Choose __MINIPERF_LOCAL_INPUT__ matching address field/);
 });
 
 test('rejects missing, duplicate, swapped, alternate and unapproved type actions even with values in the instruction',async t=>{

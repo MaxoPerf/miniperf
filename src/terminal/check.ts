@@ -16,8 +16,11 @@ export function collapse(found: readonly Problem[]): Problem[] {
     const choices = items.map(item => required.exec(item.message)).filter(match => match !== null);
     if (choices.length < 3) return items;
     const path = choices[0]![1];
-    return [{...items[0]!, message:`${path} needs one of: ${choices.map(match => match[2]).join(', ')}`},
-      ...items.filter(item => !required.test(item.message) && !(item.message.startsWith(path + ' must be ')))];
+    // A strict alternative can also reject the misspelled step at this same caret.
+    const extra = items.find(item => item.message.startsWith('Unknown key '));
+    const prefix = extra ? extra.message + '. ' : '';
+    return [{...items[0]!, message:`${prefix}${path} needs one of: ${choices.map(match => match[2]).join(', ')}`},
+      ...items.filter(item => item !== extra && !required.test(item.message) && !item.message.startsWith(path + ' must be '))];
   }).sort((a, b) => a.line - b.line || a.column - b.column);
 }
 

@@ -48,6 +48,18 @@ function readRequest(data:K6Data|undefined,timestampMs=Date.parse(data?.time ?? 
   if (!Number.isFinite(timestampMs)) throw Error('Invalid k6 timestamp');
   return {timestampMs,tags:data?.tags ?? {},elapsedMs:nonnegative(data?.value,'duration')};
 }
+/** Extract a browser request point without exporting its URL or other page metadata. */
+export function k6BrowserRequest(event:unknown):{timestampMs:number;elapsedMs:number;label:'browser';passed:boolean}|undefined {
+  if(!isObject(event)||event.type!=='Point'||event.metric!=='browser_http_req_duration'||!isObject(event.data))return;
+  const {time,value,tags}=event.data;
+  if(typeof time!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(time)||
+    typeof value!=='number'||!Number.isFinite(value)||value<0||!isObject(tags)||typeof tags.status!=='string'||!/^[1-5]\d{2}$/.test(tags.status))return;
+  const timestampMs=Date.parse(time),day=Number(time.slice(8,10));
+  if(!Number.isFinite(timestampMs)||(day>28&&new Date(time.slice(0,10)).getUTCDate()!==day))return;
+  const status=Number(tags.status);
+  return {timestampMs,elapsedMs:value,label:'browser',passed:status>=200&&status<400};
+}
+
 // The controlled runner gives each process exactly one VU; its workload request proves it active.
 export function k6SingleWorkerRequest(data:K6Data, partitionId:string) {
   return observation(readRequest(data),0,partitionId);

@@ -1,8 +1,10 @@
+import {runtimeSequence} from './runtime-sequence.js';
+import {normalizePromptStep,runtimeVerb} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
-import {actionSequence,compiledTwin,twinTarget,runtimeAction,runtimeVerb,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
+import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
@@ -38,6 +40,7 @@ export type Directive=string|{file:string};
 type Layer={instructions?:string[];directives?:Directive[];mode?:string};
 export interface FlowOptions {
   nativeApi?: boolean;
+  nativeRuntimeRequests?: boolean;
   workspace?:Layer;
   scenario?:Layer;
   /** External Git, package and workspace references must already be pinned or cached (see flow-sources.ts). */
@@ -52,6 +55,10 @@ export interface FlowOptions {
   mode?: string;
 }
 export interface FlowSource { file: string; path: string; calls: string[] }
+// Retain the call site for each expansion without adding private bookkeeping to explanations.
+const callSites=new WeakMap<string[],{parent:string[];path:string}>();
+export function flowCallSite(stack:string[]){return callSites.get(stack);}
+export function frozenReference(root:string){return dependencyReader(root,{}).reference;}
 
 const record = (value:unknown):value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (obj:Fields,key:string) => Object.hasOwn(obj,key) ? obj[key] : undefined;
@@ -174,6 +181,7 @@ function destinations(steps:unknown, outputs?:Record<string,string>) {
         }
       }
       for(const field of ['steps','then','else','do']) visit(step[field]);
+      if(record(step.cases)) for(const body of Object.values(step.cases)) visit(body);
     }
   }
   visit(steps);
@@ -216,6 +224,7 @@ function localizeFlow(steps:unknown,scope:Scoped):unknown {
           :selectors]));
     }
     for(const key of ['steps','then','else','do'])if(Array.isArray(step[key]))step[key]=visit(step[key]);
+    if(record(step.cases)) step.cases=Object.fromEntries(Object.entries(step.cases).map(([key,body])=>[key,visit(body)]));
     return step;
   }):list;
   return visit(templates(steps,scope));
@@ -252,6 +261,8 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
     const call=(value:unknown)=>typeof value==='string'?splitUse(value)?.use:undefined;
     if(typeof step==='string'&&call(step)!==call(source))throw Error('Flow paths must be literal');
     if(!record(step))continue;
+    if(step.decide!==undefined&&typeof step.save==='string'&&/^flow\._\d+(?:\.|$)/.test(step.save)&&step.save!==source?.save)
+      throw Error('Generated flow destinations cannot be supplied as parameters');
     if(step.use!==source?.use||call(step.ai)!==call(source?.ai))throw Error('Flow paths must be literal');
     for(const [before,after] of [[source,step],[source?.ai,step.ai]]){
       if(!record(after))continue;
@@ -264,6 +275,7 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
       }
     }
     for(const key of ['steps','then','else','do'])checkDirectivePaths(source?.[key],step[key]);
+    if(record(step.cases)) for(const [key,body] of Object.entries(step.cases)) checkDirectivePaths(source?.cases?.[key],body);
   }
 }
 
@@ -305,6 +317,7 @@ export function bindFlow(flow:Fields, inputs:unknown, outputs:Record<string,stri
       if(!record(item)) return bind(item,read,outputs,charge);
       const head={...item};
       for(const field of ['steps','do','then','else']) if(Array.isArray(item[field])) head[field]=undefined;
+      if(record(item.cases))head.cases=undefined;
       const saved=destinations([head],outputs);
       const result=bind(head,read,outputs,charge) as Fields;
       for(const name of saved) writes.set(name,'definite');
@@ -315,10 +328,19 @@ export function bindFlow(flow:Fields, inputs:unknown, outputs:Record<string,stri
         for(const name of new Set([...yes.keys(),...no.keys()]))
           writes.set(name,yes.get(name)==='definite'&&no.get(name)==='definite'?'definite':'possible');
       }
+      if(record(item.cases)){
+        const arms=Object.entries(item.cases).map(([key,body])=>{
+          const arm=new Map(writes);
+          return {key,body:Array.isArray(body)?sequence(body,arm):body,arm};
+        });
+        result.cases=Object.fromEntries(arms.map(({key,body})=>[key,body]));
+        for(const name of new Set(arms.flatMap(({arm})=>[...arm.keys()])))
+          writes.set(name,arms.every(({arm})=>arm.get(name)==='definite')?'definite':'possible');
+      }
       for(const field of ['steps','do']){
         const body=item[field];
         if(!Array.isArray(body)) continue;
-        if(item.repeat===undefined && item['for-each']===undefined){
+        if(item.repeat===undefined && item['for-each']===undefined && item.while===undefined){
           result[field]=sequence(body,writes);
           continue;
         }
@@ -479,7 +501,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   function choose(parent:Mode|undefined,mode:unknown,scope:Scope,policy?:Fields):Mode|undefined{
     let next=parent;
     if(mode!==undefined){
-      if(typeof mode!=='string'||!(options.nativeApi?['runtime','compile']:['auto','runtime','compiled','compile-on-run','frozen']).includes(mode))
+      if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run',...(options.nativeApi?['compile']:['frozen'])].includes(mode))
         throw Error('Invalid AI mode in '+scope);
       next={...parent,mode,modeSource:scope};
     }
@@ -582,14 +604,15 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
 
   let count=0,invocations=0;
   const temporary:Guidance[]=strings(options.temporary,'temporary').map((text,index)=>({scope:'temporary',text,index}));
-  function walk(items:unknown[], file:string, stack:string[], directives:Guidance[], mode:Mode|undefined, src:string, dst:string, offset=0, prefix='', local?:Scoped):unknown[] {
+  function walk(items:unknown[], file:string, stack:string[], directives:Guidance[], mode:Mode|undefined, src:string, dst:string, offset=0, prefix='', local?:Scoped, generatedSequence=false):unknown[] {
     const result:unknown[]=[];
     for (const [index,raw] of items.entries()) {
       if (++count>10000) throw Error('Flow expansion exceeds 10000 nodes');
       const path=`${src}[${index}]`;
       const output=`${dst}[${offset+result.length}]`;
       try {
-        const step = typeof raw==='string' ? readUse(raw) : record(raw)?{...raw}:undefined;
+        const normalized=normalizePromptStep(raw,path);
+        const step = typeof normalized==='string' ? readUse(normalized) : record(normalized)?{...normalized}:undefined;
         if (!step) { result.push(raw); continue; }
         if (typeof step.ai==='string' && /^\s*use\s+/i.test(step.ai)) {
           const name = splitUse(step.ai)?.use??'';
@@ -609,6 +632,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const key=load(step.use,file,'flow');
           if (step.sha256!==undefined && step.sha256!==pins[key].sha256) throw Error(`Flow digest mismatch for ${key}`);
           const calls=[...stack,key];
+          callSites.set(calls,{parent:stack,path});
           if (stack.includes(key)) throw Error('Flow cycle: '+calls.join(' -> '));
           if (stack.length > 5) throw Error('Flow nesting exceeds 5 calls below the root: '+calls.join(' -> '));
           const flow=document(key,'flow');
@@ -630,8 +654,38 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           result.push(...children);
           continue;
         }
+        // Bind the same layers to control questions as to AI actions. Keep an
+        // unannotated legacy question unannotated so its runtime default survives.
+        for(const key of ['if','switch','decide','waitFor','while','until']) {
+          const question=step[key];
+          if(!record(question)||typeof question.ai!=='string')continue;
+          if(Object.hasOwn(question,'modeSource')||Object.hasOwn(step,'modeSource'))
+            throw Error('modeSource is generated and cannot be authored');
+          const chosen=choose(choose(mode,step.mode,'step'),question.mode,'ai');
+          const effective=[...directives,...guidance(step,file,'step',local),...guidance(question,file,'ai',local),...temporary];
+          const {instructions: _instructions,...boundQuestion}=question;
+          step[key]={...boundQuestion,...(chosen?{mode:chosen.mode==='compile'?'compiled':chosen.mode,modeSource:chosen.modeSource}:{}),
+            ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
+          delete step.mode; delete step.directives; delete step.instructions;
+        }
+        if (record(step.ai)) {
+          if (!generatedSequence && (Object.hasOwn(step.ai,'runtimeOperation') || Object.hasOwn(step.ai,'runtimeArguments'))) throw Error('Runtime operation metadata cannot be authored');
+          const sequenceMode=choose(choose(mode,step.mode,'step'),step.ai.mode,'ai');
+          if(sequenceMode?.mode==='runtime' && record(step.ai.formInputs)) {
+            const values=Object.values(step.ai.formInputs).filter((value):value is string=>typeof value==='string' && value.length>0);
+            const outer=[...directives,...guidance(step,file,'step',local),...temporary];
+            if(outer.some(item=>values.some(value=>item.text.includes(value))))throw new InvalidActionSequence(output);
+          }
+          const lowered=runtimeSequence(step,sequenceMode?.mode,output,'sequence-'+createHash('sha256').update(file+'\0'+path).digest('hex').slice(0,16));
+          if(lowered){
+            const first=resolution.length;
+            result.push(...walk(lowered,file,stack,directives,mode,path+'.sequence',dst,offset+result.length,prefix,local,true));
+            for(const item of resolution.slice(first)) item.source.path=path;
+            continue;
+          }
+        }
         sources[output]={file,path,calls:stack};
-        if (typeof step.id==='string') step.id=prefix+step.id;
+        if (typeof step.id==='string'&&step.id.trim()) step.id=prefix+step.id;
         if ('ai' in step) {
           const rawAI = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
           if (!record(rawAI)) throw Error('Invalid AI instruction');
@@ -639,23 +693,30 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step',local),...guidance(ai,file,'ai',local),...temporary];
           if(charge)for(const item of effective)charge(item.text);
-          let chosen=choose(choose(mode,step.mode,'step',step),ai.mode,'ai',ai);
-          const action=ai.action??(chosen?.mode==='runtime'?'assert':undefined);
+          const chosen=choose(choose(mode,step.mode,'step',step),ai.mode,'ai',ai);
+          let action=ai.action??(chosen?.mode==='runtime'?'assert':undefined);
           if(action==='assert'&&[ai.heal,step.heal].some(h=>h!==undefined&&h!=='forbidden'))
             throw Error(output+": assert steps cannot set heal; only 'forbidden' or omitted");
-          // A fetched workspace line has no authored action, and nobody can edit it to suit an inherited
-          // mode. As in MaxoPerf, a pinned element survives compile-on-run, and Runtime AI takes the
-          // action the verb names or leaves the line compiled.
-          if(file.startsWith('maxoperf://')&&ai.mode===undefined){
-            const action=Array.isArray(ai.action)?undefined:ai.action??runtimeVerb(String(ai.instruction));
-            if(chosen?.mode==='compile-on-run'&&ai.compiled!==undefined||chosen?.mode==='runtime'&&!action){
-              chosen=choose(chosen,'compiled','ai');
-              step.ai=ai={...ai,mode:'compiled'};
-            }else if(chosen?.mode==='runtime')step.ai=ai={...ai,action};
+          if(file.startsWith('maxoperf://') && ai.mode===undefined){
+            // Versioned workspace AI lines carry the hosted editor's legacy verb
+            // contract. A new plain scalar and a local AI instruction do not.
+            if(chosen?.mode==='runtime' && ai.action===undefined && typeof raw!=='string'){
+              const verb=runtimeVerb(String(ai.instruction));
+              if(!verb)throw new InvalidRuntimeAction(output,'Cannot infer a safe runtime action. Set ai.action or choose a compilation mode.');
+              step.ai=ai={...ai,action:verb};
+              action=verb;
+            }
+            // Workspace pins are versioned alternatives. Fresh compilation ignores
+            // them after validating their structure and compatibility.
+            if(chosen?.mode==='compile-on-run' && ai.compiled!==undefined){
+              compiledTwin(ai,step.save,'compiled',output);
+              const {compiled,...fresh}=ai;
+              step.ai=ai=fresh;
+            }
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
-          if(chosen?.mode==='runtime'){
+          if(chosen?.mode==='runtime'&&!((options.nativeApi||options.nativeRuntimeRequests)&&ai.action==='request')){
             ai={...ai,action:runtimeAction(ai,output)};
             step.ai=ai;
           }
@@ -673,14 +734,21 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             ...(chosen?.heal!==undefined&&action!=='assert'&&ai.heal===undefined&&step.heal===undefined&&
               {heal:chosen.heal==='forbidden'?chosen.heal:{max_attempts:chosen.heal.maxAttempts,confidence:chosen.heal.confidence,review_diff:chosen.heal.reviewDiff}})
           };
-          if(mode!==undefined||effective.length||Object.keys(policy).length){
-            step.ai={...(mode===undefined?{}:{mode:step.mode??mode.mode}),...ai,...policy,
+          // Preserve authored key order for existing lock fingerprints.
+          const inheritedMode=mode!==undefined?step.mode??mode.mode:ai.mode===undefined?step.mode:undefined;
+          if(inheritedMode!==undefined||effective.length||Object.keys(policy).length){
+            step.ai={...(inheritedMode===undefined?{}:{mode:inheritedMode}),...ai,...policy,
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }
         pageTarget(step,output);
         for (const body of ['steps','then','else','do']) {
           if (Array.isArray(step[body])) step[body]=walk(step[body],file,stack,directives,mode,path+'.'+body,output+'.'+body,0,prefix,local);
+        }
+        if(record(step.cases)) {
+          step.cases=Object.fromEntries(Object.entries(step.cases).map(([label,body])=>[
+            label,Array.isArray(body)?walk(body,file,stack,directives,mode,path+'.cases.'+label,output+'.cases.'+label,0,prefix,local):body
+          ]));
         }
         result.push(step);
       } catch(error) {

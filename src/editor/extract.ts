@@ -1,7 +1,7 @@
 import {existsSync,mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {isMap,isSeq,parseDocument,stringify} from 'yaml';
+import {isMap,isNode,isScalar,isSeq,parseDocument,Scalar,stringify,visit as visitYaml} from 'yaml';
 import {parseProject} from '../journey/project.js';
 
 /** Move a run of top-level scenario steps into flows/NAME.yaml. The expanded
@@ -18,7 +18,26 @@ export function extractFlow(file:string,options:{scenario:string;from:number;to:
   if(!isSeq(steps))throw Error('Scenario '+scenario+' has no step list');
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to<from||to>steps.items.length)
     throw Error('Choose steps between 1 and '+steps.items.length);
-  const moved=steps.items.slice(from-1,to).map((item:any)=>item?.toJS?item.toJS(doc):item);
+  const nodes=steps.items.slice(from-1,to);
+  const moved=nodes.map((node,index)=>{
+    if(!isNode(node))return node;
+    const value=node.toJS(doc);
+    // Keep scalar styles and comments. Resolve aliases before moving their
+    // step since the corresponding anchor may stay in the original document.
+    visitYaml(node,{Alias(key,alias){
+      const target=alias.resolve(doc);
+      if(key===null||!isScalar(target)){
+        nodes[index]=value;
+        return visitYaml.BREAK;
+      }
+      const copy=new Scalar(target.value);
+      copy.type=target.type;
+      copy.comment=alias.comment;
+      copy.commentBefore=alias.commentBefore;
+      return copy;
+    }});
+    return value;
+  });
   const saved=new Set<string>(),read=new Set<string>();
   (function visit(value:unknown,key?:string){
     if(typeof value==='string'){
@@ -32,7 +51,7 @@ export function extractFlow(file:string,options:{scenario:string;from:number;to:
   })(moved);
   const inputs=[...read];
   const content=stringify({...inputs.length&&{parameters:Object.fromEntries(inputs.map(input=>[input,'inferred']))},
-    ...saved.size&&{outputs:[...saved]},steps:moved});
+    ...saved.size&&{outputs:[...saved]},steps:nodes},{lineWidth:0});
   const call=doc.createNode({use:name,...inputs.length&&{with:Object.fromEntries(inputs.map(input=>[input,'${'+input+'}']))}});
   if(!isMap(call))throw Error('Cannot create a flow call');
   steps.items.splice(from-1,to-from+1,call);

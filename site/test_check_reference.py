@@ -78,6 +78,24 @@ class SchemaChecks(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(AssertionError):
                 self.check(self.source.replace(before, after))
 
+    def test_missing_fields_from_either_conditional_branch(self):
+        # A step selector can wrap both new forms and the entire previous schema.
+        browser = self.schema['$defs']['browser']
+        self.schema['$defs']['browser'] = {
+            'if': {'properties': {'width': {'const': 1}}},
+            'then': {'properties': {'engine': {'type': 'string'}}},
+            'else': {'if': {'required': ['viewport']}, 'then': browser,
+                     'else': {'properties': {'device': {'type': 'string'}}}},
+        }
+        for title in ('browser.engine', 'browser.device'):
+            self.entries.append(dict(title=title, aliases=[], href='page#'+title))
+        self.check(self.source)
+        complete = self.entries
+        for title in ('browser.engine', 'browser.viewport.width', 'browser.device'):
+            with self.subTest(title=title), self.assertRaisesRegex(AssertionError, 'Missing Journey path'):
+                self.entries = [e for e in complete if e['title'] != title]
+                self.check(self.source)
+
     def test_nested_alias_must_resolve_to_the_same_definition(self):
         self.entries[2]['aliases'] = []
         self.entries[1]['aliases'] = ['request.upload.content-type']

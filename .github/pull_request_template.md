@@ -71,3 +71,11 @@
 ## Compatibility and safety
 
 <!-- Describe older client and worker behavior, migration or rollback, approvals, redaction, cancellation, final result delivery and cleanup. State any outstanding risks. -->
+
+## AI execution modes and prompt shorthand
+
+For every AI-capable test action, directive and control, offer compiled, compile-on-run, runtime and auto, honoring inherited settings and explicit overrides. Verify each mode and its failure behavior across applicable clients and local and managed execution.
+
+Natural prompt shorthand must match explicit ai with equivalent settings. Recognize natural prompts locally by default for every AI-capable test action and directive. The optional `ai:` form accepts settings. Preserve quoted and block scalar content exactly. Compiled predicates must be reusable and deterministic on fresh evidence with zero runtime model calls. Resolve native grammar first and reject malformed, ambiguous or unsafe inputs locally without model traffic. Preserve opaque data, interpolation, approvals and budgets. Verify equivalent plans and effects and rejection cases.
+
+For affected changes, link mode and shorthand success and failure evidence and verify the policy check before approval.

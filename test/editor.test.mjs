@@ -57,6 +57,23 @@ test('packaged examples have no diagnostics and mistakes point at their line',as
   assert.equal(diagnoseProject('scenarios:\n  a: [',file)[0].range.start.line,1);
 });
 
+test('unmatched steps mark each unknown key, including inside control branches',()=>{
+  const text=`scenarios:
+  shop:
+    steps:
+      - if: "true"
+        then:
+          - id: typo
+            reqest: {}
+            assertTxt: {}
+`;
+  const found=projectEditor().diagnostics(text);
+  assert.deepEqual(found.filter(item=>item.message.startsWith('Unknown key ')),['reqest','assertTxt'].map(key=>({
+    message:'Unknown key '+key,range:{start:at(text,key),end:at(text,key,key.length)},
+  })));
+  assert.ok(found.some(item=>item.message.includes("required property 'request'")));
+});
+
 test('completion follows the cursor in half-typed documents',()=>{
   const editor=projectEditor();
   const complete=(text,flows)=>editor.completions(text.replace('|',''),at(text,'|'),flows).map(item=>item.label);
@@ -182,7 +199,7 @@ test('language server publishes diagnostics and answers editor requests',async t
   assert.equal((await next()).result[0].range.start.line,1);
   send({id:3,method:'textDocument/rename',params:{textDocument:{uri},position:at(project,'${token}',3),newName:'session'}});
   assert.equal((await next()).result.changes[uri].length,2);
-  send({id:4,method:'textDocument/hover',params:{textDocument:{uri},position:{line:0,character:0}}});
+  send({id:4,method:'textDocument/unknown',params:{textDocument:{uri},position:{line:0,character:0}}});
   assert.equal((await next()).error.code,-32601);
   send({id:5,method:'shutdown'});
   await next();

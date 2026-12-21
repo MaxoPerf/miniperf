@@ -11,7 +11,6 @@ export function runtimeTools(value:unknown,mode:unknown='runtime'){
         names.push(entry);
         continue;
       }
-      if(mode!=='runtime')throw Error('A required runtime lookup needs runtime mode');
       const item=JSON.parse(aiJson(entry,new Set(),8448));
       if(!item||typeof item.call!=='string'||!/^[\w-]+(?:\.[\w-]+)+$/.test(item.call)||
         item.call.length>128||Object.keys(item).some(k=>k!=='call'&&k!=='with')||

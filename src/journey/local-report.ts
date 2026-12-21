@@ -1,3 +1,4 @@
+import {parseStrictJson} from './strict-json.js';
 import {nativeApiExecutors} from '../portable-executors.js';
 import {createHash} from 'node:crypto';
 import {constants,type BigIntStats} from 'node:fs';
@@ -496,4 +497,61 @@ export async function localReportSource(directory:string,limits=receiverLimits) 
     // Filesystem, parser and schema errors may include source paths or arbitrary private text.
     throw new InvalidReport('Cannot read local journey report: missing or invalid evidence');
   }
+}
+
+// A local, opt-in projection. The portable KPI report must never read AI receipts.
+const identity=z.string().regex(/^[\w.:-]{1,256}$/);
+const slot=z.string().regex(/^(?:then|else|steps|do|cases\.[A-Za-z_][\w-]{0,62})$/);
+const controlReceipt=z.object({
+  mode:z.literal('decide'),event:z.enum(['decision','terminal']),runId:identity,visitId:identity,
+  scenario:text,browser:identity,userId:z.int().positive(),iteration:z.int().positive(),
+  loop:z.array(z.int().positive()),attempt:z.int().nonnegative(),
+  path:z.string().regex(/^steps\[\d+\](?:\.(?:then|else|steps|do|cases\.[A-Za-z_][\w-]{0,62})\[\d+\])*$/),
+  observationId:identity.optional(),outcome:z.enum(['passed','operational_failure']),
+  reasonCode:z.string().regex(/^(?:decided|RUNTIME_AI_[A-Z_]{1,80})$/),
+  chargeStatus:z.enum(['unknown','unbilled']),decisions:z.int().min(0).max(1),aiMs:z.int().nonnegative(),actionMs:z.literal(0),
+  value:z.union([z.boolean(),z.string().regex(/^[A-Za-z_][\w-]{0,62}$/)]).optional(),
+  bodyCount:z.int().nonnegative().optional(),skippedSlots:z.array(slot).optional()
+});
+
+/** Inspect a single local .ai.ldjson file. Never include step labels, evidence or legacy action payloads. */
+export function inspectControlReceipts(source:string){
+  check(Buffer.byteLength(source)<=maxBytes&&source.endsWith('\n'),'oversized or incomplete AI receipts');
+  const receipts:z.infer<typeof controlReceipt>[]=[];
+  const visits=new Map<string,(typeof receipts)[number]>();
+  const observations=new Map<string,string>();
+  const charged=new Set<string>();
+  for(const line of source.trimEnd().split('\n')){
+    const raw=parseStrictJson(line);
+    check(raw&&typeof raw==='object'&&'mode' in raw,'invalid AI receipt');
+    if(raw.mode!=='decide')continue;
+    const parsed=controlReceipt.safeParse(raw);
+    check(parsed.success,'invalid control receipt');
+    const row=parsed.data;
+    check(!receipts.length||row.runId===receipts[0].runId,'mixed control runs');
+    const prior=visits.get(row.visitId);
+    check(!prior||prior.event!=='terminal'&&prior.runId===row.runId&&prior.userId===row.userId&&
+      prior.iteration===row.iteration&&prior.path===row.path&&prior.scenario===row.scenario&&
+      prior.browser===row.browser&&isDeepStrictEqual(prior.loop,row.loop),'conflicting control visit');
+    const passed=row.outcome==='passed';
+    const failureReason=row.reasonCode!=='decided'&&row.reasonCode!=='RUNTIME_AI_CONTROL_PASSED';
+    if(row.event==='decision'){
+      check(row.attempt===(prior?.attempt??0)+1&&row.skippedSlots===undefined&&row.bodyCount===undefined&&
+        (row.chargeStatus==='unknown'||row.decisions===0&&row.aiMs===0)&&
+        (passed?row.observationId&&(row.chargeStatus==='unknown'?row.decisions===1:row.decisions===0)&&row.reasonCode==='decided':failureReason)&&
+        passed===(row.value!==undefined)&&(!prior||prior.outcome==='passed'),'invalid decision');
+      if(row.chargeStatus==='unknown')charged.add(row.visitId);
+      if(row.observationId)observations.set(row.visitId,row.observationId);
+    }else{
+      check(row.skippedSlots&&row.bodyCount!==undefined&&row.value===undefined&&!row.decisions&&!row.aiMs&&
+        row.attempt>=(prior?.attempt??0)&&row.attempt<=(prior?.attempt??0)+1&&
+        row.chargeStatus===(charged.has(row.visitId)?'unknown':'unbilled')&&row.observationId===observations.get(row.visitId)&&
+        (passed?row.reasonCode==='RUNTIME_AI_CONTROL_PASSED'&&prior?.outcome==='passed'&&prior.attempt===row.attempt:failureReason),
+        'invalid control terminal');
+    }
+    visits.set(row.visitId,row);
+    receipts.push(row);
+  }
+  check(receipts.length&&[...visits.values()].every(row=>row.event==='terminal'),'missing or incomplete control visits');
+  return {schemaVersion:'1.0.0' as const,receipts};
 }

@@ -1,6 +1,7 @@
 import {lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {basename,delimiter,dirname,isAbsolute,join} from 'node:path';
-import {gatlingPom} from '../classic/gatling-generated.js';
+import {validNativeLabel} from '../../journey/api-native-plan.js';
+import {gatlingApiPom} from './gatling-api-pom.js';
 import {gatlingBinaryReader,parseGatlingBinary} from '../classic/gatling-log.js';
 import {NativeResultsLost,type NativeApiHost,type NativeApiCounts} from './api-host.js';
 import {completeRequests,labelLimit,mostRequests} from './api-host.js';
@@ -51,12 +52,16 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
     // actions by their authored IDs. Neither failure messages nor group names
     // are trusted, and the binary format has no independent status-code field.
     const perStep=summary.users*summary.iterations;
-    if(!requestIds||requestIds.length*perStep!==summary.requests)throw Error();
+    // Control plans reserve the largest path. Each refresh uses its reviewed
+    // control ID (an authored ID or the structural path of the question).
+    const control=!!host.variable&&(summary.runtimeCalls>0||host.controlBridge===true);
+    if(!requestIds||!control&&requestIds.length*perStep!==summary.requests)throw Error();
     const totals=new Map(requestIds.map(id=>[id,{seen:0,failed:0}]));
     if(totals.size!==requestIds.length)throw Error();
     for(const {label,timestampMs,elapsedMs,passed} of rows){
       const step=totals.get(label);
-      if(!step||step.seen>=labelLimit(host,label)||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(label)||
+      const valid=control?validNativeLabel(label):/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(label);
+      if(!step||step.seen>=labelLimit(host,label)||!valid||
          !Number.isSafeInteger(timestampMs)||timestampMs<=0||
          !Number.isSafeInteger(elapsedMs)||elapsedMs<0)throw Error();
       step.seen++;
@@ -83,7 +88,7 @@ async function counts(results:string,host:NativeApiHost,exit:number,published:nu
 /** Run only the fresh Java export. Keep the bridge grant off Maven and javac. */
 export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
   const {cwd,summary,signal}=host;
-  const bridged=summary.runtimeCalls>0;
+  const bridged=summary.runtimeCalls>0||host.controlBridge===true;
   const sources=['MiniPerfSimulation.java',...(bridged?['MiniPerfRuntime.java']:[])];
   const correlate=summary.files.includes('MiniPerfCorrelation.java');
   if(correlate)sources.push('MiniPerfCorrelation.java');
@@ -109,7 +114,7 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
     await mkdir(classes,{mode:0o700});
     await mkdir(results,{mode:0o700});
     const pom=join(cwd,'pom.xml'),file=join(cwd,'classpath.txt');
-    await writeFile(pom,gatlingPom,{signal,flag:'wx',mode:0o600});
+    await writeFile(pom,gatlingApiPom(host.gatlingVersion),{signal,flag:'wx',mode:0o600});
     phase='offline Maven dependency resolution';
     const prepared=await host.run(maven,['-o','-B','-q','-f',pom,'-Dmaven.repo.local='+repo,
       'dependency:build-classpath','-Dmdep.outputFile='+file],{

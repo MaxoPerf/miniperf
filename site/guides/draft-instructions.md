@@ -59,12 +59,21 @@ One completed iteration includes two visits. Stop the fixture with Ctrl+C. Keep 
 Use a regular UTF-8 file up to 1 MiB. Keep credentials outside the file. The draft preserves authored text, including any sensitive values you enter.
 
 - Start a transaction with `# Name`. Line numbers such as `1.`, `2)` and `Step 3:` are optional. Indent with two spaces or one tab per level, up to four levels.
-- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression. Rewrite free-form conditions like “if the banner is visible” before importing. A misplaced child fails with a source line number.
+- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression for plain `If`. In a development build with AI controls, explicitly prefix a free-form question with `@runtime`. The importer preserves both paths offline. A misplaced child fails with a source line number.
 - Prefix a `Use` line with `@onrun` to compile the flow on every run. Other lines do not accept it.
 - Prefix an action with `@compiled` or `@runtime`. Runtime instructions beginning with Assert, Check or Verify become assertions. Click, Select, Tap and Scroll become runtime actions. Write runtime reads and typed input directly in YAML. Check provider permissions before executing a runtime draft.
 - A line ending in a colon with indented lines below it opens a JavaScript block, unless it is an `If`, `Otherwise`, `Else` or `Repeat N times` header. This includes `JavaScript:`, `For each row:`, `While the Next button is enabled:` and `Add every product to the cart:`, as in the MaxoPerf console. The header and its indented lines become one instruction with `action: [scriptEval]`. Body lines take no modes or pins. See [compile a JavaScript block](#compile-a-javascript-block).
 - Use `Use Login with PASSWORD=secret:READER` for a named flow. Place the matching file under `flows/` beside the generated YAML before planning. The import does not fetch a workspace library.
 - Flow arguments reject [literal credentials](#instructions-that-mention-sensitive-fields). `${secret.NAME}`, alone or after `Bearer` or `Basic`, is allowed. The argument name counts as context, so `auth="Basic value"` fails. Sensitive argument names need `secret:NAME`. A flow name cannot contain `=` or `:`, so write arguments after `with`.
+
+For example, the following block becomes an [AI condition](https://miniperf.io/library/ref-journey.html#ai-flow-control) with a static question and two authored children. Select runtime mode on the If row when importing structured editor lines. Review the generated actions and evidence permissions before running.
+
+```text
+@runtime If the cookie banner is visible:
+  Click accept
+Otherwise:
+  Click continue
+```
 
 ### Compile a JavaScript block
 

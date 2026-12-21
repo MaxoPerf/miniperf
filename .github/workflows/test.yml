@@ -44,7 +44,24 @@ jobs:
         run: node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
       - name: Point the dialog journey tests at the runner's Chrome
         run: echo "MINIPERF_TEST_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      # Journey tests that compile for k6 start the pinned binary from PATH. Browser tests for k6 wait for the native job.
+      - name: Install the pinned k6
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
+          tar -xzf k6.tar.gz
+          echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
+          echo "MINIPERF_SKIP_K6_BROWSER=1" >> "$GITHUB_ENV"
+      - name: Install the Chromium that this package's Playwright selects
+        run: node node_modules/playwright-core/cli.js install chromium
+      # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
+      - name: Allow Chrome's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test:affected
+        env:
+          MINIPERF_NATIVE_DIAG: '1'
       - run: npm run pack:cli
       - run: node scripts/ci/release-inventory.mjs
       - name: Check that the previous and current CLI read each other's projects
@@ -138,6 +155,15 @@ jobs:
         run: bash scripts/ci/install-ubuntu.sh libnss3-tools
       # The JVM tool journey skips without this image, and the reporter below fails on any skip.
       - run: docker pull maven:3.9-eclipse-temurin-21
+      # Journey tests that compile for k6 start the pinned binary from PATH.
+      - name: Install the pinned k6 for native journeys
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
+          tar -xzf k6.tar.gz
+          echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
       - name: Exercise every native journey against Chrome
         run: |
           set -euo pipefail

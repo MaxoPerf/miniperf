@@ -173,3 +173,13 @@ scenarios:
   assert.throws(()=>parseProject(doc+'              followRedirects: true\n','journey.yaml'),
     /followRedirects.*follow-redirects/);
 });
+
+test('tool method read-only aliases normalize and reject duplicates at the parser boundary',()=>{
+  const yaml=key=>`tools:\n  stock:\n    module: stock.mjs\n    functions:\n      find:\n        ai: true\n        ${key}: true\nscenarios:\n  shop:\n    steps: []\n`;
+  const a=parseProject(yaml('readOnly'),'journey.yaml');
+  const b=parseProject(yaml('read-only'),'journey.yaml');
+  assert.deepEqual(b.project.tools,a.project.tools);
+  assert.equal(normalizeToolKeys({functions:{find:{'read-only':true}}}).functions.find.readOnly,true);
+  for(const pair of ['readOnly: true\n        read-only: true','read-only: true\n        readOnly: false'])
+    assert.throws(()=>parseProject(yaml('readOnly').replace('readOnly: true',pair),'journey.yaml'),/readOnly.*read-only/);
+});

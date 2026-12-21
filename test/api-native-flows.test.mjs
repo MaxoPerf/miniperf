@@ -137,3 +137,17 @@ test('external names and relative paths stay in their source even when local flo
     assert.throws(()=>expandNativeApi(input,root,{pins}),/outside/);
   }
 });
+
+test('native request guidance stays separate from the approved literal request', async t => {
+  const {root}=setup(t);
+  const {materializeApiIntent}=await import('../dist/journey/api-intent.js');
+  const source=project([{mode:'compiled',ai:{instruction:'GET https://example.org/items and expect 200'},directives:['Use the inventory endpoint']}]);
+  const expanded=expandNativeApi(source,root).yaml;
+  const calls=[];
+  const result=await materializeApiIntent(expanded,{compile:async prompt=>{
+    calls.push(prompt);
+    return [{request:{method:'GET',url:'https://example.org/items',status:200,followRedirects:false}}];
+  }});
+  assert.deepEqual(calls,['Read response\nUse the inventory endpoint\nGET https://example.org/items and expect 200']);
+  assert.equal(apiNativePlan(result).steps[0].url,'https://example.org/items');
+});

@@ -1,0 +1,121 @@
+[
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.4.0",
+    "value": {
+      "schemaVersion": "1.4.0",
+      "testId": "tst-0123456789"
+    }
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.4.0",
+    "value": {
+      "schemaVersion": "1.4.0",
+      "testId": "tst-0123456789",
+      "name": "checkout",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "users": 4,
+      "estimatedVuHours": 0.1,
+      "browsers": [
+        "chromium"
+      ],
+      "placement": {
+        "region": "us-east-1",
+        "count": 2,
+        "runnerSize": "m",
+        "maxDurationMs": 90000,
+        "syncStartSeconds": 30
+      },
+      "startsTest": false,
+      "bindingNames": {
+        "publicEnv": [],
+        "secretRefs": [],
+        "tunnelRefs": []
+      },
+      "syncStartRequired": true,
+      "decisionGrant": {
+        "modes": [
+          "decide"
+        ],
+        "maxDecisions": 4,
+        "shareEvidence": true,
+        "originCount": 1
+      },
+      "controls": {
+        "controlVersion": 1,
+        "target": "browser",
+        "driver": "playwright",
+        "demand": 4,
+        "count": 1
+      }
+    }
+  },
+  {
+    "id": "cloud-review-file",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "destination": {
+        "origin": "https://app.example.test",
+        "account": "account-1",
+        "project": "prj-0123456789",
+        "name": "checkout"
+      },
+      "test": {
+        "testId": "tst-0123456789",
+        "name": "checkout",
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "users": 4,
+        "count": 2,
+        "estimatedVuHours": 0.1,
+        "browsers": [
+          "chromium"
+        ],
+        "placement": {
+          "region": "us-east-1",
+          "count": 2,
+          "runnerSize": "m",
+          "maxDurationMs": 90000,
+          "syncStartSeconds": 30
+        },
+        "syncStartRequired": true,
+        "decisionGrant": {
+          "modes": [
+            "decide"
+          ],
+          "maxDecisions": 4,
+          "shareEvidence": true,
+          "origins": [
+            "https://example.test"
+          ]
+        },
+        "controls": {
+          "controlVersion": 1,
+          "target": "browser",
+          "driver": "playwright",
+          "demand": 4,
+          "capability": "aiControlV1",
+          "controlSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "nodes": [
+            {
+              "scenario": "cart",
+              "control": {
+                "controlVersion": 1,
+                "id": "buy",
+                "kind": "if",
+                "path": "steps[2]",
+                "evidence": "page",
+                "question": "Is the item in stock?",
+                "children": [
+                  "then"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

@@ -289,10 +289,10 @@ function readSelector(response, rule, source, cache) {
   return fields.get(key);
 }
 
-export function createCorrelation() {
+export function createCorrelation(initial) {
   const settings = exec.test.options;
   if (settings.httpDebug || settings.hosts) exec.test.abort('Unsafe k6 correlation settings');
-  const values = new Map();
+  const values = new Map(initial);
 
   // ttl maps a rule name to milliseconds. An expired value is never sent.
   function deadlines(rules, ttl) {
@@ -317,7 +317,6 @@ export function createCorrelation() {
       const pending = new Map();
       const cache = new Map();
       for (const [name, path] of Object.entries(rules)) {
-        if (values.has(name)) throw Error();
         if (!Array.isArray(path)) {
           pending.set(name, { source, encoded: encodeURIComponent(readSelector(response, path, source, cache)), until: limits[name] ? now + limits[name] : 0 });
           continue;
@@ -336,6 +335,7 @@ export function createCorrelation() {
         pending.set(name, { source, encoded: encodeURIComponent(value), until: limits[name] ? now + limits[name] : 0 });
       }
       if (!pending.size) throw Error();
+      // A repeated producer, such as a loop body, replaces its previous capture atomically.
       pending.forEach((value, name) => values.set(name, value));
     } catch {
       values.clear();
@@ -364,7 +364,7 @@ export function createCorrelation() {
   // A value that runtime AI read from a response of the given origin.
   function bind(name, value, url) {
     try {
-      if (values.has(name) || !fits(value, 4096)) throw Error();
+      if (!fits(value, 4096)) throw Error();
       values.set(name, { source: origin(url), encoded: encodeURIComponent(value) });
     } catch {
       values.clear();
@@ -378,7 +378,7 @@ export function createCorrelation() {
     return !!value && !(value.until && Date.now() > value.until) && value.encoded === encodeURIComponent(expected);
   }
 
-  return { extract, request, bind, is };
+  return { extract, request, bind, is, fork: () => createCorrelation(values) };
 }
 `;
 }

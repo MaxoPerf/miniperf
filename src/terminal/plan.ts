@@ -1,4 +1,6 @@
 // The parts of `plan` that are easier to see than to read: planned users over time and the step tree.
+import type {Resolution} from '../journey/flows.js';
+import type {summarizeControls} from '../journey/project.js';
 import type {Step} from '../journey/breakpoints.js';
 import {Canvas, chart, safe, type Look} from './chart.js';
 
@@ -25,4 +27,31 @@ export function loadProfile(loads: readonly PlannedLoad[], look: Look, columns: 
 export function stepTree(name: string, steps: readonly Step[], look: Look): string {
   const [branch, last] = look.unicode ? ['├─', '└─'] : ['|-', '`-'];
   return [safe(name), ...steps.map((step, i) => safe(`${i === steps.length - 1 ? last : branch} ${step.position}  ${step.label}  ${step.action}`))].join('\n') + '\n';
+}
+
+export function describeAction(item:Pick<Resolution,'path'|'mode'|'modeSource'|'compiled'>){
+  return item.path+' · '+item.mode+' ('+item.modeSource+')'+(item.compiled?' · compiled action '+item.compiled:'');
+}
+
+export function describeControl(node:ReturnType<typeof summarizeControls>[number]){
+  const mode=node.executionMode??'runtime';
+  const details=[node.path,node.kind,mode+' ('+(node.modeSource??'default')+')'];
+  if(mode==='runtime'||node.resolution==='runtime'){
+    details.push('requires runtime decide access to masked '+node.evidence+' evidence on each visit, including frozen runs');
+  }else{
+    if(mode==='compile-on-run')details.push('prepare once per run, freeze a separate copy for replay');
+    if(node.resolution==='locked')details.push('locked rule');
+    else if(node.resolution==='prepared')details.push('prepared rule');
+    else {
+      details.push('lock missing or stale');
+      if(node.resolution==='local')details.push('local rule available');
+      else details.push('prepare with a compiler'+(mode==='auto'?', live fallback requires approval':''));
+    }
+    if(mode!=='auto'||node.resolution!=='unresolved')
+      details.push('evaluates a rule on each '+(node.evidence==='http'?'response':'page'),'0 live AI calls');
+    if(node.predicate)details.push(JSON.stringify(node.predicate));
+  }
+  if(node.maxAttempts!==undefined)details.push('up to '+node.maxAttempts+' attempts in '+node.timeoutMs+' ms');
+  if(node.guidance)details.push('guidance '+JSON.stringify(node.guidance));
+  return safe(details.join(' · '));
 }

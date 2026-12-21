@@ -276,3 +276,10 @@ test('one-line HTTP intents support offline budgets and preserve explicit runtim
   }
   assert.throws(()=>previewApiIntent(project([{ai:instruction,request}])));
 });
+
+test('canonical compiled mode accepts literal requests but does not infer a request from arbitrary instructions', async () => {
+  const compiled=await materializeApiIntent(project([{ai:{mode:'compiled',instruction}}]),{compile:async()=>[{request}]});
+  assert.equal(apiNativePlan(compiled).steps[0].url,url);
+  await assert.rejects(materializeApiIntent(project([{ai:{mode:'compiled',instruction:'Check inventory'}}]),{compile:async()=>{throw Error('must not call');}}));
+  await assert.rejects(materializeApiIntent(project([{ai:{mode:'compile-on-run',action:'request',instruction}}]),{compile:async()=>{throw Error('must not call');}}),/mode/);
+});
