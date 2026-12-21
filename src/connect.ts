@@ -9,7 +9,7 @@ import {StdioClientTransport,getDefaultEnvironment} from '@modelcontextprotocol/
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {Server as McpServer} from '@modelcontextprotocol/sdk/server/index.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import {CallToolRequestSchema,ListResourcesRequestSchema,ListToolsRequestSchema,ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {CallToolRequestSchema,ErrorCode,ListResourcesRequestSchema,ListToolsRequestSchema,McpError,ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {parse} from 'yaml';
 import {z} from 'zod';
 import {parseArgs} from './cli-options.js';
@@ -500,8 +500,10 @@ export async function startBridge(options:BridgeOptions){
         const result=await work({signal,timeout:60000});
         audit('call',{capability:label,operation,outcome:(result as {isError?:boolean}).isError?'error':'ok'});
         return result;
-      }catch{
-        audit('call',{capability:label,operation,outcome:write?'uncertain':'error'});
+      }catch(error){
+        // A peer that answered with an invalid-params or unknown-method error never ran the call.
+        const refused=error instanceof McpError&&(error.code===ErrorCode.InvalidParams||error.code===ErrorCode.MethodNotFound);
+        audit('call',{capability:label,operation,outcome:write&&!refused?'uncertain':'error'});
         throw Error('Local capability call failed. Verify the outcome before retrying.');
       }
     };

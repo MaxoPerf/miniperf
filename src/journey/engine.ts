@@ -624,9 +624,11 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             try {
               await followUp(choice,mode==='type'?resolve(ai.input):undefined,source!.origin);
             } catch(error) {
-              // The server answered, or delivery and effects are unknown.
+              // The server answered or never got the request, or delivery and effects are unknown.
+              const cause=error instanceof Error&&error.cause instanceof Error&&'code' in error.cause?error.cause.code:undefined;
               record({...done,outcome:'operational_failure',actionMs:Math.round(performance.now()-started),
-                reasonCode:error instanceof Error&&'status' in error?'RUNTIME_AI_REQUEST_FAILED':'RUNTIME_AI_ACTION_UNCERTAIN'});
+                reasonCode:error instanceof Error&&('status' in error||cause==='ECONNREFUSED'||cause==='ENOTFOUND')
+                  ?'RUNTIME_AI_REQUEST_FAILED':'RUNTIME_AI_ACTION_UNCERTAIN'});
               throw error;
             }
             record({...done,actionMs:Math.round(performance.now()-started)});
