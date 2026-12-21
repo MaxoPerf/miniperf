@@ -372,10 +372,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
   function checkSource(){
     try {options.checkSource?.();}
     // A driver's own page guard names a moved target itself. Any other refusal means the source changed.
-    catch(error){
-      if(error instanceof Error&&error.message==='RUNTIME_AI_TARGET_CHANGED')throw error;
-      throw new RuntimeFailure('SOURCE_CHANGED');
-    }
+    catch(error){throw new RuntimeFailure(error instanceof Error&&error.message==='RUNTIME_AI_TARGET_CHANGED'?'TARGET_CHANGED':'SOURCE_CHANGED');}
   }
   const clock=options.clock??decisionClock();
   const signal=AbortSignal.any([stop,clock.start(20000)]);

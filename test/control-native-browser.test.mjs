@@ -138,7 +138,7 @@ test('native browser exports use masked evidence and execute only the selected b
   };
   const popupCase=await runPlaywright('transient-popup',[{go:'/'},{scriptEval:"const p=window.open('/popup');p.close()"},{if:{ai:'Ready?'},then:[{click:'#yes'}]}]);
   assert.notEqual(popupCase.exit,0,popupCase.error);
-  assert.match(popupCase.error,/Error: RUNTIME_AI_TARGET_CHANGED/);
+  assert.match(popupCase.error,/Error\]?: RUNTIME_AI_TARGET_CHANGED/);
   assert.ok(popupCase.requests.some(frame=>frame.kind==='handshake'));
   assert.equal(popupCase.requests.some(frame=>frame.kind==='observation'),false);
   const timeoutCase=await runPlaywright('script-timeout',[{go:'/'},{if:{ai:'Ready?'},then:[{scriptEval:'return new Promise(()=>{})'}]}]);
