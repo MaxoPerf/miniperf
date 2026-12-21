@@ -151,9 +151,12 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
         }finally{await fresh.handle.dispose();}
       })
     } satisfies BrowserVerifier & {denied:AbortSignal;environment:Record<string,string>;close:()=>Promise<void>};
-  }catch{
+  }catch(cause){
+    // Every startup failure surfaces as the same code. Keep the reason for the next flake.
+    if(process.env.MINIPERF_NATIVE_DIAG)process.stderr.write('miniperf-diag k6 evidence startup failed: '+
+      (cause instanceof Error?cause.stack??cause.message:String(cause)).slice(0,1500)+'\n');
     await close();
     signal.throwIfAborted();
-    throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+    throw new RuntimeFailure('EVIDENCE_UNAVAILABLE',{cause});
   }
 }
