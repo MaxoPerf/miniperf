@@ -27,6 +27,10 @@ import {pausable} from './breakpoints.js';
 import {countSteps,fields,readProject} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
+import {finishRun,loadRecordedResponses,newDeterministicRun,seedFor} from './deterministic-replay.js';
+import {describeDrift,fileStore} from './baseline-diff.js';
+import {readFile} from 'node:fs/promises';
+import {checkProject} from './engine.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
 import {resolveJudgeSettings} from './judge.js';
@@ -75,6 +79,11 @@ const help = `miniperf plan|compile|run [project.yaml]
   --profile NAME        Select configuration profile
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
+  --deterministic       Browser run: serve recordedResponses instead of the network, freeze Date and
+                        randomness, wait out aria-busy markers. Without recordedResponses the network is live
+  --baseline NAME       With --deterministic: compare a screenshot per step with .miniperf/baselines/NAME
+                        (written on first use). Drift exits 3
+  --update-baseline     With --deterministic: rewrite the baseline (name defaults to "default")
   --project-revision SHA256  Check a local frozen project and pin its results for upload
   --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
@@ -131,7 +140,7 @@ export async function journeyCommand(command:string,args:string[]) {
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,secret:{...str,multiple:true},env:{...str,multiple:true}
+    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
       Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
@@ -141,6 +150,8 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
+  if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
+    throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
@@ -550,6 +561,16 @@ export async function journeyCommand(command:string,args:string[]) {
         if(saveFd!==undefined){closeSync(saveFd);if(statSync(v['save-recordings']!).size===0)unlinkSync(v['save-recordings']!);}
       }
     }
+    let deterministic:import('./deterministic-replay.js').DeterministicRun|undefined;
+    if(v.deterministic){
+      if(!checkProject(readProject(file,selection.scenario,selection.browsers,selection.directives),{trustTools:true,evaluator:true,apiEvaluator:true,workers:1}).browserUsers.size)
+        throw Error('--deterministic needs a browser scenario. This project only sends HTTP requests.');
+      const text=await readFile(file,'utf8');
+      const recorded=await loadRecordedResponses(file,text);
+      if(!recorded)console.error('No recorded responses in this project; the network is live. Clock, randomness and settling are still controlled.');
+      const name=v.baseline??(v['update-baseline']?'default':undefined);
+      deterministic=newDeterministicRun(seedFor(text),recorded,name===undefined?undefined:{name,store:fileStore(dirname(file),name),update:!!v['update-baseline']});
+    }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
     const interactive=!v.break&&!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
     const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
@@ -572,7 +593,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
             receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
           onJourneyOutcome:v.progress?event=>console.error(v.json?JSON.stringify({journeyOutcome:event}):
@@ -614,6 +635,17 @@ export async function journeyCommand(command:string,args:string[]) {
     if(!result) {
       console.log('Run stopped before it finished. Results: '+directory);
       return 1;
+    }
+    if(deterministic){
+      await finishRun(deterministic);
+      for(const entry of deterministic.report)console.error(describeDrift(entry));
+      if(v.json)console.error(JSON.stringify({deterministic:{report:deterministic.report,failures:deterministic.failures}}));
+      for(const failure of deterministic.failures)console.error(failure);
+      if(deterministic.report.length||deterministic.failures.length){
+        const bad=deterministic.report.length+deterministic.failures.length;
+        console.error('Run failed: '+bad+' deterministic check'+(bad===1?'':'s')+' failed'+(v.baseline?' against baseline "'+v.baseline+'"':'')+'. Results: '+directory);
+        return 3;
+      }
     }
     console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
     return 0;

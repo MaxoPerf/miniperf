@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.27.0",
+  "$id": "urn:miniperf:journey-project:1.30.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -1038,6 +1038,46 @@
           },
           "required": [],
           "additionalProperties": false
+        },
+        "recordedResponses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "recorded-responses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1074,6 +1114,14 @@
             "required": [
               "thinkTime",
               "think-time"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recordedResponses",
+              "recorded-responses"
             ]
           }
         }
@@ -2427,6 +2475,52 @@
                 }
               ],
               "description": "Bounded self-healing of a broken pin. assert steps only accept forbidden."
+            },
+            "intent": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400,
+                  "description": "What the step is for, in the source's own words."
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "summary"
+              ],
+              "additionalProperties": false,
+              "description": "Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it."
+            },
+            "visual-ignore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
+            },
+            "visualIgnore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
             }
           },
           "oneOf": [

@@ -481,7 +481,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.27.0, owner miniperf. Unknown fields are rejected.
+Version 1.30.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -548,6 +548,9 @@ Changes:
 - 1.25.0: Add frozen mode plus per-step ai_fallback and heal policy. Migrating from 1.24.0: no declared field was removed, newly required or retyped.
 - 1.26.0: Add an optional judge block that scores a response against a rubric after the deterministic checks pass. Migrating from 1.25.0: no declared field was removed, newly required or retyped.
 - 1.27.0: Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario. Migrating from 1.26.0: no declared field was removed, newly required or retyped.
+- 1.28.0: Record captured HTTP responses for a scenario imported with miniperf record --from har. Migrating from 1.27.0: no declared field was removed, newly required or retyped.
+- 1.29.0: Allow advisory step intent metadata from miniperf record --from session or openapi. Migrating from 1.28.0: no declared field was removed, newly required or retyped.
+- 1.30.0: Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. Migrating from 1.29.0: no declared field was removed, newly required or retyped.
 
 ## `journey-run-result`
 

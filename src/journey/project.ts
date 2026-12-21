@@ -94,7 +94,7 @@ export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
 
 // A misspelt modifier on a known browser action must not be dropped silently.
 // mode, ai_fallback and heal are written by compile from an ai step's resolved policy.
-const stepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal','intent'];
+const stepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal','intent','visualIgnore'];
 const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
   'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
   'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
@@ -183,7 +183,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
     }
     checkSourceActions(doc,file,lines,name);
-    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','thinkTime','think-time','load','runtimeAi'],name);
+    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi'],name);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');

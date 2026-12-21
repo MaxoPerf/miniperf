@@ -28,6 +28,7 @@ Download the [repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/
 - [Shared state across virtual users](performance/shared-state/README.md)
 - [Preview a mixed JMeter and k6 project](performance/mixed-load/README.md)
 - [Correlate order IDs before a load test](performance/api-load/README.md)
+- Deterministic browser replay: record a HAR with `miniperf record --from har`, then see `test/journey-record-compile-replay.test.mjs` for the full capture, baseline and drift flow.
 
 ## AI and credentials
 

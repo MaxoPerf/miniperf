@@ -43,6 +43,7 @@ import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js'
 import {healDefaults} from './flows.js';
 import type {Rung} from './heal.js';
 import {checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
+import {afterStep} from './deterministic-replay.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
 function healFromStep(value:unknown){
@@ -77,6 +78,8 @@ interface RunOptions {
   /** How long a stopped, drained or resized-away user may finish before its own work is cancelled. */
   drainGraceMs?:number;
   maxResponseBytes?:number;
+  /** `run --deterministic`: recorded network, frozen clock and randomness, baseline screenshots. */
+  deterministic?:import('./deterministic-replay.js').DeterministicRun;
   signal:AbortSignal;
   profile?:string;
   secrets?:Record<string,string>;
@@ -383,7 +386,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         return await hooks.phase('Browser',async()=>{
           browser=await openPage(()=>launchBrowser(browserName,
             {...browserConfiguration(project,scenario).options,...options.browserEndpoint},userSignal,
-            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace));
+            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic));
           options.debug?.opened?.(browser.page);
           return browser;
         });
@@ -687,7 +690,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           }
         },
         async browser(s) {
-          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,intent,...action}=s;
+          const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,intent,visualIgnore,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
           const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
@@ -725,7 +728,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             }finally{if(budget)budget.remaining-=before-slice.remaining;}
             return {performed:true,to:{instruction:intent},confidence:1,reason:'the runtime decision loop performed the step'};
           })||undefined;
-          const execute=()=>active.execute(resolved,scope,{
+          const runStep=()=>active.execute(resolved,scope,{
             narrow:rung(1),full:rung(decisionsPerStep),
             aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,
             heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
@@ -734,6 +737,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               const row={scenario:name,stepId:id??label,iteration:iterationNumber,browser:browserName,step:label,heal};
               receipts.push(JSON.stringify(row));
             }});
+          const det=options.deterministic;
+          const execute=det?async()=>{
+            const result=await runStep();
+            await afterStep(det,active.page,name,next,Number(browserConfiguration(project,scenario).options.timeout??30000),Array.isArray(visualIgnore)?visualIgnore.map(String):[]);
+            return result;
+          }:runStep;
           return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
         }
       };

@@ -784,7 +784,52 @@ function mixedLoadSchema(){
   });
   return schema;
 }
+function release128Schema(){
+  const schema=structuredClone(mixedLoadSchema());
+  schema.$id='urn:miniperf:journey-project:1.28.0';
+  const scenario=(schema.$defs as Record<string,Shape>).scenario;
+  const added=withYamlAliases({type:'object',properties:{recordedResponses:object({
+    sha256:{type:'string',pattern:'^[0-9a-f]{64}$',description:'SHA-256 of the sibling NAME.recordedResponses.json manifest.'},
+    count:{type:'integer',minimum:1,description:'Number of recorded responses in the manifest.'},
+  },['sha256','count'])}});
+  Object.assign(scenario.properties as Shape,added.properties);
+  scenario.allOf=[...(scenario.allOf as Shape[]??[]),...(added.allOf as Shape[]??[])];
+  return schema;
+}
+function release129Schema(){
+  const schema=structuredClone(release128Schema());
+  schema.$id='urn:miniperf:journey-project:1.29.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.intent={...object({
+    summary:{type:'string',minLength:1,maxLength:400,description:'What the step is for, in the source\'s own words.'},
+    role:{type:'string',minLength:1,maxLength:64},label:{type:'string',minLength:1,maxLength:200},
+  },['summary']),description:'Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it.'};
+  return schema;
+}
+function release130Schema(){
+  const schema=structuredClone(release129Schema());
+  schema.$id='urn:miniperf:journey-project:1.30.0';
+  const step=(schema.$defs as unknown as {step:{anyOf:{properties:Shape}[]}}).step.anyOf[1];
+  step.properties.visualIgnore=step.properties['visual-ignore']={type:'array',items:{type:'string',minLength:1,maxLength:400},maxItems:50,
+    description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.30.0' as const,
+    changes:'Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot.',
+    schema:release130Schema(),
+  },
+  {
+    kind:'project', version:'1.29.0' as const,
+    changes:'Allow advisory step intent metadata from miniperf record --from session or openapi.',
+    schema:release129Schema(),
+  },
+  {
+    kind:'project', version:'1.28.0' as const,
+    changes:'Record captured HTTP responses for a scenario imported with miniperf record --from har.',
+    schema:release128Schema(),
+  },
   {
     kind:'project', version:'1.27.0' as const,
     changes:'Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario.',
