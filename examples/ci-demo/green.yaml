@@ -1,0 +1,6 @@
+# Always-green journey.
+version: 1
+scenarios:
+  health:
+    steps:
+      - request: {url: "${env.CI_DEMO_ORIGIN}/health", status: 200}

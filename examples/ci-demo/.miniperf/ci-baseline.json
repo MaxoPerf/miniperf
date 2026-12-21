@@ -1,0 +1,12 @@
+{
+  "results": [
+    {
+      "id": "green.yaml",
+      "outcome": "pass"
+    },
+    {
+      "id": "seeded.yaml",
+      "outcome": "pass"
+    }
+  ]
+}

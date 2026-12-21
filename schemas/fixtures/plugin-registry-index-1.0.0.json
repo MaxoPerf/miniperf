@@ -1,0 +1,27 @@
+[
+  {
+    "id": "plugin-registry-index",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "generated": "2026-12-20T00:00:00Z",
+      "plugins": [
+        {
+          "name": "checkout-asserts",
+          "package": "@acme/checkout-asserts",
+          "publisher": "acme",
+          "summary": "Assertion hooks for checkout funnels.",
+          "kinds": [
+            "hooks"
+          ],
+          "capabilities": [
+            "results:read"
+          ],
+          "compatible": "^0.1.0",
+          "homepage": "https://example.test",
+          "deprecated": false
+        }
+      ]
+    }
+  }
+]

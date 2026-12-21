@@ -1,0 +1,8 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [
+    {"instruction": "click the Continue button", "expected": [{"click": {"role": "button", "name": "Continue"}}]},
+    {"instruction": "check the page says Payment", "expected": [{"assertText": {"locators": [{"by": "id", "value": "title"}], "expected": "Payment"}}]}
+  ]
+}

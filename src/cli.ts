@@ -4,7 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 
-const commands = ['assistant','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','project','record','run','sdk','secret','tool','watch'];
+const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','plugin','project','record','run','sdk','secret','tool','watch'];
 
 async function main(argv: string[]): Promise<number> {
   if(argv.includes('--allow-unsigned-plugin')){
@@ -79,10 +79,12 @@ async function main(argv: string[]): Promise<number> {
     const close = commands.map(name => [distance(first, name), name] as const).sort((a, b) => a[0] - b[0])[0]!;
     throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run miniperf --help for the list.');
   }
+  if (argv[0] === 'ci') return (await import('./journey/ci.js')).ciCommand(argv.slice(1));
   if (['plan','compile','run'].includes(argv[0])) {
     const {journeyCommand}=await import('./journey/cli.js');
     return journeyCommand(argv[0],argv.slice(1));
   }
+  if (argv[0] === 'bench') return (await import('./bench-cli.js')).benchCommand(argv.slice(1));
   if (argv[0] === 'check') return (await import('./editor/cli.js')).checkCommand(argv.slice(1));
   if (argv[0] === 'watch') return (await import('./editor/cli.js')).watchCommand(argv.slice(1));
   if (argv[0] === 'flow') return (await import('./editor/cli.js')).flowCommand(argv.slice(1));
@@ -91,6 +93,7 @@ async function main(argv: string[]): Promise<number> {
     if (argv.slice(1).some(value=>value!=='--stdio'&&value!=='-stdio')) throw new CliArgumentError('Usage: miniperf lsp [--stdio]');
     return (await import('./editor/lsp.js')).serveLanguage();
   }
+  if (argv[0] === 'plugin') return (await import('./plugin-registry.js')).runPluginCommand(argv.slice(1), process.cwd());
   if (argv[0] === 'tool') {
     const { runPluginTool } = await import('./plugin-tool.js');
     return runPluginTool(argv.slice(1), process.cwd());

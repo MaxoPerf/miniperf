@@ -1508,6 +1508,20 @@ Changes:
 - 1.0.0: Initial SDK contract
 - 1.1.0: Add optional optionalCapabilities: host capabilities a plugin can run without, negotiated at load instead of refusing the plugin. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
+## `plugin-registry-index`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `generated` | string | yes | none |  |
+| `plugins` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial curated plugin registry index: a finding aid, not a trust boundary.
+
 ## `portable-capture`
 
 Version 1.0.0, owner miniperf. Extra fields are allowed.

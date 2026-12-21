@@ -1,0 +1,5 @@
+{
+  "compileSuccess": true,
+  "deterministicReplay": true,
+  "aiDecisions": [{"instruction": "Fetch order 17", "expected": [{"request": {"method": "GET", "url": "{base}/orders/17"}}]}]
+}

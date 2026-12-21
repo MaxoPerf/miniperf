@@ -13,6 +13,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { CliArgumentError } from './arguments.js';
 import { registerPluginTools } from './mcp-plugins.js';
+import { installedPluginPackages } from './plugin-registry.js';
 import { AssistantService } from './assistant/service.js';
 import { comparisonOptions, resultFilter as filter } from './assistant/result-filter.js';
 
@@ -109,7 +110,7 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
   if((httpPort===undefined)!==(httpTokenEnv===undefined))throw new CliArgumentError(mcpUsage);
-  return {...(httpPort!==undefined&&{http:{port:httpPort,tokenEnv:httpTokenEnv!}}),...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(allowCloudRun&&{allowCloudRun}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  return {...(httpPort!==undefined&&{http:{port:httpPort,tokenEnv:httpTokenEnv!}}),...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(allowCloudRun&&{allowCloudRun}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),...(plugins.length&&{plugins}),allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const {allowLocalRun,allowCloudRun}=options;
@@ -317,7 +318,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   }
   server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,replayFormats:(await import('./executors/import-snapshot.js')).replayFormats(),writesEnabled:options.allowWrites === true,trafficControl:allowLocalRun!==undefined,hosted:false,...(httpAi?{httpAiDebug:true}:{}),...(options.allowFreeCheck?{freeRuntimeAllowance:true}:{}),...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,...(allowCloudRun&&{cloudRun:true}),cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
-  await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
+  await registerPluginTools(server,service,options.workspace,options.plugins ?? (await installedPluginPackages(options.workspace)).filter(p=>p.signed).map(p=>p.name),filter);
   if(allowLocalRun!==undefined) {
     const {registerLocalOperator}=await import('./assistant/operator.js');
     const close=await registerLocalOperator(server,options.workspace,allowLocalRun);
