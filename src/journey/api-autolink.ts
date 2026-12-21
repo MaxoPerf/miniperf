@@ -4,7 +4,8 @@ import {parse,stringify} from 'yaml';
 import {redactEvidenceText} from '../evidence.js';
 import {discoverApiCorrelation} from './api-correlation.js';
 import {approveApiCorrelation} from './api-correlation-lock.js';
-import {apiCorrelationPath} from './api-native-plan.js';
+import {apiCorrelationPath,apiCorrelationVariable} from './api-native-plan.js';
+import {locationKey} from './api-location.js';
 
 type Request={id:string;s:number;i:number;request:{method:string;url:string;status?:number;form?:unknown}};
 type Proposal={parameter:string;producer:string;path:string};
@@ -50,7 +51,27 @@ export function redactRecordings(recordings:unknown):unknown{
   const body=(text:unknown)=>{if(typeof text!=='string')return text;try{return JSON.stringify(walk(JSON.parse(text)));}catch{return text;}};
   return Array.isArray(recordings)?recordings.map(run=>Array.isArray(run)?run.map(e=>e&&typeof e==='object'?{...e,body:body(e.body)}:e):run):recordings;
 }
-type Seen={id:string;method:string;url:string;status:number;body:string};
+type Seen={id:string;method:string;url:string;status:number;body:string;cookies:Map<string,string[]>};
+
+// A proposal may name a cookie, never its value. The probe reads the value locally, like the k6 runtime does:
+// exactly one Set-Cookie of that name, one printable token without separators.
+const cookiePath=/^setCookie:(.+)$/;
+function cookieValue(cookies:Map<string,string[]>,path:string){
+  const name=cookiePath.exec(path)?.[1];
+  const found=name&&locationKey(name)?cookies.get(name):undefined;
+  return found?.length===1&&/^[\x21-\x7e]{1,4096}$/.test(found[0])&&!/[;,]/.test(found[0])?found[0]:undefined;
+}
+function setCookies(res:Response){
+  const cookies=new Map<string,string[]>();
+  for(const line of res.headers.getSetCookie?.()??[]){
+    const pair=line.split(';',1)[0],at=pair.indexOf('=');
+    if(at>0)cookies.set(pair.slice(0,at).trim(),[...cookies.get(pair.slice(0,at).trim())??[],pair.slice(at+1).trim()]);
+  }
+  return cookies;
+}
+function proposedValue(seen:Seen,path:string){
+  return cookiePath.test(path)?cookieValue(seen.cookies,path):valueAt(seen.body,path);
+}
 
 function valueAt(body:string,path:string){
   const parts=apiCorrelationPath(path);
@@ -101,7 +122,7 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
       signal.throwIfAborted();
       throw new Unreachable(new URL(url).origin+' did not answer ('+(error instanceof Error?error.message:String(error))+')');
     }
-    return {url,status:res.status,body};
+    return {url,status:res.status,body,cookies:setCookies(res)};
   }
   async function pass():Promise<Seen[]|undefined>{
     const seen:Seen[]=[];
@@ -110,7 +131,7 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
       const build=()=>{
         const url=new URL(request.url);
         const link=proposals.get(k);
-        if(link)url.searchParams.set(link.parameter,valueAt(seen[link.producer].body,link.path)??'');
+        if(link)url.searchParams.set(link.parameter,proposedValue(seen[link.producer],link.path)??'');
         return url.href;
       };
       let res=await call(request,build());
@@ -120,11 +141,12 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
           found=await provider.proposeLink({
             consumer:{id:temp[k],method:request.method,url:request.url,expectedStatus:request.status},
             got:{status:res.status,body:redactEvidenceText(res.body).slice(0,2000)},
-            earlier:seen.map((s,n)=>({id:temp[n],method:s.method,url:s.url,status:s.status,body:redactEvidenceText(s.body).slice(0,4000)})),
+            earlier:seen.map((s,n)=>({id:temp[n],method:s.method,url:s.url,status:s.status,body:redactEvidenceText(s.body).slice(0,4000),
+              jarNames:[...s.cookies.keys()].filter(locationKey)})),
           },signal);
         } catch {signal.throwIfAborted();}
         const producer=temp.indexOf(found?.producer??'');
-        if(found&&producer>=0&&producer<k&&valueAt(seen[producer].body,found.path)!==undefined){
+        if(found&&producer>=0&&producer<k&&proposedValue(seen[producer],found.path)!==undefined){
           proposals.set(k,{parameter:found.parameter,producer,path:found.path});
           res=await call(request,build());
         }
@@ -168,18 +190,46 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
       for(const id of await provider.selectCorrelation(unclear,signal))picked.add(id);
     chosen.push(...plan.candidates.filter(c=>picked.has(c.id)));
   }
+  const byCookie:{k:number;name:string;variable:string;link:{parameter:string;producer:number;path:string}}[]=[];
   for(const [k,link] of supplied?[]:proposals){
+    if(cookiePath.test(link.path)){
+      // The value must be fresh on every run and the producer and consumer must share an origin; no value reaches the lock.
+      const [a,b]=[cookieValue(first![link.producer].cookies,link.path),cookieValue(second![link.producer].cookies,link.path)];
+      const name=cookiePath.exec(link.path)![1],sameOrigin=new URL(requests[link.producer].request.url).origin===new URL(requests[k].request.url).origin;
+      const variable=('jar_'+name.replace(/[^A-Za-z0-9_]/g,'_')).slice(0,64);
+      if(a&&b&&a!==b&&sameOrigin&&locationKey(link.parameter)&&apiCorrelationVariable(variable))byCookie.push({k,name,variable,link});
+      else warnings.push(requests[k].id+': cookie '+name+' did not change between the two runs, is not a single public value, or cannot feed '+link.parameter+'. Not linked.');
+      continue;
+    }
     const hit=plan.candidates.find(c=>c.consumer===temp[k]&&c.parameter.toLowerCase()===link.parameter.toLowerCase()&&
       (!c.ambiguous||c.producer===temp[link.producer]&&c.path===link.path));
     if(hit)chosen.push(hit);
     else warnings.push(requests[k].id+': '+link.parameter+' did not change between the two runs or could not be traced to one earlier response. Not linked.');
   }
-  if(!chosen.length)return none;
-  const approved=approveApiCorrelation(yaml,recordings,plan.digest,chosen.map(c=>c.id),{acceptAmbiguous:true});
-  const steps=(parse(approved.yaml) as {scenarios:{s:{steps:{request:{extract?:Record<string,unknown>;query?:Record<string,string>}}[]}}}).scenarios.s.steps;
-  for(const [n,{s,i}] of requests.entries()){
-    const {extract,query}=steps[n].request;
-    if(extract||query)none.links.push({s,i,extract:extract??{},query:query??{}});
+  // A compiled lock has no XML or HTML selector. Those links are approved on a native API plan (miniperf correlation), not here.
+  for(let n=chosen.length-1;n>=0;n--)if(/^(?:xml|html):/.test(chosen[n].path)){
+    warnings.push(chosen[n].consumer+': '+chosen[n].path+' links only in a native API plan. Not linked into the compiled lock.');
+    chosen.splice(n,1);
+  }
+  if(!chosen.length&&!byCookie.length)return none;
+  if(chosen.length){
+    const approved=approveApiCorrelation(yaml,recordings,plan.digest,chosen.map(c=>c.id),{acceptAmbiguous:true});
+    const steps=(parse(approved.yaml) as {scenarios:{s:{steps:{request:{extract?:Record<string,unknown>;query?:Record<string,string>}}[]}}}).scenarios.s.steps;
+    for(const [n,{s,i}] of requests.entries()){
+      const {extract,query}=steps[n].request;
+      if(extract||query)none.links.push({s,i,extract:extract??{},query:query??{}});
+    }
+  }
+  for(const {k,name,variable,link} of byCookie){
+    const into=(n:number)=>{
+      const {s,i}=requests[n];
+      let found=none.links.find(l=>l.s===s&&l.i===i);
+      if(!found)none.links.push(found={s,i,extract:{},query:{}});
+      return found;
+    };
+    into(link.producer).extract[variable]={cookie:name};
+    into(k).query[link.parameter]='${'+variable+'}';
+    none.summary.push('Linked '+requests[link.producer].id+' → '+requests[k].id+': cookie '+name+' → query '+link.parameter+' (by name; the value is never shown to the compile provider)');
   }
   for(const c of chosen){
     const from=requests[temp.indexOf(c.producer)],to=requests[temp.indexOf(c.consumer)];

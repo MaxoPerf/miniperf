@@ -73,7 +73,8 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       const action=compiled.every(item=>'assertText' in item)?'assert':
         compiled.length===1&&'type' in first?'type':
         compiled.length===1&&('storeText' in first||'storeValue' in first)?'read':'act';
-      const pinned:Row={...ai,mode:'compiled',action,compiled,
+      // A frozen copy replays its pins and never spends AI, so a broken pin fails instead of healing.
+      const pinned:Row={...ai,mode:'frozen',action,compiled,
         ...(action==='type'?{input:fields(first.type,'type').value}:{})};
       if(Array.isArray(pinned.tools)&&pinned.tools.length){
         compilerGrants.set(pinned,pinned.tools);
@@ -103,6 +104,8 @@ function comparable(steps:unknown[]):unknown[]{
       }
       row[control.kind]=question;
     }
+    // Freeze writes mode: frozen on every pinned browser action, so a replay stamps it where the reviewed source did not.
+    if(row.mode==='frozen')delete row.mode;
     // The record form {summary,...} is advisory and ignored by the engine. A string intent is sent to the provider by heal, so it must match.
     if(row.intent!==undefined&&typeof row.intent!=='string')delete row.intent;
     if(row.ai!==undefined){

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual, types } from 'node:util';
 import { isScalar, parseDocument, visit } from 'yaml';
 import { discoverApiCorrelation } from './api-correlation.js';
-import { responseSelector, apiCorrelationPath, apiCorrelationVariable, apiNativePlan, type ApiNativePlan, type ResponseSelector } from './api-native-plan.js';
+import { xmlSelector, responseSelector, apiCorrelationPath, apiCorrelationVariable, apiNativePlan, type ApiNativePlan, type ResponseSelector } from './api-native-plan.js';
 
 export interface Correlation {
   id: string;
@@ -101,9 +101,9 @@ export function approveApiCorrelation(
     if (Object.keys(query).some((key) => key.toLowerCase() === match.parameter.toLowerCase()))
       throw Error('Conflicting API correlations. Select one source per query parameter.');
     const extract = (from.step.extract ??= {});
-    const field = /^(header|location|form|text):(.+)$/.exec(match.path);
+    const field = /^(header|location|form|text|xml|html):(.+)$/.exec(match.path);
     const parts = field
-      ? responseSelector({[field[1]]:field[2]},from.step.status)
+      ? (field[1] === 'xml' ? xmlSelector({ xml: field[2] }) : responseSelector({[field[1]]:field[2]},from.step.status))
       : apiCorrelationPath(match.path);
     if (!parts) throw Error('Invalid correlation path');
     let variable = Object.keys(extract).find((name) => isDeepStrictEqual(extract[name], parts));

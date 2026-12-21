@@ -36,7 +36,7 @@ test('freeze binds the reviewed lock per flow invocation without changing the ed
   const steps=parse(await readFile(pinned,'utf8')).scenarios.shop.steps;
   assert.deepEqual(steps.map(s=>s.ai.compiled[0].assertText.css),['#total1','#total2']);
   for(const step of steps){
-    assert.equal(step.ai.mode,'compiled');
+    assert.equal(step.ai.mode,'frozen');
     assert.equal(step.ai.compiled[1].assertText.locators.length,2);
     assert.deepEqual(step.ai.directives,['Use receipt']);
   }
