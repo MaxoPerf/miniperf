@@ -638,7 +638,7 @@ export function liveDriver(bundle:Project,options:Settings){
           const {page:before,target,id,element}=choice;
           const current=await observe();
           const match=current.page.getByRole(target.role,{name:target.name,exact:true}).and(current.page.locator('#'+id));
-          if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
+          if(current.page!==before.page||bare(current.url)!==bare(before.url)||!isDeepStrictEqual(current.all,before.all)||
              !isDeepStrictEqual(action.click,{...target,elementId:id})||
              !await match.evaluate((node,original)=>node===original,element,{timeout:1500}).catch(()=>false)||
              !await eligibleClick(current.page,element)) throw Error('Invalid or changed live target. Review the current page.');
@@ -652,7 +652,7 @@ export function liveDriver(bundle:Project,options:Settings){
         if(pending&&generated){
           const before=pending;
           const current=await look();
-          if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
+          if(current.page!==before.page||bare(current.url)!==bare(before.url)||!isDeepStrictEqual(current.all,before.all)||
              !isDeepStrictEqual(current.packet,before.packet)) throw Error('Invalid or changed live target. Review the current page.');
           pending=undefined;
           const click=action.click;

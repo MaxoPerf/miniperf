@@ -60,6 +60,8 @@ jobs:
       - name: Allow Chrome's sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test:affected
+        env:
+          MINIPERF_NATIVE_DIAG: '1'
       - run: npm run pack:cli
       - run: node scripts/ci/release-inventory.mjs
       - name: Check that the previous and current CLI read each other's projects

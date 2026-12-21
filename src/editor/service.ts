@@ -269,8 +269,10 @@ export function createEditor(schema:Schema){
         return symbols(text).filter(value=>value.kind==='scenario'&&value.definition).map(value=>({label:value.name,kind:'value'}));
       // YAML reads a leading ! as a tag and > as a block scalar.
       const quoteOperator=current==='condition'&&path.includes('criteria')&&!/:\s*['"]/.test(line);
+      // frozen replays an AI action's pin. Control steps (if, switch, loops, waits) never accept it.
+      const control=current==='mode'&&['decide','switch','while','until','repeat','if','waitFor','wait-for'].some(key=>siblings.has(key));
       return unique(child(nodes,current).flatMap(node=>[...node.enum??[],...node.const===undefined?[]:[node.const],
-        ...node.type==='boolean'?[true,false]:[]]).map(value=>({label:quoteOperator?JSON.stringify(value):String(value),kind:'value' as const})));
+        ...node.type==='boolean'?[true,false]:[]]).filter(value=>!(control&&value==='frozen')).map(value=>({label:quoteOperator?JSON.stringify(value):String(value),kind:'value' as const})));
     }
     return unique(nodes.flatMap(node=>Object.entries(node.properties??{}).map(([label,value])=>(
       {label,kind:'key' as const,detail:deref(value as Schema).description}))))

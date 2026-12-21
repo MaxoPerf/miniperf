@@ -38,7 +38,7 @@ async function run(t,steps,answers,options={}) {
     if(req.url.startsWith('/event/')){effects.push(req.url.slice(7));return res.end();}
     res.setHeader('content-type','text/html');
     res.end((options.html?.(req.url)??'')+'<h1>'+req.url+'</h1><input value="private">'+
-      ['yes','no','more','stop'].map(id=>'<button id="'+id+'" onclick="fetch(\'/event/'+id+'\')">'+id+'</button>').join(''));
+      ['yes','no','more','stop'].map(id=>'<button id="'+id+'" onclick="fetch(\'/event/'+id+'\',{keepalive:true})">'+id+'</button>').join(''));
   });
   await new Promise(resolve=>page.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>page.close(resolve)));

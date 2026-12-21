@@ -77,7 +77,7 @@ test('nested completion offers the four modes, guidance and both wait spellings 
   const complete=source=>projectEditor().completions(source,{line:source.split('\n').length-1,character:source.split('\n').at(-1).length}).map(v=>v.label);
   for(const name of ['if','switch','decide','waitFor','wait-for','while','until','ai']){
     const head='scenarios:\n  s:\n    steps:\n      - switch: "Which state?"\n        cases:\n          ready:\n            - '+name+':\n                ';
-    assert.deepEqual(complete(head+'mode: ').sort(),[...modes].sort(),name);
+    assert.deepEqual(complete(head+'mode: ').sort(),[...modes,...(name==='ai'?['frozen']:[])].sort(),name);
     for(const key of ['mode','directives','instructions'])assert.ok(complete(head).includes(key),name+' '+key);
   }
   const keys=complete('scenarios:\n  s:\n    steps:\n      - wait-for:\n          max-attempts: 2\n          ');
