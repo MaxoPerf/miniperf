@@ -8,11 +8,14 @@ export async function page(){
   const {manifest}=replayFormats();
   const MiB=bytes=>bytes/1048576+' MiB';
   const {detected,largeFiles}=replayFormats();
-  const shared=MiB(manifest.streaming.maxBytes)+' and '+manifest.maxEvents+' events in a manifest';
+  const {snapshots}=replayFormats();
+  const spill=format=>!manifest.aggregateFormats.includes(format);
+  const events=format=>spill(format)?manifest.maxEvents.toLocaleString('en-US'):snapshots.maxEvents.toLocaleString('en-US');
+  const shared=format=>MiB(manifest.streaming.maxBytes)+' and '+events(format)+' events in a manifest';
   const limit=format=>largeFiles.formats.includes(format)?'one file is read in blocks, up to '+MiB(largeFiles.maxBytes)
-    :detected.includes(format)?'one file is read incrementally; '+shared
-    :manifest.streaming.formats.includes(format)?shared
-    :MiB(manifest.maxBytes)+' and '+manifest.maxEvents+' events';
+    :detected.includes(format)?'one file is read incrementally; '+shared(format)
+    :manifest.streaming.formats.includes(format)?shared(format)
+    :MiB(manifest.maxBytes)+' and '+snapshots.maxEvents.toLocaleString('en-US')+' events per file'+(spill(format)?'; '+events(format)+' events in a manifest':'');
   const versions=format=>(formatVersions[format]??[1]).join(', ');
   return [
     '# Import formats','',
