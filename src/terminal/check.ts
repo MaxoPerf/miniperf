@@ -34,10 +34,12 @@ function near(a: string, b: string): boolean {
 
 const WIDTH = 120;
 
-/** Keep location and message readable in 120 columns: a long path takes its own line, the message wraps under it. */
+/** Keep location and message readable in 120 columns: a long path takes its own line, the message wraps under it (a `needs one of:` list does not). */
 export function locate(place: string, message: string): string {
   const safePlace = safe(place);
   if ([...safePlace].length + 1 + [...message].length <= WIDTH) return `${safePlace} ${message}`;
+  // The list of step types stays one line, as before: wrapped it would bury a one-typo report and break grep and the did-you-mean.
+  if (message.includes(' needs one of: ')) return `${safePlace}\n  ${message}`;
   const rows: string[] = [];
   let row = '';
   for (const word of message.split(' ')) {

@@ -16,3 +16,10 @@ test('a short location stays on one line', () => {
   const out = checkReport('a.yaml', 'x: 1\n', [{line: 1, column: 1, message: 'bad'}], look);
   assert.ok(out.includes('a.yaml:1:1 bad\n'));
 });
+test('a long list of alternatives stays on one line so one typo gives a short report', () => {
+  const choices = Array.from({length: 150}, (_, i) => `step${i}`).concat('request').join(', ');
+  const out = checkReport('a.yaml', 'a: 1\nreqest: x\nc: 3\n', [{line: 2, column: 1, message: `Unknown key reqest. steps.0 needs one of: ${choices}`}], look);
+  assert.ok(out.split('\n').filter(row => row.includes('needs one of:')).length === 1);
+  assert.ok(/needs one of: .*request/.test(out));
+  assert.ok(out.trim().split('\n').length <= 12, out);
+});
