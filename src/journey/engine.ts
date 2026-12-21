@@ -527,7 +527,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const {rest:spec,judge}=splitJudge(fields(resolve(s[kind]),kind));
         const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
-          const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+          const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
             signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes},step);
           if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
           return reply;

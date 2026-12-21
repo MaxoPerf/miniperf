@@ -242,3 +242,14 @@ test('a drained user past the grace cancels its pending websocket step',{timeout
   assert.equal(report.cancelled,1);
   assert.equal(samples.find(s=>s.sampleKind==='request').error.code,'UNCERTAIN');
 });
+
+test('websocket applies headerRules for its HTTP origin and leaves other origins alone',async t=>{
+  const seen=[];
+  const url=await websocketServer(t,(socket,req)=>{seen.push(req.headers);socket.on('message',data=>socket.send(String(data)));});
+  const root=await directory(t);
+  const origin=url.replace('ws','http');
+  const layers=[{headers:{'x-plain':'p'}},{match:{origin,path:'/'},headers:{'x-rule':'r'}},
+    {match:{origin:'http://other.invalid',path:'/'},headers:{'x-other':'o'}}];
+  await protocolRequest('websocket',{url,send:'a',receive:1},context(root,{layers}));
+  assert.deepEqual([seen[0]['x-plain'],seen[0]['x-rule'],seen[0]['x-other']],['p','r',undefined]);
+});

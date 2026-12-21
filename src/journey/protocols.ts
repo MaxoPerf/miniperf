@@ -8,11 +8,12 @@ import {Agent,buildConnector,Headers,WebSocket} from 'undici';
 import {z} from 'zod';
 import {localFile,protoFiles} from './dependencies.js';
 import {cookieHeader,extracts,inspect,responseChecks,value} from './http.js';
+import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {resolvedDuration} from './variables.js';
 
 export type ProtocolKind='websocket'|'grpc';
 type Context={
-  root:string; headers:Record<string,string|null>; headerOverrides?:unknown; signal:AbortSignal;
+  root:string; headers:Record<string,string|null>; layers?:HeaderLayer[]; headerOverrides?:unknown; signal:AbortSignal;
   cookies:Map<string,string>; timing?:{latencyMs?:number}; maxResponseBytes?:number;
   onSensitive?:(value:unknown,explicit:boolean)=>void;
 };
@@ -65,9 +66,15 @@ function endpoint(input:string,schemes:[string,string]) {
   return url;
 }
 
-function mergedHeaders(spec:Common,ctx:Context) {
+function mergedHeaders(spec:Common,ctx:Context,target:URL) {
   const overrides=headerFields.safeParse(ctx.headerOverrides??{});
   if(!overrides.success)throw Error('Expected header overrides from hook');
+  if(ctx.layers){
+    // headerRules name HTTP(S) origins, so ws and grpc destinations match by their secure or plain HTTP equivalent.
+    const http=new URL(target.href.replace(/^(?:wss|grpcs):/,'https:').replace(/^(?:ws|grpc):/,'http:'));
+    const composed=composeHeaders([...ctx.layers,{headers:spec.headers??{}},{headers:overrides.data}],http,true);
+    return new Map([...composed].map(([key,{value:v}])=>[key,v===null?null:String(v)] as [string,string|null]));
+  }
   // A null value stays in the map so a removal also blocks automatic cookies.
   const result=new Map<string,string|null>();
   for(const scope of [ctx.headers,spec.headers??{},overrides.data])for(const [key,v] of Object.entries(scope)){
@@ -98,7 +105,7 @@ async function websocket(input:Record<string,unknown>,ctx:Context) {
   const outgoing=spec.send===undefined?[]:(Array.isArray(spec.send)?spec.send:[spec.send])
     .map(item=>typeof item==='string'?item:JSON.stringify(item));
   const wanted=spec.receive??(outgoing.length&&spec.status===undefined?1:0);
-  const headers=mergedHeaders(spec,ctx);
+  const headers=mergedHeaders(spec,ctx,url);
   if(!headers.has('cookie')){
     const cookies=cookieHeader(ctx.cookies,new URL(url.href.replace(/^ws/,'http')));
     if(cookies)headers.set('cookie',cookies);
@@ -259,7 +266,7 @@ async function grpcCall(input:Record<string,unknown>,ctx:Context) {
   checkMessage(request,spec.message,'message');
   const payload=Buffer.from(request.encode(request.fromObject(spec.message)).finish());
   const metadata=new grpc.Metadata();
-  for(const [key,v] of mergedHeaders(spec,ctx)){
+  for(const [key,v] of mergedHeaders(spec,ctx,url)){
     // HTTP defaults shared with request steps must not replace the gRPC framing.
     if(v===null||['content-type','content-length','connection','host','transfer-encoding','te','user-agent','accept'].includes(key))continue;
     try{metadata.set(key,key.endsWith('-bin')?Buffer.from(v,'base64'):v);}
