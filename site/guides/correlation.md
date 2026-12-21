@@ -300,6 +300,8 @@ miniperf plan discover.yaml --correlate receipts.json --output receipts-review.j
 
 Review `header:x-order-id` → `ref` and `$.lines[0].id` → `item`. The prefix `header:` appears in the candidate path. Keep the `{header: X-Order-Id}` mapping in YAML.
 
+When a recorded visit carries `responseHeaders` with `content-type` set to `application/xml`, `text/xml` or `text/html`, discovery also nominates XML and HTML input values. The candidate paths are `xml:/orders/order/@id` (a leaf element or attribute, at most eight unprefixed element names, every ancestor unique among its siblings) and `html:formRef` (one `<input name=… value=…>` with a unique name, not a password input). A body with a DOCTYPE, CDATA, a prefixed name, a numeric character reference, a duplicate or an over-long value is never nominated, and its values stay masked. Keep the matching `{xml: /orders/order/@id}` or `{html: formRef}` mapping in YAML. A compiled lock does not take these selectors, so they apply to `miniperf correlation` plans only. A cookie value is never a candidate: it stays masked like any credential. During `compile --correlate`, an AI proposal can instead name a cookie (`setCookie:NAME`). The compile reads the value itself, links it only when it differs between the two probe runs, and writes `{cookie: NAME}` into the lock; the provider sees cookie names only.
+
 ## Reuse a redirect parameter without following the redirect
 
 Save `redirect.yaml`. The POST must return 303. Extract only the case-sensitive `orderId` query parameter from its `Location` header and send it as `ref` to the explicit lookup URL. No request goes to the redirect destination.
