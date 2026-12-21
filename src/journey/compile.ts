@@ -10,7 +10,7 @@ import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
-import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
+import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction,runtimeVerb} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -44,8 +44,15 @@ export interface CompileOptions {
   signal: AbortSignal;
   /** Inspect only locally resolvable actions. Never contact an inference provider or write a lock. */
   preview?: boolean;
-  /** Live compilation only. */
+  /** Browser compilation only. */
   sharePage?: boolean;
+  allowGenerated?: boolean;
+  evaluateRuntime?: boolean;
+  /** Run the prime pass and the consent check only, and return the unresolved lines. */
+  precheck?: boolean;
+  onWarning?: (message:string)=>void;
+  /** Tells a line's own directives apart from inherited guidance. */
+  resolution?: readonly {path:string;guidance:readonly {scope:string;file?:string;text?:string}[]}[];
   /** An explicit compile records even self-contained deterministic scenarios. */
   explicit?: boolean;
   stepInputs?: Record<string,string>;
@@ -345,7 +352,7 @@ function authorizedForm(ai:Record<string,unknown>,mode:unknown,live:boolean,wher
     ': ai.formInputs requires literal public values keyed by '+(api?'#name form fields for generated requests':'simple #ids for generated browser actions')));
   const allowed=['instruction','action','mode','directives','instructions',synthetic?'data':'formInputs',...(api?['allow']:[])];
   const types=Array.isArray(ai.action)?ai.action.filter(kind=>kind==='type').length:undefined;
-  if(live||mode==='runtime'||Object.keys(ai).some(key=>!allowed.includes(key))||
+  if(live&&api||mode==='runtime'||Object.keys(ai).some(key=>!allowed.includes(key))||
       (!api&&(types===undefined?ai.action!==undefined&&ai.action!=='act':!types))||
       /^call\s+[\w-]+\./i.test(String(ai.instruction).trim()))throw invalid();
   if(synthetic){
@@ -363,7 +370,7 @@ function authorizedForm(ai:Record<string,unknown>,mode:unknown,live:boolean,wher
   return inputs;
 }
 
-function validate(output:unknown, instruction:string, where:string,form?:Form): Entry['actions'] {
+function validate(output:unknown, instruction:string, where:string,form?:Form,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
   if (!parsed.success) throw invalid();
@@ -403,9 +410,71 @@ function validate(output:unknown, instruction:string, where:string,form?:Form): 
       }else if(!instruction.includes(step.type.value))throw invalid();
     }
   }
+  // A round is checked with all earlier ones. Completeness is judged on the line's final list.
+  if(partial)return parsed.data;
   if(generated&&!generated.size)throw Error(where+': synthetic form requires at least one type action');
   if(remaining?.size)throw Error(where+': every ai.formInputs pair must be typed exactly once');
   return parsed.data;
+}
+
+const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
+const boundary=/[\s"'`“”‘’()\[\]{}<>]/;
+const closing=/^[.,;:!?]+(?:$|[\s"'`”’)\]}>])/;
+
+/** Whether the phrase appears as a whole delimited token or phrase. */
+function quoted(text:string,phrase:string){
+  for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
+    const rest=text.slice(at+phrase.length);
+    if((!at||boundary.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
+  }
+  return false;
+}
+
+// A selector counts as written only as a whole backtick span or token, or as the token after "css".
+function writtenSelectors(text:string){
+  const found=new Set<string>();
+  const add=(value:string)=>{if(/^[#.]|\[/.test(value))found.add(value);};
+  for(const [,span] of text.matchAll(/`([^`]+)`/g))add(span);
+  const tokens=text.split(/\s+/).map(token=>token.replace(/[.,;:!?]+$/,''));
+  tokens.forEach((token,i)=>{
+    add(token);
+    if(/^css$/i.test(token)&&tokens[i+1])found.add(tokens[i+1].replace(/^`|`$/g,''));
+  });
+  return found;
+}
+
+// Applies only to actions a provider just returned in a browser pass.
+function checkReply(actions:readonly object[],page:LiveEvidence|undefined,guidance:string,checkLine:boolean,where:string){
+  const written=writtenSelectors(guidance);
+  const observed=new Set([...page?.forms??[],...page?.headings??[]].map(item=>item.css));
+  const known=(value:string)=>observed.has(value)||written.has(value);
+  for(const action of actions as readonly Record<string,unknown>[]){
+    if(checkLine&&!('assertText' in action)&&!('wait' in action))throw Error(where+': a check line may only assert or wait');
+    if('go' in action||'pauseFor' in action)continue;
+    const spec=Object.values(action)[0] as {css?:string;role?:string;name?:string;expected?:string;locators?:{by:string;value:string}[]};
+    const found=spec.locators?spec.locators.every(({by,value})=>known(by==='id'?'#'+value:value)):
+      spec.css!==undefined?known(spec.css):
+      !!page?.targets.some(target=>target.role===spec.role&&target.name===spec.name);
+    if(!found)throw Error(where+': a generated selector is not an observed target and is not written as a selector in the source');
+    if('assertText' in action&&!quoted(guidance,spec.expected!))
+      throw Error(where+': a generated assertion expects text the source does not state');
+  }
+}
+
+const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sentence.trim()).filter(Boolean);
+
+// Requested verification is never dropped from a line's final action list.
+function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
+  if('runtime' in actions[0])return;
+  const expected=actions.flatMap(action=>'assertText' in action?[action.assertText.expected]:[]);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value));
+  for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
+    if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
+      (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
+    if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
+  }
+  for(const sentence of inherited.flatMap(sentences).filter(unmet))
+    if(/^(?:verify|assert)\b/i.test(sentence))warn?.(where+': inherited guidance is not asserted on this line: "'+sentence+'"');
 }
 
 // A model-written script may only touch ordinary variables that the instruction names.
@@ -584,6 +653,7 @@ export async function reviewedActions(steps:unknown[],options:Pick<CompileOption
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>): Promise<unknown[]> {
+  if(options.precheck)options={...options,onProgress:undefined,onProviderActions:undefined,onRuntimeStep:undefined,onWarning:undefined};
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
@@ -648,6 +718,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const jobs=new Map<string,(execute:boolean)=>Promise<void>>();
   const materialize:Array<()=>void>=[];
   const known:Array<()=>Promise<void>>=[];
+  const unresolved:{where:string;done:()=>boolean;consent:()=>void}[]=[];
   const selectedPaths=new Set<string>();
 
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
@@ -728,8 +799,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         options.onRuntimeStep?.(active,pathId,runtimeKind);
         let announced=false;
         jobs.set(pathId,async execute=>{
-          if(!announced){progress('runtime');announced=true;}
-          if(execute)await options.live!.execute(active,pathId);
+          // Without the flag, compile neither shares page pixels nor checks the assertion.
+          const skipped=runtimeKind==='assert'&&!options.evaluateRuntime;
+          if(!announced){
+            progress('runtime');
+            if(skipped&&options.live)options.onWarning?.(where+': runtime assertion was not checked during compile');
+            announced=true;
+          }
+          if(execute&&!skipped)await options.live!.execute(active,pathId);
         });
         materialize.push(()=>result.push(active));
         continue;
@@ -773,10 +850,21 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         extend(resolvedEntry.outputHash);
         return true;
       });
+      // Rule 2: both flags, before any browser launches. An exact click is resolved without a provider.
+      const consent=(exactClick:boolean)=>{
+        if(allow||script)return;
+        const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
+        if(assertOnly||Array.isArray(ai.tools)&&ai.tools.length){
+          if(!options.allowGenerated)throw Error(where+': Review generated checks before enabling --allow-generated.');
+        }else if(!(exactClick&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
+            !(options.sharePage&&options.allowGenerated))
+          throw Error(where+': Review page sharing and generated actions before enabling --share-page and --allow-generated.');
+      };
+      if(!native)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
       const validateResult=(output:unknown)=>{
         if(script)return validateScript(output,instruction,where);
         if(allow)return validateRequests(output,instruction,where,allow,form);
-        if(mode==='auto'&&!options.live&&!native&&step.save===undefined&&
+        if(mode==='auto'&&!native&&step.save===undefined&&
            Object.keys(ai).every(k=>['instruction','mode','directives','instructions'].includes(k))){
           const deferred=deferredAssertion.safeParse(output);
           if(deferred.success)return deferred.data;
@@ -785,7 +873,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
+      // True when this visit already executed the line's actions, round by round.
       const prepare=async(execute:boolean)=>{
+        let executed=false;
         let compiled:Entry;
         const reuse = cached && reusable();
         if (reuse) {
@@ -808,18 +898,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         } else {
           if (frozen) throw stale(where);
           if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-          let output = native;
+          let output:unknown = native;
           let provenance = 'native';
           let answer:SelectionAnswer|undefined;
-          if(!output&&options.live&&!execute)
+          let resolved:Entry['actions']|undefined;
+          // Auto compiles a line it never visited offline. Only --live requires the visit.
+          const pass=options.live&&(execute||options.live.forced)?options.live:undefined;
+          if(!output&&options.live?.forced&&!execute)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&options.live&&!allow&&(!sequence||sequence.length===1&&sequence[0]==='click')){
-            const clicked=await options.live.resolveClick(instruction,pathId);
+          if(!output&&pass&&!allow&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')){
+            const clicked=await pass.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
             if(output) provenance='live';
           }
-          let shared=false;
           if (!output) {
             if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
             const required=sequence?['Return exactly this action sequence in order: '+sequence.join(', ')]:[];
@@ -841,33 +933,99 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const names=ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
+            const browser=allow||script?undefined:pass;
+            if(browser)consent(false);
             const access=names.length?options.toolAccess!(names):undefined;
-            // Text checks need no live page or click authority.
-            const textChecks=sequence?.[0]==='click'?sequence.length-1:0;
-            const page=allow?undefined:await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action,textChecks);
-            shared=!!page;
-            progress('inferring');
-            session.checkSource();
-            try {
-              output = await infer(text=>provider(text,access,page,sequence?.slice(),allow),prompt,signal);
-            } catch(error) {
+            const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
+            const checkLine=assertOnly||runtimeVerb(instruction)==='assert';
+            const clickLine=!sequence&&clickVerb.test(instruction);
+            // Tool results and page content never meet, and declared checks need no page.
+            const withPage=browser&&!assertOnly&&!names.length?browser:undefined;
+            const ask=async(page?:LiveEvidence)=>{
+              if(page&&Buffer.byteLength(JSON.stringify({instruction:prompt,page}))>65536)
+                throw Error(where+': page evidence exceeds 65536 bytes. Supply explicit actions.');
+              session.checkSource();
+              let reply:unknown[];
+              try {
+                reply = await infer(text=>provider(text,access,page,sequence?.slice(),allow),prompt,signal);
+              } catch(error) {
+                signal.throwIfAborted();
+                // Only the fixed failure code is shown: provider replies and request details may hold secrets.
+                const code=error instanceof InferenceFailure?error.code:
+                  error instanceof TypeError&&error.message==='fetch failed'?'unreachable':undefined;
+                throw Error(where+': compile provider failed'+(code?' ('+code+')':''));
+              }
               signal.throwIfAborted();
-              // Only the fixed failure code is shown: provider replies and request details may hold secrets.
-              const code=error instanceof InferenceFailure?error.code:
-                error instanceof TypeError&&error.message==='fetch failed'?'unreachable':undefined;
-              throw Error(where+': compile provider failed'+(code?' ('+code+')':''));
-            }
-            signal.throwIfAborted();
-            session.checkSource();
+              session.checkSource();
+              return reply;
+            };
+            const empty=()=>Error(where+': compile provider returned no actions'+(withPage?'':
+              '. Add explicit selectors to the line, or use --allow-generated --share-page so compile can read them from the page.'));
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
+            const entryFor=options.resolution?.find(item=>item.path===pathId);
+            const ownDirectives=entryFor?entryFor.guidance.filter(item=>(item.scope==='step'||item.scope==='ai')&&item.file===undefined)
+              .map(item=>item.text!):directives as string[];
+            const verify=(list:Entry['actions'])=>checkVerification(list,[instruction,...ownDirectives],
+              (directives as string[]).filter(text=>!ownDirectives.includes(text)),clickLine,where,options.onWarning);
+            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
+            progress('inferring');
+            if(withPage&&!sequence&&!clickLine){
+              const done:Entry['actions'][number][]=[];
+              const invalid=()=>Error(where+': compile provider failed (invalid_response)');
+              for(let round=1;;round++){
+                const page=await withPage.evidence(structuredClone(done));
+                const reply=await ask(page);
+                const last=Array.isArray(reply)?reply.at(-1):undefined;
+                const more=isDeepStrictEqual(last,{continue:true});
+                if(!more&&!isDeepStrictEqual(last,{done:true}))throw invalid();
+                const fresh=reply.slice(0,-1);
+                if(fresh.some(action=>isMap(action)&&('continue' in action||'done' in action))||more&&!fresh.length)throw invalid();
+                if(!fresh.length){
+                  if(round===1)throw empty();
+                  break;
+                }
+                if(more&&round===10)throw Error(where+': the line is not finished after 10 rounds');
+                if(done.length+fresh.length>maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
+                if(round===1&&!more&&deferredAssertion.safeParse(fresh).success){
+                  done.push(...validateResult(fresh) as typeof done);
+                  break;
+                }
+                // The whole list so far is validated before any of this reply runs.
+                const next=validate([...done,...fresh],instruction,where,form,true).slice(done.length);
+                checkReply(next,page,guidance,checkLine,where);
+                for(const action of next){
+                  signal.throwIfAborted();
+                  session.checkSource();
+                  await withPage.execute({...metadata,...action},pathId,true,true,true);
+                  done.push(action);
+                  executed=true;
+                }
+                if(!more)break;
+              }
+              await withPage.forget?.();
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form);
+              checkIntent(resolved);
+              verify(resolved);
+            }else{
+              const page=await withPage?.evidence();
+              output=await ask(page);
+              if(!allow&&!script&&Array.isArray(output)&&!output.length)throw empty();
+              resolved=validateResult(output);
+              checkIntent(resolved);
+              if(browser){
+                if('runtime' in resolved[0])await withPage?.forget?.();
+                else{
+                  if(clickLine&&!(resolved.length===1&&('click' in resolved[0]||'press' in resolved[0])))
+                    throw Error(where+': a click instruction yields exactly one click or press. Use action: [click, assertText] to add a check');
+                  checkReply(resolved,page,guidance,checkLine,where);
+                }
+                verify(resolved);
+              }
+            }
           }
-          const resolved = scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
+          resolved ??= scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
           checkIntent(resolved);
-          // Only an explicit sequence can authorize additional checks on this observation.
-          if(shared&&(!('click' in resolved[0])||(!sequence&&resolved.length!==1)||
-             resolved.slice(1).some(step=>!('assertText' in step))))
-            throw Error(where+': expected one live target');
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           compiled = {id,sourceHash:inputHash??'',outputHash:outputDigest(resolved,answer),provider:provenance,actions:resolved,...(answer?{answer}:{})};
         }
@@ -885,10 +1043,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
           options.onRuntimeStep?.(active,pathId,'assert');
           progress('runtime');
+          if(options.live)options.onWarning?.(where+': runtime assertion was not checked during compile');
           activeSteps.push(active);
           pins?.set(step,[{runtime:'assert'}]);
           resolvedEntry=compiled;
-          return;
+          return executed;
         }
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
         for (const [i,action] of compiled.actions.entries()) {
@@ -901,21 +1060,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(reviewed)pins!.set(step,reviewed);
         generatedAction=generated;
         resolvedEntry=compiled;
-      }
+        return executed;
+      };
       const dispatch=async(execute:boolean)=>{
+        let executed=false;
         if(!resolvedEntry){
           advance();
-          await prepare(execute);
+          executed=await prepare(execute);
           advance();
         }
-        if(execute)for(const action of activeSteps){
+        if(execute&&!executed)for(const action of activeSteps){
           signal.throwIfAborted();
           session.checkSource();
-          await options.live!.execute(action,pathId,generatedAction,true);
+          // A deferred runtime pin is never run during compile; a source runtime step has its own job.
+          if('ai' in action)continue;
+          await options.live!.execute(action,pathId,generatedAction,true,resolvedEntry!.provider!=='native');
         }
       };
       jobs.set(pathId,dispatch);
-      if(options.live)known.push(async()=>{
+      if(options.live||options.precheck)known.push(async()=>{
         advance();
         if((reusable()&&!(options.step&&selected))||native)await dispatch(false);
       });
@@ -933,10 +1096,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     lined.add(path);
     await options.pluginHooks.around('Line',signal,work);
   }
-  if(live){
+  if(live||options.precheck){
     // Validate the reusable prefix in source order before a later branch runs first.
     // Never ask a provider or dispatch a browser action during this pass.
     for(const prime of known){signal.throwIfAborted();await prime();}
+  }
+  const open=unresolved.filter(line=>!line.done());
+  if(live)for(const line of open)line.consent();
+  if(options.precheck)return open.map(line=>line.where);
+  // Without --live the browser runs only for a line that still needs it.
+  if(live&&(live.forced||open.length)){
     await live.traverse(async(path,step)=>{
       if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
       session.checkSource();

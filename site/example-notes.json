@@ -89,8 +89,8 @@
   "examples/api/journey/choose.yaml": {
     "title": "Resolve two buttons with the same label",
     "why": "A button name alone cannot tell the paperback and hardcover editions apart. Make the selection explicit before reusing a compiled click.",
-    "read": "The /choose fixture renders two Reserve buttons. The choose-edition ID lets a live compiler focus on that instruction. The final assertion requires Hardcover.",
-    "verify": "The plan lists three steps. During live compilation, inspect the candidates and choose hardcover. The companion answer.mjs checks the question path and candidate ID first.",
+    "read": "The /choose fixture renders two Reserve buttons. The choose-edition ID lets a compiler focus on that instruction. The final assertion requires Hardcover.",
+    "verify": "The plan lists three steps. During a browser pass (`compile --live --ask`), inspect the candidates and choose hardcover. The companion answer.mjs checks the question path and candidate ID first.",
     "command": "miniperf plan examples/api/journey/choose.yaml --explain",
     "project": "examples/api/journey",
     "entrypoint": "examples/api/journey/choose.yaml",
@@ -490,9 +490,9 @@
   },
   "examples/api/journey/live.yaml": {
     "title": "Resolve a reservation button by its visible name",
-    "why": "Start with a human instruction and inspect the browser target a live compiler chooses for it.",
+    "why": "Start with a human instruction and inspect the browser target the compiler chooses for it.",
     "read": "The Chrome scenario opens /record, assigns the ID reserve to Click Reserve book and checks the status using an ID followed by a CSS fallback.",
-    "verify": "The plan leaves the middle instruction on auto. After a live compile, check the saved locator points to the reservation button and that replay ends with Reserved.",
+    "verify": "The plan leaves the middle instruction on auto. After `compile --live`, check the saved locator points to the reservation button and that replay ends with Reserved.",
     "command": "miniperf plan examples/api/journey/live.yaml --explain",
     "project": "examples/api/journey",
     "entrypoint": "examples/api/journey/live.yaml",

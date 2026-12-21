@@ -124,14 +124,14 @@ Use the same bookstore and YAML. With a MaxoPerf API that offers free evaluation
 miniperf plan api.yaml --executor k6 --check-free --json
 ```
 
-Look for `freeRuntime.code` equal to `available` and `freeRemaining` of at least six. A check reserves nothing. Review the target and use only public test data. The evaluator receives the instruction, HTTP status and masked response body. Masking cannot guarantee that every sensitive value is removed.
+Look for `freeRuntime.code` equal to `available` and `freeRemaining` of at least six; the [allowance rules](choose-provider.md#use-maxoperf-runtime-ai-without-an-account) apply. Review the target and use only public test data. The evaluator receives the instruction, HTTP status and masked response body. Masking cannot guarantee that every sensitive value is removed.
 
 ```sh
 miniperf run api.yaml --executor k6 --allow-generated \
   --runtime-provider maxoperf --runtime-budget 6
 ```
 
-Pick the same engine for both commands. For a self-hosted API, add `--runtime-endpoint ORIGIN` to both. The default origin is `https://app.maxoperf.com`. This path needs no API key or workspace. The test runs locally and shares its daily decision allowance with visual checks. A free run can request at most 30 decisions. For larger loads, select a provider explicitly or use compiled checks.
+Pick the same engine for both commands. An `--executor` plan does not read saved or environment settings: for a self-hosted API, pass `--runtime-endpoint ORIGIN` (or the same `--runtime-provider` profile) to both `plan --check-free` and `run`. The default origin is `https://app.maxoperf.com`. This path needs no API key or workspace. The test runs locally and shares its daily decision allowance with visual checks. A free run can request at most 30 decisions ([budget rule](choose-provider.md#check-http-responses-with-the-same-free-allowance)). For larger loads, select a provider explicitly or use compiled checks.
 
 ## Build a custom host or test offline
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -47,5 +49,26 @@ cli-aliases:
   refused(/Invalid compilation lock/,'run','j.yaml','--frozen');
   await rm(lock);
   assert.equal(run('compile','j.yaml').status,0,'the documented migration recompiles');
-  refused(/ai use --show \| --reset/,'ai','use','--show','--reset');
+  refused(/--share-page requires --allow-generated or --live/,'compile','--share-page','j.yaml');
+  const server=createServer(async(req,res)=>{
+    for await(const chunk of req)void chunk;
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:[{target:'#a'}]})},finish_reason:'stop'}]}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  await writeFile(join(dir,'b.yaml'),`scenarios:
+  s:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:9/a
+      - ai: Click Reserve book
+execution:
+  - scenario: s
+`);
+  // spawnSync would block the in-process server, so this one case runs asynchronously.
+  const failure=await new Promise(resolve=>execFile(process.execPath,[cli,'compile','b.yaml','--compile-provider','local','--compile-model','m','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1'],{cwd:dir,env,timeout:60_000},(error,stdout,stderr)=>resolve({code:error?.code,output:stdout+stderr})));
+  assert.equal(failure.code,1,failure.output);
+  assert.match(failure.output,/compile provider failed \(invalid_response\)/);
+  refused(/ai use --show \[NAME\] \| --reset \[NAME\]/,'ai','use','--show','--reset');
 });

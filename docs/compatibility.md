@@ -11,6 +11,8 @@ Each row below is reproduced by `test/compatibility-guide.test.mjs` against the 
 | Select an alias that no file declares | A workload run fails with `Unknown alias` and lists the available ones | Declare it under `cli-aliases` or use a listed one. |
 | Run `--frozen` with a lock of another format version | `Invalid compilation lock` | Restore a reviewed version, or remove the lock and recompile. |
 | Combine `ai use --show` with `--reset` | The usage text, exit 1 | Use one of the two. |
+| Use an SDK, plugin or endpoint compiler that replies `{target: ...}` or reads `page.textChecks` | `compile provider failed (invalid_response)`: the reply is refused as an invalid compiled action | Return a plain action array. For a line with page evidence, end it with one `{continue: true}` or `{done: true}`. |
+| Pass `--share-page` without `--allow-generated` or `--live` | `--share-page requires --allow-generated or --live`, exit 1 | Add `--allow-generated`, or use `--live`. |
 
 ## Migrations
 
@@ -18,4 +20,5 @@ Each row below is reproduced by `test/compatibility-guide.test.mjs` against the 
 | --- | --- |
 | A lock that no longer matches its source | Run `miniperf compile project.yaml`, review the lock diff, then run with `--frozen`. |
 | A lock of another format version | Remove the lock, compile, and review the new one as a new file. |
+| `compile --live` that compiled one scenario | It now runs a browser pass for every selected scenario, one after another. Select with `--scenario` to limit it. |
 | JMeter, SoapUI or Swagger files | Use the [converters](converters.md). |

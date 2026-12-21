@@ -34,7 +34,7 @@ import {checkProject} from './engine.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
 import {resolveJudgeSettings} from './judge.js';
-import {applyAiDefaults} from './provider-defaults.js';
+import {applyAiDefaults,expandProfile,resolveAi} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
@@ -51,6 +51,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
+                        (journey plans ask your saved or env maxoperf endpoint; --executor plans do not read them. --runtime-provider maxoperf or a maxoperf profile selects it)
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
@@ -58,14 +59,13 @@ const help = `miniperf plan|compile|run [project.yaml]
   --until ID            Compile through a leaf in one scenario
   --changed             Recompile changed steps
   --only ID             With compile --executor: recompile only this request intent (repeatable). Others keep their lock entry
-  --ask                 Resolve ambiguous live clicks locally via stdin
-  --live                Execute one browser scenario once during compilation
-  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during --live compilation
+  --ask                 Resolve ambiguous clicks locally via stdin during a browser pass
+  --live                Always run each scenario once in a browser during compile. Without it, compile runs a browser only for lines that need page evidence, and only with --allow-generated --share-page
+  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during a browser pass
   --suggest-pages       Preview local page maps with --live --json
-  --share-page          Send accessible button and link names to the compile provider
+  --share-page          Send the page URL path, heading selectors, form labels and button and link names to the compile provider
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
-  Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker
-                        For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
+  Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker. For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
@@ -85,19 +85,18 @@ const help = `miniperf plan|compile|run [project.yaml]
                         (written on first use). Drift exits 3
   --update-baseline     With --deterministic: rewrite the baseline (name defaults to "default")
   --project-revision SHA256  Check a local frozen project and pin its results for upload
-  --provider NAME       Use the same provider for both phases. Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
-  --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
-  --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --provider NAME       Kind or AI profile for both phases (miniperf ai use --help). Without flags, MINIPERF_AI_PROVIDER, "miniperf ai use" or an installed codex, claude, cursor-agent or agy applies when a step needs AI
+  --compile-provider NAME  Kind or AI profile for the compiler
+  --runtime-provider NAME  Kind or AI profile for the evaluator
   --judge-provider NAME    Default judge for judge: steps, with --judge-model, --judge-endpoint, --judge-api-key-env (or MINIPERF_JUDGE_PROVIDER, _MODEL, _ENDPOINT, _API_KEY_ENV)
   --runtime-provider maxoperf  Use free accountless visual or API evaluation
+  --model NAME          Override for one run; per role --compile-model, --runtime-model
+  --endpoint URL        Override for one run; per role --compile-endpoint, --runtime-endpoint
+  --api-key-env NAME    Override for one run; per role --compile-api-key-env, --runtime-api-key-env
+  --api-key-header NAME Override for one run; per role --compile-api-key-header, --runtime-api-key-header
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
   --runtime-stream      Stream only the evaluator provider
-  --endpoint URL        Inference API base URL
-  --model NAME          Inference model
-  --api-key-env NAME    Read provider key from this environment variable
-  --api-key-header NAME Send that key verbatim in a gateway header instead of bearer authorization
-                        Use --compile-api-key-header or --runtime-api-key-header for one role
   --secret NAME         Read this secret from the environment (repeatable). Names in \${secret.NAME} are found
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
@@ -143,12 +142,27 @@ export async function journeyCommand(command:string,args:string[]) {
     'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
-      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
-    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
+      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','runtime-provider','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint or --runtime-provider maxoperf');
+  /** The MaxoPerf host `run` would use. A host of any other provider is never contacted. */
+  function freeCheckOrigin(){
+    const named=v['runtime-provider'];
+    if(named!==undefined){
+      const settings=expandProfile({provider:named});
+      if(settings.provider!=='maxoperf')throw Error('--check-free needs a maxoperf runtime provider');
+      return v['runtime-endpoint']??settings.endpoint;
+    }
+    if(v['runtime-endpoint']!==undefined||v.executor!==undefined)return v['runtime-endpoint'];
+    const found=resolveAi({role:'runtime',needed:true,managed:false,detect:false,flags:{}});
+    const settings=found&&expandProfile(found.settings);
+    return settings?.provider==='maxoperf'?settings.endpoint:undefined;
+  }
   if(v.only&&(command!=='compile'||v.executor===undefined)) throw Error('Use --only with compile --executor');
-  if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
+  // Same rule as the SDK: --live forces a browser pass; consent flags allow one when a line needs evidence.
+  const browserPass=command==='compile'&&!v.preview&&!v.frozen&&(!!v.live||!!v['allow-generated']&&!!v['share-page']&&!(tunnelOrigins||v.tunnel||v.expose||v['tunnel-token']));
+  if(v['evaluate-runtime']&&!browserPass) throw Error('Use --evaluate-runtime with compile --live, or with --allow-generated --share-page');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
-  if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
+  if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated --share-page');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
@@ -270,7 +284,7 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
-       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
+       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint','runtime-provider']:[]),...(command==='compile'?['output','only','frozen','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
     if(v.output){
@@ -359,7 +373,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(intentLock&&!v.frozen)writeFileSync(lockPath,JSON.stringify(intentLock,null,2)+'\n',{mode:0o600});
     }
     if(command==='plan'){const warning=runtimeAiMessage(summary.users,summary.runtimeCalls/(summary.users*summary.iterations));if(warning)console.error(warning);}
-    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
+    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
     console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
@@ -394,12 +408,15 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   function role(prefix:''|'compile-'|'runtime-'){
     if(prefix==='runtime-'&&v['check-free'])return;
-    const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
-    const apiKeyHeader=v[`${prefix}api-key-header`];
+    let provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
+    let apiKeyHeader=v[`${prefix}api-key-header`];
     const fields=[provider,model,endpoint,key,apiKeyHeader];
-    const stream=v[`${prefix}stream`];
+    let stream=v[`${prefix}stream`];
     if(!stream&&fields.every(value=>value===undefined)) return;
     if((command==='plan'&&!(v.correlate&&prefix==='compile-'))||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
+    // A saved AI profile name stands for its settings. Managed assignments use reviewed settings only.
+    if(!assignment&&provider?.trim())({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}=
+      expandProfile({provider,model,endpoint,apiKeyEnv:key,apiKeyHeader,stream}));
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key,apiKeyHeader,stream};
@@ -429,9 +446,9 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command==='plan'){
     const engines:string[]=[],estimates:ReturnType<typeof estimateRuntime>[]=[];
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
-      onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(message)});
+      onPlan:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);},onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message)});
     const freeRuntime=v['check-free']
-      ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
+      ?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),...runtimeDemand(estimates)}
       :undefined;
     const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
     if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII
@@ -521,7 +538,8 @@ export async function journeyCommand(command:string,args:string[]) {
         throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
       browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
     }
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||command==='compile'&&v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+      secretSource:browserPass&&!v.live&&!assignment&&!secretFd&&!v.preview?()=>resolveSecrets(file,v.secret):undefined,
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
@@ -539,7 +557,7 @@ export async function journeyCommand(command:string,args:string[]) {
         ...settings,correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
-        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
+        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live?true:undefined,onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
         preview:v.preview,step:v.step,until:v.until,changed:v.changed,
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
@@ -593,7 +611,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
             receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
           onJourneyOutcome:v.progress?event=>console.error(v.json?JSON.stringify({journeyOutcome:event}):

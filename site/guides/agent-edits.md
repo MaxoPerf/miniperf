@@ -53,7 +53,7 @@ To create a file through MCP, start the server with `--allow-writes` and call `p
 
 ## Configure an offline YAML editor
 
-Run `miniperf lsp` as your editor's language server for diagnostics, completion, go to definition, references and rename. `miniperf check` reports the same problems in a terminal or CI job. See [editor support and authoring commands](../../docs/editor.md). The schema comment below also works with a general YAML language server.
+Run `miniperf lsp` as your editor's language server for diagnostics, completion, go to definition, references and rename. `miniperf check` reports the same problems in a terminal or CI job, plus dataset-capacity failures the language server does not. See [editor support and authoring commands](../../docs/editor.md). The schema comment below also works with a general YAML language server.
 
 Run this once from your project directory with the installed MiniPerf CLI. Commit the result alongside your journey so editors and agents can validate the same version without network access.
 
