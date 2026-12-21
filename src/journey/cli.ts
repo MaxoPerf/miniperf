@@ -41,6 +41,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --correlate FILE      With compile: link from these recordings instead of probing. With plan or compile --approve-correlation: compare JSON, public headers, redirects, form and text fields across recordings
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
+  --repair              With plan --correlate FILE: compare one fresh run of an approved project with its bindings and print drift plus reviewable repair diffs (exit 1 on drift; nothing is changed)
   --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
   --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
@@ -121,7 +122,7 @@ export async function journeyCommand(command:string,args:string[]) {
     throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
   // A bare --correlate on compile means: produce the recordings yourself.
   const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
-    'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
+    'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,repair:flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
@@ -159,9 +160,10 @@ export async function journeyCommand(command:string,args:string[]) {
   if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate))
     throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');
   if(!compileCorrelation&&(v['no-correlate']||v['save-recordings']!==undefined))throw Error('Use --no-correlate and --save-recordings with compile');
+  if(v.repair&&(command!=='plan'||!v.correlate?.trim()))throw Error('Use --repair with plan FILE --correlate FRESH.json');
   if(!compileCorrelation&&(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation'])){
     const plan=command==='plan';
-    const allowed=['json','correlate','output',...(plan?['compile-provider','compile-model','compile-endpoint',
+    const allowed=['json','correlate','output',...(plan?['repair','compile-provider','compile-model','compile-endpoint',
       'compile-api-key-env','compile-api-key-header','compile-stream']:['approve-correlation','accept-correlation','accept-ambiguous'])];
     const digest=v['approve-correlation'],ids=v['accept-correlation'];
     if(plan&&v.output!==undefined&&!v.output.endsWith('.json'))throw Error('Save the correlation review to a new .json file');
@@ -174,12 +176,12 @@ export async function journeyCommand(command:string,args:string[]) {
     process.on('SIGTERM',stop);
     try{
       const {signal}=controller;
-      if(plan)applyAiDefaults(v,{role:'compile',needed:true,managed:!!assignmentFromEnv()});
-      const config=plan?role('compile-'):undefined;
+      if(plan&&!v.repair)applyAiDefaults(v,{role:'compile',needed:true,managed:!!assignmentFromEnv()});
+      const config=plan&&!v.repair?role('compile-'):undefined;
       const key=config?.key;
       const apiKey=key?bindings([key])[key]:undefined;
       if(key&&!apiKey)throw Error('Empty provider key binding');
-      return await correlationCommand({file,recordings:v.correlate,json:v.json,signal,reviewFile:plan?v.output:undefined,
+      return await correlationCommand({file,recordings:v.correlate,json:v.json,signal,repair:v.repair,reviewFile:plan?v.output:undefined,
         provider:config?createProvider({...config,apiKey,signal,inheritAgentKey:false}):undefined,
         approval:plan?undefined:{digest:digest!,ids:ids!,output:v.output!,acceptAmbiguous:v['accept-ambiguous']}});
     }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}

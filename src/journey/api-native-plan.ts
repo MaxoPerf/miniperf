@@ -14,7 +14,7 @@ import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 
-export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string};
+export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string}|{setCookie:string}|{xml:string}|{html:string};
 
 /** One runtime AI step on the response before it. */
 export interface ApiNativeCheck {
@@ -58,6 +58,8 @@ export interface ApiNativePlan {
     thinkTimeMs?:number;
     extract?:Record<string,(string|number)[]|ResponseSelector>;
     query?:Record<string,string>;
+    /** Milliseconds each extracted variable stays usable. Absent means the iteration. */
+    ttl?:Record<string,number>;
     /** Run only while the extracted variable equals (or, with negate, differs from) the value. */
     when?:{var:string;equals:string;negate?:true};
     /** Journey spelling: send again while the status is listed, up to attempts sends in all, waiting delayMs between them. */
@@ -65,7 +67,7 @@ export interface ApiNativePlan {
     /** Runs after the scenario's other steps, even when one failed. */
     cleanup?:true;
     /** One multipart file part. */
-    upload?:{field:string;filename:string;contentType:string;content:string};
+    upload?:{field:string;filename:string;contentType:string}&({content:string;base64?:undefined}|{base64:string;content?:undefined});
     /** Authored location of a step expanded from an if or repeat block. */
     path?:(string|number)[];
     /** Query parameter to dataset.column. */
@@ -140,6 +142,19 @@ export function responseSelector(value:unknown,status:unknown):ResponseSelector|
   if(key==='location'&&typeof status==='number'&&redirectStatus(status))return {location:field};
   if(key==='form')return {form:field};
   if(key==='text')return {text:field};
+  if(key==='setCookie')return {setCookie:field};
+  if(key==='html')return {html:field};
+}
+
+// An absolute path of 1-8 unprefixed element names, optionally ending in /@attribute.
+const xmlSteps=/^(?:\/[A-Za-z_][A-Za-z0-9_-]{0,63}){1,8}(?:\/@[A-Za-z_][A-Za-z0-9_-]{0,63})?$/;
+function xmlSelector(value:unknown):{xml:string}|undefined {
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  const keys=Reflect.ownKeys(value);
+  const path=keys.length===1&&keys[0]==='xml'?Object.getOwnPropertyDescriptor(value,'xml')?.value:undefined;
+  if(typeof path!=='string'||!xmlSteps.test(path))return;
+  if(path.split(/[\/@-]+/).some(part=>privateField.test(part)))return;
+  return {xml:path};
 }
 
 export function apiCorrelationSegment(value:unknown):value is string|number {
@@ -261,12 +276,14 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
-      const path=apiCorrelationPath(value)??responseSelector(value,spec.status);
+      const path=apiCorrelationPath(value)??responseSelector(value,spec.status)??xmlSelector(value);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId} or {text: orderId}');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId}, {text: orderId}, {setCookie: sid}, {xml: /orders/order/@id} or {html: formRef}');
       if(Array.isArray(path))formats.add('json');
       else if('form' in path)formats.add('form');
       else if('text' in path)formats.add('text');
+      else if('xml' in path)formats.add('xml');
+      else if('html' in path)formats.add('html');
       if(formats.size>1)throw Error(where+'.extract cannot mix JSON, form and text body formats');
       origins.set(name,target.origin);
       return [name,path];
@@ -277,7 +294,7 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
 
 function request(value:unknown,where:string,origins:Map<string,string>,datasets:Datasets,pause:number|undefined,...defaults:unknown[]) {
   const spec=fields(value,where);
-  only(spec,['method','url','status','cookies','followRedirects','extract-jsonpath','extract','params','query','headers','body','json','thinkTime','think-time','retry','upload','cleanup'],where);
+  only(spec,['method','url','status','cookies','followRedirects','extract-jsonpath','extract','params','query','headers','body','json','thinkTime','think-time','retry','upload','cleanup','correlation'],where);
   if(spec.followRedirects!==undefined&&spec.followRedirects!==false)
     throw Error(where+'.followRedirects must be false. Native API exports check the direct response.');
   const {method='GET',url,status}=spec;
@@ -296,7 +313,28 @@ function request(value:unknown,where:string,origins:Map<string,string>,datasets:
   const {url:resolved,...bindings}=correlation(spec,url,where,origins,datasets);
   const thinkTimeMs=parseThinkTime(spec,where,pause);
   return {method:method.toUpperCase(),url:resolved,status,...payload,...(thinkTimeMs&&{thinkTimeMs}),...bindings,
-    ...intentExtras(spec,where,method.toUpperCase(),status,payload)};
+    ...intentExtras(spec,where,method.toUpperCase(),status,payload),...expiry(spec,where,bindings.extract)};
+}
+
+// Bindings are per user. Sharing across users or workers needs state no engine runner offers,
+// so a declared shared scope is rejected rather than approximated.
+function expiry(spec:Fields,where:string,extract?:Record<string,unknown>):{ttl?:Record<string,number>} {
+  if(spec.correlation===undefined)return {};
+  if(!spec.correlation||typeof spec.correlation!=='object'||Array.isArray(spec.correlation))
+    throw Error(where+'.correlation must be a mapping of extracted variables');
+  const ttl:Record<string,number>={};
+  for(const [name,value] of Object.entries(spec.correlation)){
+    if(!extract||!Object.hasOwn(extract,name))throw Error(where+'.correlation.'+name+' must name a variable extracted by this request');
+    const option=fields(value,where+'.correlation.'+name);
+    only(option,['ttl','scope'],where+'.correlation.'+name);
+    if(option.scope==='shared')throw Error(where+'.correlation.'+name+'.scope shared is not supported: bindings are per user, and no engine shares values across users or workers');
+    if(option.scope!==undefined&&option.scope!=='user')throw Error(where+'.correlation.'+name+'.scope must be user');
+    if(option.ttl===undefined)continue;
+    if(typeof option.ttl!=='number'||!Number.isInteger(option.ttl)||option.ttl<1||option.ttl>3600)
+      throw Error(where+'.correlation.'+name+'.ttl must be an integer from 1 to 3600 seconds');
+    ttl[name]=option.ttl*1000;
+  }
+  return Object.keys(ttl).length?{ttl}:{};
 }
 
 // Retries, uploads and cleanup are declared literally. Every bound is part of the review.
@@ -318,17 +356,21 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
   }
   if(spec.upload!==undefined){
     const upload=fields(spec.upload,where+'.upload');
-    only(upload,['field','filename','contentType','content'],where+'.upload');
-    const {field,filename,contentType='application/octet-stream',content}=upload;
+    only(upload,['field','filename','contentType','content','base64'],where+'.upload');
+    const {field,filename,contentType='application/octet-stream',content,base64}=upload;
+    // Exactly one body: literal text, or canonical base64 decoded to at most 32 KiB of raw bytes.
+    const raw=typeof base64==='string'&&base64&&/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)?Buffer.from(base64,'base64'):undefined;
+    const text=content as string,encoded=base64 as string;
+    const body=(content===undefined)!==(base64===undefined)&&(base64===undefined?typeof content==='string'&&!!content&&Buffer.byteLength(text)<=32768:!!raw&&raw.length>0&&raw.length<=32768&&raw.toString('base64')===encoded);
     if(typeof field!=='string'||!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(field)||privateField.test(field)||
        typeof filename!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(filename)||
        typeof contentType!=='string'||!/^[a-z]+\/[a-z0-9.+-]+$/i.test(contentType)||
-       typeof content!=='string'||!content||Buffer.byteLength(content)>32768)
-      throw Error(where+'.upload requires a public field, filename, optional contentType and 1–32768 bytes of literal content');
-    validateApiLiteral(content,where+'.upload.content');
+       !body)
+      throw Error(where+'.upload requires a public field, filename, optional contentType and 1–32768 bytes of literal content or canonical base64');
+    if(content!==undefined)validateApiLiteral(text,where+'.upload.content');
     if(!/^(POST|PUT|PATCH)$/.test(method)||payload.body!==undefined||payload.headers?.['content-type']!==undefined)
       throw Error(where+'.upload requires POST, PUT or PATCH without body, json or a content-type header');
-    result.upload={field,filename,contentType,content};
+    result.upload=base64===undefined?{field,filename,contentType,content:text}:{field,filename,contentType,base64:encoded};
   }
   if(spec.cleanup!==undefined){
     if(spec.cleanup!==true)throw Error(where+'.cleanup must be true when specified');
