@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {setTimeout as delay} from 'node:timers/promises';
 import {evaluateRuntime} from '../dist/journey/runtime.js';
+import {decisionClock} from '../dist/journey/decision-budget.js';
 import {runRuntimeStep} from '../dist/journey/runtime-step.js';
 
 const executablePath = process.env.MINIPERF_TEST_CHROME;
@@ -63,7 +64,7 @@ test('type and read stay local; click is idempotent and evidence is masked',nati
   await assert.rejects(evaluateRuntime(step('act'),page,choose,signal,opts), /BUDGET_EXCEEDED/);
 });
 
-test('a submitted action redirected to another origin stays uncertain on same-page redelivery',native,async t=>{
+test('P2 a submitted action redirected to another origin stays uncertain on same-page redelivery',native,async t=>{
   async function listen(handler) {
     const server=createServer(handler);
     server.listen(0,'127.0.0.1');
@@ -345,4 +346,33 @@ test('a dense page sends no more elements than the managed worker accepts',nativ
   assert.ok(sent.length<96);
   assert.deepEqual(sent.map(el=>el.ref),sent.map((_,i)=>'e-'+(i+1)));
   assert.equal(await page.evaluate(()=>window.picked),sent.length-1);
+});
+
+// TASK-2019: the sent boundary is the instant input is delivered; a target that never became actionable was not sent.
+// acquire runs right before the action, so a change made there is invisible to the evidence.
+const lateChange=(page,change)=>({acquire:()=>{page.evaluate(change).catch(()=>{});return ()=>{};}});
+async function notSent(t,input,mode,name,change) {
+  const page=await shop(t);
+  const clock=decisionClock();
+  const receipts=[];
+  await assert.rejects(evaluateRuntime({...step(mode),input},page,async(_,e)=>select(e,name),t.signal,
+    {...lateChange(page,change),clock:{...clock,start:()=>clock.start(3000)},onReceipt:r=>receipts.push(r)}),
+  error=>/RUNTIME_AI_(TIMEOUT|EVIDENCE_UNAVAILABLE)/.test(error.message));
+  assert.ok(!receipts.some(r=>r.reasonCode==='RUNTIME_AI_ACTION_UNCERTAIN'),JSON.stringify(receipts));
+  return page;
+}
+
+test('P2 a click on a target that became covered is a timeout and never ACTION_UNCERTAIN',native,async t=>{
+  const page=await notSent(t,undefined,'act','Purchase',()=>{
+    document.querySelector('button').onclick=()=>{window.clicked=1};
+    const cover=document.createElement('div');
+    cover.style.cssText='position:fixed;inset:0';
+    document.body.append(cover);
+  });
+  assert.equal(await page.evaluate(()=>window.clicked),undefined);
+});
+
+test('P2 a type into a field that became read-only is a timeout and never ACTION_UNCERTAIN',native,async t=>{
+  const page=await notSent(t,'x','type','Product',()=>{document.querySelector('[aria-label]').readOnly=true;});
+  assert.equal(await page.locator('[aria-label]').inputValue(),'sensitive-value');
 });

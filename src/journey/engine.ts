@@ -420,7 +420,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           ...(code?{responseCode:code}:{}),
           ...(error!==undefined?{error:{code:code??interrupted?.toUpperCase()??'STEP_FAILED',
             message:interrupted==='uncertain'?'Journey outcome uncertain. Check effects before retrying.':
-              interrupted==='timed_out'?'Journey action timed out':'Journey action failed'}}:{})
+              interrupted==='timed_out'?(error as {safeMessage?:boolean}|undefined)?.safeMessage===true?(error as Error).message:'Journey action timed out':'Journey action failed'}}:{})
         };
         const add=()=>writer.add(sample);
         await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());

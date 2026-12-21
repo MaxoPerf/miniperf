@@ -168,6 +168,18 @@ function obstructed(nodes:Node[]) {
   return !!hit && !node.contains(hit);
 }
 
+// Why a target is not ready, from a closed set. The message never names the selector or a value.
+async function diagnose(el:Locator|ElementHandle,fill:boolean) {
+  const probe={timeout:250};
+  try {
+    if('count' in el ? !await el.count() : !await el.evaluate(node=>node.isConnected)) return 'not found';
+    if(!await el.isVisible()) return 'hidden';
+    if(await el.isDisabled(probe)) return 'disabled';
+    if(fill && !await el.isEditable(probe)) return 'not editable';
+  } catch {}
+  return 'covered or moving';
+}
+
 // Probe in authored order. Only trial interactions can fail over; once dispatched,
 // a real click or fill must never be replayed against a different element.
 async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
@@ -715,9 +727,42 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
   }
 
+  // Everything before the browser delivers input is a safe wait. A hover trial runs Playwright's
+  // visibility, stability and hit-target checks without pressing anything (a trial click can leak on Firefox).
+  async function ready(action:string,el:Locator|ElementHandle,spec:Spec,deadline:number,limit:number) {
+    const enabled=['click','doubleClick','contextClick','check','uncheck','download'].includes(action)||action==='upload'&&spec.chooser===true;
+    const trial=enabled||['hover','mouseOver','mouseOut','mouseDown','mouseUp','drag'].includes(action);
+    const fill=['type','typeSecret','editContent'].includes(action);
+    const probe=()=>({timeout:Math.min(250,remaining(deadline))});
+    while(true) {
+      signal.throwIfAborted();
+      try {
+        if(trial) {
+          if(enabled&&!await el.isEnabled(probe())) throw new errors.TimeoutError('disabled');
+          await el.hover({...probe(),trial:true});
+          return;
+        }
+        if(fill||action==='select') {
+          if(await el.isVisible()&&await el.isEnabled(probe())&&(action==='select'||await el.isEditable(probe()))) return;
+        } else {
+          if('waitFor' in el) await el.waitFor({state:'attached',...probe()});
+          return;
+        }
+      } catch(error) {
+        if(!(error instanceof errors.TimeoutError)) throw error;
+      }
+      if(Date.now()>=deadline) break;
+      await delay(Math.min(50,remaining(deadline)),undefined,{signal});
+    }
+    const reason=await diagnose(el,fill);
+    throw Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
+      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true});
+  }
+
   async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
     const value = isObject(raw) ? undefined : raw;
     const opts = {timeout:limit};
+    const stepDeadline=Date.now()+limit;
     const evaluate = (source:unknown) => frame.evaluate(string(source));
     switch (action) {
       case 'go': {
@@ -846,6 +891,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         if(spec.points!==undefined) {
           requireInput(Array.isArray(spec.points)&&spec.points.length>1&&spec.points.length<=2002,'expected drag points as a list of x and y');
           const [first,...rest]=(spec.points as unknown[]).map(value=>point(value??null)!);
+          await ready(action,source,spec,stepDeadline,limit);
           dispatch();
           // A stroke follows its own path inside source, so it needs the raw mouse.
           await source.hover({...opts,position:first});
@@ -855,6 +901,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           finally {await mouse.up();}
           return;
         }
+        await ready(action,source,spec,stepDeadline,limit);
+        await ready(action,target,spec,stepDeadline,limit);
         dispatch();
         // Libraries that start a drag after a few pixels need more than one move.
         return source.dragTo(target,{...opts,...(sourcePosition||targetPosition?{sourcePosition,targetPosition,steps:10}:{})});
@@ -872,6 +920,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     const waiting = action === 'waitFor' || action === 'wait';
     const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
     let el:Locator|ElementHandle;
+    let checked=false; // array targets were already probed by readyAlternative
     if(isObject(target)&&Object.hasOwn(target,'element')){
       const binding=bindings.get(string(target.element));
       requireInput(binding && binding.frame===frame,'element loop binding is unavailable in this frame');
@@ -915,12 +964,19 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         }
         // A provider rung can resolve after the pinned search spent its deadline.
         opts.timeout=Date.now()<deadline?remaining(deadline):limit;
+        checked=true;
         el=element;
       } else el=await pick(frame,target,limit,condition);
     }
     // A selector probe can safely time out. Once handed to Playwright a
     // mutation may have succeeded even if its acknowledgement never arrives.
-    if(!waiting && !action.startsWith('assert') && !action.startsWith('store') && action!=='read')dispatch();
+    if(!waiting && !action.startsWith('assert') && !action.startsWith('store') && action!=='read') {
+      if(!checked) {
+        await ready(action,el,spec,stepDeadline,limit);
+        opts.timeout=Math.max(250,stepDeadline-Date.now());
+      }
+      dispatch();
+    }
     switch (action) {
       // Firefox reports a click that closes its own window as failed. The click did happen.
       case 'click': return el.click(opts).catch(error => { if(!page.isClosed()) throw error; });
@@ -1091,6 +1147,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       signal.throwIfAborted();
       // Playwright call logs contain arguments, including typed secrets and URLs.
       if (error instanceof Error && error.name === 'AssertionError') throw error;
+      // Raised before anything was sent: its text is already safe and final.
+      if (error instanceof DOMException && error.name === 'TimeoutError') throw error;
       const message = error instanceof BrowserInputError ? error.message :
         error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';
