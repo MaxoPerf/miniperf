@@ -154,6 +154,9 @@ def inline(body,key):
         body=insert(body,'monitor-lag','QUEUE_LAG_MS=1001',captures['monitor-lag']['caption'])
     if key=='native-api':
         body=insert(body,'native-verdict','STOCK=late node',captures['native-verdict']['caption'])
+    if key=='extending':
+        for capture,needle in (('cmd-plugin-search','miniperf plugin search'),('cmd-plugin-install','miniperf plugin install'),('cmd-plugin-list','miniperf plugin list')):
+            body=insert(body,capture,needle,captures[capture]['caption'])
     return insert(body,*guides[key],key)
 
 def insert(body,recording,needle,caption,key=''):

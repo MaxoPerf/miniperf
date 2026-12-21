@@ -1,0 +1,7 @@
+# Bench case: health check then version read.
+version: 1
+execution: [{executor: http, scenario: health, iterations: 1}]
+scenarios:
+  health:
+    steps:
+      - ai: {instruction: Check the service health, allow: {origins: ["__BASE__"], methods: [GET]}}

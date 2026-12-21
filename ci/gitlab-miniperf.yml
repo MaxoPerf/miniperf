@@ -1,0 +1,10 @@
+# include: {local: ci/gitlab-miniperf.yml}
+miniperf-ci:
+  image: node:22
+  script:
+    - npx --yes @maxoperf/miniperf@0.1.1 ci --format junit --output "$CI_PROJECT_DIR/miniperf-ci"
+  artifacts:
+    when: always
+    paths: ["$CI_PROJECT_DIR/miniperf-ci/"]
+    reports:
+      junit: "$CI_PROJECT_DIR/miniperf-ci/*.junit.xml"

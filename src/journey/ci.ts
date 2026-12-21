@@ -1,0 +1,128 @@
+import {existsSync,globSync,realpathSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {parseArgs} from 'node:util';
+import {isAbsolute,relative,resolve,sep} from 'node:path';
+import {CliArgumentError} from '../arguments.js';
+
+export interface CiSelection { selected: string[]; skipped: {file:string; reason:string}[]; fullRun: boolean; reason?: string }
+export interface CiFileResult { file:string; exitCode:0|1|2|3|4; journeys: {id:string; passed:boolean; quarantined?:string}[] }
+export interface CiResult { exitCode:0|1|2|3|4; selection: CiSelection; perFile: CiFileResult[] }
+type Code=CiFileResult['exitCode'];
+
+const ignored=/(^|\/)(\.miniperf|node_modules|\.git)(\/|$)|\.lock\.ya?ml$/;
+const posix=(path:string)=>path.split(sep).join('/');
+
+async function discover(root:string,tests:string){
+  const {isJourneyFile}=await import('./dispatch.js');
+  const files=globSync(tests,{cwd:root}).map(posix).filter(file=>!ignored.test(file)&&isJourneyFile(resolve(root,file))).sort();
+  if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests);
+  return files;
+}
+
+function changedPaths(root:string,since:string){
+  const git=spawnSync('git',['diff','--name-only','--relative',since+'...HEAD'],{cwd:root,encoding:'utf8'});
+  if(git.status!==0) throw Error('Cannot diff against '+since+': '+(git.stderr||'git failed').trim()+' (fetch the base ref, or run without --since)');
+  return git.stdout.split('\n').filter(Boolean);
+}
+
+/** Which project files could a commit affect? Anything we cannot attribute forces a full run. */
+export async function selectCiFiles(options:{root:string;tests:string;since?:string}):Promise<CiSelection>{
+  const {root,tests,since}=options;
+  const files=await discover(root,tests);
+  if(since===undefined) return {selected:files,skipped:[],fullRun:true,reason:'no --since given'};
+  const changed=changedPaths(root,since).filter(path=>!path.startsWith('.miniperf/'));
+  const {readProject}=await import('./project.js');
+  const {compilationInputs}=await import('./dependencies.js');
+  const real=realpathSync(root);
+  const owners=new Map<string,Set<string>>();
+  const always=new Set<string>();
+  const own=(path:string,file:string)=>{if(!owners.has(path))owners.set(path,new Set());owners.get(path)!.add(file);};
+  for(const file of files){
+    own(file,file);
+    own(file.replace(/\.ya?ml$/,'.lock.yaml'),file);
+    try{
+      const bundle=readProject(resolve(root,file));
+      for(const plan of bundle.plans)
+        for(const key of compilationInputs(bundle,plan).dependencyTrace.uses.keys())
+          own(posix(relative(real,isAbsolute(key)?key:resolve(bundle.root,key))),file);
+    }catch{always.add(file);}
+  }
+  const unattributed=changed.filter(path=>!owners.has(path));
+  if(unattributed.length) return {selected:files,skipped:[],fullRun:true,reason:'unattributable change: '+unattributed.join(', ')};
+  const hit=new Set(always);
+  for(const path of changed)for(const file of owners.get(path)!)hit.add(file);
+  return {
+    selected:files.filter(file=>hit.has(file)),fullRun:false,
+    skipped:files.filter(file=>!hit.has(file)).map(file=>({file,reason:'no change since '+since+' reaches it'})),
+  };
+}
+
+function exitCodeOf(error:unknown):Code{
+  const code=(error as {exitCode?:unknown})?.exitCode;
+  if(code===3||code===4) return code;
+  // `run --frozen` keeps its published exit 1; only `ci` reports lock drift as 4.
+  if(/frozen compilation lock/.test(String((error as {message?:unknown})?.message))) return 4;
+  return error instanceof CliArgumentError||String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS')?2:1;
+}
+
+export async function runCi(options:{root:string;tests:string;since?:string;frozen?:boolean;env?:string[]}):Promise<CiResult>{
+  const selection=await selectCiFiles(options);
+  const {journeyCommand}=await import('./cli.js');
+  const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name])];
+  const perFile:CiFileResult[]=[];
+  for(const file of selection.selected){
+    let exitCode:Code;
+    try{const code=await journeyCommand('run',[resolve(options.root,file),...flags]);exitCode=code===0?0:exitCodeOf({exitCode:code});}
+    catch(error){
+      process.stderr.write(`miniperf: ${file}: ${error instanceof Error?error.message:String(error)}\n`);
+      exitCode=exitCodeOf(error);
+    }
+    // A run exposes a verdict per project, not per journey, so the file is the test case.
+    perFile.push({file,exitCode,journeys:[{id:file,passed:exitCode===0}]});
+  }
+  return {exitCode:Math.max(0,...perFile.map(f=>f.exitCode)) as Code,selection,perFile};
+}
+
+export const ciUsage='miniperf ci [--tests GLOB] [--since REF] [--frozen] [--env NAME]...\n    [--format junit,sarif] [--output DIR] [--baseline REF|FILE] [--quarantine FILE] [--no-quarantine]\n  miniperf ci --unquarantine ID --evidence N [--quarantine FILE]\n  Run the project files a change could affect. Exit 0 pass, 1 error, 2 usage, 3 criterion breach, 4 frozen lock drift.\n';
+
+export async function ciCommand(args:string[]):Promise<number>{
+  const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
+    tests:{type:'string'},since:{type:'string'},frozen:{type:'boolean'},env:{type:'string',multiple:true},format:{type:'string'},output:{type:'string'},baseline:{type:'string'},quarantine:{type:'string'},
+    'no-quarantine':{type:'boolean'},unquarantine:{type:'string'},evidence:{type:'string'},help:{type:'boolean',short:'h'},
+  }});
+  if(v.help){process.stdout.write(ciUsage);return 0;}
+  if(positionals.length) throw new CliArgumentError('miniperf ci takes no project argument; use --tests GLOB');
+  const root=process.cwd();
+  const quarantinePath=resolve(root,v.quarantine??'.miniperf/quarantine.json');
+  const historyPath=resolve(root,'.miniperf/ci-history.json'),baselinePath=resolve(root,'.miniperf/ci-baseline.json');
+  const report=await import('./ci-report.js');
+  if(v.unquarantine!==undefined){
+    if(v.evidence===undefined||!/^\d+$/.test(v.evidence)) throw new CliArgumentError('--unquarantine requires --evidence N');
+    await report.unquarantine(v.unquarantine,Number(v.evidence),historyPath,quarantinePath);
+    process.stdout.write(`unquarantined ${v.unquarantine}\n`);
+    return 0;
+  }
+  const formats=(v.format??'').split(',').filter(Boolean);
+  for(const format of formats) if(format!=='junit'&&format!=='sarif') throw new CliArgumentError('--format accepts junit and sarif: '+format);
+  if(formats.length&&!v.output) throw new CliArgumentError('--format requires --output DIR');
+  for(const name of v.env??[])
+    if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw new CliArgumentError('Missing environment binding: '+name);
+  const quarantine=v['no-quarantine']?[]:v.quarantine!==undefined||existsSync(quarantinePath)?report.readQuarantine(quarantinePath):[];
+  const baseline=report.readBaseline(v.baseline,root,baselinePath);
+  const raw=await runCi({root,tests:v.tests??'**/*.{yml,yaml}',since:v.since,frozen:v.frozen,env:v.env});
+  const result=report.applyQuarantine(raw,quarantine);
+  const {selection}=result;
+  process.stdout.write(`ci: ${selection.selected.length} selected, ${selection.skipped.length} skipped${selection.reason?' ('+selection.reason+')':''}\n`);
+  for(const skipped of selection.skipped) process.stdout.write(`  skipped ${skipped.file}: ${skipped.reason}\n`);
+  for(const file of result.perFile) process.stdout.write(`  ${file.exitCode===0?'pass':file.journeys.some(j=>j.quarantined)?'quarantined':'fail('+file.exitCode+')'} ${file.file}\n`);
+  for(const d of report.compareBaseline(result,baseline)) if(d.before!==undefined&&d.before!==d.after) process.stdout.write(`  baseline ${d.testId}: ${d.before} -> ${d.after}\n`);
+  if(v.output){
+    const out=resolve(root,v.output);
+    if(formats.includes('junit')) await report.writeJunit(result,out);
+    if(formats.includes('sarif')) await report.writeSarif(result,out);
+    await report.writeAnnotations(result,out);
+  }
+  report.appendHistory(result,historyPath);
+  if(result.exitCode===0) report.writeBaseline(result,baselinePath);
+  return result.exitCode;
+}

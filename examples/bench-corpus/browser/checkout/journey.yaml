@@ -1,0 +1,9 @@
+# Bench case: two-page checkout. Placeholder __BASE__ is replaced with the fixture origin.
+version: 1
+browser: chrome
+scenarios:
+  checkout:
+    steps:
+      - go: __BASE__/cart
+      - ai: click the Continue button
+      - ai: check the page says Payment

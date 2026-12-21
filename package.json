@@ -62,6 +62,7 @@
     "site/assets/monitoring.svg",
     "agent-skill",
     "examples",
+    "!examples/bench-corpus",
     "packages/sdk/README.md"
   ],
   "scripts": {

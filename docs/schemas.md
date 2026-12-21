@@ -11,6 +11,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | control-command | 1.0.0 | miniperf-sdk | `sha256:1dd46856ab54660fd4b15688f003df82fa4715d8383d8c47e7000f37119c1619` | Initial SDK contract |
 | plugin-manifest | 1.0.0 | miniperf-sdk | `sha256:1daf0cd5ba95fd99268cf2b8f2b2b67395a4e58f854d09aad8f87029fad58639` | Initial SDK contract |
 | plugin-manifest | 1.1.0 | miniperf-sdk | `sha256:1c27082d6bfd753692f39650f9a99a92ad4a162e598c58882f0b9c179f56ef79` | Add optional optionalCapabilities: host capabilities a plugin can run without, negotiated at load instead of refusing the plugin. |
+| plugin-registry-index | 1.0.0 | miniperf | `sha256:9bb285bf297274cc3ae243917fd3a89e3233dd4e901dbed7f57eaa3dd6825f2e` | Initial curated plugin registry index: a finding aid, not a trust boundary. |
 | inspect-summary | 1.0.0 | miniperf | `sha256:696545e695c64196be84608eb62e8c24b5a0165d85ad45c6203fa1cd27d9d453` | Initial saved run inspection output |
 | inspect-summary | 1.1.0 | miniperf | `sha256:31d28f961480463d41d2aeb23c290261fd2d9206dc98c64a22e60b7f61c5dd64` | Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0. |
 | inspect-summary | 1.2.0 | miniperf | `sha256:648142859643c85942714d7d72218b27ff07e54f422d29dcfe9aa1d24c3b1c94` | Add an optional selected sample tier. The wire discriminator remains 1.0.0. |

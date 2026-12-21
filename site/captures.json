@@ -64,6 +64,45 @@
       438
     ]
   },
+  "cmd-plugin-install": {
+    "build": "c8c0a990c87b2b1654fec933caebcf1ce12c41ea",
+    "caption": "Install a signed plugin after the capability preview",
+    "command": "miniperf plugin install checkout-asserts --yes",
+    "exit": 0,
+    "gif": "f014fff5743d5c614dd1743e061ae792ae972af79b37be313fc23c2eb3e357b4",
+    "output": "checkout-asserts@0.1.0 (acme)\nCapabilities requested: results:read\nContributes: hooks\nInstalled checkout-asserts@0.1.0. To enable it, add to settings.plugins in your Workload:\n  - checkout-asserts",
+    "png": "2e21c497749fa206331f2f74c2492cdf0f4cb7c8657188b2778f72e74cbda4f0",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "cmd-plugin-list": {
+    "build": "c8c0a990c87b2b1654fec933caebcf1ce12c41ea",
+    "caption": "List installed plugins and their signature state",
+    "command": "miniperf plugin list",
+    "exit": 0,
+    "gif": "ebd89cf3828cf4bf6ce3e1944a3fc8c5d23a087a4ab0b7aa7643340a161a18c0",
+    "output": "checkout-asserts@0.1.0  sdk unknown  signed",
+    "png": "2a2795cf8c9c11201d4ce7b629ec7b128a9864f2a0a88a83236196c4464eda78",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "cmd-plugin-search": {
+    "build": "c8c0a990c87b2b1654fec933caebcf1ce12c41ea",
+    "caption": "Search the plugin registry",
+    "command": "miniperf plugin search checkout",
+    "exit": 0,
+    "gif": "0783961b4f9b996c12be7537647ab67b8e15fa26442631e4ba95625e36c4d3d5",
+    "output": "checkout-asserts  Assertion hooks for checkout funnels.  [hooks]",
+    "png": "e095dd989e04082ce769113e2b17f4db763b2bc6452b20232a235db54465f49d",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "cmd-project-add-library": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Preview a code library copied from a Git commit. Nothing is written until you apply the revision.",

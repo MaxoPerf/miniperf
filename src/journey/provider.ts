@@ -42,6 +42,21 @@ export interface JourneyProviderOptions {
   timeoutMs?:number;
   /** Require a complete Chat Completions event stream. No nonstreaming fallback. */
   stream?:boolean;
+  /** Optional: called once per provider call that reports token usage. Never called with invented numbers. */
+  onUsage?:(usage:{promptTokens:number;completionTokens:number;provider:string;model:string})=>void;
+}
+
+type UsageReport=(usage:unknown)=>void;
+const tokens=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:undefined;
+function usageReporter(options:Pick<JourneyProviderOptions,'provider'|'model'|'onUsage'>):UsageReport|undefined {
+  const sink=options.onUsage;
+  if(!sink) return undefined;
+  return usage=>{
+    const u=usage as Record<string,unknown>|null|undefined;
+    const promptTokens=tokens(u?.prompt_tokens??u?.input_tokens),completionTokens=tokens(u?.completion_tokens??u?.output_tokens);
+    if(promptTokens===undefined||completionTokens===undefined) return;
+    try {sink({promptTokens,completionTokens,provider:options.provider,model:options.model??''});} catch {/* a metering sink never fails inference */}
+  };
 }
 
 /** The host supplies only approved names and removes project secrets from results. */
@@ -104,13 +119,13 @@ function json(text:unknown):ReturnType<typeof JSON.parse> {
 
 // A JSON prefix may look executable before the server rejects or truncates it.
 // Keep all deltas private until both the terminal stop and [DONE] arrive.
-async function streamedReply(response:Response) {
+async function streamedReply(response:Response,report?:UsageReport) {
   if(!response.body||!/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type')??'')) {
     await response.body?.cancel();
     throw invalid();
   }
   const decoder=new TextDecoder('utf-8',{fatal:true});
-  let pending='',content='',size=0,stopped=false;
+  let pending='',content='',size=0,stopped=false,usage:unknown;
   for await(const chunk of response.body) {
     size+=chunk.byteLength;
     if(size>maxReply*trafficFactor) throw new InferenceFailure('limit_exceeded');
@@ -125,10 +140,13 @@ async function streamedReply(response:Response) {
       if(!data) continue;
       if(data==='[DONE]') {
         if(!stopped) throw invalid();
-        return json(content);
+        const reply=json(content);
+        report?.(usage);
+        return reply;
       }
       const frame=json(data);
       if(frame?.error||!Array.isArray(frame?.choices)) throw invalid();
+      if(frame.usage) usage=frame.usage;
       if(stopped && frame.usage && (!frame.choices.length||(frame.choices.length===1&&!frame.choices[0]?.delta?.content&&
          !frame.choices[0]?.delta?.refusal&&!frame.choices[0]?.delta?.tool_calls&&frame.choices[0]?.finish_reason==='stop'))) continue;
       if(stopped||frame.choices.length!==1) throw invalid();
@@ -149,7 +167,7 @@ async function streamedReply(response:Response) {
   throw invalid();
 }
 
-async function bufferedReply(response:Response,requireStop:boolean) {
+async function bufferedReply(response:Response,requireStop:boolean,report?:UsageReport) {
   if(!response.body) throw invalid();
   const chunks:Buffer[]=[];
   let size=0;
@@ -158,14 +176,15 @@ async function bufferedReply(response:Response,requireStop:boolean) {
     if(size>maxReply) throw new InferenceFailure('limit_exceeded');
     chunks.push(Buffer.from(chunk));
   }
-  const frame=json(Buffer.concat(chunks).toString());
-  if(frame?.error!=null||!Array.isArray(frame?.choices)||frame.choices.length!==1)throw invalid();
-  const [choice]=frame.choices;
+  const body=json(Buffer.concat(chunks).toString());
+  if(body?.error!=null||!Array.isArray(body?.choices)||body.choices.length!==1)throw invalid();
+  const [choice]=body.choices;
   if(!choice||choice.index!==undefined&&choice.index!==0||
      (requireStop||choice.finish_reason!==undefined)&&choice.finish_reason!=='stop'||
      choice.message?.role!==undefined&&choice.message.role!=='assistant')throw invalid();
   const reply=json(choice?.message?.content);
   if(choice.message.tool_calls || choice.message.function_call || choice.message.refusal) throw invalid();
+  report?.(body.usage);
   return reply;
 }
 
@@ -276,7 +295,7 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
     throw new InferenceFailure(response.status===429?'rate_limited':[401,403].includes(response.status)?'unauthorized':
       image&&[400,415,422].includes(response.status)?'unsupported_operation':'unavailable');
   }
-  const reply=await (options.stream?streamedReply(response):bufferedReply(response,shape?.schema===controlReply||shape?.schema===requestDecision));
+  const reply=await (options.stream?streamedReply(response,usageReporter(options)):bufferedReply(response,shape?.schema===controlReply||shape?.schema===requestDecision,usageReporter(options)));
   if(options.stream && structured && !tools.length) {
     const key=shape?.key??(image?'decision':'steps');
     if(!reply || Object.keys(reply).length!==1 || !Object.hasOwn(reply,key)) throw invalid();

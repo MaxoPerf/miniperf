@@ -112,7 +112,17 @@ LAG_PROJECT = {'input.jtl': JTL, 'orders.txt': '1000\n', 'returns.txt': '1001\n'
                'queue.yaml': lambda: fence('monitor-extension.md', 'Create `queue.yaml`'),
                'run.yaml': lambda: fence('monitor-extension.md', 'Create `run.yaml`')}
 
+PLUGIN_LAB = dict(files={}, servers=[['python3', '-m', 'http.server', '8789', '--bind', '127.0.0.1']],
+                  env={'MINIPERF_PLUGIN_REGISTRY_URL': 'http://127.0.0.1:8789/index.json', 'MINIPERF_PLUGIN_TRUSTED_KEYS': 'key.pem',
+                       'XDG_CACHE_HOME': 'cache', 'npm_config_cache': 'npmcache', 'npm_config_registry': 'http://127.0.0.1:8789',
+                       'npm_config_fund': 'false', 'npm_config_audit': 'false'})
+PLUGIN_ENV = 'MINIPERF_PLUGIN_REGISTRY_URL=http://127.0.0.1:8789/index.json MINIPERF_PLUGIN_TRUSTED_KEYS=key.pem XDG_CACHE_HOME=cache npm_config_cache=npmcache npm_config_registry=http://127.0.0.1:8789 '
+PLUGIN_SETUP = ['node "$MINIPERF_ROOT/site/record-plugin-fixture.mjs"']
+
 CUSTOM = {
+    'cmd-plugin-search': dict(lab=dict(PLUGIN_LAB, setup=PLUGIN_SETUP), timeout=90),
+    'cmd-plugin-install': dict(lab=dict(PLUGIN_LAB, setup=PLUGIN_SETUP), timeout=120),
+    'cmd-plugin-list': dict(lab=dict(PLUGIN_LAB, setup=PLUGIN_SETUP + [PLUGIN_ENV + 'miniperf plugin install checkout-asserts --yes']), timeout=90),
     'native-verdict': dict(lab=dict(files={'api.yaml': API, 'check.mjs': lambda: fence('native-api.md', 'Save the following as `check.mjs`')},
                                     setup=['rm node_modules', 'mkdir -p node_modules/@maxoperf', 'ln -s "$MINIPERF_ROOT" node_modules/@maxoperf/miniperf']), timeout=180),
     'cmd-ai-discover': dict(lab=dict()),
