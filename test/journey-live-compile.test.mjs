@@ -10,6 +10,9 @@ import {stringify,parse} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
+// The first Chrome launch on a cold CI runner can take longer than the 4 s browser.timeout these tests use
+// (the first live test failed that way on two runs of an unrelated PR). Launch it once, outside any test budget.
+if(chrome)await promisify(execFile)(chrome,['--headless=new','--no-sandbox','--disable-gpu','--dump-dom','about:blank'],{timeout:60000}).catch(()=>{});
 const live=(name,fn)=>test(name,{skip:!chrome,timeout:60000},fn);
 async function fixture(t,...steps){
   const root=await mkdtemp(join(process.cwd(),'.live-'));
@@ -441,9 +444,12 @@ live('CLI compiles a fresh click and two checks with one local provider request'
 async function shop(t,pages={}){
   const root=await mkdtemp(join(process.cwd(),'.live-shop-'));
   const traffic=[];
-  let changed=false,clicks=0;
+  let changed=false,clicks=0,acked,queued=false;
   const server=createServer((req,res)=>{
     const path=req.url.split('?')[0];
+    // /wait and /ack let a test page rewrite its hash exactly when the test calls flip(), then confirm it did.
+    if(path==='/wait'){res.end(String(queued));queued=false;return;}
+    if(path==='/ack'){res.end();acked?.();return;}
     if(path!=='/changed')traffic.push(req.method+' '+path);
     if(path==='/changed')return res.end(String(changed));
     if(path==='/bought')clicks++;
@@ -462,7 +468,8 @@ async function shop(t,pages={}){
   const browser={executablePath:chrome,timeout:'10s'};
   const save=(steps,extra={})=>writeFile(file,stringify({scenarios:{shop:{browser,steps:[{go:url},...steps]}},...extra}));
   const options={signal:AbortSignal.timeout(50000),trustTools:true,allowGenerated:true,sharePage:true};
-  return {root,file,lock,url,traffic,browser,save,options,change:()=>{changed=true;},clicks:()=>clicks};
+  return {root,file,lock,url,traffic,browser,save,options,change:()=>{changed=true;},clicks:()=>clicks,
+    flip:()=>new Promise(done=>{acked=done;queued=true;})};
 }
 const role=name=>({click:{role:'button',name}});
 const rounds=(...replies)=>{
@@ -709,18 +716,23 @@ live('a hash rewritten while the page is read does not abort',async t=>{
   await compileJourney(hash.file,{...hash.options,provider:rounds([role('Open cart'),{done:true}])});
 });
 
-// A page that rewrites only its hash on every timer tick, so each read boundary (the first observe, the
-// read, and the check right before dispatch) sees a different hash. Deterministic: no single scroll event is awaited.
-const hashChurn='<h1>Shop</h1><script>let n=0;setInterval(()=>history.replaceState(null,"","#h"+n++),2)</script>';
+// The page rewrites its hash only when the test calls flip(), and flip() resolves once the page confirms it did.
+// Calling flip() inside the provider or onQuestion callback puts exactly one hash rewrite between the live read
+// and the dispatch re-check. No timers and no unbounded rewrites, so it is the same on a loaded runner.
+const hashOnDemand='<script>history.replaceState(null,"","#start");let n=0,gone=false;addEventListener("pagehide",()=>{gone=true});'+
+  '(async()=>{while(!gone){try{if(await(await fetch("/wait")).text()==="true"){history.replaceState(null,"","#h"+n++);await fetch("/ack")}}catch{return}'+
+  'await new Promise(r=>setTimeout(r,50))}})()</script>';
 
-live('a hash rewritten at every read boundary still compiles an AI click and an answered choice',async t=>{
-  const rows=Array.from({length:20},(_,i)=>'<div style="height:100px">'+(i===19?'<button>Open cart</button>':'row '+i)+'</div>').join('');
-  const ai=await shop(t,{'/':hashChurn+rows});
+live('a hash rewritten between the live read and the dispatch check still compiles an AI click',async t=>{
+  const ai=await shop(t,{'/':'<h1>Shop</h1>'+hashOnDemand+'<button>Open cart</button>'});
   await ai.save([{ai:'Open the cart'}]);
-  await compileJourney(ai.file,{...ai.options,provider:rounds([role('Open cart'),{done:true}])});
-  const two=await shop(t,{'/':hashChurn+'<button id="first">Pick</button><button id="second">Pick</button>'});
+  await compileJourney(ai.file,{...ai.options,provider:{compile:async()=>{await ai.flip();return [role('Open cart'),{done:true}];}}});
+});
+
+live('a hash rewritten between the question and the dispatch check still compiles an answered choice',async t=>{
+  const two=await shop(t,{'/':'<h1>Shop</h1>'+hashOnDemand+'<button id="first">Pick</button><button id="second">Pick</button>'});
   await two.save([{ai:'Click Pick'}]);
-  await compileJourney(two.file,{...two.options,onQuestion:async q=>({questionId:q.id,optionId:'second'})});
+  await compileJourney(two.file,{...two.options,onQuestion:async q=>{await two.flip();return {questionId:q.id,optionId:'second'};}});
 });
 
 const tall=script=>'<h1>Shop</h1><script>addEventListener("scroll",()=>{if(!window.f){f=1;'+script+'}},{capture:true})</script>'+
