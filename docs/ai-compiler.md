@@ -47,7 +47,7 @@ A pinned browser step replays its saved locator. When it cannot, MiniPerf walks 
 
 - `ai_fallback: false` forbids model calls when the pinned step cannot replay. The step fails instead.
 - `heal: forbidden` forbids repairing the pin. `heal: {max_attempts, confidence, review_diff}` bounds an attempt count, a minimum confidence and whether the repair waits for review. An `assert` step accepts only `forbidden`.
-- `mode: frozen` replays pins and never spends AI. `miniperf run --frozen` applies it to the whole run.
+- `mode: frozen` replays pins and never spends AI. `miniperf run --frozen` applies it to the whole run. A frozen step still tries every pinned locator alternative, but it never reaches the model, even when `ai_fallback: true` is set. When all of them fail, the step fails with `missing actionable target (frozen)`, which names the step.
 
 Each heal is written as a receipt row in the run's AI log. Inspect the effective policy of a project, or the heals of a retained run, without running a test: `miniperf inspect policy PROJECT.yaml` and `miniperf inspect heal RUN_DIR`, with `--json` for scripts. The MCP tools `inspect_policy` and `inspect_heal` return the same rows.
 
@@ -58,6 +58,7 @@ Each heal is written as a receipt row in the run's AI log. Inspect the effective
 | `Invalid compilation lock or unsafe action` | The lock was edited or holds an action the safety check refuses | Restore a reviewed version or remove the lock and recompile |
 | `frozen compilation lock missing` or `dependency drift` | `--frozen` found no lock, or a source, flow or data input changed | Recompile the project |
 | `Partial selectors cannot be used with frozen compilation` | `--step` or `--until` with `--frozen` | Compile first, then replay the whole scenario |
+| `missing actionable target (frozen)` | A step with `mode: frozen` (or a `--frozen` run) found none of its pinned locators and never calls the model | Repair the locator and recompile, or remove `mode: frozen` |
 | `Incompatible compilation lock version` | The lock was written by another compiler version | Recompile |
 | `No matching execution` | The scenario name is not in the project | Check `miniperf plan project.yaml` |
 | `Activation revision mismatch` | The project changed after the comparison | Compare again |
