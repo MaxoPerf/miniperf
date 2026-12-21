@@ -222,7 +222,7 @@ jobs:
           node scripts/test-affected.mjs run MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/k6-csv.test.mjs test/k6-assertions-parity.test.mjs test/jmeter-dsl-reuse.test.mjs test/timed-k6-native.test.mjs test/timed-jmeter-native.test.mjs test/api-native-actions.test.mjs
           node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^(jmeter|k6):' test/adapter-outcome-matrix.test.mjs
           node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-name-pattern='^authored (k6|jmeter) ' test/native-authored-flow.test.mjs
-          node scripts/test-affected.mjs run node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
+          node scripts/test-affected.mjs run node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation,api-body-selectors-k6}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
       - name: Run intent constructs and AI correlation proposals on k6 and JMeter without skips
         shell: bash
         run: |
