@@ -734,7 +734,7 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
 }
 function mixedLoadSchema(){
   const schema=structuredClone(reportingSchema('1.24.0'));
-  schema.$id='urn:miniperf:journey-project:1.25.0';
+  schema.$id='urn:miniperf:journey-project:1.27.0';
   const count={type:'integer',minimum:0};
   const sampling=object({strategy:values('cohort','iterationsEvery'),users:integer,iterationsEvery:integer},['strategy']);
   const budget=object({max_decisions:count,max_cost_usd:{type:'number',minimum:0},stop_on_exhaust:{const:'hard'}});
@@ -746,7 +746,7 @@ function mixedLoadSchema(){
 }
 export const journeyContracts = [
   {
-    kind:'project', version:'1.25.0' as const,
+    kind:'project', version:'1.27.0' as const,
     changes:'Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario.',
     schema:mixedLoadSchema(),
   },

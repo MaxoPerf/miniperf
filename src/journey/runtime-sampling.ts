@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 
-/** The scenario's `runtimeAi` block (schema 1.25.0). */
+/** The scenario's `runtimeAi` block (schema 1.27.0). */
 export interface RuntimeAiPolicy {
   sampling?:{strategy:'cohort'|'iterationsEvery';users?:number;iterationsEvery?:number};
   budget?:{max_decisions?:number;max_cost_usd?:number;stop_on_exhaust?:'hard'};

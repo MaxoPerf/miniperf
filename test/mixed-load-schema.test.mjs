@@ -10,14 +10,14 @@ const mixed=extra=>({...plain,scenarios:{main:{...plain.scenarios.main,
   runtimeAi:{sampling:{strategy:'cohort',users:5,iterationsEvery:10},
     budget:{max_decisions:200,max_cost_usd:5,stop_on_exhaust:'hard'},compile_majority:true},...extra}}});
 
-test('mixed load and runtime AI scenario fields validate at 1.25.0', () => {
-  assert.deepEqual(validate('journey-project','1.25.0',mixed()),[]);
-  assert.equal(minimumVersion('journey-project',mixed()),'1.25.0');
-  assert.equal(inferVersion('journey-project',mixed()),'1.25.0');
+test('mixed load and runtime AI scenario fields validate at 1.27.0', () => {
+  assert.deepEqual(validate('journey-project','1.27.0',mixed()),[]);
+  assert.equal(minimumVersion('journey-project',mixed()),'1.27.0');
+  assert.equal(inferVersion('journey-project',mixed()),'1.27.0');
 });
 test('plain scenarios still validate and keep their older minimum version', () => {
-  assert.deepEqual(validate('journey-project','1.25.0',plain),[]);
-  assert.notEqual(minimumVersion('journey-project',plain),'1.25.0');
+  assert.deepEqual(validate('journey-project','1.27.0',plain),[]);
+  assert.notEqual(minimumVersion('journey-project',plain),'1.27.0');
 });
 test('older schema versions reject the new fields', () => {
   assert.notDeepEqual(validate('journey-project','1.24.0',mixed()),[]);
@@ -25,7 +25,7 @@ test('older schema versions reject the new fields', () => {
 test('stop_on_exhaust other than hard is rejected', () => {
   const bad=mixed();
   bad.scenarios.main.runtimeAi.budget.stop_on_exhaust='soft';
-  assert.notDeepEqual(validate('journey-project','1.25.0',bad),[]);
+  assert.notDeepEqual(validate('journey-project','1.27.0',bad),[]);
 });
 test('output declaration exposes mixedVus, aiDecisions and budget; published 1.0.0 outputs stay unchanged', () => {
   const shape=z.object(mixedResult);
