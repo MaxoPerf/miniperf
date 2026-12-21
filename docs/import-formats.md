@@ -272,6 +272,8 @@ The saved sample `test/fixtures/import-matrix/xunit-xml.xml` imports as 2 sample
 
 Spillable manifest rows keep up to 100,000 events in memory (`MINIPERF_MANIFEST_MEMORY_EVENTS`) and allow up to 10,000,000 in total (`MINIPERF_MANIFEST_MAX_EVENTS`); aggregate and standalone rows are capped at 100,000.
 
+Whole-document formats (XML and JSON reports such as JUnit, NUnit, Robot, Newman, Mocha and Playwright) are read as one snapshot document by design, because the file is only valid once the producer closes it. Line-oriented formats are read in blocks. To import more than the per-file cap, split the report and list the parts in a `manifest-v1` document.
+
 ## Troubleshooting
 
 - `no measurements`: the file parsed but holds no samples. Check that the run finished and the output option above was set.
