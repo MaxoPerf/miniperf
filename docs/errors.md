@@ -9,7 +9,7 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | Code | Meaning | Before you retry |
 | --- | --- | --- |
 | <a id="step_failed"></a>`STEP_FAILED` | The action failed. A failed assertion also reports `failed_assertion` as its outcome. | Read the step and its evidence, then fix the test or the application. |
-| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline, or a browser action waited for its target and was never sent. | Safe to run again, except a gRPC `DEADLINE_EXCEEDED` on a non-idempotent method, which is `UNCERTAIN`. Raise the timeout (`browser.timeout` for a browser action) or fix the target or the slow dependency. |
+| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline, or a browser action waited for its target and was never sent. | Safe to run again, except a gRPC `DEADLINE_EXCEEDED` on a non-idempotent method or a WebSocket deadline after a send, which are `UNCERTAIN`. Raise the timeout (`browser.timeout` for a browser action) or fix the target or the slow dependency. |
 | <a id="uncertain"></a>`UNCERTAIN` | A write, browser action or tool call was interrupted, timed out or cancelled after it was sent. | Check the effect first. |
 
 ## Did the action run?

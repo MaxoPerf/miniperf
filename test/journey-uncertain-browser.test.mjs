@@ -165,15 +165,6 @@ for(const [name,options,skip] of [
     await notSent(s,'uncheck','#hon',reasons.hidden);
   });
 
-  test(`P1 ${name}: a page with slow animation frames does not starve the hover trial`,{skip:skip||name!=='chrome'&&'Chrome only',timeout:60000},async t=>{
-    const {s,evaluate}=await open(t,'6s');
-    await evaluate("(function f(){const t=performance.now();while(performance.now()-t<80);requestAnimationFrame(f)})()");
-    const start=Date.now();
-    await s.execute({click:{target:'#b'}});
-    assert.ok(Date.now()-start<5500,`took ${Date.now()-start}ms`);
-    assert.equal(await evaluate('window.clicked'),1);
-  });
-
   test(`P1 ${name}: strict-mode and invalid selectors are failures, not uncertain`,{skip},async t=>{
     const {s}=await open(t);
     for(const target of ['.dup','css=[[[']) {
@@ -225,4 +216,21 @@ scenarios:
     const generic=await run('click: {locators: [{css: "#missing"}, {css: "#alsomissing"}], timeout: 700ms}','array');
     assert.equal(generic.errors.at(-1).responseMessage,'Journey action timed out');
   });
+}
+
+// Registered once, and only where Chrome exists: a per-engine skip row fails the CI lane (require-all-tests).
+if(chrome) {
+  const slow=async(t,step)=>{
+    const {url,dir}=await fixture(t);
+    const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
+    t.after(()=>s.close());
+    await s.execute({go:url});
+    await s.page.evaluate('(function f(){const t=performance.now();while(performance.now()-t<80);requestAnimationFrame(f)})()');
+    const start=Date.now();
+    await s.execute(step);
+    assert.ok(Date.now()-start<5500,`took ${Date.now()-start}ms`);
+    assert.equal(await s.page.evaluate('window.clicked'),1);
+  };
+  test('P1 chrome: a page with slow animation frames does not starve the hover trial',{timeout:60000},t=>slow(t,{click:{target:'#b'}}));
+  test('P1 chrome: a page with slow animation frames does not starve the hover trial of an array target',{timeout:60000},t=>slow(t,{click:{target:[{css:'#missing'},{css:'#b'}]}}));
 }
