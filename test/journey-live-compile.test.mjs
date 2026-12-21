@@ -709,6 +709,20 @@ live('a hash rewritten while the page is read does not abort',async t=>{
   await compileJourney(hash.file,{...hash.options,provider:rounds([role('Open cart'),{done:true}])});
 });
 
+// A page that rewrites only its hash on every timer tick, so each read boundary (the first observe, the
+// read, and the check right before dispatch) sees a different hash. Deterministic: no single scroll event is awaited.
+const hashChurn='<h1>Shop</h1><script>let n=0;setInterval(()=>history.replaceState(null,"","#h"+n++),2)</script>';
+
+live('a hash rewritten at every read boundary still compiles an AI click and an answered choice',async t=>{
+  const rows=Array.from({length:20},(_,i)=>'<div style="height:100px">'+(i===19?'<button>Open cart</button>':'row '+i)+'</div>').join('');
+  const ai=await shop(t,{'/':hashChurn+rows});
+  await ai.save([{ai:'Open the cart'}]);
+  await compileJourney(ai.file,{...ai.options,provider:rounds([role('Open cart'),{done:true}])});
+  const two=await shop(t,{'/':hashChurn+'<button id="first">Pick</button><button id="second">Pick</button>'});
+  await two.save([{ai:'Click Pick'}]);
+  await compileJourney(two.file,{...two.options,onQuestion:async q=>({questionId:q.id,optionId:'second'})});
+});
+
 const tall=script=>'<h1>Shop</h1><script>addEventListener("scroll",()=>{if(!window.f){f=1;'+script+'}},{capture:true})</script>'+
   Array.from({length:20},(_,i)=>'<div style="height:100px">'+(i===19?'<button>Open cart</button>':'row '+i)+'</div>').join('');
 
