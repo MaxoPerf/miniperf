@@ -755,7 +755,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         if(!(error instanceof errors.TimeoutError)) throw error;
       }
       if(Date.now()>=deadline) break;
-      await delay(Math.min(50,remaining(deadline)),undefined,{signal});
+      // remaining() throws once the deadline passes; a stall between the check above and here must still diagnose.
+      await delay(Math.max(1,Math.min(50,deadline-Date.now())),undefined,{signal});
     }
     const reason=await diagnose(el,fill);
     throw Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
