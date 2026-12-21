@@ -4,6 +4,14 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
 import {compileJourney} from '../dist/journey/api.js';
+// The earlier-steps block is context; these tests pin the instruction itself.
+const bare=text=>{
+  if(!text.startsWith('Earlier steps in this scenario.'))return text;
+  const lines=text.split('\n');
+  let i=1;
+  while(i<lines.length&&/ => \[/.test(lines[i]))i++;
+  return lines.slice(i).join('\n');
+};
 
 function fixture(t,project) {
   const root=mkdtempSync(join(process.cwd(),'.incremental-'));
@@ -12,7 +20,7 @@ function fixture(t,project) {
   const lock=()=>readFileSync(join(root,'miniperf.lock.yaml'),'utf8');
   const calls=[];
   const compileProvider={compile:async text=>{
-    calls.push(text);
+    calls.push(bare(text));
     return [{click:{css:'#button'}}];
   }};
   const compile=(opts={})=>compileJourney(join(root,'miniperf.yaml'),{

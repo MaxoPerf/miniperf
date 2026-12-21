@@ -5,6 +5,14 @@ import {copyFileSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:f
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {compileJourney,inspectFrozenPlan,runJourney} from '../dist/journey/api.js';
+// The earlier-steps block is context; these tests pin the instruction itself.
+const bare=text=>{
+  if(!text.startsWith('Earlier steps in this scenario.'))return text;
+  const lines=text.split('\n');
+  let i=1;
+  while(i<lines.length&&/ => \[/.test(lines[i]))i++;
+  return lines.slice(i).join('\n');
+};
 
 function setup(t,project){
   const root=mkdtempSync(join(tmpdir(),'input-drift-'));
@@ -16,7 +24,7 @@ function setup(t,project){
   writeFileSync(join(root,'ping.yaml'),'steps: [{request: {url: "${url}/ping"}}]');
   const calls=[];
   const compileProvider={compile:async text=>{
-    calls.push(text);
+    calls.push(bare(text));
     return [{click:{css:'#save'}}];
   }};
   const compile=options=>compileJourney(file,{signal:t.signal,compileProvider,...options});
