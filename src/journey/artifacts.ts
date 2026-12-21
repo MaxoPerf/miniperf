@@ -1,6 +1,7 @@
 import {locators,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
+import {predicateSchema,httpTest} from './predicate.js';
 import {apiMethods} from './api-destinations.js';
 export const selectionAnswer = z.strictObject({
   questionId: z.string().uuid(),
@@ -71,7 +72,16 @@ export const requestAction = z.strictObject({request:z.strictObject({
   query:z.record(z.string().max(128),z.string().max(256)).optional(),
 })});
 export const requestActions = z.array(requestAction).min(1).max(maxCompiledActions);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions]);
+// A generated read is one selector and a source-owned save destination.
+const readTarget=z.strictObject({css:text});
+export const readAction=z.union([z.strictObject({storeText:readTarget}),z.strictObject({storeValue:readTarget})]);
+export const readActions=z.tuple([readAction]);
+// Only the host can bind this action to a fresh HTTP response.
+export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateSchema.extend({
+  domain:z.literal('http'),
+  cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
+})})]);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,
@@ -84,9 +94,18 @@ export const hashes = z.record(
   text.regex(/^[^\x00-\x1f]+$/),
   z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/),
 );
+const controlIdentity={
+  id:text, path:text, sourceHash:text, outputHash:text, provider:text,
+};
+export const compiledControlEntry=z.strictObject({...controlIdentity,mode:z.literal('compiled'),predicate:predicateSchema});
+export const controlEntry=z.discriminatedUnion('mode',[
+  compiledControlEntry,z.strictObject({...controlIdentity,mode:z.literal('runtime')}),
+]);
 const scenario = z.strictObject({
   sourceHash: text,
   steps: z.array(entry),
+  controls: z.array(controlEntry).max(100).optional(),
+  inactiveControls: z.array(compiledControlEntry).max(100).optional(),
   inactive: z.array(entry).optional(),
   dependencyHashes: hashes.optional(),
 });
@@ -97,14 +116,14 @@ export const lockSchema = z.strictObject({
 });
 const deferredEntry = entry.extend({actions:deferredActions});
 export const deferredLockSchema = lockSchema.extend({
-  scenarios:z.record(z.string(),scenario.extend({
+  scenarios:z.record(z.string(),scenario.omit({controls:true,inactiveControls:true}).extend({
     steps:z.array(deferredEntry),
     inactive:z.array(deferredEntry).optional(),
   })),
 });
 const previousEntry = entry.extend({actions:priorActions});
 export const locatorLockSchema = lockSchema.extend({
-  scenarios:z.record(z.string(),scenario.extend({
+  scenarios:z.record(z.string(),scenario.omit({controls:true,inactiveControls:true}).extend({
     steps:z.array(previousEntry),
     inactive:z.array(previousEntry).optional(),
   })),
@@ -114,7 +133,7 @@ const originalEntry = entry.extend({
   actions: z.union([z.array(originalAction).min(1).max(40),z.tuple([scheduled])]),
 });
 export const originalLockSchema = lockSchema.extend({
-  scenarios: z.record(z.string(),scenario.extend({
+  scenarios: z.record(z.string(),scenario.omit({controls:true,inactiveControls:true}).extend({
     steps:z.array(originalEntry),
     inactive:z.array(originalEntry).optional(),
   })),

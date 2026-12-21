@@ -57,7 +57,7 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
       }
     }
     // Kept until the exit code says whether the runtime evidence is needed.
-    if(summary.runtimeCalls&&point.type==='Point'){
+    if((summary.runtimeCalls||host.controlBridge)&&point.type==='Point'){
       const {value,tags}=point.data;
       if(point.metric==='iterations'){
         if(value!==1)verified=false;
@@ -89,7 +89,7 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
   });
   const run=await whileRunning(host.run(configured??'k6',[
     'run','--quiet','--no-summary','--address','','--no-usage-report','--out','json='+output,'main.js',
-  ],{grant:summary.runtimeCalls>0}),async()=>{await next();await flush();});
+  ],{grant:summary.runtimeCalls>0||host.controlBridge===true}),async()=>{await next();await flush();});
   const {code}=run;
   const stopped=!!host.stopping?.aborted;
   signal.throwIfAborted();
@@ -113,7 +113,7 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
   // A threshold exit alone cannot distinguish an assertion from an unrelated
   // check failure, an interrupted schedule or a truncated native result stream.
   if(code===99&&!counts.failed){
-    const expected=summary.runtimeCalls?host.runtimeThreshold?.():undefined;
+    const expected=summary.runtimeCalls||host.controlBridge?host.runtimeThreshold?.():undefined;
     if(!expected||!verified||!runtimeFailures||iterations!==summary.users*summary.iterations||
        expected.requests!==counts.requests||statusChecks!==counts.requests||
        Array.from(runtime.keys()).some(id=>!expected.checks.has(id))||

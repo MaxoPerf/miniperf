@@ -66,6 +66,7 @@ def public_file(name):
     return re.sub('[^a-zA-Z0-9_-]','-',stable.removesuffix('.md'))+'.html'
 
 def recording(name):
+    if name == 'examples/ai/flow-control/compiled-branch.yaml':return 'compiled-order-replay'
     return 'example-'+re.sub('[^a-z0-9]+','-',remap(name,legacy)[9:].lower())
 
 def register(index,key,src):
@@ -321,6 +322,7 @@ def render(out,mp,tracked,pages,revision):
             if stem in ['checkout','forest','resize','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
                 guide={'tunnel':'tunnels','guidance':'flows','outputs':'flows','providers':'local-agents','compile-on-run':'compilation','debug':'mcp','live':'compilation'}.get(stem,stem)
             if '/mixed-load/' in name:guide='cloud-scale'
+            if '/ai/flow-control/' in name:guide='http-decisions'
             title=item['title']
             raw=file[:-5]+'.txt'
             (library/raw).write_text(text)
@@ -329,13 +331,18 @@ def render(out,mp,tracked,pages,revision):
             parent=item.get('entrypoint',name)
             if parent not in links:raise ValueError(f'Stale entrypoint {parent} for {name}')
             if parent!=name:base+=f' Run the parent [{parent}]({links[parent]}) to use this fragment.'
+            prerequisites=f'Read [{short[guide]}](guide-{guide}.html) for setup and permissions.'
+            if '/ai/flow-control/' in name and item['testType']=='Browser':
+                readme=links['examples/ai/flow-control/README.md']
+                prerequisites=(f'Read [the browser project setup]({readme}#review-a-larger-project) before running. '
+                               'Live browser questions require a vision model. Review [the browser evidence sent to the model](ref-intent.html#runtime-actions-and-evidence).')
             md=f"""# {title}
 
 {item['why']}
 
 ## Before you start
 
-Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download the project files](../assets/miniperf-examples.zip) and keep their paths intact. {base}
+{prerequisites} [Download the project files](../assets/miniperf-examples.zip) and keep their paths intact. {base}
 
 ## Read the test
 
@@ -360,6 +367,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             if 'project pack' in item['command']:caption='Inspect the package contents'
             if 'import-mcp' in item['command']:caption='Preview the MCP import'
             if stem=='run' and 'checkout/' in name:caption='Replay the failed assertion'
+            if '/ai/flow-control/' in name:caption=captures[tour]['caption']
             meta={k:item[k] for k in (*facets,'project','entrypoint') if k in item}
             old=remap(name,legacy)
             if old!=name:
@@ -529,7 +537,10 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
     (out/'sitemap.xml').write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{esc(url)}</loc></url>\n' for url in sitemap)+'</urlset>\n')
     search=[]
     project_search={card['href']:dict(aliases=card['aliases'],projectFormats=card['format']) for card in projects}
-    for row in catalog+subentries:
+    # Exact search ties use index order. Keep the general option (e.g. --frozen)
+    # ahead of its command-specific variants on the CLI overview.
+    scoped=lambda row:row['kind']=='CLI' and row['title'].startswith('--') and row['anchor'].startswith('cmd-')
+    for row in catalog+sorted(subentries,key=scoped):
         body=content[Path(row['href'].partition('#')[0]).name]['body']
         labels=re.findall(r'<h[23][^>]*>(.*?)</h[23]>',body)
         search.append({**row,**project_search.get(row['href'],{}),

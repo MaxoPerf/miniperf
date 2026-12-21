@@ -173,7 +173,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     }
   }));
   server.registerTool('cloud_review',{
-    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.3.0 for regional weights or fixed MCP resource reads and their digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
+    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.3.0 for regional weights or fixed MCP resource reads and 1.4.0 for decision grants and control counts without questions or refresh URLs. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
     annotations:{readOnlyHint:true},
     inputSchema:cloudSchemas.cloud_review.input,outputSchema:cloudSchemas.cloud_review.output
   },async ({testId,schemaVersion},extra)=>exclusive(async()=>{
@@ -185,24 +185,32 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       signal.throwIfAborted();
       if(test.resourceSha256&&schemaVersion==='1.0.0')throw new ReviewError('Use schemaVersion 1.1.0 for resource review.');
       // Project only the summary. A full launch review contains private bindings and a proof.
-      const {name,revision,users,estimatedVuHours,browsers,placement,runtime}=test;
+      const {name,revision,users,estimatedVuHours,browsers,placement,runtime,decisionGrant,controls,syncStartRequired}=test;
       const {region,regions,count,runnerSize,maxDurationMs,syncStartSeconds}=placement;
-      if(regions&&schemaVersion!=='1.3.0')throw new ReviewError('Use schemaVersion 1.3.0 for regional review.');
+      if(controls&&schemaVersion!=='1.4.0')throw new ReviewError('Use schemaVersion 1.4.0 for decision review.');
+      if(regions&&schemaVersion!=='1.3.0'&&schemaVersion!=='1.4.0')throw new ReviewError('Use schemaVersion 1.3.0 for regional review.');
       return {
         schemaVersion,testId,name,revision,users,estimatedVuHours,browsers,
         ...(test.resourceSha256&&{resourceSha256:test.resourceSha256}),
-        ...((schemaVersion==='1.2.0'||schemaVersion==='1.3.0')&&test.resourceReads&&{resourceReads:test.resourceReads}),
+        ...((schemaVersion==='1.2.0'||schemaVersion==='1.3.0'||schemaVersion==='1.4.0')&&test.resourceReads&&{resourceReads:test.resourceReads}),
         placement:{region,...(regions&&{regions}),count,runnerSize,maxDurationMs,...(syncStartSeconds&&{syncStartSeconds})},
         bindingNames:{
           publicEnv:Object.keys(test.publicEnv??{}),secretRefs:Object.keys(test.secretRefs??{}),
           tunnelRefs:Object.keys(test.tunnelRefs??{})
         },
+        ...(decisionGrant&&controls&&{
+          syncStartRequired,
+          controls:{controlVersion:controls.controlVersion,target:controls.target,driver:controls.driver,
+            demand:controls.demand,count:controls.nodes.length},
+          decisionGrant:{originCount:decisionGrant.origins.length,modes:decisionGrant.modes,
+            maxDecisions:decisionGrant.maxDecisions,shareEvidence:decisionGrant.shareEvidence}
+        }),
         ...(runtime&&{runtime:{
           originCount:runtime.origins.length,modes:runtime.modes,maxDecisions:runtime.maxDecisions,shareEvidence:runtime.shareEvidence
         }})
       };
     } catch {
-      throw new ReviewError('Use schemaVersion 1.3.0 for regions or fixed resources. Review lookup failed. Check the saved test, configured destination and access.');
+      throw new ReviewError('Use schemaVersion 1.3.0 for regions or fixed resources and 1.4.0 for decisions. Review lookup failed. Check the saved test, configured destination and access.');
     }
   }));
   if(launchDigest){
@@ -217,7 +225,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       if(submitted)throw new LaunchUnconfirmed();
       const signal=AbortSignal.any([session.signal,extra.signal,AbortSignal.timeout(300000)]);
       try {
-        const {loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
+        const {controlDetails,loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
         const client=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
         const current=async()=>{
           const review=await loadManagedReview(await service.transferPath(path,'status'));
@@ -227,7 +235,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
           return review;
         };
         const {test}=await current();
-        const {placement,runtime}=test;
+        const {placement,runtime=test.decisionGrant}=test;
         const reply=await server.server.elicitInput({mode:'form',
           message:[
             'Authorize billable load on the targets in the reviewed test?',
@@ -237,6 +245,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
             placement.regions?.map(r=>r.region+' ('+r.count+', weight '+r.weight+')').join(', ')??placement.region,
             (test.browsers.join(', ')||'HTTP')+' · '+test.estimatedVuHours+' estimated VU-hours',
             ...(runtime?['Runtime AI · '+runtime.modes.join(', ')+' · up to '+runtime.maxDecisions+' decisions · share redacted evidence']:[]),
+            ...controlDetails(test),
             'Verify targets, bindings and permissions in your private CLI preview before approving.'
           ].join('\n'),
           requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Authorize this billable run'}},required:['confirm']}

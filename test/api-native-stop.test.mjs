@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {stringify} from 'yaml';
+import {parse,stringify} from 'yaml';
 import {runNativeApi} from '@maxoperf/miniperf';
 import {executeNativeJourney} from '../dist/journey/native-journey.js';
 import {gatlingBinaryReader} from '../dist/executors/classic/gatling-log.js';
@@ -132,7 +132,7 @@ const ask=(vu,iteration)=>fetch('http://127.0.0.1:'+process.env.MINIPERF_RUNTIME
 `;
 const checked=(users=1)=>project({concurrency:users,iterations:2})+
   '      - id: checked\n        ai: {mode: runtime, action: assert, instruction: Was it found?}\n';
-const journey=(users=1)=>({driver:'k6',name:'books',concurrency:users,pacing:{iterations:2},
+const journey=(users=1)=>({steps:parse(checked(users)).scenarios.books.steps,driver:'k6',name:'books',concurrency:users,pacing:{iterations:2},
   runtimeNodes:new Map([['checked',{stepId:'checked'}]])});
 const writer={async add(){},async flushBefore(){}};
 const verdict=(evidence,outcome='pass')=>({schemaVersion:2,kind:'assertion',outcome,observationId:evidence.observationId});
@@ -329,7 +329,7 @@ process.on('SIGTERM',()=>process.exit(105));`);
     flushed.push([ms,added.length]);
     drain.abort();
   }};
-  const plan={driver:'k6',name:'books',concurrency:1,pacing:{iterations:3},
+  const plan={...journey(),pacing:{iterations:3},
     runtimeNodes:new Map([['checked',{stepId:'checked'}]])};
   const yaml=project({iterations:3},{});
   const withCheck=yaml+'      - id: checked\n        ai: {mode: runtime, action: assert, instruction: Was it found?}\n';

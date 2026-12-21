@@ -204,6 +204,19 @@
       438
     ]
   },
+  "compiled-order-replay": {
+    "build": "d4efdfc0b40c3674e3989ddfe3dfc4f1928ab831",
+    "caption": "A reviewed rule evaluates fresh order statuses without runtime model calls. Strict replay refuses the runtime-only alternative before traffic.",
+    "command": "node record-compiled-branch.mjs",
+    "exit": 0,
+    "gif": "dcaa5426b110b178114549dbdb628800ac7405a39995d5718e750bcdf0f549d9",
+    "output": "Reviewed rule from compiled-branch.lock.yaml:\nversion: 1\ndomain: http\ncases:\n  - test:\n      kind: json\n      path: $.status\n      equals: confirmed\n    value: true\nPOST /orders/17/notify\nPOST /orders/17/notify\nPOST /orders/17/receipt\nPending → notify; confirmed → receipt\nRuntime evaluator calls: 0\nStrict replay refuses the runtime decision before traffic.",
+    "png": "cc9947d87a4f7eb2b806a55241a32d233adce62621b983c5c2e45054a95ac284",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "convert-jmx": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Convert a JMeter test plan into YAML",
@@ -241,6 +254,84 @@
     "size": [
       1146,
       438
+    ]
+  },
+  "example-ai-flow-control-branch-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "The loopback evaluator returns false. The frozen run skips the receipt and executes only the notification branch.",
+    "command": "miniperf run examples/ai/flow-control/branch.yaml --frozen --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 --plain | sed 's/ Results: .*//'",
+    "exit": 0,
+    "gif": "8576a9a6e16e8f3d5b213cddcf82c476243cfa3df92d74aa324c7477bb742b93",
+    "output": "step 2.then.1 · skipped\nrequest 2.then.1 · skipped\nminiperf · branch.yaml · 1 VUs\n   time   VUs    tx/s       tx   p50 ms   p95 ms   p99 ms   failed  fail % tx/s         p95\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  00:01     1       1        1       41       41       41        0      0% █            █\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    p50    p90    p95    p99    max  failed  fail % p95\nshop            1     41     41     41     41     41     41       0      0% ██████████████\n\n── Latency distribution · ms · all transactions ────────────────────────────────────────────────────────────────────────\n < 10  0\n10–20  0\n20–30  0\n30–40  0\n40–50 ████████████████████████████████████████████████████████████ 1\n50–60  0\n60–70  0\n ≥ 70  0\nshop.steps[1] · user 1 · iteration 1 · decision · attempt 1 · passed · value false · decided · 15 ms · charge unknown ·\nrun 37a21af7-f5e8-456e-92ce-e84186ded519 · visit 37b56d3c-26f4-4de3-9d50-88290dc1a922 · evidence d40ad348-cf21-4253-bcf4\n-58b66ba4a224\nshop.steps[1] · user 1 · iteration 1 · terminal · attempt 1 · passed · RUNTIME_AI_CONTROL_PASSED · skipped then · charge\n unknown · run 37a21af7-f5e8-456e-92ce-e84186ded519 · visit 37b56d3c-26f4-4de3-9d50-88290dc1a922 · evidence d40ad348-cf2\n1-4253-bcf4-58b66ba4a224\nCompleted 1 iteration.",
+    "png": "e7520eb665958a296291f81453767cfb9c7bfc6505892d47b823f244c0e3bae7",
+    "size": [
+      1146,
+      654
+    ]
+  },
+  "example-ai-flow-control-browser-nested-v1-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Inspect the offline browser plan for browser-nested-v1.yaml in browser-v1.yaml",
+    "command": "miniperf plan examples/ai/flow-control/browser-v1.yaml --explain",
+    "exit": 0,
+    "gif": "5c892f9337f2885d0cb6ca3a06d763788e8699a3b7ecc30701f5200e34c7d29f",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nshop · 12 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 12 steps per user iteration · 12 initial decisions · 12 decisions at peak demand\n  steps[1] · decide · requires runtime decide access to masked page evidence\n  steps[2].else[0] · waitFor · requires runtime decide access to masked page evidence · up to 4 attempts in 12000 ms\n  steps[3] · decide · requires runtime decide access to masked page evidence\n  steps[4] · switch · requires runtime decide access to masked page evidence\n  steps[5] · while · requires runtime decide access to masked page evidence · up to 2 attempts in 10000 ms\n  steps[6] · if · requires runtime decide access to masked page evidence\n  steps[7] · until · requires runtime decide access to masked page evidence · up to 2 attempts in 10000 ms\n\nSteps\nshop\n├─ 1  Step 1  go\n├─ 2  Step 2  decide\n├─ 3.then.1  Step 3.then.1  click\n├─ 3.else.1  Step 3.else.1  waitFor\n├─ 4  Step 4  decide\n├─ 5.cases.confirmed.1  Step 5.cases.confirmed.1  click\n├─ 5.cases.pending.1  Step 5.cases.pending.1  click\n├─ 5.cases.cancelled.1  Step 5.cases.cancelled.1  click\n├─ 6.1  Step 6.1  click\n├─ 7.then.1  Step 7.then.1  click\n├─ 7.else.1  Step 7.else.1  click\n└─ 8.1  Step 8.1  click\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "aca246ae05ec97ccacacd5597a3a533507bbd03d10b00f94fd1731cea42f658d",
+    "size": [
+      1146,
+      582
+    ]
+  },
+  "example-ai-flow-control-browser-v1-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Inspect the offline browser plan for browser-v1.yaml",
+    "command": "miniperf plan examples/ai/flow-control/browser-v1.yaml --explain",
+    "exit": 0,
+    "gif": "5c892f9337f2885d0cb6ca3a06d763788e8699a3b7ecc30701f5200e34c7d29f",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nshop · 12 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 12 steps per user iteration · 12 initial decisions · 12 decisions at peak demand\n  steps[1] · decide · requires runtime decide access to masked page evidence\n  steps[2].else[0] · waitFor · requires runtime decide access to masked page evidence · up to 4 attempts in 12000 ms\n  steps[3] · decide · requires runtime decide access to masked page evidence\n  steps[4] · switch · requires runtime decide access to masked page evidence\n  steps[5] · while · requires runtime decide access to masked page evidence · up to 2 attempts in 10000 ms\n  steps[6] · if · requires runtime decide access to masked page evidence\n  steps[7] · until · requires runtime decide access to masked page evidence · up to 2 attempts in 10000 ms\n\nSteps\nshop\n├─ 1  Step 1  go\n├─ 2  Step 2  decide\n├─ 3.then.1  Step 3.then.1  click\n├─ 3.else.1  Step 3.else.1  waitFor\n├─ 4  Step 4  decide\n├─ 5.cases.confirmed.1  Step 5.cases.confirmed.1  click\n├─ 5.cases.pending.1  Step 5.cases.pending.1  click\n├─ 5.cases.cancelled.1  Step 5.cases.cancelled.1  click\n├─ 6.1  Step 6.1  click\n├─ 7.then.1  Step 7.then.1  click\n├─ 7.else.1  Step 7.else.1  click\n└─ 8.1  Step 8.1  click\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "aca246ae05ec97ccacacd5597a3a533507bbd03d10b00f94fd1731cea42f658d",
+    "size": [
+      1146,
+      582
+    ]
+  },
+  "example-ai-flow-control-nested-v1-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Inspect the offline HTTP plan for nested-v1.yaml in v1.yaml",
+    "command": "miniperf plan examples/ai/flow-control/v1.yaml --explain",
+    "exit": 0,
+    "gif": "1796631c4617d5fc2e61de9dd2e18ca435c97a5beba297074dace4753e9f9547",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nshop · 15 steps · 1 user × 1 iteration · HTTP journey\n  Runtime AI · 16 steps per user iteration · 16 initial decisions · 16 decisions at peak demand\n  steps[1] · decide · requires runtime decide access to masked http evidence\n  steps[2].else[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[4] · decide · requires runtime decide access to masked http evidence\n  steps[6] · switch · requires runtime decide access to masked http evidence\n  steps[7] · while · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n  steps[9] · if · requires runtime decide access to masked http evidence\n  steps[9].then[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[10] · until · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n\nSteps\nshop\n├─ 1  Step 1  GET /orders/17/status\n├─ 2  Step 2  decide\n├─ 3.then.1  Step 3.then.1  GET /orders/17/status\n├─ 3.else.1  Step 3.else.1  waitFor\n├─ 4  Step 4  GET /orders/17/status\n├─ 5  Step 5  decide\n├─ 6  Step 6  GET /orders/17/status\n├─ 7.cases.confirmed.1  Step 7.cases.confirmed.1  POST /orders/17/receipt\n├─ 7.cases.pending.1  Step 7.cases.pending.1  POST /orders/17/notify\n├─ 7.cases.cancelled.1  Step 7.cases.cancelled.1  POST /orders/17/return\n├─ 8.1  Step 8.1  GET /orders/17/status\n├─ 9  Step 9  GET /orders/17/status\n├─ 10.then.1  Step 10.then.1  waitFor\n├─ 10.else.1  Step 10.else.1  GET /orders/17/status\n└─ 11.1  Step 11.1  GET /orders/17/status\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "02f7c692df0e12bf6809f45ae2d8beadd55ee0c6575fcb7f79d9877e1e646160",
+    "size": [
+      1146,
+      654
+    ]
+  },
+  "example-ai-flow-control-status-v1-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Inspect the offline HTTP plan for status-v1.yaml in v1.yaml",
+    "command": "miniperf plan examples/ai/flow-control/v1.yaml --explain",
+    "exit": 0,
+    "gif": "1796631c4617d5fc2e61de9dd2e18ca435c97a5beba297074dace4753e9f9547",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nshop · 15 steps · 1 user × 1 iteration · HTTP journey\n  Runtime AI · 16 steps per user iteration · 16 initial decisions · 16 decisions at peak demand\n  steps[1] · decide · requires runtime decide access to masked http evidence\n  steps[2].else[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[4] · decide · requires runtime decide access to masked http evidence\n  steps[6] · switch · requires runtime decide access to masked http evidence\n  steps[7] · while · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n  steps[9] · if · requires runtime decide access to masked http evidence\n  steps[9].then[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[10] · until · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n\nSteps\nshop\n├─ 1  Step 1  GET /orders/17/status\n├─ 2  Step 2  decide\n├─ 3.then.1  Step 3.then.1  GET /orders/17/status\n├─ 3.else.1  Step 3.else.1  waitFor\n├─ 4  Step 4  GET /orders/17/status\n├─ 5  Step 5  decide\n├─ 6  Step 6  GET /orders/17/status\n├─ 7.cases.confirmed.1  Step 7.cases.confirmed.1  POST /orders/17/receipt\n├─ 7.cases.pending.1  Step 7.cases.pending.1  POST /orders/17/notify\n├─ 7.cases.cancelled.1  Step 7.cases.cancelled.1  POST /orders/17/return\n├─ 8.1  Step 8.1  GET /orders/17/status\n├─ 9  Step 9  GET /orders/17/status\n├─ 10.then.1  Step 10.then.1  waitFor\n├─ 10.else.1  Step 10.else.1  GET /orders/17/status\n└─ 11.1  Step 11.1  GET /orders/17/status\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "02f7c692df0e12bf6809f45ae2d8beadd55ee0c6575fcb7f79d9877e1e646160",
+    "size": [
+      1146,
+      654
+    ]
+  },
+  "example-ai-flow-control-v1-yaml": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Inspect the offline HTTP plan for v1.yaml",
+    "command": "miniperf plan examples/ai/flow-control/v1.yaml --explain",
+    "exit": 0,
+    "gif": "1796631c4617d5fc2e61de9dd2e18ca435c97a5beba297074dace4753e9f9547",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nshop · 15 steps · 1 user × 1 iteration · HTTP journey\n  Runtime AI · 16 steps per user iteration · 16 initial decisions · 16 decisions at peak demand\n  steps[1] · decide · requires runtime decide access to masked http evidence\n  steps[2].else[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[4] · decide · requires runtime decide access to masked http evidence\n  steps[6] · switch · requires runtime decide access to masked http evidence\n  steps[7] · while · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n  steps[9] · if · requires runtime decide access to masked http evidence\n  steps[9].then[0] · waitFor · requires runtime decide access to masked http evidence · up to 4 attempts in 12000 ms\n  steps[10] · until · requires runtime decide access to masked http evidence · up to 2 attempts in 10000 ms\n\nSteps\nshop\n├─ 1  Step 1  GET /orders/17/status\n├─ 2  Step 2  decide\n├─ 3.then.1  Step 3.then.1  GET /orders/17/status\n├─ 3.else.1  Step 3.else.1  waitFor\n├─ 4  Step 4  GET /orders/17/status\n├─ 5  Step 5  decide\n├─ 6  Step 6  GET /orders/17/status\n├─ 7.cases.confirmed.1  Step 7.cases.confirmed.1  POST /orders/17/receipt\n├─ 7.cases.pending.1  Step 7.cases.pending.1  POST /orders/17/notify\n├─ 7.cases.cancelled.1  Step 7.cases.cancelled.1  POST /orders/17/return\n├─ 8.1  Step 8.1  GET /orders/17/status\n├─ 9  Step 9  GET /orders/17/status\n├─ 10.then.1  Step 10.then.1  waitFor\n├─ 10.else.1  Step 10.else.1  GET /orders/17/status\n└─ 11.1  Step 11.1  GET /orders/17/status\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "02f7c692df0e12bf6809f45ae2d8beadd55ee0c6575fcb7f79d9877e1e646160",
+    "size": [
+      1146,
+      654
     ]
   },
   "example-api-first-run-books-yaml": {
@@ -1850,6 +1941,32 @@
     "gif": "1be43bb78604c2bd33eb293eda98632749ebd46cc05575d710210585ebe44e51",
     "output": "k6 · books · 2 users × 3 iterations\n6 planned requests · up to 6 runtime decisions\nWould write main.js, runtime.js, source-map.json\nWrote main.js, runtime.js, source-map.json\nWrote main.jmx, runtime.groovy, source-map.json\nWrote locustfile.py, requests.json, miniperf_runtime.py, source-map.json\nWrote MiniPerfSimulation.java, MiniPerfRuntime.java, source-map.json",
     "png": "a5c9f8d35764b9f5ecf9da00ec9e06e0f78a75df3a01f638f7221d902f8643ab",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "native-control-export": {
+    "build": "cdffd10aed95e5227e60a3888289c45518fed5be",
+    "caption": "Export both order branches to k6 from the reviewed lock.",
+    "command": "miniperf compile --frozen journey.yaml --executor k6 --output scripts",
+    "exit": 0,
+    "gif": "9c36de81ffd120722943444a776bc6ce78fb968bc134418cb76663801a2fb427",
+    "output": "k6 · shop · up to 1 runtime decision\nWrote main.js, runtime.js, source-map.json",
+    "png": "aeec577db6f86b778dc635d25b3bb53e83fec16f25e8ee2ca717954d5eda9524",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "native-control-launch": {
+    "build": "c54ac854c03bfaa7e3065aa7ef3a74153dea1232",
+    "caption": "Run the reviewed k6 export against the loopback order shop and inspect its decision.",
+    "command": "miniperf runtime serve --frozen journey.yaml --export scripts --allow-generated --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1 | sed 's/ Results: .*//'",
+    "exit": 0,
+    "gif": "865db241295eed032e6a17d8b089a3a9f361e9605464b6e91bd8d2d38fb747f2",
+    "output": "shop.steps[1] · user 1 · iteration 1 · decision · attempt 1 · passed · value false · decided · 30 ms · charge unknown ·\nrun d15954c4-6fef-4591-80c5-3c57aa5cd54e · visit 11e62bf09504c1c6de9953d0d69a354d · evidence ed635a20-b22f-4782-ae9d-331\n1709187fb\nshop.steps[1] · user 1 · iteration 1 · terminal · attempt 1 · passed · RUNTIME_AI_CONTROL_PASSED · skipped then · charge\n unknown · run d15954c4-6fef-4591-80c5-3c57aa5cd54e · visit 11e62bf09504c1c6de9953d0d69a354d · evidence ed635a20-b22f-47\n82-ae9d-3311709187fb\nCompleted 1 iteration on k6.",
+    "png": "74c746d32955f3c62f74fb7305fef75d7e8b27e8a22e6c6cb191790720c3d757",
     "size": [
       1146,
       438

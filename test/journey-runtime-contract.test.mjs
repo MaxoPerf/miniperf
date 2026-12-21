@@ -136,3 +136,49 @@ test('a required lookup leaves the model only the optional tools', async () => {
   await assert.rejects(tools.model.call('shop.delete', {}), /AI tool access denied/);
   assert.deepEqual(called, []);
 });
+
+test('generated operation is bound to the reviewed identity and checked before inference', async () => {
+  const node = op => runtimeNode('s', 'steps[0]', 'act', 'journey', op).stepId;
+  assert.notEqual(node('click'), node('press'));
+  assert.notEqual(node('click'), node(undefined));
+  assert.notEqual(runtimeNode('s','steps[0]','act','journey','press',{key:'Enter'}).stepId,
+    runtimeNode('s','steps[0]','act','journey','press',{key:'Tab'}).stepId);
+  let calls = 0;
+  await assert.rejects(evaluateRuntime({action:'act', instruction:'click', runtimeOperation:'type'}, {}, async () => { calls++; }, new AbortController().signal), /INVALID_STEP/);
+  assert.equal(calls, 0);
+});
+
+test('generated click cannot dispatch a provider-selected scroll', native, async t => {
+  const page = await open(t);
+  await assert.rejects(evaluateRuntime({action:'act', instruction:'click', runtimeOperation:'click'}, page,
+    async (_, e) => ({schemaVersion:2, observationId:e.observationId, kind:'action', op:'scroll', direction:'down', distancePx:1}),
+    new AbortController().signal), /NOT_AUTHORIZED/);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+});
+
+test('generated navigation, keypress and wait use only local arguments', native, async t => {
+  const page = await open(t, '<input aria-label="Search"><button>Next</button>');
+  const signal = new AbortController().signal;
+  const seen=[];
+  const decide = name => async (_, evidence) => {
+    seen.push(JSON.stringify(evidence));
+    return {schemaVersion:2, observationId:evidence.observationId, kind:'action', op:'click',
+      targetRef:evidence.elements.find(e => e.name===name).ref};
+  };
+  await page.evaluate(() => {window.keys=[];document.querySelector('input').addEventListener('keydown', e => window.keys.push(e.key));});
+  await evaluateRuntime({action:'act',instruction:'Use search',runtimeOperation:'press',runtimeArguments:{key:'Enter'}},page,decide('Search'),signal);
+  assert.deepEqual(await page.evaluate(() => window.keys),['Enter']);
+  await evaluateRuntime({action:'act',instruction:'Wait for next',runtimeOperation:'wait',runtimeArguments:{timeout:'2s'}},page,decide('Next'),signal);
+  await assert.rejects(evaluateRuntime({action:'act',instruction:'Navigate',runtimeOperation:'go',runtimeArguments:{url:'https://other.example/'}},page,decide('Next'),signal),/NOT_AUTHORIZED/);
+  await evaluateRuntime({action:'act',instruction:'Navigate',runtimeOperation:'go',runtimeArguments:{url:url+'next'}},page,decide('Next'),signal);
+  assert.equal(page.url(),url+'next');
+  assert.ok(seen.every(e => !e.includes('2s') && !e.includes('Enter') && !e.includes(url+'next')));
+});
+
+test('invalid local runtime arguments fail before provider calls', async () => {
+  let calls=0;
+  const decide=async()=>{calls++;};
+  for(const [operation,args] of [['go',{url:'https://user:pass@example.com/'}],['go',{url:'javascript:alert(1)'}],['press',{key:'Enter;alert(1)'}],['wait',{timeout:'21s'}],['wait',{timeout:'2s',other:'x'}]])
+    await assert.rejects(evaluateRuntime({action:'act',instruction:'do it',runtimeOperation:operation,runtimeArguments:args},{},decide,new AbortController().signal),/INVALID_STEP/);
+  assert.equal(calls,0);
+});

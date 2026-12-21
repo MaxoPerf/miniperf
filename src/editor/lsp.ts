@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import type {Readable,Writable} from 'node:stream';
 import {parseDocument} from 'yaml';
-import {diagnoseProject,flowNames,flowPath,projectEditor,usedFlows} from './project.js';
+import {controlHover,diagnoseProject,flowNames,flowPath,projectEditor,usedFlows} from './project.js';
 import type {Position} from './service.js';
 
 export async function serveLanguage(input:Readable=process.stdin,output:Writable=process.stdout):Promise<number>{
@@ -35,10 +35,11 @@ export async function serveLanguage(input:Readable=process.stdin,output:Writable
   const kinds={key:10,value:12,variable:6};
   function answer(method:string,params:any):unknown{
     if(method==='initialize')return {capabilities:{textDocumentSync:1,completionProvider:{triggerCharacters:['{',':',' ']},
-      definitionProvider:true,referencesProvider:true,renameProvider:true},serverInfo:{name:'miniperf'}};
+      hoverProvider:true,definitionProvider:true,referencesProvider:true,renameProvider:true},serverInfo:{name:'miniperf'}};
     if(method==='shutdown'){shutdown=true;return null;}
     const uri:string=params.textDocument.uri,at:Position=params.position;
     const text=documents.get(uri)??'',editor=projectEditor();
+    if(method==='textDocument/hover')return controlHover(text,path(uri),at);
     if(method==='textDocument/completion')return editor.completions(text,at,flowNames(path(uri)))
       .map(item=>({label:item.label,kind:kinds[item.kind],...item.detail&&{detail:item.detail}}));
     if(method==='textDocument/references')return editor.references(text,at).map(item=>({uri,range:item.range}));

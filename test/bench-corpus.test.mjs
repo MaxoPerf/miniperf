@@ -70,7 +70,8 @@ test('C3 every corpus case compiles through the unmodified compileJourney, C5 an
       await writeFile(file,(await readFile(join(c.dir,'journey.yaml'),'utf8')).replaceAll('__BASE__',fx.base));
       const script=c.fixture.script(fx.base),asked=[];
       await compileJourney(file,{signal:t.signal,correlation:{off:true},provider:{
-        async compile(instruction){asked.push(instruction);return structuredClone(script[instruction]);},
+        // A browser step's prompt may lead with an earlier-steps block; the instruction is its last line.
+        async compile(prompt){const instruction=prompt.slice(prompt.lastIndexOf('\n')+1);asked.push(instruction);return structuredClone(script[instruction]);},
         async decide(){throw Error('compile must not decide');}}});
       assert.deepEqual(asked.sort(),c.expected.aiDecisions.filter(d=>c.suite!=='runtime-ai').map(d=>d.instruction).sort(),c.suite+'/'+c.id);
       assert.ok((await readFile(join(dir,'journey.lock.yaml'),'utf8')).length>0);

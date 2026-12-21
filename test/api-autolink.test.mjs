@@ -68,9 +68,9 @@ scenarios:
 }
 const good={parameter:'ref',producer:'step-1',path:'$.orders[0].id'};
 
-test('compile alone links a response value to the request that needs it, and the frozen run sends a fresh one each time',async t=>{
+test('explicit probing links a response value to the request that needs it, and the frozen run sends a fresh one each time',async t=>{
   const f=await fixture(t);
-  const result=await f.compile({provider:f.provider(good)});
+  const result=await f.compile({provider:f.provider(good),correlation:{force:true}});
   assert.match(result.linked.summary[0],/^Linked steps\[0\] → steps\[1\]: \$\.orders\[0\]\.id → query ref/);
   assert.equal(result.linked.probes,5);
   const [create,check]=await f.lock();
@@ -93,6 +93,14 @@ test('compile alone links a response value to the request that needs it, and the
   assert.ok((await f.lock())[1].actions[0].request.query);
 });
 
+test('ordinary compilation of fresh HTTP instructions sends no target traffic or response evidence',async t=>{
+  const f=await fixture(t);
+  const result=await f.compile({provider:f.provider(good)});
+  assert.equal(f.hits.length,0);
+  assert.equal(result.linked,undefined);
+  assert.ok(f.asked.every(call=>!call.evidence));
+});
+
 // feature: cliFlags/no-correlate
 test('--no-correlate sends nothing while compiling',async t=>{
   const f=await fixture(t);
@@ -104,7 +112,7 @@ test('--no-correlate sends nothing while compiling',async t=>{
 test('an unproven proposal is never linked and says why',async t=>{
   for(const link of [null,{...good,producer:'step-2'},{...good,path:'$.orders[0].missing'}]){
     const f=await fixture(t);
-    const result=await f.compile({provider:f.provider(link)});
+    const result=await f.compile({provider:f.provider(link),correlation:{force:true}});
     assert.equal((await f.lock())[1].actions[0].request.query,undefined);
     assert.match(result.linked.warnings[0],/answered 400, expected 200\. Responses were not linked/);
   }
@@ -112,7 +120,7 @@ test('an unproven proposal is never linked and says why',async t=>{
 
 test('a value that never changes between the two runs is not linked',async t=>{
   const f=await fixture(t,{fixed:true});
-  const result=await f.compile({provider:f.provider(good)});
+  const result=await f.compile({provider:f.provider(good),correlation:{force:true}});
   assert.match(result.linked.warnings[0],/did not change between the two runs/);
   assert.equal((await f.lock())[1].actions[0].request.query,undefined);
 });
@@ -125,6 +133,8 @@ test('supplied recordings link without probing',async t=>{
     {id:'steps[1]',url:f.base+'/orders/lookup?ref=recorded-'+n,status:200,body:'{}'},
   ];
   const hits=f.hits.length;
+  for(const recordings of [null,false,'',{}])
+    await assert.rejects(f.compile({correlation:{force:true,recordings}}),/recordings/);
   const result=await f.compile({correlation:{force:true,recordings:[visit(1),visit(2)]}});
   assert.equal(f.hits.length,hits);
   assert.match(result.linked.summary[0],/Linked steps\[0\] → steps\[1\]/);
@@ -133,7 +143,7 @@ test('supplied recordings link without probing',async t=>{
 
 test('a lock edited to send a link to another origin is refused',async t=>{
   const f=await fixture(t);
-  await f.compile({provider:f.provider(good)});
+  await f.compile({provider:f.provider(good),correlation:{force:true}});
   const lockFile=join(f.root,'shop.lock.yaml');
   const text=await readFile(lockFile,'utf8');
   await writeFile(lockFile,text.replace(/url: http:\/\/127\.0\.0\.1:\d+\/orders\/lookup/,'url: https://elsewhere.example/lookup'));
@@ -159,7 +169,10 @@ test('the CLI compiles sentences against a chat endpoint, links them and saves t
   const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:f.root,timeout:60000});
   const recordings=join(f.root,'visits.json');
   const base=['compile',f.file,'--compile-provider','local','--compile-model','fixture','--compile-endpoint',endpoint];
-  const {stdout}=await cli(...base,'--save-recordings',recordings);
+  await assert.rejects(cli(...base,'--save-recordings',recordings),/bare --correlate/);
+  await cli(...base);
+  assert.deepEqual(f.hits,[]);
+  const {stdout}=await cli(...base,'--correlate','--save-recordings',recordings);
   assert.match(stdout,/Compiled 2 steps\nSent 5 probe requests/);
   assert.match(stdout,/Linked steps\[0\] → steps\[1\]: \$\.orders\[0\]\.id → query ref/);
   const saved=JSON.parse(await readFile(recordings,'utf8'));
@@ -199,7 +212,7 @@ scenarios:
       return [{request:{method:post?'POST':'GET',url:origin+(post?'/orders':'/orders/lookup'),status:post?201:200}}];
     }};
     const signal=origin.endsWith(String(deadPort))?t.signal:AbortSignal.any([t.signal,AbortSignal.timeout(30000)]);
-    const result=await compileJourney(file,{provider,signal});
+    const result=await compileJourney(file,{provider,signal,correlation:{force:true}});
     assert.equal(result.linked.warnings.length,1);
     assert.match(result.linked.warnings[0],pattern);
     assert.match(result.linked.warnings[0],new RegExp(origin.replace(/[.]/g,'\\.')));

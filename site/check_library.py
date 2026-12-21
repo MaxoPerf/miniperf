@@ -2,6 +2,7 @@
 from pathlib import Path
 import json,re,subprocess,sys,zipfile
 from urllib.parse import unquote,urlsplit
+from html import escape,unescape
 from html.parser import HTMLParser
 
 class Page(HTMLParser):
@@ -56,6 +57,7 @@ if len(sys.argv)>2:
             print('Inspect re-recorded media:',after)
 
 expected={moved(f) for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith(('docs/evidence/','examples/bench-corpus/','examples/ci-demo/'))}
+expected.discard('examples/.npmignore')
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
 assert len(set(path for _,path in catalog))==len(catalog)
@@ -95,22 +97,53 @@ from test_yaml_reference import verify_yaml_reference
 verify_reference(site,search,api,schema)
 verify_yaml_reference(search,site)
 
+# Flow-control fragments show the parent plan and link to matching prerequisites.
+captures=json.loads(Path('site/captures.json').read_text())
+for row in primary.values():
+    if row['source'].startswith('examples/ai/flow-control/') and row['kind']=='YAML':
+        path=site/row['href']
+        key='compiled-order-replay' if row['source'].endswith('/compiled-branch.yaml') else 'example-'+re.sub('[^a-z0-9]+','-',row['source'].removeprefix('examples/'))
+        caption=escape(captures[key]['caption'])
+        body=path.read_text()
+        assert f'alt="{caption}"' in body and f'<figcaption>{caption} ' in body,path
+        if row['source'].split('/')[-1].startswith('browser-'):
+            for target in ('examples-ai-flow-control-README.html#review-a-larger-project','ref-intent.html#runtime-actions-and-evidence'):
+                assert target in pages[path].links and ']('+target+')' in path.with_suffix('.md').read_text(),(path,target)
+
+cli=(site/'library/ref-cli.html').read_text()
+native=cli.split('id="native-ai-control-exports"',1)[1].split('id="choose-a-yaml-format"',1)[0]
+workload=cli.split('id="workload-options"',1)[1]
+for section,key,command in (
+    (native,'native-control-export','miniperf compile --frozen journey.yaml --executor k6'),
+    (native,'native-control-launch','miniperf runtime serve --frozen journey.yaml --export scripts'),
+    (workload,'example-load-lab-k6-yaml','miniperf inspect k6-out --plain'),
+):
+    marker=f'data-motion="../assets/tours/{key}"'
+    assert cli.count(marker)==1 and marker in section,key
+    before=section.split(marker,1)[0].rsplit('<pre ',1)[-1].split('</pre>',1)[0]
+    assert command in unescape(re.sub('<[^>]+>','',before)),key
+assert ('reference/journey','AI flow control') in entries
+commands=(site/'library/ref-cli-plan-compile-run.md').read_text()
+assert 'driverless API' in commands and 'frozen decision limit' in commands
+
 def action_keys(node):
     if isinstance(node,dict):
         yield from node.get('required',[])
         for choice in ('anyOf','oneOf','allOf'):
             for child in node.get(choice,[]):yield from action_keys(child)
+        for branch in ('then','else'):
+            yield from action_keys(node.get(branch))
 
 actions=set(action_keys(schema['$defs']['step']))
-assert 'assertText' in actions and 'assert-text' in actions
+assert {'assertText','assert-text','decide','switch','while','until','waitFor','wait-for'} <= actions
 def labels(fmt):
     return {term for row in search if 'parent' in row and row['format']==fmt for term in [row['title'],*row['aliases']]}
 
 journey=labels('Journey YAML')
 for scope in ('','scenario','execution','tool','browser','ai','hook','projectHooks','localHooks','loopHooks'):
     node=schema['$defs'][scope] if scope else schema
-    if scope=='browser':node=next(item for item in node['anyOf'] if 'properties' in item)
-    fields={(scope+'.' if scope else '')+key for key in node['properties']}
+    nodes=node.get('anyOf', [node]) if scope in ('browser','ai') else [node]
+    fields={(scope+'.' if scope else '')+key for item in nodes for key in item.get('properties', {})}
     assert fields<=journey,fields-journey
 workload=labels('Workload YAML')
 assert set(api['workload'])<=workload|engines,set(api['workload'])-workload-engines
@@ -125,6 +158,7 @@ assert entries['reference/workload','execution']['format']=='Workload YAML'
 
 with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
     files=set(subprocess.check_output(['git','ls-files','examples'],text=True).splitlines())
+    files.discard('examples/.npmignore')
     assert files==set(archive.namelist()),files.symmetric_difference(archive.namelist())
     for name in files:
         assert archive.read(name)==Path(name).read_bytes(),name
@@ -148,6 +182,7 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
             old=next((x for x in primary[href]['aliases'] if x.startswith('examples/')),name)
             recording='example-'+re.sub('[^a-z0-9]+','-',old[9:].lower())
             if old=='examples/journey/stock.yaml':recording='cmd-project-import-mcp'
+            if old=='examples/ai/flow-control/compiled-branch.yaml':recording='compiled-order-replay'
             assert '../assets/tours/'+recording in pages[path].motion,name
 for page in site.glob('library/guide-*.md'):
     text=page.read_text().lower()

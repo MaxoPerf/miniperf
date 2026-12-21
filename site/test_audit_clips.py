@@ -2,6 +2,7 @@ import json, subprocess, tempfile, unittest, hashlib
 from pathlib import Path
 from PIL import Image
 import audit_clips as A
+from unittest.mock import patch
 
 
 def git(repo, *a):
@@ -42,11 +43,48 @@ class Audit(unittest.TestCase):
         r = self.clip('k'); del r['build']
         self.assertIn('no build stamp', ' '.join(self.run_audit({'k': r})['k']))
 
-    def test_squashed_history_requires_only_a_stamp(self):
-        r = self.clip('k'); r['build'] = 'f' * 40
-        self.assertNotIn('k', self.run_audit({'k': r}, '0' * 40))
-        del r['build']
-        self.assertIn('no build stamp', ' '.join(self.run_audit({'k': r}, '0' * 40)['k']))
+    def test_redesign_accepts_either_history_and_rejects_their_predecessor(self):
+        squash = git(self.t, 'rev-parse', 'side')
+        with patch.object(A, 'REDESIGN', self.later), patch.object(A, 'PUBLIC_REDESIGN', squash):
+            for build, expected in ((self.later, True), (squash, True), (self.old, False)):
+                self.assertEqual(A.contains(build, self.later, self.t), expected)
+        # A public clone has no original redesign commit.
+        missing = '0' * 40
+        with patch.object(A, 'REDESIGN', missing), patch.object(A, 'PUBLIC_REDESIGN', squash):
+            self.assertTrue(A.contains(squash, missing, self.t))
+            self.assertFalse(A.contains(self.old, missing, self.t))
+            self.assertFalse(A.contains('f' * 40, missing, self.t))
+        self.assertFalse(A.contains(squash, missing, self.t))
+
+    def test_squashed_legacy_row_requires_the_archived_record(self):
+        row = self.clip('legacy')
+        row['build'] = 'f' * 40
+        manifest = self.t / 'site/captures.json'
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({'legacy': row}))
+        git(self.t, 'add', 'site/captures.json')
+        git(self.t, 'commit', '-qm', 'publish recordings')
+        archive = git(self.t, 'rev-parse', 'HEAD')
+        missing = '0' * 40
+        with patch.object(A, 'REDESIGN', missing), patch.object(A, 'PUBLIC_REDESIGN', self.base), patch.object(A, 'PUBLIC_ARCHIVE', archive):
+            self.assertEqual(self.run_audit({'legacy': row}, missing), {})
+            row['command'] += ' --changed'
+            self.assertIn('legacy', self.run_audit({'legacy': row}, missing))
+
+    def test_control_capture_requires_its_command_at_the_stamped_revision(self):
+        for key in ('example-ai-flow-control-branch-yaml', 'native-control-export', 'native-control-launch'):
+            with self.subTest(key=key):
+                row = self.clip(key)
+                self.assertIn('recorded command', ' '.join(self.run_audit({key: row})[key]))
+                manifest = self.t / 'site/captures.json'
+                manifest.parent.mkdir(exist_ok=True)
+                manifest.write_text(json.dumps({key: {'command': row['command']}}))
+                git(self.t, 'add', 'site/captures.json')
+                git(self.t, 'commit', '-qm', 'prepare recording')
+                row['build'] = git(self.t, 'rev-parse', 'HEAD')
+                self.assertEqual(self.run_audit({key: row}), {})
+                row['command'] += ' --changed'
+                self.assertIn(key, self.run_audit({key: row}))
 
     def test_older_build_rejected(self):
         r = self.clip('k'); r['build'] = self.old

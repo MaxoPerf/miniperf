@@ -89,7 +89,7 @@ export {aiJson,collectCredentials};
 
 /** Per-user registry. Only construct after the caller has granted project tool execution. */
 export function createTools(project:Fields, root:string, signal:AbortSignal, tunnels:Readonly<Record<string,string>>={},
-  onReceipt?:(receipt:ToolReceipt)=>void|Promise<void>) {
+  onReceipt?:(receipt:ToolReceipt)=>void|Promise<void>,currentSignal?:()=>AbortSignal) {
   const workspace=realpathSync(root);
   const clients=new Map<string,Promise<Client>>();
   const sessions=new Map<Client,StdioClientTransport|StreamableHTTPClientTransport>();
@@ -132,7 +132,11 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     drop(await pending);
   }
 
-  function connect(alias:string, timeout:number) {
+  function operationSignal(deadline:AbortSignal) {
+    return AbortSignal.any(currentSignal?[active,currentSignal(),deadline]:[active,deadline]);
+  }
+  function connect(alias:string, timeout:number,signal:AbortSignal) {
+    signal.throwIfAborted();
     const prior=clients.get(alias);
     if(prior) return prior;
     const parsed=serverSchema.safeParse(own(own(project.mcp,'servers'),alias));
@@ -154,7 +158,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     const client=new Client({name:'miniperf',version:'1'});
     sessions.set(client,transport);
     const discard=()=>{if(clients.get(alias)===connected)clients.delete(alias);drop(client);};
-    const connected:Promise<Client>=client.connect(transport,{signal:active,timeout}).then(()=>{
+    const connected:Promise<Client>=client.connect(transport,{signal,timeout}).then(()=>{
       if(expectedVersion!==undefined&&client.getServerVersion()?.version!==expectedVersion)
         throw new VersionMismatch();
       ready.add(client);
@@ -172,10 +176,10 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
   // Only for explicitly requested discovery. Do not cache or compile a server's
   // output schemas while inspecting its advertised capabilities.
   async function discover(alias:string,timeout:number,resources:ReadonlyMap<string,string>=new Map()) {
-    const signal=AbortSignal.any([active,AbortSignal.timeout(timeout)]);
+    const signal=operationSignal(AbortSignal.timeout(timeout));
     let pending:Promise<Client>|undefined;
     try {
-      const client=await interruptible(signal,()=>pending=connect(alias,timeout));
+      const client=await interruptible(signal,()=>pending=connect(alias,timeout,signal));
       const methods:McpTool[]=[];
       const seen=new Set<string>();
       let cursor:string|undefined;
@@ -231,7 +235,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
       let pending:Promise<Client>|undefined;
       try {
         if(selection?.resource&&Reflect.ownKeys(args).length)throw new McpFailure('failed');
-        const client=await (pending=connect(tool.mcp,tool.timeoutMs??60000));
+        const client=await (pending=connect(tool.mcp,tool.timeoutMs??60000,aborted));
         aborted.throwIfAborted();
         if(ai||!selection?.resource)delivery.state='dispatched';
         if(selection?.resource){
@@ -314,7 +318,8 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     accept:(output:unknown)=>T,ai=false) {
     active.throwIfAborted();
     const deadline=AbortSignal.timeout(tool.timeoutMs??60000);
-    const aborted=AbortSignal.any([active,deadline]);
+    const aborted=operationSignal(deadline);
+    aborted.throwIfAborted();
     const delivery:ToolDelivery={state:'pending'};
     let received=false;
     const work=async()=>{
@@ -362,7 +367,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal, tun
     let outcome:ToolReceipt['outcome']='completed',code:string|undefined;
     try {return await execute(grant,args,{...context,callId},output=>output);}
     catch(error) {
-      outcome=active.aborted?'interrupted':'failed';
+      outcome=active.aborted||currentSignal?.().aborted?'interrupted':'failed';
       const value=own(error,'code');
       if(typeof value==='string')code=value;
       throw error;

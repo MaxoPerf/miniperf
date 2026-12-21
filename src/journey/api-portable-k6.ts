@@ -80,6 +80,8 @@ export default function () {
 /** Compile in memory. Publication, registration and execution are separate actions. */
 export function compilePortableK6(yaml: string) {
   const plan = apiNativePlan(yaml);
+  if (plan.requestGrants) throw Error('Runtime requests require host authorization');
+  if (plan.control) throw Error('Portable load projects cannot run live AI controls');
   if (plan.steps.some(step => step.assertions.length))
     throw Error('Portable k6 load projects cannot run runtime AI assertions');
   const {scenario, users, iterations} = plan;

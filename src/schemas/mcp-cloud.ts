@@ -1,3 +1,4 @@
+import {controlSummary,grantSummary} from './cloud-controls.js';
 import {cloudRegions} from './cloud-regions.js';
 import {z} from 'zod';
 
@@ -103,12 +104,20 @@ const reportSelection={action:z.enum([...selection.action.options,'share','unsha
 const reportResult={...reportVersion,...reportSelection,entries:count.optional(),url:z.string().optional(),
   expiresAt:z.string().optional(),consoleUrl:z.string().optional()};
 const regionalVersion=z.enum([...reviewVersion.options,'1.3.0']);
+export const cloudReviewV13={
+  input:cloudReviewV12.input.extend({schemaVersion:regionalVersion}),
+  output:cloudReviewV12.output.extend({
+    schemaVersion:regionalVersion,
+    placement:legacyCloudReview.output.shape.placement.extend({regions:cloudRegions.optional()})
+  })
+};
+const decisionVersion=z.enum([...regionalVersion.options,'1.4.0']);
 export const cloudSchemas={
   cloud_review:{
-    input:cloudReviewV12.input.extend({schemaVersion:regionalVersion}),
-    output:cloudReviewV12.output.extend({
-      schemaVersion:regionalVersion,
-      placement:legacyCloudReview.output.shape.placement.extend({regions:cloudRegions.optional()})
+    input:cloudReviewV13.input.extend({schemaVersion:decisionVersion}),
+    output:cloudReviewV13.output.extend({
+      schemaVersion:decisionVersion,controls:controlSummary.optional(),
+      decisionGrant:grantSummary.optional(),syncStartRequired:z.boolean().optional()
     })
   },
   cloud_sources:{

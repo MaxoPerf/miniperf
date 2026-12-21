@@ -20,6 +20,14 @@ miniperf inspect journey-results --tier=step --filter=failed_assertion > asserti
 | Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
 | Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
 
+## Inspect AI decisions
+
+On a development build with [AI flow control](journey.md#ai-flow-control), pass the run’s `.ai.ldjson` file to `miniperf inspect FILE.ai.ldjson --plain` or `--json`. During a local run, use `--plain` for terminal receipts or `--progress --json` for `runtimeReceipt` events on standard error and a final result on standard output.
+
+Match the run, source path, user, iteration, loop, visit and attempt. A `decision` records the observation ID, outcome, AI time in milliseconds and a typed value on success. A `terminal` closes the visit with the final outcome, body count and skipped paths. A passed `false` is an answer. Missing completion, failure and unknown charge each have different meanings. A charge marked `unknown` cannot be assumed free.
+
+Provider calls and host messages are outside application request counts and timing. Authored HTTP refreshes are measured requests. Check [reason codes and recovery](../../docs/errors.md#ai-flow-control) before repeating a write.
+
 ## Replay a recorded run offline
 
 The bundled checkout example contains 20 real JMeter samples from a loopback service. Every response was HTTP 200. The last response said `pending`, so its content assertion failed after 186 ms. From the repository root, replay the file into a fresh output directory and inspect the same run twice.

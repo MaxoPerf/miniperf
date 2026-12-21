@@ -1,5 +1,7 @@
 // Editor intelligence for native journey YAML. No Node built-ins, so a web
 // editor can use the same completion, navigation and diagnostics as the LSP.
+import {looksLikeQuestion} from '../journey/prompt-syntax.js';
+import {aliasFor} from '../yaml-spelling.js';
 import {Ajv2020,type ErrorObject} from 'ajv/dist/2020.js';
 import {isMap,isScalar,isSeq,LineCounter,parseDocument} from 'yaml';
 
@@ -45,12 +47,24 @@ function scan(text:string){
   const named=(node:unknown):node is {value:string;range:[number,number,number]}=>isScalar(node)&&typeof node.value==='string';
   function condition(node:unknown){
     if(isMap(node)){for(const {key,value} of node.items)if(named(key)&&key.value==='expression')condition(value);return;}
-    if(!named(node))return;
+    if(!named(node)||looksLikeQuestion(node.value))return;
     const from=start(node);
     // Escapes and block scalars move offsets, so those are not editable.
     if(text.slice(from,from+node.value.length)!==node.value){opaque.push([node.range[0],node.range[1]]);return;}
     for(const match of node.value.matchAll(conditionRead))
       if(match[1]&&!literals.includes(match[1]))add('variable',match[1],from+match.index,false);
+  }
+  // A mapping in a request body can also have an "if" key.
+  function stepPath(path:(string|number)[]){
+    let i=path[0]==='scenarios'?2:0;
+    if(path[i++]!=='steps')return false;
+    while(typeof path[i++]==='number'){
+      if(i===path.length)return true;
+      if(path[i]==='cases')i+=2;
+      else if(['then','else','steps','do'].includes(String(path[i])))i++;
+      else return false;
+    }
+    return false;
   }
   function walk(node:unknown,path:(string|number)[],code:boolean){
     if(isMap(node)){
@@ -65,7 +79,7 @@ function scan(text:string){
           else if(name==='scenario'&&parent!==undefined&&path.at(-2)==='execution')add('scenario',value.value,start(value),false);
           else if(name==='use')add('flow',value.value,start(value),false);
         }
-        if(typeof parent==='number'&&(name==='if'||name==='assert'))condition(value);
+        if((name==='if'||name==='assert')&&stepPath(path))condition(value);
         // Script variable lists are verified references, not code.
         walk(value,[...path,name],name!=='vars'&&(code||evaluation||evaluations.test(name)||name==='code'));
       }
@@ -149,7 +163,7 @@ export function rename(text:string,at:Position,next:string,flows:Readonly<Record
 }
 
 export function createEditor(schema:Schema){
-  const validator=new Ajv2020({allErrors:true,strict:false,validateFormats:false}).compile(schema);
+  const validator=new Ajv2020({allErrors:true,verbose:true,strict:false,validateFormats:false}).compile(schema);
   const deref=(node:Schema):Schema=>node.$ref?deref(schema.$defs[node.$ref.slice('#/$defs/'.length)]):node;
   // Every subschema that can describe a value, ignoring which branch applies.
   function branches(node:Schema|undefined,seen=new Set<Schema>()):Schema[]{
@@ -165,6 +179,14 @@ export function createEditor(schema:Schema){
       node.properties?.[key]??(typeof node.additionalProperties==='object'?node.additionalProperties:undefined)));
   }
 
+  // Legacy step mappings allow extension fields. Only diagnose an unrecognized key
+  // when no action matches, using the same schema vocabulary as completion.
+  const stepBranches=branches(schema.$defs?.step);
+  const stepKeys=new Set(stepBranches.flatMap(branch=>Object.keys(branch.properties??{})));
+  const actionChoices=new Set(stepBranches.filter(branch=>branch.oneOf&&branch.properties&&branch.additionalProperties!==false));
+  const unmatchedStep=(error:ErrorObject)=>error.keyword==='oneOf'&&error.params.passingSchemas===null&&
+    error.parentSchema!==undefined&&actionChoices.has(error.parentSchema);
+
   function diagnostics(text:string):Diagnostic[]{
     const lines=new LineCounter();
     const doc=parseDocument(text,{prettyErrors:false,lineCounter:lines});
@@ -178,9 +200,10 @@ export function createEditor(schema:Schema){
     const errors=validator.errors as ErrorObject[];
     const summaries=new Set(['if','anyOf','oneOf','not']);
     // Report the deepest concrete problem instead of every enclosing branch.
-    const specific=errors.filter(error=>!summaries.has(error.keyword));
+    const specific=errors.filter(error=>!summaries.has(error.keyword)||unmatchedStep(error));
     const deepest=(specific.length?specific:errors).filter(error=>!errors.some(other=>other.instancePath.startsWith(error.instancePath+'/')));
     const result=new Map<string,Diagnostic>();
+    const report=(diagnostic:Diagnostic)=>result.set(JSON.stringify(diagnostic),diagnostic);
     for(const error of deepest.length?deepest:errors){
       const path=error.instancePath.split('/').slice(1).map(part=>part.replaceAll('~1','/').replaceAll('~0','~'));
       let node:any=doc.contents,range:[number,number]=[node?.range?.[0]??0,node?.range?.[0]??0];
@@ -191,6 +214,13 @@ export function createEditor(schema:Schema){
         if(mark?.range)range=[mark.range[0],mark.range[1]];
         node=next;
       }
+      if(unmatchedStep(error)&&isMap(node)){
+        for(const {key} of node.items){
+          if(isScalar(key)&&key.range&&typeof key.value==='string'&&!stepKeys.has(key.value))
+            report({range:at.range(key.range[0],key.range[1]),message:'Unknown key '+key.value});
+        }
+        continue;
+      }
       let message=(path.join('.')||'project')+' '+error.message;
       if(error.keyword==='additionalProperties'){
         const extra=error.params.additionalProperty as string;
@@ -199,8 +229,7 @@ export function createEditor(schema:Schema){
         if(key?.range)range=[key.range[0],key.range[1]];
         message='Unknown key '+extra;
       }else if(error.keyword==='enum')message+=': '+(error.params.allowedValues as unknown[]).join(', ');
-      const diagnostic={range:at.range(...range),message};
-      result.set(JSON.stringify(diagnostic),diagnostic);
+      report({range:at.range(...range),message});
     }
     // Twenty places, not twenty messages: one unknown step alone has more alternatives than that.
     const found=[...result.values()],places=new Set([...new Set(found.map(item=>JSON.stringify(item.range)))].slice(0,20));
@@ -240,12 +269,14 @@ export function createEditor(schema:Schema){
         return symbols(text).filter(value=>value.kind==='scenario'&&value.definition).map(value=>({label:value.name,kind:'value'}));
       // YAML reads a leading ! as a tag and > as a block scalar.
       const quoteOperator=current==='condition'&&path.includes('criteria')&&!/:\s*['"]/.test(line);
+      // frozen replays an AI action's pin. Control steps (if, switch, loops, waits) never accept it.
+      const control=current==='mode'&&['decide','switch','while','until','repeat','if','waitFor','wait-for'].some(key=>siblings.has(key));
       return unique(child(nodes,current).flatMap(node=>[...node.enum??[],...node.const===undefined?[]:[node.const],
-        ...node.type==='boolean'?[true,false]:[]]).map(value=>({label:quoteOperator?JSON.stringify(value):String(value),kind:'value' as const})));
+        ...node.type==='boolean'?[true,false]:[]]).filter(value=>!(control&&value==='frozen')).map(value=>({label:quoteOperator?JSON.stringify(value):String(value),kind:'value' as const})));
     }
     return unique(nodes.flatMap(node=>Object.entries(node.properties??{}).map(([label,value])=>(
       {label,kind:'key' as const,detail:deref(value as Schema).description}))))
-      .filter(value=>!siblings.has(value.label));
+      .filter(value=>!siblings.has(value.label)&&!siblings.has(aliasFor(value.label)));
   }
   return {diagnostics,completions,symbols,symbolAt,references,rename};
 }

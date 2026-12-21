@@ -74,6 +74,7 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
   {send=fetch,recordings:supplied}:{send?:typeof fetch;recordings?:unknown}={}){
   const warnings:string[]=[];
   const none={recordings:undefined as unknown,links:[] as {s:number;i:number;extract:Record<string,unknown>;query:Record<string,string>}[],summary:[] as string[],warnings,probes:0};
+  if(supplied!==undefined&&!Array.isArray(supplied))throw Error('Expected correlation recordings as an array of recorded visits');
   if(requests.length<2)return none;
   if(requests.some(({request:r})=>!['GET','POST'].includes(r.method)||r.form!==undefined||r.status===undefined)){
     warnings.push('Not linking responses: probing needs GET or POST requests with a stated status and no form data.');

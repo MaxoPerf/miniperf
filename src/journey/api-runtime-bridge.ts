@@ -1,8 +1,12 @@
+import {confirmRuntimeRequest,type RequestGrant} from './api-request-intent.js';
+import {isDeepStrictEqual} from 'node:util';
+import type {Predicate} from './predicate.js';
+import {providerQueue} from './api-provider-queue.js';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {once} from 'node:events';
 import {z} from 'zod';
-import {evaluateApiRuntime,type ApiRuntimeOptions,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
+import {compiledApiAssertion,evaluateApiRuntime,type ApiRuntimeOptions,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
 import {parseStrictJson} from './strict-json.js';
 import {stepTools} from './runtime-step.js';
 import {runtimeTools} from './runtime-tools.js';
@@ -12,15 +16,24 @@ import {isSampled,runtimeGate,type RuntimeAiPolicy} from './runtime-sampling.js'
 
 const stepId=/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 const scenario=/^[^\x00-\x1f\x7f]{1,128}$/;
-const requestSchema=z.object({
+export const requestSchema=z.object({
   stepId:z.string().regex(stepId),scenario:z.string().regex(scenario),
   vu:z.number().int().safe().positive(),iteration:z.number().int().safe().nonnegative(),
   status:z.number().int().min(100).max(599),
   body:z.string().refine(value=>Buffer.byteLength(value)<=32768),
 }).strict();
+export const authorizationSchema=requestSchema.omit({body:true}).extend({
+  method:z.string().max(6),url:z.string().max(2000),followRedirects:z.literal(false),
+});
+export function nativeRedaction(req:IncomingMessage):boolean {
+  const values=req.headersDistinct['x-miniperf-redacted'];
+  if(req.trailersDistinct['x-miniperf-redacted']||values&&(values.length!==1||values[0]!=='1'))
+    throw Error('Invalid native redaction marker');
+  return values!==undefined;
+}
 type Identity=Omit<z.infer<typeof requestSchema>,'status'|'body'>;
-type Scope=(identity:Readonly<Identity>,signal:AbortSignal,
-  execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>;
+type Scope=((identity:Readonly<Identity>,signal:AbortSignal,
+  execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>) & {httpRequestV1?:true};
 const scheduleSchema=z.strictObject({users:z.int().positive(),iterations:z.int().positive()});
 export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'budget'> {
   /** v2 requires a fresh attempt header. Each listener speaks just one version. */
@@ -63,8 +76,11 @@ export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'b
 export type BridgeReceipt=Identity&(ApiRuntimeReceipt|{observationId:string;outcome:'skipped';reasonCode:'RUNTIME_AI_SAMPLED_OUT';decisions:0;aiMs:0})&{deduplicated?:true;
   /** End to end inside the bridge: request received to answer ready, so queue wait and inference are parts of it. */
   totalMs?:number};
+function hasApiProvider(provider?:Partial<ApiRuntimeProvider>):provider is ApiRuntimeProvider {
+  return typeof provider?.decideApi==='function';
+}
 function bounded(x:number,max:number){return Number.isSafeInteger(x)&&x>=1&&x<=max;}
-const key=(...parts:(string|number)[])=>JSON.stringify(parts);
+const key=(...parts:(string|number|boolean)[])=>JSON.stringify(parts);
 
 /** One ephemeral loopback listener per trusted native process. The host owns the
  * reviewed instructions and the provider. A plugin only supplies observations. */
@@ -73,14 +89,17 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
 }
 
 /** Internal supervisor scope. The native process never receives the provider or the scope. */
-type ScopedOptions=Omit<ApiBridgeOptions,'provider'>&{provider?:ApiRuntimeProvider};
-export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:Scope){
+type ScopedOptions=Omit<ApiBridgeOptions,'provider'>&{provider?:Partial<ApiRuntimeProvider>};
+export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:Scope,compiled:ReadonlyMap<string,Predicate>=new Map(),
+    requests:ReadonlyMap<string,RequestGrant>=new Map()){
   const {parallelism,maxCalls,maxCallsPerUser,signal,protocol=1}=options;
   signal.throwIfAborted();
   if(protocol!==1&&protocol!==2)throw Error('Invalid runtime bridge protocol');
   const path=protocol===2?'/v2/evaluate':'/evaluate';
-  if(options.allowRuntime!==true||(!scope&&typeof options.provider?.decideApi!=='function')||
-    !bounded(parallelism,256)||!bounded(maxCalls,100000)||!bounded(maxCallsPerUser,maxCalls)||
+  const live=options.steps.length-compiled.size;
+  const validCalls=(value:number,max:number)=>bounded(value,max)||live===0&&value===0;
+  if((live>0&&(options.allowRuntime!==true||(!scope&&live>requests.size&&!hasApiProvider(options.provider))))||
+    !bounded(parallelism,256)||!validCalls(maxCalls,100000)||!validCalls(maxCallsPerUser,maxCalls)||
     !bounded(options.timeoutMs??20000,20000)||!options.steps.length||
     (options.concurrency!==undefined&&!bounded(options.concurrency,parallelism))||
     (options.queueLimit!==undefined&&(options.concurrency===undefined||
@@ -91,7 +110,12 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
   const parsed=scheduleSchema.optional().safeParse(options.schedule);
   if(!parsed.success)throw Error('Invalid runtime schedule');
   const schedule=parsed.data;
-  if(schedule&&(schedule.iterations*options.steps.length!==maxCallsPerUser||
+  if(requests.size&&(protocol!==2||!schedule||(scope?scope.httpRequestV1!==true:typeof options.provider?.decideRequest!=='function')))
+    throw Error('Invalid runtime request grant');
+  if(compiled.size&&(!schedule||protocol!==2||schedule.users*schedule.iterations*options.steps.length>100000||
+    [...compiled.keys()].some(id=>!options.steps.some(step=>step.stepId===id&&!step.action&&!step.tools))))
+    throw Error('Invalid deterministic assertion schedule');
+  if(schedule&&(schedule.iterations*live!==maxCallsPerUser||
     schedule.users*maxCallsPerUser!==maxCalls||
     options.steps.some(step=>step.scenario!==options.steps[0].scenario)))
     throw Error('Runtime schedule does not match the grant');
@@ -104,6 +128,11 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
        (step.action==='act'||step.action==='type')!==(step.allow!==undefined)||
        (step.tools!==undefined&&!options.toolAccess))throw Error('Invalid runtime step grant');
     instructions.set(id,step);
+  }
+  for(const [id,grant] of requests){
+    const step=instructions.get(key(options.steps[0].scenario,id));
+    if(!step||compiled.has(id)||step.instruction!==grant.instruction||step.action||step.tools)
+      throw Error('Invalid runtime request grant');
   }
   const token=randomBytes(32).toString('base64url'),expected=Buffer.from('Bearer '+token);
   const stop=new AbortController(),released=new AbortController(),budget={remaining:maxCalls};
@@ -128,28 +157,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
   const policy={provider:options.provider,allowRuntime:true,budget,timeoutMs:options.timeoutMs,
     secrets:[token,...(options.secrets??[])]};
   const {concurrency,queueLimit=parallelism}=options;
-  const waiting:(()=>void)[]=[];
-  let active=0;
-  // Resolve with a refusal reason, or take one of the provider slots.
-  function acquire(lifetime:AbortSignal,timeoutMs:number):Promise<string|undefined>|string|undefined {
-    if(lifetime.aborted)return 'RUNTIME_AI_CANCELLED';
-    if(active<concurrency!){active++;return;}
-    if(waiting.length>=queueLimit)return 'RUNTIME_AI_OVERLOADED';
-    return new Promise(resolve=>{
-      const grant=()=>done();
-      const cancel=()=>done('RUNTIME_AI_CANCELLED');
-      const timer=setTimeout(()=>done('RUNTIME_AI_QUEUE_TIMEOUT'),timeoutMs);
-      function done(refusal?:string){
-        clearTimeout(timer);
-        lifetime.removeEventListener('abort',cancel);
-        waiting.splice(waiting.indexOf(grant),1);
-        if(!refusal)active++;
-        resolve(refusal);
-      }
-      waiting.push(grant);
-      lifetime.addEventListener('abort',cancel,{once:true});
-    });
-  }
+  const queue=concurrency===undefined?undefined:providerQueue(concurrency,queueLimit);
   async function handle(req:IncomingMessage,res:ServerResponse){
     const received=performance.now();
     const total=()=>Math.round(performance.now()-received);
@@ -164,7 +172,8 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     };
     const auth=Buffer.from(req.headers.authorization??'');
     if(auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers.origin!==undefined)return reply(403);
-    if(req.method!=='POST'||req.url!==path||req.headers['content-type']?.split(';')[0]!=='application/json')return reply(400);
+    const authorize=protocol===2&&requests.size>0&&req.url==='/v2/authorize';
+    if(req.method!=='POST'||(!authorize&&req.url!==path)||req.headers['content-type']?.split(';')[0]!=='application/json')return reply(400);
     if(protocol===2){
       if(attemptsSent?.length!==1||!attempt||!/^[a-f0-9]{32}$/.test(attempt))return reply(400);
     }else if(attemptsSent!==undefined)return reply(400);
@@ -176,18 +185,36 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
       buffers.push(chunk);
     }
     if(req.trailersDistinct['x-miniperf-attempt'])return reply(400);
+    if(authorize&&['authorization','content-type'].some(name=>req.headersDistinct[name]?.length!==1||req.trailersDistinct[name]))
+      return reply(400);
     const raw=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(buffers));
-    const input=requestSchema.safeParse(protocol===2?parseStrictJson(raw):JSON.parse(raw));
+    const input=(authorize?authorizationSchema:requestSchema).safeParse(protocol===2?parseStrictJson(raw):JSON.parse(raw));
     if(!input.success)return reply(400);
-    const {status,body,...identity}=input.data;
+    const {stepId,scenario,vu,iteration,...payload}=input.data;
+    const identity={stepId,scenario,vu,iteration};
+    const request=requests.get(stepId);
+    const redacted=nativeRedaction(req);
+    if(authorize!==!!request||request&&(!isDeepStrictEqual(request.request,payload)||redacted||
+      req.headersDistinct['x-miniperf-skippable']||req.trailersDistinct['x-miniperf-skippable']))return reply(403);
+    const {status}=payload;
+    const body='body' in payload?payload.body:'';
     const grant=instructions.get(key(identity.scenario,identity.stepId));
     if(!grant||(schedule&&(identity.vu>schedule.users||identity.iteration>=schedule.iterations)))return reply(403);
     const user=key(identity.scenario,identity.vu);
-    const observation=key(user,identity.iteration,identity.stepId);
+    const observation=key(user,identity.iteration,identity.stepId,request?.path??'');
     if(seen.has(observation)||(attempt&&attempts.has(attempt)))return reply(409);
-    const plain=!grant.action&&!grant.tools;
+    const predicate=compiled.get(identity.stepId);
+    if(predicate){
+      seen.add(observation);
+      if(attempt)attempts.add(attempt);
+      const secrets=[...policy.secrets,...(typed.get(user)??[]),...(attempt?[attempt]:[])];
+      const receipt=compiledApiAssertion(predicate,grant.instruction,{status,body,redacted},secrets);
+      options.onReceipt?.({...identity,...receipt,totalMs:total()});
+      return receipt.outcome==='operational_failure'?reply(502):reply(200,{outcome:receipt.outcome==='passed'?'pass':'fail'});
+    }
+    const plain=!request&&!grant.action&&!grant.tools;
     let skip=plain&&req.headers['x-miniperf-skippable']==='1'&&sampledOut(user,identity.iteration,identity.stepId,identity.vu);
-    const digest=(dedupe||compileMajority)&&plain?key(identity.scenario,identity.stepId,status,
+    const digest=(dedupe||compileMajority)&&plain?key(identity.scenario,identity.stepId,status,redacted,
       createHash('sha256').update(body).digest('hex')):undefined;
     let known=digest===undefined?undefined:gate.known(digest);
     if(skip&&compileMajority&&digest!==undefined&&!known){
@@ -209,7 +236,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
         outcome:known!.outcome,reasonCode:known!.reasonCode,deduplicated:true,totalMs:total()});
       return reply(200,{outcome:known!.outcome==='passed'?'pass':'fail'});
     }
-    if(seen.size>=maxCalls||budget.remaining<1||costStop())return reply(429);
+    if((!compiled.size&&seen.size>=maxCalls)||budget.remaining<1||costStop())return reply(429);
     const userBudget=users.get(user)??{remaining:maxCallsPerUser};
     if(userBudget.remaining<1)return reply(429);
     // A scope may await authorization before evaluateApiRuntime debits the budget.
@@ -229,14 +256,14 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     res.once('close',()=>disconnect.abort());
     const lifetime=AbortSignal.any([signal,stop.signal,released.signal,disconnect.signal]);
     let timeoutMs=policy.timeoutMs??20000,queueMs:number|undefined;
-    if(concurrency!==undefined){
+    if(queue){
       const queued=performance.now();
-      const refusal=await acquire(lifetime,timeoutMs);
+      const refusal=await queue.acquire(lifetime,timeoutMs);
       queueMs=Math.round(performance.now()-queued);
       // The wait spends the same deadline the engine plugin is waiting on.
       timeoutMs-=queueMs;
       if(refusal||timeoutMs<1){
-        if(!refusal){active--;waiting[0]?.();}
+        if(!refusal)queue.release();
         const reasonCode=refusal??'RUNTIME_AI_QUEUE_TIMEOUT';
         options.onReceipt?.({...identity,observationId:randomUUID(),decisions:0,aiMs:0,queueMs,
           outcome:'operational_failure',reasonCode,totalMs:total()});
@@ -250,7 +277,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
       // Required lookups run before the decision, inside the same deadline.
       tools=grant.tools?stepTools(grant.tools,
         options.toolAccess!(identity,runtimeTools(grant.tools).names,secrets)):undefined;
-      return evaluateApiRuntime(grant.instruction,{status,body},{
+      return evaluateApiRuntime(grant.instruction,{status,body,redacted},{
         ...policy,timeoutMs,userBudget:scope?{remaining:1}:userBudget,secrets,signal:active,
         mode:grant.action??'assert',
         ...(grant.allow&&{allow:{origins:grant.allow.origins,methods:grant.allow.methods}}),
@@ -261,11 +288,14 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     };
     let receipt:ApiRuntimeReceipt;
     try{
-      receipt=scope
-        ?await scopedDecision(scope,identity,lifetime,timeoutMs,evaluate)
-        :await evaluate(policy.provider!,lifetime);
+      if(request)receipt=scope
+        ?await scopedDecision(scope,identity,lifetime,timeoutMs,(provider,active)=>confirmRuntimeRequest(request,provider,active,timeoutMs,budget,userBudget,secrets))
+        :await confirmRuntimeRequest(request,policy.provider!,lifetime,timeoutMs,budget,userBudget,secrets);
+      else if(scope)receipt=await scopedDecision(scope,identity,lifetime,timeoutMs,evaluate);
+      else if(hasApiProvider(policy.provider))receipt=await evaluate(policy.provider,lifetime);
+      else throw Error('Missing API runtime provider');
     }finally{
-      if(concurrency!==undefined){active--;waiting[0]?.();}
+      queue?.release();
     }
     let {choice,...done}=tools?tools.settle(receipt):receipt;
     let answer:Record<string,string>={outcome:done.outcome==='passed'?'pass':'fail'};
@@ -290,6 +320,10 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     options.onReceipt?.({...identity,...done,...(queueMs!==undefined&&{queueMs}),totalMs:total()});
     if(released.signal.aborted&&done.outcome==='operational_failure')return reply(200,{outcome:'stop'});
     if(done.outcome==='operational_failure')return reply(done.reasonCode==='RUNTIME_AI_TIMEOUT'?504:502);
+    if(request){
+      if(done.outcome!=='passed'||lifetime.aborted)return reply(502);
+      return reply(200,{outcome:'authorized'});
+    }
     reply(200,answer);
   }
   const server=createServer({requestTimeout:5000,headersTimeout:3000,maxHeaderSize:4096},(req,res)=>{
@@ -330,7 +364,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
 
 // Bound authorization and settlement as well as inference. Never promote a
 // scope failure to a passing verdict, even if inference already completed.
-async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal,timeoutMs:number,
+export async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal,timeoutMs:number,
   evaluate:(provider:ApiRuntimeProvider,signal:AbortSignal)=>Promise<ApiRuntimeReceipt>):Promise<ApiRuntimeReceipt>{
   const deadline=AbortSignal.timeout(timeoutMs);
   const local=new AbortController();
@@ -347,6 +381,11 @@ async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal
       decideApi(instruction,evidence,active){
         observationId=evidence.observationId;
         return provider.decideApi(instruction,evidence,active);
+      },
+      decideRequest(instruction,evidence,active){
+        observationId=evidence.observationId;
+        if(!provider.decideRequest)throw Error('Missing request provider');
+        return provider.decideRequest(instruction,evidence,active);
       }
     },signal));
     return receipt;

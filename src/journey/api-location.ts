@@ -1,11 +1,7 @@
 import {privateField} from './api-native-payload.js';
 
-export const privateName=/password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)_?key|session|signature|email|phone|^(?:auth|pwd|key|code)$/i;
-
-export function apiCorrelationKey(value:string):boolean {
-  return typeof value==='string'&&/^[A-Za-z_]\w{0,63}$/.test(value)&&!Object.hasOwn(Object.prototype,value)&&
-    value!=='prototype'&&value!=='toJSON'&&!privateName.test(value);
-}
+import {apiCorrelationKey} from './control-correlation-path.js';
+export {apiCorrelationKey,privateName} from './control-correlation-path.js';
 
 export function locationKey(key:unknown):key is string {
   return typeof key==='string' && apiCorrelationKey(key) && !privateField.test(key);

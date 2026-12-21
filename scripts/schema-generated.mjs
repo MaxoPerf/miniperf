@@ -3,6 +3,7 @@ const name = (id, version) => id.split('-').map(x => x[0].toUpperCase() + x.slic
 function ts(s, namespace = '') {
   const child = item => ts(item, namespace);
   if (!s || typeof s !== 'object') return 'unknown';
+  if (s.if && s.then && s.else && !s.type && !s.anyOf) return child(s.then) + ' | ' + child(s.else);
   if ('const' in s) return JSON.stringify(s.const);
   if (namespace && s.$ref?.startsWith('#/$defs/')) return namespace + '_' + s.$ref.slice(8);
   if (namespace && !s.type && s.anyOf) return s.anyOf.map(child).join(' | ');
@@ -26,7 +27,7 @@ function ts(s, namespace = '') {
 export function renderTypes(catalog) {
   return '// Generated from schemas/catalog.json. Do not edit.\n' + catalog.map(e => {
     const type = name(e.id, e.version);
-    const namespace = e.id.startsWith('journey-') ? type : '';
+    const namespace = e.id.startsWith('journey-') || e.id === 'cloud-review-file' ? type : '';
     const defs = namespace ? Object.entries(e.schema.$defs ?? {}).map(([key, schema]) =>
       `type ${type}_${key} = ${ts(schema, namespace)};\n`).join('') : '';
     return defs + `export type ${type} = ${ts(e.schema, namespace)};`;

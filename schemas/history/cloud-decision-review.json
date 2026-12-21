@@ -1,0 +1,959 @@
+[
+  {
+    "id": "mcp-cloud-review-input",
+    "version": "1.4.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0",
+            "1.3.0",
+            "1.4.0"
+          ]
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "testId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-input:1.4.0"
+    },
+    "digest": "sha256:e8983ee8fc4fc289b5332f6a78c155be34b710b1563382e5aa733e9b9a9f2884",
+    "changes": "Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0."
+  },
+  {
+    "id": "mcp-cloud-review-output",
+    "version": "1.4.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0",
+            "1.1.0",
+            "1.2.0",
+            "1.3.0",
+            "1.4.0"
+          ]
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "estimatedVuHours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "browsers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "chromium",
+              "firefox",
+              "webkit",
+              "edge"
+            ]
+          }
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "runnerSize": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "maxDurationMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000
+            },
+            "syncStartSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "regions": {
+              "minItems": 2,
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]*$"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "weight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "region",
+                  "count",
+                  "weight"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "region",
+            "count",
+            "runnerSize",
+            "maxDurationMs"
+          ],
+          "additionalProperties": false
+        },
+        "bindingNames": {
+          "type": "object",
+          "properties": {
+            "publicEnv": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "secretRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "tunnelRefs": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              }
+            }
+          },
+          "required": [
+            "publicEnv",
+            "secretRefs",
+            "tunnelRefs"
+          ],
+          "additionalProperties": false
+        },
+        "runtime": {
+          "type": "object",
+          "properties": {
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "modes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "originCount",
+            "modes",
+            "maxDecisions",
+            "shareEvidence"
+          ],
+          "additionalProperties": false
+        },
+        "resourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "resourceReads": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$"
+              },
+              "tunnel": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+              },
+              "worker": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "evidence": {
+                "type": "number",
+                "const": 0
+              }
+            },
+            "required": [
+              "name",
+              "tunnel",
+              "version",
+              "worker",
+              "evidence"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "controls": {
+          "type": "object",
+          "properties": {
+            "controlVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "target": {
+              "type": "string",
+              "enum": [
+                "http",
+                "browser"
+              ]
+            },
+            "driver": {
+              "type": "string",
+              "enum": [
+                "miniperf",
+                "k6-browser",
+                "k6",
+                "jmeter",
+                "locust",
+                "gatling",
+                "playwright",
+                "selenium"
+              ]
+            },
+            "demand": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "controlVersion",
+            "target",
+            "driver",
+            "demand",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "decisionGrant": {
+          "type": "object",
+          "properties": {
+            "modes": {
+              "minItems": 1,
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "act",
+                  "assert",
+                  "decide"
+                ]
+              }
+            },
+            "maxDecisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "shareEvidence": {
+              "type": "boolean",
+              "const": true
+            },
+            "originCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            }
+          },
+          "required": [
+            "modes",
+            "maxDecisions",
+            "shareEvidence",
+            "originCount"
+          ],
+          "additionalProperties": false
+        },
+        "syncStartRequired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "testId",
+        "name",
+        "revision",
+        "users",
+        "estimatedVuHours",
+        "browsers",
+        "placement",
+        "bindingNames"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-review-output:1.4.0"
+    },
+    "digest": "sha256:187639fd3ca6c9ed27e74e4b8b621a3539d9c625997e7cbb88e38bcdc0d3f6c2",
+    "changes": "Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0."
+  },
+  {
+    "id": "cloud-review-file",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "cloud register",
+      "cloud review"
+    ],
+    "consumers": [
+      "cloud run",
+      "cloud status",
+      "cloud cancel",
+      "SDK"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:cloud-review-file:1.1.0",
+      "title": "Saved cloud launch review",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "anyOf": [
+            {
+              "const": "1.0.0"
+            },
+            {
+              "const": "1.1.0"
+            }
+          ]
+        },
+        "destination": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "origin",
+            "account",
+            "project",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "test": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "proof": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "testId": {
+              "type": "string",
+              "pattern": "^tst-[a-f0-9]{10}$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "users": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "estimatedVuHours": {
+              "type": "number",
+              "minimum": 0
+            },
+            "browsers": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "chrome",
+                  "chromium",
+                  "firefox",
+                  "webkit",
+                  "edge"
+                ]
+              },
+              "minItems": 0,
+              "maxItems": 5
+            },
+            "placement": {
+              "type": "object",
+              "properties": {
+                "region": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "runnerSize": {
+                  "enum": [
+                    "s",
+                    "m",
+                    "l"
+                  ]
+                },
+                "maxDurationMs": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 86400000,
+                  "x-unit": "milliseconds"
+                },
+                "syncStartSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "x-unit": "seconds"
+                },
+                "regions": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "region",
+                "count",
+                "runnerSize",
+                "maxDurationMs"
+              ],
+              "additionalProperties": false
+            },
+            "runtime": {
+              "type": "object"
+            },
+            "publicEnv": {
+              "type": "object"
+            },
+            "secretRefs": {
+              "type": "object"
+            },
+            "tunnelRefs": {
+              "type": "object"
+            },
+            "resourceSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "resourceReads": {
+              "type": "array"
+            },
+            "decisionGrant": {
+              "type": "object",
+              "properties": {
+                "origins": {
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2048
+                  }
+                },
+                "modes": {
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "act",
+                      "assert",
+                      "decide"
+                    ]
+                  }
+                },
+                "maxDecisions": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "shareEvidence": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "origins",
+                "modes",
+                "maxDecisions",
+                "shareEvidence"
+              ],
+              "additionalProperties": false
+            },
+            "controls": {
+              "type": "object",
+              "properties": {
+                "controlVersion": {
+                  "type": "number",
+                  "const": 1
+                },
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "http",
+                    "browser"
+                  ]
+                },
+                "driver": {
+                  "type": "string",
+                  "enum": [
+                    "miniperf",
+                    "k6-browser",
+                    "k6",
+                    "jmeter",
+                    "locust",
+                    "gatling",
+                    "playwright",
+                    "selenium"
+                  ]
+                },
+                "demand": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "capability": {
+                  "type": "string",
+                  "const": "aiControlV1"
+                },
+                "controlSha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "nodes": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "scenario": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "control": {
+                        "type": "object",
+                        "properties": {
+                          "controlVersion": {
+                            "type": "number",
+                            "const": 1
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "question": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "path": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "pattern": "^steps\\[\\d+\\](?:\\.(?:then|else|steps|do|otherwise|cases\\.[A-Za-z_][\\w-]*)\\[\\d+\\])*$"
+                          },
+                          "evidence": {
+                            "type": "string",
+                            "enum": [
+                              "page",
+                              "http"
+                            ]
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "if",
+                              "decide",
+                              "switch",
+                              "while",
+                              "until",
+                              "waitFor"
+                            ]
+                          },
+                          "children": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 70
+                            }
+                          },
+                          "labels": {
+                            "minItems": 2,
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+                            }
+                          },
+                          "maxAttempts": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 30
+                          },
+                          "timeoutMs": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "intervalMs": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "destination": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "refresh": {
+                            "type": "object",
+                            "properties": {
+                              "method": {
+                                "type": "string",
+                                "enum": [
+                                  "GET",
+                                  "HEAD"
+                                ]
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 2048
+                              }
+                            },
+                            "required": [
+                              "method",
+                              "url"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "controlVersion",
+                          "id",
+                          "question",
+                          "path",
+                          "evidence",
+                          "kind",
+                          "children"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "scenario",
+                      "control"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "controlVersion",
+                "target",
+                "driver",
+                "demand",
+                "capability",
+                "controlSha256",
+                "nodes"
+              ],
+              "additionalProperties": false
+            },
+            "syncStartRequired": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "revision",
+            "proof",
+            "testId",
+            "name",
+            "users",
+            "count",
+            "placement",
+            "estimatedVuHours",
+            "browsers"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "destination",
+        "test"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "schemaVersion": {
+                "const": "1.1.0"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "test": {
+                "required": [
+                  "decisionGrant",
+                  "controls",
+                  "syncStartRequired"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "test": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "proof": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "testId": {
+                    "type": "string",
+                    "pattern": "^tst-[a-f0-9]{10}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "users": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "estimatedVuHours": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "browsers": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "chrome",
+                        "chromium",
+                        "firefox",
+                        "webkit",
+                        "edge"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 5
+                  },
+                  "placement": {
+                    "type": "object",
+                    "properties": {
+                      "region": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "runnerSize": {
+                        "enum": [
+                          "s",
+                          "m",
+                          "l"
+                        ]
+                      },
+                      "maxDurationMs": {
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 86400000,
+                        "x-unit": "milliseconds"
+                      },
+                      "syncStartSeconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 86400,
+                        "x-unit": "seconds"
+                      },
+                      "regions": {
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "region",
+                      "count",
+                      "runnerSize",
+                      "maxDurationMs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "runtime": {
+                    "type": "object"
+                  },
+                  "publicEnv": {
+                    "type": "object"
+                  },
+                  "secretRefs": {
+                    "type": "object"
+                  },
+                  "tunnelRefs": {
+                    "type": "object"
+                  },
+                  "resourceSha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "resourceReads": {
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "revision",
+                  "proof",
+                  "testId",
+                  "name",
+                  "users",
+                  "count",
+                  "placement",
+                  "estimatedVuHours",
+                  "browsers"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "digest": "sha256:90305315876f606650a08530b21d47cb14b27cc4cb4cd18aeed84076571a2c58",
+    "changes": "Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement."
+  }
+]

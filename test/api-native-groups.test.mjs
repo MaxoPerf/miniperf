@@ -47,7 +47,8 @@ test('ambiguous or unsupported group sets are refused before traffic',()=>{
   assert.throws(run({tools:[]}),/Unused tools/);
   assert.throws(()=>apiNativeGroups(stringify(project({execution:[
     {executor:'http',scenario:'browse',concurrency:9000},{executor:'http',scenario:'buy',concurrency:2000}]}))),/10000/);
-  assert.throws(()=>apiNativeGroups(stringify(project({hooks:{beforeRun:[]}}))),/unsupported option hooks/);
+  // Hooks are supported only with an actual native decision lifecycle.
+  assert.throws(()=>apiNativeGroups(stringify(project({hooks:{beforeRun:[]}}))),/expected native decision lifecycle hooks/);
   // The single-execution planner still refuses more than one, so a caller cannot run only the first.
   assert.throws(()=>apiNativePlan(stringify(project())),/exactly one execution/);
 });

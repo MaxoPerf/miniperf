@@ -87,3 +87,32 @@ Use `decisions` to distinguish a rejected input from a dispatched attempt. Recor
 ## Ask for a follow-up request or a value
 
 Pass `mode: 'act'` or `mode: 'type'` with `allow: {origins, methods}` to receive a checked `choice: {method, url}` on the receipt. Pass `mode: 'read'` to receive `choice: {value}` taken from the response body. The function never sends a request. The host applies the choice, keeps any request body to itself, disables redirects and enforces its own call budget. A custom provider receives `evidence.mode` and `evidence.allow`, then returns `{kind: 'request', method, url}` or `{kind: 'value', path}` with `schemaVersion: 2` and the `observationId`. It may return `{kind: 'action', op: 'uncertain'}`. See [the YAML form](../site/guides/http-decisions.md#let-runtime-ai-follow-an-api-response).
+
+## Return a typed decision
+
+In development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), use `planJourney(file, {explain: true})` to review `runtimeAI.peakDemand`. Compile and review the lock before running. The following example assumes the same [local shop](../examples/ai/flow-control/README.md) and reviewed `branch.yaml` as the CLI example. Run from that directory with the matching package available. The shop serves both endpoints on loopback. Use only its synthetic data.
+
+```js
+import {createJourneyProvider, runJourney} from '@maxoperf/miniperf';
+
+const signal = AbortSignal.timeout(20000);
+const runtimeProvider = createJourneyProvider({
+  provider: 'local', model: 'fixture', endpoint: 'http://127.0.0.1:41421/v1', signal
+});
+await runJourney('branch.yaml', {
+  signal, directory: 'branch-results', frozen: true, runtimeProvider,
+  onRuntimeReceipt(row) {
+    console.log(row.event, row.outcome, row.value, row.skippedSlots);
+  }
+});
+```
+
+A fresh shop returns a passed `false` and skips `then`. Use a new directory for the next run. For no inference, set `strictReplay: true` together with `frozen: true`. The control then fails admission before any request.
+
+A custom `runtimeProvider` implements `decideControl(instruction, evidence, signal)`. Honor the abort signal and return only the version 3 decision below, copying the current `evidence.observationId`. The Chat Completions adapter and [inference plugin text](inference-providers.md#compile-and-run-journeys) require an outer `decision` field. For a label, return one exact string from `evidence.labels`. A string such as `"false"` cannot answer a boolean question. Extra fields, a stale ID and action or tool replies all fail.
+
+```json
+{"schemaVersion":3,"kind":"decision","observationId":"obs-17","value":false}
+```
+
+When evidence is insufficient, the built-in Chat Completions adapter also recognizes `{"decision":{"schemaVersion":3,"kind":"uncertain","observationId":"obs-17"}}` with the current ID and no value. It stops with `RUNTIME_AI_DECISION_UNCERTAIN` before either branch. This is a model reply only. A declared case named `uncertain` still requires `"kind":"decision"` and `"value":"uncertain"`.

@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 // Command line breakpoints. Variable names and types only, never their values.
 // Network entries keep the method, status and a masked address, never headers or bodies.
 import {createInterface} from 'node:readline';
@@ -14,9 +15,8 @@ export interface Step {position:string;id:string;label:string;action:string;ms?:
 export function pausable(values:unknown[],prefix='',into:Step[]=[]):Step[]{
   values.forEach((value,index)=>{
     const step=fields(value,'step'),position=prefix+(index+1),kind=checkStepAction(step);
-    if(kind==='transaction')pausable(list(step.steps,'steps'),position+'.',into);
-    else if(kind==='loop')pausable(list(step.steps??step.do,'steps'),position+'.',into);
-    else if(kind==='branch')for(const branch of ['then','else'])pausable(list(step[branch]??[],branch),position+'.'+branch+'.',into);
+    const children=childSlots(step);
+    if(children.length||kind==='transaction'||kind==='loop'||kind==='branch')for(const slot of children)pausable(slot.steps,position+(slot.key==='steps'||slot.key==='do'?'.':'.'+slot.key+'.'),into);
     else{
       const action=actionOf(step),detail=step[action];
       const request=typeof detail==='string'?{url:detail}:detail&&typeof detail==='object'?detail as Fields:{};
@@ -77,13 +77,11 @@ function checkBreakpoints(plans:Journey[],at:string[]){
   function walk(values:unknown[],prefix:string){
     values.forEach((value,index)=>{
       const step=fields(value,'step'),position=prefix+(index+1),kind=checkStepAction(step);
-      const target=kind==='transaction'||kind==='loop'||kind==='branch'?containers:steps;
+      const children=childSlots(step);
+      const target=children.length||kind==='transaction'||kind==='loop'||kind==='branch'?containers:steps;
       target.add(position);
       if(typeof step.id==='string')target.add(step.id);
-      if(kind==='transaction')walk(list(step.steps,'steps'),position+'.');
-      else if(kind==='loop')walk(list(step.steps??step.do,'steps'),position+'.');
-      else if(kind==='branch')for(const branch of ['then','else'])
-        walk(list(step[branch]??[],branch),position+'.'+branch+'.');
+      for(const slot of children)walk(slot.steps,position+(slot.key==='steps'||slot.key==='do'?'.':'.'+slot.key+'.'));
     });
   }
   for(const plan of plans)walk(plan.steps,'');

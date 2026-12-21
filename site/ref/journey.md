@@ -125,7 +125,7 @@ Each schedule selects one scenario. Use `--scenario browse` to select entries fo
 | --- | --- |
 | `scenario` | Required name from `scenarios`. |
 | `executor` | `journey` by default. Also accepts `http` and `browser`. Actions determine whether a browser is needed. |
-| `driver` | Optional `native` or `playwright`. |
+| `driver` | Optional. For reviewed [AI controls](#ai-flow-control), use `k6`, `jmeter`, `gatling` or `locust` with HTTP and `playwright`, `selenium` or `k6-browser` with browser. Omit for built-in execution. |
 | `concurrency` | 1–10,000 users per browser, default 1. The local total across executions and browsers cannot exceed 10,000. |
 | `iterations` | Positive cap per user. Defaults to one without a time limit and unlimited within a time limit. |
 | `rampUp` | Stagger first starts across this interval. Default zero. |
@@ -265,8 +265,11 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 | `request` | Send an HTTP request with a required URL. See [request fields](#http-request-keys) for headers, body and retries. |
 | `ai` | Supply an instruction string or mapping. See [AI intent](ref-intent.html#step-syntax) for permissions and runtime limits. |
 | `if` | Condition plus `then` list and optional `else` list. Only the chosen branch runs. |
+| `decide` | Ask one [AI question](#ai-flow-control). Require `save`. Optional `choices` returns a label. |
+| `switch` | Ask a question with one step list per label under `cases`. |
+| `while` | Test before each body. Require `maxAttempts` and `timeout`. |
 | `assert` | Boolean, expression or comparison mapping. A false result records an assertion failure. The separate `{css: ..., text: ...}` form checks a browser element. |
-| `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. |
+| `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. For [AI `until`](#poll-or-repeat-with-a-limit) use a positive literal and `timeout`. |
 | `forEach` or `for-each` | Array, array reference, CSV window or `{elements: ...}` for browser targets. `as` defaults to `item`. Optional `index` names the zero-based index. |
 | `resetVariables` | List of plain variable names to restore or remove. |
 | `use` | Expand a shared flow before compilation. |
@@ -298,6 +301,113 @@ For `forEach: {file: cities.csv, from: 2, to: 3}` every user visits data rows 2 
 Use `notEquals` or `not-equals` with `actual` inside `if` or `assert` to check for inequality. For example, `assert: {actual: "${bookId}", notEquals: 0}` fails when the book ID is zero.
 
 Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form for containment. Expression operands are data, so a response cannot introduce new operators.
+
+## AI flow control
+
+Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. These controls require a development build with `--strict-replay` in `miniperf run --help`. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
+
+A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. The effective mode defaults to `auto`; set `mode: compiled`, `compile-on-run`, `runtime`, or `auto` on the control to override an inherited mode. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
+
+### Fields in AI conditions
+
+| Field | Where to use it |
+| --- | --- |
+| `if.ai` | Ask one yes-or-no question before choosing a branch. |
+| `waitFor.ai` | Ask a yes-or-no question until it succeeds or reaches a limit. |
+| `waitFor.maxAttempts` | Set the maximum number of checks, including the first. |
+| `waitFor.timeout` | Set one deadline for the whole wait. |
+| `waitFor.interval` | Optionally change the one-second pause between checks. |
+| `waitFor.refresh` | Supply this request for HTTP only. Browser waits observe the page. |
+| `waitFor.refresh.url` | Use a literal, same-origin status URL. |
+| `waitFor.refresh.method` | Use GET or HEAD. GET is the default. |
+
+### Branch, classify or save
+
+These are independent browser step examples after navigation. For HTTP, place a one-shot question directly after a request in the same step list. A `decide` can keep that response available for another question. A different step, flow, transaction, branch or iteration cannot supply it.
+
+```yaml
+- if: {ai: "Is there a delivery warning?"}
+  then: [{click: {css: "#details"}}]
+- switch: {ai: "Which order state is shown?"}
+  cases:
+    confirmed: [{click: {css: "#receipt"}}]
+    pending: [{click: {css: "#notify"}}]
+    cancelled: [{click: {css: "#return"}}]
+- decide: {ai: "Which order state is shown?", choices: [confirmed, pending, cancelled]}
+  save: state
+- if: '${state} == "confirmed"'
+  then: [{click: {css: "#receipt"}}]
+```
+
+- A question must be nonblank, at most 2,000 characters, without `${...}` substitutions. Keep secrets out of questions and labels. Do not mix `ai` with an expression, selector or action in the same condition.
+- A valid false answer runs `else` when present. Without it, execution continues after the branch. A refusal, malformed answer, stale observation or failed acknowledgement stops the path. If the model reports insufficient evidence, MiniPerf stops with `RUNTIME_AI_DECISION_UNCERTAIN`. Neither branch runs.
+- `cases` and `choices` require 2–100 unique labels. Quote YAML boolean-like labels in both lists and case keys, for example `"true"` and `"false"`. Use 1–63 ASCII letters, digits, underscores or hyphens, beginning with a letter or underscore. Avoid `__proto__`, `prototype` and `constructor`. Matching is exact. Each case must hold a step list.
+- Without `choices`, `decide` saves a boolean. With them it saves one declared string. Use a writable variable such as `order.state`. Reserved namespaces including `step` and `loop` cannot hold the result. Evaluation clears the destination first, so a failed decision leaves no old value. Successful values belong to the current user and iteration, even with persistent variables. Reading one again costs no decision.
+
+Return a typed value from a [flow](#shared-flow-files-and-calls) by declaring its output and mapping the caller's `save`. For example, save this as `flows/check.yaml`.
+
+```yaml
+outputs: [answer]
+steps:
+  - decide: {ai: "Is the receipt ready?"}
+    save: answer
+```
+
+Call it after browser navigation. Both checks use the same answer, including a saved `false`.
+
+```yaml
+- use: check
+  save: {answer: ready}
+- if: '${ready}'
+  then: [{click: {css: "#receipt"}}]
+- if: '${ready} == false'
+  then: [{click: {css: "#notify"}}]
+```
+
+### Poll or repeat with a limit
+
+A browser check uses a fresh masked viewport and matching element evidence. A page change during evaluation can invalidate the answer. Wait for a stable view before asking. Use a [selector wait](browser.md#waits-and-assertions) when an element alone is sufficient.
+
+```yaml
+- waitFor: {ai: "Is the order list visible?", maxAttempts: 3, timeout: 15s}
+- while: {ai: "Is another results page available?"}
+  maxAttempts: 4
+  timeout: 20s
+  steps: [{click: {css: "#next"}}]
+- repeat: 2
+  until: {ai: "Is the summary visible?"}
+  timeout: 12s
+  steps: [{click: {css: "#expand"}}]
+```
+
+For HTTP, supply `refresh` inside `waitFor`, or beside `while` or `until`. Every observation sends a new same-origin, bodyless GET (default) or HEAD. Use a static absolute HTTP(S) URL without credentials, fragments or `${...}` substitutions. Redirects are disabled. The refresh counts as an application request. Keep the initiating POST outside the loop.
+
+```yaml
+- waitFor:
+    ai: "Is delivery confirmed?"
+    refresh: {url: "https://shop.example/orders/17/status", method: GET}
+    maxAttempts: 4
+    timeout: 12s
+    interval: 1s
+```
+
+| Form | Check order and stopping condition |
+| --- | --- |
+| `waitFor` with `ai` | Check immediately. Stop on true, including the last allowed check. |
+| `while` | Check before each body. False permits zero passes. True on the final check runs the last body, then fails on exhaustion without another check. |
+| `repeat` with `until` | Run the body before each check, at least once. True on the last check succeeds. |
+
+Use an integer from 1 to 30 for `maxAttempts` in a wait or while loop, or for `repeat` in an until loop. All three require a positive `timeout` covering refreshes, model calls, bodies and sleeps. Use milliseconds or a duration such as `500ms`, `5s` or `1m`. Both `timeout` and `interval` must resolve to a whole number of milliseconds from 1 to 2,147,483,647. The interval defaults to one second. Use `steps` or `do` for a loop body. Alternate spellings include `wait-for` and `max-attempts`. Duplicate spellings fail even when equal.
+
+Exhaustion, timeout and cancellation stop further work. Check earlier effects before retrying. A loop can fail after a successful observation or a completed write. See [AI control diagnostics](../../docs/errors.md#ai-flow-control).
+
+### Review demand and permission
+
+Run `miniperf plan journey.yaml --explain` to validate all paths offline, including skipped alternatives. A live question costs one check; a compiled rule makes no runtime model call. For branches add the most expensive arm. A wait costs at most its attempt limit. For each loop, budget `limit × (1 + checks in the body)`. Add sequential costs and multiply by users, iterations and browser count. A question with alternatives costing one and three checks needs up to 16 checks for two users and two iterations. Unknown demand or demand above 30 decisions per run fails before traffic. Skipped steps spend nothing. Do not sample decisions.
+
+Review the question, both the selected and unselected actions, every origin, masked evidence and provider cost. Masking cannot identify all private information. Use `--runtime-provider NAME` or an explicit shared `--provider NAME` to consent locally. Saved defaults and free assertion access cannot authorize decisions. Planning and import do not answer controls. Compilation can produce a reusable rule without evaluating the current observation; live evaluation during compilation requires `--evaluate-runtime`. A frozen run evaluates the reviewed rule against fresh evidence, or invokes the evaluator for a live control. For zero inference, use `run --frozen --strict-replay`, which refuses live controls before traffic.
+
+[HTTP and browser plans](../../examples/ai/flow-control/README.md#review-a-larger-project) · [Native driver restrictions](cli.md#native-ai-control-exports) · [Managed approval](../guides/approve-runtime.md#approve-managed-runtime-ai)
 
 ## Shared state and synchronization
 

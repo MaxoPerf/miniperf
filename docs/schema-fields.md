@@ -51,17 +51,18 @@ Changes:
 
 ## `cloud-review-file`
 
-Version 1.0.0, owner miniperf. Unknown fields are rejected.
+Version 1.1.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `destination` | object | yes | none |  |
 | `test` | object | yes | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the review file the CLI saves and reads back before a managed launch.
+- 1.1.0: Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `cohort-control-config`
 
@@ -348,11 +349,11 @@ Changes:
 
 ## `journey-compile`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `steps` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `scenarios` | array of object | yes | none |  |
 | `suggestions` | array of object | no | none |  |
@@ -360,6 +361,7 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial compile JSON output.
+- 1.1.0: Report compiled control modes and resolutions with the remaining live demand. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `journey-correlation-compile`
 
@@ -394,7 +396,7 @@ Changes:
 
 ## `journey-lock`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -408,6 +410,26 @@ Changes:
 - 1.1.0: Allow ordered locator alternatives on generated clicks, typing and text assertions. Migrating from 1.0.0: check the value of `#__schema2`.
 - 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator. Migrating from 1.1.0: check the value of `#__schema1.actions`.
 - 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
+- 1.4.0: Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules. Migrating from 1.3.0: check the value of `#__schema1.actions`.
+
+## `journey-native-control-map`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `version` | `1` | yes | none |  |
+| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` or `"playwright"` or `"selenium"` or `"k6-browser"` | yes | none |  |
+| `scenario` | string | yes | none |  |
+| `capability` | `"aiControlV1"` | yes | none |  |
+| `revision` | string | yes | none | pattern `^[a-f0-9]{64}$` |
+| `pluginRevision` | string | yes | none | pattern `^[a-f0-9]{40}$` |
+| `requests` | array of object | yes | none |  |
+| `controls` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial compile --frozen --executor source map JSON output.
 
 ## `journey-native-groups`
 
@@ -427,16 +449,16 @@ Changes:
 
 ## `journey-native-summary`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
-| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
+| `executor` | `"k6"` or `"jmeter"` or `"locust"` or `"gatling"` or `"playwright"` or `"selenium"` or `"k6-browser"` | yes | none |  |
 | `scenario` | string | yes | none |  |
 | `users` | integer | yes | none | maximum 9007199254740991 |
 | `iterations` | integer | yes | none | maximum 9007199254740991 |
-| `requests` | integer | yes | none | minimum 0; maximum 9007199254740991 |
+| `requests` | integer or null | yes | none | Maximum HTTP requests or null when browser traffic is measured during execution. |
 | `runtimeCalls` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `files` | array of string | yes | none |  |
 | `compileCalls` | integer | no | none | minimum 0; maximum 9007199254740991 |
@@ -445,43 +467,47 @@ Version 1.0.0, owner miniperf. Extra fields are allowed.
 Changes:
 
 - 1.0.0: Initial plan and compile --executor JSON output.
+- 1.1.0: Support reviewed browser exports with dynamic request counts. Migrating from 1.0.0: check the value of `requests`.
 
 ## `journey-outcome`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `timestampMs` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `execution` | integer | yes | none | minimum 0; maximum 9007199254740991 |
 | `userId` | integer | yes | none | maximum 9007199254740991 |
 | `iteration` | integer | yes | none | maximum 9007199254740991 |
-| `position` | string | yes | none | pattern `^(?:root\|[1-9]\d*(?:\.(?:then\.\|else\.)?[1-9]\d*)*)$` |
+| `position` | string or string | yes | none |  |
 | `sampleKind` | `"transaction"` or `"step"` or `"request"` | yes | none |  |
 | `outcome` | `"skipped"` or `"timed_out"` or `"uncertain"` | yes | none |  |
 
 Changes:
 
 - 1.0.0: Initial run --progress JSON output.
+- 1.1.0: Represent case descendants in outcome positions. Migrating from 1.0.0: check the value of `position`.
 
 ## `journey-plan`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.2.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` | yes | none |  |
 | `scenarios` | array of object | yes | none |  |
 | `freeRuntime` | object | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial plan JSON output.
+- 1.1.0: Identify plans containing bounded AI controls. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Report control execution modes, their source and resolution, and optional guidance and deterministic rules. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `journey-project`
 
-Version 1.31.0, owner miniperf. Unknown fields are rejected.
+Version 1.33.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -503,7 +529,7 @@ Version 1.31.0, owner miniperf. Unknown fields are rejected.
 | `tools` | object | no | none |  |
 | `mcp` | object | no | none |  |
 | `hooks` | projectHooks | no | none |  |
-| `execution` | array of execution or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
+| `execution` | array of execution or array of object or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
 | `scenarios` | object | yes | none |  |
 | `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `header-rules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
@@ -514,7 +540,8 @@ Version 1.31.0, owner miniperf. Unknown fields are rejected.
 
 Defaults declared anywhere in the schema:
 
-- `$defs/ai/then/properties/action` = `"assert"`
+- `$defs/ai[0]/then/properties/action` = `"assert"`
+- `$defs/ai[1]/then/properties/action[0]` = `"assert"`
 
 Changes:
 
@@ -552,6 +579,8 @@ Changes:
 - 1.29.0: Allow advisory step intent metadata from miniperf record --from session or openapi. Migrating from 1.28.0: no declared field was removed, newly required or retyped.
 - 1.30.0: Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. Migrating from 1.29.0: no declared field was removed, newly required or retyped.
 - 1.31.0: Select a cloud browser provider with browser.provider, capabilities and credentialsRef. Migrating from 1.30.0: no declared field was removed, newly required or retyped.
+- 1.32.0: Add bounded AI decision, branch and loop controls. Migrating from 1.31.0: check the value of `execution`, `#step`.
+- 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
 
 ## `journey-run-result`
 
@@ -856,11 +885,11 @@ Changes:
 
 ## `mcp-cloud-review-input`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` or `"1.4.0"` | yes | none |  |
 | `testId` | string | yes | none | pattern `^tst-[a-f0-9]{10}$` |
 
 Changes:
@@ -869,14 +898,15 @@ Changes:
 - 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
 - 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-review-output`
 
-Version 1.3.0, owner miniperf. Unknown fields are rejected.
+Version 1.4.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` or `"1.3.0"` or `"1.4.0"` | yes | none |  |
 | `startsTest` | `false` | yes | none |  |
 | `testId` | string | yes | none | pattern `^tst-[a-f0-9]{10}$` |
 | `name` | string | yes | none | pattern `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$` |
@@ -889,6 +919,9 @@ Version 1.3.0, owner miniperf. Unknown fields are rejected.
 | `runtime` | object | no | none |  |
 | `resourceSha256` | string | no | none | pattern `^[0-9a-f]{64}$` |
 | `resourceReads` | array of object | no | none |  |
+| `controls` | object | no | none |  |
+| `decisionGrant` | object | no | none |  |
+| `syncStartRequired` | boolean | no | none |  |
 
 Changes:
 
@@ -896,6 +929,7 @@ Changes:
 - 1.1.0: Review fixed MCP resource approval with schemaVersion 1.1.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0. Migrating from 1.1.0: check the value of `schemaVersion`.
 - 1.3.0: Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Inspect the decision grant, control count, driver, demand and synchronized start with schemaVersion 1.4.0. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 
 ## `mcp-cloud-run-input`
 

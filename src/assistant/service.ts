@@ -425,11 +425,11 @@ export class AssistantService {
     }
     if(executor!==undefined){
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
-      const {compileNativeApi,compilePortableApi}=await import('../journey/api-native-export.js');
+      const {compileNativeShard,compilePortableApi}=await import('../journey/api-native-export.js');
       try{
         const {previewApiIntent}=await import('../journey/api-intent.js');
         const {yaml,compileCalls}=previewApiIntent(expandNativeApi(file.text,dirname(file.path)).yaml);
-        const {summary}=portable?await compilePortableApi(yaml,executor):compileNativeApi(yaml,executor);
+        const {summary}=portable?await compilePortableApi(yaml,executor):compileNativeShard(yaml,executor,10000);
         if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files,...(compileCalls?{compileCalls}:{})};
@@ -439,7 +439,7 @@ export class AssistantService {
       const bundle=parseProject(file.text,file.path,scenario);
       prepareDatasets(bundle.project,bundle.root,bundle.plans);
       for(const plan of bundle.plans) {
-        plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
+        plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),api:plan.executor==='http',frozen,preview:true,signal:new AbortController().signal});
       }
       return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
     } catch(error) {
@@ -649,6 +649,11 @@ export class AssistantService {
     };
     const meta = metadata(item,index);
     return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
+  }
+  async controlResults(path:string) {
+    const {inspectControlReceipts}=await import('../journey/local-report.js');
+    const file=await this.read(path,true).catch(()=>{throw Error('Use a regular .ai.ldjson file up to 1 MiB inside the workspace without symlinks.');});
+    return redact(inspectControlReceipts(file.text));
   }
   async results(path:string, filter:ResultFilter = {}, context?:'summary'|'comparison') {
     const parsed = resultFilter.safeParse(filter);

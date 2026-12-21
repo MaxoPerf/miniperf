@@ -54,7 +54,7 @@ The driver runs the HTTP requests. Model calls produce separate AI receipts. The
 
 For a managed run, replace the loopback target with an authorized URL reachable from the worker. Compile again, test that version locally and inspect `miniperf project pack books.yaml --json` before upload. The worker must support the requested driver and have an approved runtime AI binding. A different or missing assignment stops the run before traffic.
 
-Use one HTTP scenario with fixed users and iterations, literal requests, redirects disabled and at least one runtime assertion. Keep users × iterations × assertions at or below 30. To prevent a response cookie from reaching a later request, set `cookies: false` on every request. Partial isolation fails validation. Omit tunnels, hooks and external variables. Omit `driver` to use the built-in HTTP runner, or use the following export workflow on the original `api.yaml` to edit the generated scripts.
+Use one HTTP scenario with fixed users and iterations, literal requests, redirects disabled and at least one runtime assertion. Keep users × iterations × assertions at or below 30. To prevent a response cookie from reaching a later request, set `cookies: false` on every request. Partial isolation fails validation. Omit tunnels, hooks and external variables for this assertion example. For a journey that also branches or polls with AI, follow the [reviewed native export workflow](https://miniperf.io/library/ref-cli.html#native-ai-control-exports), including its limits on assertions and its local hook permissions. Omit `driver` to use the built-in HTTP runner, or use the following export workflow on the original `api.yaml` to edit the generated scripts.
 
 ## Check the cost before sending traffic
 
