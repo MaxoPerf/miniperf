@@ -101,6 +101,13 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.31.0 | miniperf | `sha256:002a51079a96c1e1581cc84917420eca3f100e37b76c7514cdb840b71fe09963` | Select a cloud browser provider with browser.provider, capabilities and credentialsRef. |
+| journey-project | 1.30.0 | miniperf | `sha256:cd4278da0616e430d5855afb90995f65d7b9220123b5394cd9748b376a09c982` | Allow a step visualIgnore list of selectors masked from the deterministic baseline screenshot. |
+| journey-project | 1.29.0 | miniperf | `sha256:4ebd418acc85844284741e0fa2d398302a2b8305003934d1b570ea65b64d8a47` | Allow advisory step intent metadata from miniperf record --from session or openapi. |
+| journey-project | 1.28.0 | miniperf | `sha256:5d1606ef333adb690293a81674534eb622f2ab7a081e0fce895f9f983761d455` | Record captured HTTP responses for a scenario imported with miniperf record --from har. |
+| journey-project | 1.27.0 | miniperf | `sha256:fee3139abff038828e06811f9d8903a5f641c00893cc6ae641ccf19c85115fbd` | Declare mixed protocol and browser load and sampled runtime AI with a hard budget on a scenario. |
+| journey-project | 1.26.0 | miniperf | `sha256:aaecad2efab39a1ca83ea613ebb21f8162016059aa5f4038c479e1950bc3cbc1` | Add an optional judge block that scores a response against a rubric after the deterministic checks pass. |
+| journey-project | 1.25.0 | miniperf | `sha256:86656069a6118d35cc54b7d3dbb13fee26f304dd802b3a0e8f5b6ee75d003375` | Add frozen mode plus per-step ai_fallback and heal policy. |
 | journey-project | 1.24.0 | miniperf | `sha256:b424fd0970d7aa606a1b26c704c6edaf70103de754de9bc0f9770d1c817e5d3b` | Allow != to flag a transaction metric that differs from its threshold. |
 | journey-project | 1.23.0 | miniperf | `sha256:a10cc23ca2738e3dbea21ddc81c289e30e405cf540f9c98067be6a6a7d1de20a` | Add cumulative transaction failure criteria for native journeys. |
 | journey-project | 1.22.0 | miniperf | `sha256:5b2d35b7aa85858a0749bd7638b42054aa5f5ed98a6fb4e1f87bb03ec93c25eb` | Pin the exact engine version of a native API run with execution driverVersion. |

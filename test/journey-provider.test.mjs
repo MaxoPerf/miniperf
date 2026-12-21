@@ -28,6 +28,7 @@ const pngBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8
 const evidence={mode:'assert',observationId:'obs1',schemaVersion:2,elements:[],viewport:{width:1,height:1},pngBase64};
 const decision={observationId:'obs1',schemaVersion:2,kind:'assertion',outcome:'pass'};
 
+// feature: workloadKeys/provider
 test('local provider keeps screenshot separate from metadata and returns structured steps and decisions',async t=>{
   const steps=[{click:{css:'#order'}}];
   const {options,calls}=await fixture(t,n=>n===1?{steps}:decision);
@@ -655,4 +656,31 @@ test('the runtime decision prompt tells vision models that type and read answer 
   const system=JSON.stringify(calls[0].messages[0]);
   assert.match(system,/never type or read yourself/);
   assert.match(system,/always \\"click\\" even when the mode is type or read/);
+});
+
+test('judge() unwraps the rubric reply, keeps the screenshot out of the text and reports token usage',async t=>{
+  const reply={judge:{score:0.9,verdict:'pass',reasoning:'Confirmation names the order.'}};
+  const calls=[];
+  const server=createServer(async(req,res)=>{
+    let data='';for await(const chunk of req)data+=chunk;calls.push(JSON.parse(data));
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}],usage:{prompt_tokens:12,completion_tokens:5}}));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const control=new AbortController();
+  const provider=createProvider({provider:'local',endpoint:'http://127.0.0.1:'+server.address().port+'/v1',model:'native',signal:control.signal});
+  assert.deepEqual(await provider.judge('Names the order','{"body":"ok"}'),{...reply.judge,usage:{inputTokens:12,outputTokens:5}});
+  await provider.judge('Looks right','{"observation":1}',pngBase64);
+  assert.ok(calls[0].messages[0].content.includes('Names the order'));
+  const [text,image]=calls[1].messages.at(-1).content;
+  assert.ok(!text.text.includes(pngBase64));
+  assert.equal(image.image_url.url,'data:image/png;base64,'+pngBase64);
+});
+
+test('judge() rejects a reply that is not a bounded score, verdict and reasoning',async t=>{
+  for(const bad of [{judge:{score:1.5,verdict:'pass',reasoning:'x'}},{judge:{score:0.5,reasoning:'x'}},{score:0.5}]){
+    const {options}=await fixture(t,()=>bad);
+    await assert.rejects(createProvider(options).judge('r','{}'),{code:'invalid_response'});
+  }
 });

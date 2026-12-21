@@ -1,4 +1,5 @@
 import {locators,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
+import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
 import {apiMethods} from './api-destinations.js';
 export const selectionAnswer = z.strictObject({
@@ -48,6 +49,8 @@ export const scheduled = z.strictObject({
 // A deferred decision carries no model-authored instruction, tool grant or browser mutation.
 export const visualAssertion = z.strictObject({runtime:z.literal('assert')});
 export const deferredAssertion = z.tuple([visualAssertion]);
+// A judged step compiles to its rubric. Not in a published lock union yet: that needs a lock version bump.
+export const judgeAssertion = z.strictObject({runtime:z.literal('assert'),judge:judgeBlock});
 const priorActions = z.union([actions, z.tuple([scheduled])]);
 // Lock 1.2.0 shapes. Published readers keep this exact union.
 export const deferredActions = z.union([...priorActions.options, deferredAssertion]);

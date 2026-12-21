@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.24.0",
+  "$id": "urn:miniperf:journey-project:1.31.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -46,7 +46,8 @@
             "auto",
             "compiled",
             "compile-on-run",
-            "runtime"
+            "runtime",
+            "frozen"
           ]
         }
       },
@@ -137,7 +138,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             }
           },
@@ -834,7 +836,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             }
           },
@@ -956,6 +959,231 @@
             }
           ],
           "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
+        },
+        "load": {
+          "type": "object",
+          "properties": {
+            "protocolVus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "protocol-vus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "browserVus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "browser-vus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "duration": {
+              "type": "string",
+              "minLength": 1
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "protocolVus",
+                  "protocol-vus"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "browserVus",
+                  "browser-vus"
+                ]
+              }
+            }
+          ]
+        },
+        "runtimeAi": {
+          "type": "object",
+          "properties": {
+            "sampling": {
+              "type": "object",
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "cohort",
+                    "iterationsEvery"
+                  ]
+                },
+                "users": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterationsEvery": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterations-every": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "strategy"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "iterationsEvery",
+                      "iterations-every"
+                    ]
+                  }
+                }
+              ]
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "max_decisions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_cost_usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "stop_on_exhaust": {
+                  "const": "hard"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "compile_majority": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "runtime-ai": {
+          "type": "object",
+          "properties": {
+            "sampling": {
+              "type": "object",
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "cohort",
+                    "iterationsEvery"
+                  ]
+                },
+                "users": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterationsEvery": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterations-every": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "strategy"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "iterationsEvery",
+                      "iterations-every"
+                    ]
+                  }
+                }
+              ]
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "max_decisions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_cost_usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "stop_on_exhaust": {
+                  "const": "hard"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "compile_majority": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "recordedResponses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "recorded-responses": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the sibling NAME.recordedResponses.json manifest."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of recorded responses in the manifest."
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -992,6 +1220,14 @@
             "required": [
               "thinkTime",
               "think-time"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recordedResponses",
+              "recorded-responses"
             ]
           }
         }
@@ -1155,6 +1391,33 @@
               "type": "string",
               "minLength": 1
             },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "browserstack",
+                "lambdatest",
+                "browserbase",
+                "saucelabs",
+                "appium"
+              ]
+            },
+            "capabilities": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "credentialsRef": {
+              "type": "string",
+              "pattern": "^env:[A-Z][A-Z0-9_]*$"
+            },
+            "credentials-ref": {
+              "type": "string",
+              "pattern": "^env:[A-Z][A-Z0-9_]*$"
+            },
             "name": {
               "anyOf": [
                 {
@@ -1206,6 +1469,14 @@
                 "required": [
                   "frameOrigin",
                   "frame-origin"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "credentialsRef",
+                  "credentials-ref"
                 ]
               }
             }
@@ -1295,7 +1566,8 @@
                 "auto",
                 "compiled",
                 "compile-on-run",
-                "runtime"
+                "runtime",
+                "frozen"
               ]
             },
             "transaction": {
@@ -1574,6 +1846,95 @@
                 "cleanup": {
                   "type": "boolean",
                   "description": "Run this native API step after the others, even after a failure."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "allOf": [
@@ -1903,6 +2264,95 @@
                   "minimum": 1000,
                   "maximum": 4999,
                   "description": "Expected close code. Waits for the server to close."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "required": [
@@ -2014,6 +2464,95 @@
                     }
                   ],
                   "description": "Expected gRPC status name or number. Defaults to OK."
+                },
+                "judge": {
+                  "type": "object",
+                  "properties": {
+                    "rubric": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "judges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "vote": {
+                      "type": "string",
+                      "enum": [
+                        "majority",
+                        "unanimous",
+                        "any"
+                      ]
+                    },
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "max_score_drop": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "max_score_drop"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "budget": {
+                      "type": "object",
+                      "properties": {
+                        "max_cost_usd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "timeout_ms": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rubric"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
                 }
               },
               "required": [
@@ -2046,7 +2585,84 @@
               "type": "boolean",
               "description": "Mask the saved result in failure messages and runtime AI inputs."
             },
-            "download": {}
+            "download": {},
+            "ai_fallback": {
+              "type": "boolean",
+              "description": "false forbids model calls when a pinned step cannot replay."
+            },
+            "heal": {
+              "anyOf": [
+                {
+                  "const": "forbidden"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max_attempts": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "confidence": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "review_diff": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Bounded self-healing of a broken pin. assert steps only accept forbidden."
+            },
+            "intent": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400,
+                  "description": "What the step is for, in the source's own words."
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "summary"
+              ],
+              "additionalProperties": false,
+              "description": "Advisory metadata set by miniperf record --from. Compile, freeze and replay ignore it."
+            },
+            "visual-ignore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
+            },
+            "visualIgnore": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "maxItems": 50,
+              "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
+            }
           },
           "oneOf": [
             {
@@ -3366,7 +3982,8 @@
             "auto",
             "compiled",
             "compile-on-run",
-            "runtime"
+            "runtime",
+            "frozen"
           ]
         },
         "instruction": {
@@ -5481,6 +6098,37 @@
           ],
           "additionalProperties": false,
           "description": "HTTP only. Reviewed destinations for compiled requests and for runtime act and type, which also require calls."
+        },
+        "ai_fallback": {
+          "type": "boolean",
+          "description": "false forbids model calls when a pinned step cannot replay."
+        },
+        "heal": {
+          "anyOf": [
+            {
+              "const": "forbidden"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "max_attempts": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "review_diff": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Bounded self-healing of a broken pin. assert steps only accept forbidden."
         }
       },
       "allOf": [

@@ -7,6 +7,8 @@ import {parseStrictJson} from './strict-json.js';
 import {stepTools} from './runtime-step.js';
 import {runtimeTools} from './runtime-tools.js';
 import {requestEchoes} from './api-request-echoes.js';
+import {budgetCounter} from './decision-budget.js';
+import {isSampled,runtimeGate,type RuntimeAiPolicy} from './runtime-sampling.js';
 
 const stepId=/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 const scenario=/^[^\x00-\x1f\x7f]{1,128}$/;
@@ -47,6 +49,15 @@ export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'b
    * repeat costs no model call or budget. Receipts carry `deduplicated`. Never applies to act, type
    * or tool steps, nor to an operational failure or an uncertain decision. */
   dedupe?:boolean;
+  /** `runtimeAi.sampling`. Replaces the hash of `sampleRate` for choosing which skippable decisions run. */
+  sampling?:RuntimeAiPolicy['sampling'];
+  /** `runtimeAi.compile_majority`: only agreed sampled verdicts are reused. A non-sampled assertion waits for
+   * the first agreed verdict, within its deadline, and is evaluated itself on a disagreement or timeout. */
+  compileMajority?:boolean;
+  /** `runtimeAi.budget.max_cost_usd`, charged from `costOf`. Unset, and said once, when no cost is reported. */
+  maxCostUsd?:number;
+  costOf?:(receipt:ApiRuntimeReceipt)=>number|undefined;
+  onWarning?:(message:string)=>void;
   onReceipt?:(receipt:BridgeReceipt)=>void;
 }
 export type BridgeReceipt=Identity&(ApiRuntimeReceipt|{observationId:string;outcome:'skipped';reasonCode:'RUNTIME_AI_SAMPLED_OUT';decisions:0;aiMs:0})&{deduplicated?:true;
@@ -75,7 +86,8 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     (options.queueLimit!==undefined&&(options.concurrency===undefined||
       !Number.isSafeInteger(options.queueLimit)||options.queueLimit<0||options.queueLimit>maxCalls))||
     (options.sampleRate!==undefined&&!(typeof options.sampleRate==='number'&&options.sampleRate>0&&options.sampleRate<=1))||
-    (options.dedupe!==undefined&&typeof options.dedupe!=='boolean'))throw Error('Invalid runtime grant or budget');
+    (options.dedupe!==undefined&&typeof options.dedupe!=='boolean')||
+    (options.maxCostUsd!==undefined&&!(Number.isFinite(options.maxCostUsd)&&options.maxCostUsd>=0)))throw Error('Invalid runtime grant or budget');
   const parsed=scheduleSchema.optional().safeParse(options.schedule);
   if(!parsed.success)throw Error('Invalid runtime schedule');
   const schedule=parsed.data;
@@ -102,10 +114,13 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
   // Typed values each user has been asked to send. A response may echo them.
   const typed=new Map<string,Set<string>>();
   const pending=new Set<Promise<void>>();
-  // Settled assertion verdicts by step and evidence digest, for `dedupe`.
-  const settled=new Map<string,{outcome:'passed'|'assertion_failed';reasonCode:string}>();
-  const {sampleRate,dedupe}=options;
-  const sampledOut=(user:string,iteration:number,step:string)=>{
+  // Settled assertion verdicts by step and evidence digest, for `dedupe` and `compileMajority`.
+  const gate=runtimeGate({sampling:options.sampling,compile_majority:options.compileMajority},options.onWarning);
+  const counter=budgetCounter(budget,options.maxCostUsd,options.onWarning);
+  const costStop=()=>counter.exhausted.reason==='max_cost_usd';
+  const {sampleRate,dedupe,compileMajority}=options;
+  const sampledOut=(user:string,iteration:number,step:string,vu:number)=>{
+    if(options.sampling)return !isSampled(options.sampling,vu,iteration);
     if(sampleRate===undefined||sampleRate>=1)return false;
     const digest=createHash('sha256').update(key(user,iteration,step)).digest();
     return digest.readUInt32BE(0)/0x100000000>=sampleRate;
@@ -171,10 +186,17 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     const observation=key(user,identity.iteration,identity.stepId);
     if(seen.has(observation)||(attempt&&attempts.has(attempt)))return reply(409);
     const plain=!grant.action&&!grant.tools;
-    const skip=plain&&req.headers['x-miniperf-skippable']==='1'&&sampledOut(user,identity.iteration,identity.stepId);
-    const digest=dedupe&&plain?key(identity.scenario,identity.stepId,status,
+    let skip=plain&&req.headers['x-miniperf-skippable']==='1'&&sampledOut(user,identity.iteration,identity.stepId,identity.vu);
+    const digest=(dedupe||compileMajority)&&plain?key(identity.scenario,identity.stepId,status,
       createHash('sha256').update(body).digest('hex')):undefined;
-    const known=digest===undefined?undefined:settled.get(digest);
+    let known=digest===undefined?undefined:gate.known(digest);
+    if(skip&&compileMajority&&digest!==undefined&&!known){
+      // Q1: block on the clock for the first agreed sample. Never skip without one.
+      const verdict=await gate.wait(digest,options.timeoutMs??20000,AbortSignal.any([signal,stop.signal]));
+      known=verdict;
+      if(!verdict)skip=false;
+    }
+    if(skip&&compileMajority&&known)skip=false;
     if(skip||known){
       seen.add(observation);
       if(attempt)attempts.add(attempt);
@@ -187,7 +209,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
         outcome:known!.outcome,reasonCode:known!.reasonCode,deduplicated:true,totalMs:total()});
       return reply(200,{outcome:known!.outcome==='passed'?'pass':'fail'});
     }
-    if(seen.size>=maxCalls||budget.remaining<1)return reply(429);
+    if(seen.size>=maxCalls||budget.remaining<1||costStop())return reply(429);
     const userBudget=users.get(user)??{remaining:maxCallsPerUser};
     if(userBudget.remaining<1)return reply(429);
     // A scope may await authorization before evaluateApiRuntime debits the budget.
@@ -258,9 +280,13 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
         done={...done,outcome:'operational_failure',reasonCode:'RUNTIME_AI_VALUE_UNAVAILABLE'};
       answer={outcome:'value',value};
     }
-    if(digest!==undefined&&!choice&&settled.size<10000&&
-       (done.outcome==='passed'||done.outcome==='assertion_failed'))
-      settled.set(digest,{outcome:done.outcome,reasonCode:done.reasonCode});
+    if(done.decisions>0){
+      counter.addCost(options.costOf?.(receipt));
+      if(costStop())released.abort();
+    }
+    if(digest!==undefined&&!choice&&(done.outcome==='passed'||done.outcome==='assertion_failed'))
+      gate.settle(digest,{outcome:done.outcome,reasonCode:done.reasonCode},plain&&
+        (!options.sampling||isSampled(options.sampling,identity.vu,identity.iteration)));
     options.onReceipt?.({...identity,...done,...(queueMs!==undefined&&{queueMs}),totalMs:total()});
     if(released.signal.aborted&&done.outcome==='operational_failure')return reply(200,{outcome:'stop'});
     if(done.outcome==='operational_failure')return reply(done.reasonCode==='RUNTIME_AI_TIMEOUT'?504:502);
@@ -286,7 +312,7 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
       server.closeAllConnections();
       await closed;
       await Promise.allSettled([...pending]);
-      users.clear();settled.clear();seen.clear();attempts.clear();typed.clear();
+      users.clear();gate.clear();seen.clear();attempts.clear();typed.clear();
     })();
   }
   if(signal.aborted){await close();signal.throwIfAborted();}
@@ -296,7 +322,10 @@ export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:S
     // A stopping engine that records a request only after its decision must get
     // an answer first. Cancels open and later decisions and tells the plugin to
     // record its request and end that user.
-    release:()=>released.abort()};
+    release:()=>released.abort(),
+    /** Why the run must stop, read from the same counter as the 429. */
+    get budget(){return counter.exhausted;},get cost(){return counter.cost;},
+    disagreements:gate.disagreements};
 }
 
 // Bound authorization and settlement as well as inference. Never promote a

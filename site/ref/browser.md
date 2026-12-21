@@ -46,6 +46,9 @@ Set `browser` to a name or an options mapping at project or scenario level. Scen
 | `proxy` | mapping | Required `server` string and optional `username`, `password` and `bypass` strings. |
 | `frameOrigin` or `frame-origin` | Exact HTTP or HTTPS origin | Restricts child-frame text input to this origin throughout the frame hierarchy. Use a value such as `http://127.0.0.1:41417` without a trailing slash. Requires journey-project 1.18.0. |
 | `wsEndpoint` | URL string | Connect to a compatible Playwright server over `ws` or `wss`. Requires trust. |
+| `provider` | provider name string | One of `browserstack`, `lambdatest` or `browserbase`. Lease a Playwright-capable cloud browser. Exclusive with `cdp` and `wsEndpoint`. `saucelabs` and `appium` are WebDriver-only and fail with `capability-unsupported`. |
+| `capabilities` | string mapping | Provider session capabilities, for example `{browser: chrome, os: windows}`. Needs `provider`. |
+| `credentialsRef` | `env:NAME` string | Environment variable holding the provider credential. Errors name only `NAME`. Needs `provider`. |
 | `cdp` | URL string | Connect to Chromium over HTTP, HTTPS, WS or WSS. Requires trust. |
 | `video`, `har`, `trace` | legacy path strings | For CLI replay use `recording` booleans. Combining these paths with a recording or artifact directory fails. |
 | `recording` | mapping | Optional boolean fields `har`, `trace` and `video`. Requires trust. |

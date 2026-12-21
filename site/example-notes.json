@@ -1443,5 +1443,49 @@
       "Local"
     ],
     "format": "Journey YAML"
+  },
+  "examples/api/journey/judge.yaml": {
+    "title": "Judge one API response against a rubric",
+    "why": "A plain status and field check cannot say whether a summary reads well. A rubric judge scores the response after the deterministic checks pass, so a model outage never hides a plain failure.",
+    "read": "The request checks status 200 and the order field first. The judge block then scores the response against the rubric with three samples and a majority vote, bounded by a cost and time budget.",
+    "verify": "The file holds no credential. Replace the example origin and provider, then run the plan; judge settings appear only when the deterministic checks can pass.",
+    "command": "miniperf plan examples/api/journey/judge.yaml --explain",
+    "project": "examples/api/journey",
+    "entrypoint": "examples/api/journey/judge.yaml",
+    "testType": "API",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "AI provider"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
+  },
+  "examples/api/journey/cloud-provider.yaml": {
+    "title": "Run a journey on a BrowserStack cloud browser",
+    "why": "Check a page in a browser you do not host. The provider key selects a cloud browser session instead of a local Chrome.",
+    "read": "The browser block names the provider, a capability and a credential reference that names an environment variable. The YAML holds no secret.",
+    "verify": "Set the credential variable to user:accessKey. Planning needs no network; running allocates one cloud session and releases it at the end.",
+    "command": "miniperf plan examples/api/journey/cloud-provider.yaml --explain",
+    "project": "examples/api/journey",
+    "entrypoint": "examples/api/journey/cloud-provider.yaml",
+    "testType": "Browser",
+    "executor": [
+      "Chrome"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js",
+      "BrowserStack account"
+    ],
+    "location": [
+      "Cloud"
+    ],
+    "format": "Journey YAML"
   }
 }

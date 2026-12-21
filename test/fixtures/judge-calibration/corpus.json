@@ -1,0 +1,7 @@
+[
+  {"name":"order confirmed (local)","evidence":{"kind":"api","status":200,"body":"{\"order\":\"A1\",\"state\":\"confirmed\"}"},"judge":{"rubric":"The order is confirmed","judges":[{"provider":"local"}]},"goldenVerdict":"pass","mockScore":0.95},
+  {"name":"order rejected (local)","evidence":{"kind":"api","status":200,"body":"{\"order\":\"A2\",\"state\":\"rejected\"}"},"judge":{"rubric":"The order is confirmed","judges":[{"provider":"local"}]},"goldenVerdict":"fail","mockScore":0.1},
+  {"name":"empty cart (local, deliberate disagreement)","evidence":{"kind":"api","status":200,"body":"{\"items\":[]}"},"judge":{"rubric":"The cart has items","judges":[{"provider":"local"}]},"goldenVerdict":"fail","mockScore":0.85},
+  {"name":"order confirmed (byo)","evidence":{"kind":"api","status":200,"body":"{\"order\":\"A1\",\"state\":\"confirmed\"}"},"judge":{"rubric":"The order is confirmed","judges":[{"provider":"byo"}]},"goldenVerdict":"pass","mockScore":0.8},
+  {"name":"order rejected (byo)","evidence":{"kind":"api","status":200,"body":"{\"order\":\"A2\",\"state\":\"rejected\"}"},"judge":{"rubric":"The order is confirmed","judges":[{"provider":"byo"}]},"goldenVerdict":"fail","mockScore":0.2}
+]

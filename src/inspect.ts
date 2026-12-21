@@ -10,7 +10,7 @@ import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-ma
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ResultAggregator, sampleKinds, type HistoricalErrorRow, type SampleKind } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
@@ -178,7 +178,51 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
     : undefined;
   return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0,runVerdict,...(sourceVerdict&&{sourceVerdict})};
 }
+type PolicyRow={scenario:string;path:string;mode:string;modeSource:string;aiFallback:boolean;heal:unknown};
+function confine(root:string,rel:string){
+  if(!rel||isAbsolute(rel))throw new Error('A workspace-relative path is required');
+  const full=resolve(root,rel),back=relative(root,full);
+  if(back==='..'||back.startsWith('..'+sep)||isAbsolute(back))throw new Error('Path is outside workspace');
+  return full;
+}
+/** Effective step policy with its override source. Reads the project only; runs nothing. */
+export async function policyRows(file:string):Promise<PolicyRow[]> {
+  const {planJourney}=await import('./journey/api.js');
+  const {explainPolicy}=await import('./journey/twin.js');
+  return (planJourney(file,{explain:true}) as any[]).flatMap(plan=>(plan.resolution??[]).map((r:any)=>({
+    scenario:String(plan.name??plan.scenario??''),path:String(r.path),...explainPolicy(r)})));
+}
+const healText=(heal:unknown)=>heal==='forbidden'||heal===undefined?String(heal??'default'):
+  Object.entries(heal as object).map(([k,v])=>k+':'+v).join(',');
+/** Heal events a run recorded in its `<run>.ai.ldjson` receipts. */
+export async function healRows(dir:string):Promise<Record<string,unknown>[]> {
+  const out:Record<string,unknown>[]=[];
+  for(const name of (await readdir(dir)).filter(n=>n.endsWith('.ai.ldjson')).sort()){
+    const handle=await open(join(dir,name),constants.O_RDONLY|constants.O_NOFOLLOW);
+    try{
+      for(const line of (await handle.readFile('utf8')).split('\n')){
+        if(!line)continue;
+        let row:any;try{row=JSON.parse(line);}catch{throw new Error('Invalid receipt row in '+name);}
+        if(row&&typeof row==='object'&&row.heal)out.push({stepId:row.stepId,scenario:row.scenario,iteration:row.iteration,...row.heal});
+      }
+    }finally{await handle.close();}
+  }
+  return out;
+}
+async function inspectPolicyHeal(kind:'policy'|'heal',args:string[]):Promise<number> {
+  const json=args.includes('--json'),rest=args.filter(a=>a!=='--json');
+  if(rest.length!==1||rest[0].startsWith('-'))throw new Error('Usage: miniperf inspect '+kind+' <'+(kind==='policy'?'project.yaml':'run-dir')+'> [--json]');
+  const rows=kind==='policy'?await policyRows(resolve(rest[0])):await healRows(resolve(rest[0]));
+  if(json){process.stdout.write(JSON.stringify(rows)+'\n');return 0;}
+  for(const r of rows as any[])process.stdout.write((kind==='policy'
+    ?`${r.scenario} / ${r.path}  mode=${r.mode} (${r.modeSource})  ai_fallback=${r.aiFallback}  heal=${healText(r.heal)}`
+    :`stepId=${r.stepId}  axis=${r.axis}  attempt=${r.attempt}  confidence=${r.confidence}  from=${JSON.stringify(r.from)}  to=${JSON.stringify(r.to)}  reason=${r.reason}`)+'\n');
+  return 0;
+}
+export {confine as confineToWorkspace};
+
 export async function runInspect(args:string[]):Promise<number> {
+  if(args[0]==='policy'||args[0]==='heal')return inspectPolicyHeal(args[0],args.slice(1));
   if(args[0]&&longOption(args[0])==='--formats'){
     const options=args.slice(1).map(longOption);
     if(options.length>1||options.some(arg=>!['--plain','--json'].includes(arg)))

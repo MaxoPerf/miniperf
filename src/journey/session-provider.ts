@@ -9,13 +9,19 @@ export interface ProviderCapabilities {
   /** Maximum lease the provider grants in milliseconds. Absent means the provider has no lease limit. */
   maxLeaseMs?:number;
   video:boolean;trace:boolean;har:boolean;
+  /** Protocols the provider's sessions speak. Absent means Playwright-capable. */
+  protocols?:SessionProtocols;
 }
 export interface DiscoveredBrowser {browser:string;version?:string;path?:string;installed:boolean}
 export interface LaunchRequest {browser:string;version?:string;headless?:boolean;leaseMs?:number;
   /** Also open a Chrome DevTools endpoint. Chromium family only. */
   cdp?:boolean;
   /** Also start chromedriver for WebDriver clients. Chromium family only. Implies `cdp`. */
-  webdriver?:boolean}
+  webdriver?:boolean;
+  /** Provider-specific session capabilities from `browser.capabilities`. */
+  capabilities?:Readonly<Record<string,string>>;
+  /** `env:NAME` reference to the credential. The adapter resolves the value; errors name only NAME. */
+  credentialsRef?:string}
 /** Which automation protocols the session's endpoint speaks. */
 export interface SessionProtocols {playwright:boolean;cdp:boolean;webdriver:boolean}
 /** A WebDriver server for the session's browser. A client creates its WebDriver session with these capabilities. */
@@ -34,7 +40,8 @@ export interface BrowserSessionProvider {
   close(session:string):Promise<void>;
 }
 export class SessionError extends Error {
-  constructor(readonly code:'unsupported'|'lease-expired'|'closed'|'state'|'unknown-session'|'unavailable',message:string){super(message);this.name='SessionError';}
+  constructor(readonly code:'unsupported'|'lease-expired'|'closed'|'state'|'unknown-session'|'unavailable'
+    |'provider-unavailable'|'capability-unsupported'|'quota-exceeded'|'auth-failed',message:string){super(message);this.name='SessionError';}
 }
 interface Held {provider:BrowserSessionProvider;session:ProviderSession;state:SessionState;expiresAt?:number;timer?:ReturnType<typeof setTimeout>;cleanup?:Promise<void>}
 

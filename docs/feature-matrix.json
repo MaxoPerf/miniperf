@@ -129,6 +129,10 @@
     "swagger2yaml": {
      "doc": "docs/converters.md",
      "test": "test/converters.test.mjs"
+    },
+    "judge": {
+     "doc": "docs/judge-assertions.md",
+     "test": "test/journey-judge-runtime.test.mjs"
     }
    },
    "expected": "`miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory."
@@ -339,6 +343,14 @@
     "cloud_cancel": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/journey-cloud.test.mjs"
+    },
+    "inspect_heal": {
+     "doc": "docs/ai-compiler.md",
+     "test": "test/cli-inspect-policy.test.mjs"
+    },
+    "inspect_policy": {
+     "doc": "docs/ai-compiler.md",
+     "test": "test/cli-inspect-policy.test.mjs"
     }
    },
    "expected": "The fixture server answers each tool with the output shape in the tool schema; unknown input returns an error code from docs/errors.md."
@@ -579,6 +591,18 @@
     "thinkTime": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/api-native-think-time.test.mjs"
+    },
+    "load": {
+     "doc": "docs/cli-reference.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "runtimeAi": {
+     "doc": "docs/cli-reference.md",
+     "test": "test/mixed-load-qualification.test.mjs"
+    },
+    "recordedResponses": {
+     "doc": "README.md",
+     "test": "test/journey-record-har.test.mjs"
     }
    },
    "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
@@ -639,6 +663,14 @@
     "allow": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/api-native-actions.test.mjs"
+    },
+    "ai_fallback": {
+     "doc": "docs/ai-compiler.md",
+     "test": "test/journey-heal-policy.test.mjs"
+    },
+    "heal": {
+     "doc": "docs/ai-compiler.md",
+     "test": "test/journey-heal-e2e.test.mjs"
     }
    },
    "expected": "The fixture AI block compiles and the lock records source and answers; a stale lock stops the run."
@@ -2290,6 +2322,22 @@
     "xunit": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
+    },
+    "credentialsRef": {
+     "doc": "docs/cloud-providers.md",
+     "test": "test/session-providers-appium.test.mjs"
+    },
+    "provider": {
+     "doc": "docs/ai-compiler.md",
+     "test": "test/journey-provider.test.mjs"
+    },
+    "remoteCapabilities": {
+     "doc": "site/ref/workload.md",
+     "test": "test/selenium-provider-allocation.test.mjs"
+    },
+    "remoteUrl": {
+     "doc": "docs/cloud-providers.md",
+     "test": "test/selenium-provider-allocation.test.mjs"
     }
    }
   },
@@ -3100,6 +3148,34 @@
     "write": {
      "doc": "docs/editor.md",
      "test": "test/tool-workbench.test.mjs"
+    },
+    "deterministic": {
+     "doc": "README.md",
+     "test": "test/journey-deterministic-network.test.mjs"
+    },
+    "example": {
+     "doc": "docs/assistants.md",
+     "test": "test/journey-record-openapi.test.mjs"
+    },
+    "judge-api-key-env": {
+     "doc": "docs/judge-assertions.md",
+     "test": "test/journey-judge-runtime.test.mjs"
+    },
+    "judge-endpoint": {
+     "doc": "docs/judge-assertions.md",
+     "test": "test/journey-judge-runtime.test.mjs"
+    },
+    "judge-model": {
+     "doc": "docs/judge-assertions.md",
+     "test": "test/journey-judge-runtime.test.mjs"
+    },
+    "judge-provider": {
+     "doc": "docs/judge-assertions.md",
+     "test": "test/journey-judge-runtime.test.mjs"
+    },
+    "update-baseline": {
+     "doc": "README.md",
+     "test": "test/journey-deterministic-network.test.mjs"
     }
    },
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
@@ -3223,6 +3299,10 @@
      "doc": "docs/errors.md",
      "test": "test/error-docs.test.mjs"
     },
+    "deterministic_precheck_failed": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-judge-cross-surface.test.mjs"
+    },
     "dataset_exhausted": {
      "doc": "docs/errors.md",
      "test": "test/agent-parity.test.mjs"
@@ -3242,6 +3322,10 @@
     "invalid_step_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
+    },
+    "score_regression": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-judge-cross-surface.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."

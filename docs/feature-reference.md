@@ -27,6 +27,7 @@ Failure recovery: `docs/errors.md`.
 | `init` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |
 | `inspect` | `site/ref/results.md` | `test/inspect-tier.test.mjs` | missing, unknown and duplicate inspect tiers are rejected before loading artifacts |
 | `jmx2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts an observed JMX thread group and dumps input |
+| `judge` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | a journey judge step passes on a high score and writes the score row |
 | `lsp` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | language server diagnostics for  |
 | `mcp` | `site/guides/mcp.md` | `test/assistant-comparison.test.mjs` | library and stdio MCP return the same opt-in aggregate comparison, retaining existing defaults |
 | `monitor` | `site/guides/monitor-extension.md` | `test/monitor-extension-guide.test.mjs` | monitor extension guide installs the documented plugin and enforces a strict one-second limit |
@@ -72,6 +73,8 @@ Failure recovery: `docs/errors.md`.
 | `flow_rewrite` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | agent suggests a flow call and applies it only with a fresh revision and consent |
 | `flow_suggest` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | agent suggests a flow call and applies it only with a fresh revision and consent |
 | `free_runtime_allowance` | `agent-skill/SKILL.md` | `test/mcp-free-allowance.test.mjs` | allowance discovery is offline and each explicit call sends only an anonymous GET |
+| `inspect_heal` | `docs/ai-compiler.md` | `test/cli-inspect-policy.test.mjs` | inspect policy prints effective mode, ai_fallback and heal with source |
+| `inspect_policy` | `docs/ai-compiler.md` | `test/cli-inspect-policy.test.mjs` | inspect policy prints effective mode, ai_fallback and heal with source |
 | `journey_ai_debug_control` | `agent-skill/SKILL.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
 | `journey_ai_debug_start` | `agent-skill/SKILL.md` | `test/agent-parity.test.mjs` | default MCP serves trusted installed guidance and validates the documented example offline |
 | `journey_ai_debug_status` | `agent-skill/SKILL.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
@@ -178,6 +181,9 @@ Failure recovery: `docs/errors.md`.
 | `headers` | `site/guides/login-session.md` | `test/journey-http-trace.test.mjs` | managed HTTP does not inject trace headers without opt-in |
 | `hooks` | `site/ref/journey.md` | `test/journey-hooks.test.mjs` | misplaced per-item hooks fail before the first step |
 | `instructions` | `site/guides/pinned-flows.md` | `test/journey-flow-snapshots.test.mjs` | page updates cannot silently change instructions or a different page binding |
+| `load` | `docs/cli-reference.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `recordedResponses` | `README.md` | `test/journey-record-har.test.mjs` | record --from rejects unknown kinds naming the valid one |
+| `runtimeAi` | `docs/cli-reference.md` | `test/mixed-load-qualification.test.mjs` | 1 healthy mixed run: both pools, shared state, AI decisions and budget in one result |
 | `steps` | `docs/journeys.md` | `test/jmeter-steps-exchange.test.mjs` | ${executor} step bundle retains only the original YAML and previews real worker partitions |
 | `thinkTime` | `agent-skill/SKILL.md` | `test/api-native-think-time.test.mjs` | think time comes from the request or the scenario default |
 | `variables` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | user-specific variables support dependencies in either declaration order |
@@ -194,11 +200,13 @@ Failure recovery: `docs/errors.md`.
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `action` | `agent-skill/SKILL.md` | `test/journey-compile.test.mjs` | low-level compiler rejects a null runtime action before scheduling inference |
+| `ai_fallback` | `docs/ai-compiler.md` | `test/journey-heal-policy.test.mjs` | omitted ai_fallback and heal default permissively |
 | `allow` | `agent-skill/SKILL.md` | `test/api-native-actions.test.mjs` | <engine> sends reviewed follow-ups, types input and reuses a read value |
 | `compiled` | `docs/journey-internals.md` | `test/journey-schema.test.mjs` | compiled wait and press fallbacks select a compatible reader only in journey steps |
 | `data` | `site/guides/user-data.md` | `test/api-native-datasets.test.mjs` | dataset columns bind into query parameters of the native plan |
 | `directives` | `agent-skill/SKILL.md` | `test/http-runtime-actions.test.mjs` | HTTP runtime steps use optional and required tools with directives |
 | `formInputs` | `agent-skill/SKILL.md` | `test/http-journey-compile.test.mjs` | HTTP formInputs must each be sent exactly once and synthetic data stays fictional |
+| `heal` | `docs/ai-compiler.md` | `test/journey-heal-e2e.test.mjs` | healthy app: no heal event and the assert step never carries heal |
 | `input` | `site/guides/frozen-replay.md` | `test/journey-form-inputs.test.mjs` | freezes  |
 | `instruction` | `agent-skill/SKILL.md` | `test/api-correlation-lock.test.mjs` | implicit consumer IDs count live AI checks and avoid collisions with authored variables |
 | `instructions` | `site/guides/pinned-flows.md` | `test/journey-flow-snapshots.test.mjs` | page updates cannot silently change instructions or a different page binding |
@@ -486,6 +494,7 @@ Failure recovery: `docs/errors.md`.
 | `console-jar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `consoleJar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `content-encoding` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `credentialsRef` | `docs/cloud-providers.md` | `test/session-providers-appium.test.mjs` | U1 native-app capability keys are refused naming the boundary, with no HTTP call |
 | `criteria` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `data-address` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `data-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
@@ -586,6 +595,7 @@ Failure recovery: `docs/errors.md`.
 | `private-datacenter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `prometheus` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `protocol-handlers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `provider` | `docs/ai-compiler.md` | `test/journey-provider.test.mjs` | local provider keeps screenshot separate from metadata and returns structured steps and decisions |
 | `proxy2jmx` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `public-report` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
@@ -602,6 +612,8 @@ Failure recovery: `docs/errors.md`.
 | `remote-playwright` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `remote-pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `remote-selenium` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `remoteCapabilities` | `site/ref/workload.md` | `test/selenium-provider-allocation.test.mjs` | no provider setting leaves settings untouched and allocates nothing |
+| `remoteUrl` | `docs/cloud-providers.md` | `test/selenium-provider-allocation.test.mjs` | no provider setting leaves settings untouched and allocates nothing |
 | `report-exclude-prefix` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `report-granularity` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `report-tests` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
@@ -761,6 +773,7 @@ Failure recovery: `docs/errors.md`.
 | `cost-per-request` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | doctor bounds runtime requests and cost, warns about agent capacity and validates plugin selection |
 | `debug-asset` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |
 | `descriptions` | `site/guides/project-tools.md` | `test/journey-tool-lifecycle.test.mjs` | the catalog shows declared descriptions and advertised output names |
+| `deterministic` | `README.md` | `test/journey-deterministic-network.test.mjs` | --deterministic needs a browser scenario and its companions need --deterministic |
 | `digest` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | report preview and upload pin approved project and content, excluding private local evidence |
 | `direction` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | historical reads bind the selected revision and never silently use the latest project |
 | `directive` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | workspace defaults and explicit step overrides are explained and invalid inputs fail before inference |
@@ -769,6 +782,7 @@ Failure recovery: `docs/errors.md`.
 | `env` | `site/guides/bind-project.md` | `test/journey-public-env.test.mjs` | managed frozen CLI binds only assigned values and refuses conflicting runtime sources before traffic |
 | `evaluate-runtime` | `site/guides/loop-items.md` | `test/journey-live-runtime.test.mjs` | live evaluation requires explicit consent and a visual adapter before any traffic |
 | `evidence` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | unquarantine with enough consecutive green runs removes the entry and appends evidence |
+| `example` | `docs/assistants.md` | `test/journey-record-openapi.test.mjs` | record --from openapi turns the named example into one request step with intent |
 | `executable` | `site/guides/record-browser.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `executor` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | native CLI rejects changed flow contents before planning or writing an export |
 | `expiry` | `docs/maxoperf.md` | `test/journey-cloud-review.test.mjs` | cloud share --expiry sets the lifetime of the public link and rejects an unknown one |
@@ -786,6 +800,10 @@ Failure recovery: `docs/errors.md`.
 | `http-port` | `docs/assistants.md` | `test/mcp-http.test.mjs` | the MCP server answers over loopback HTTP only with the token, a local Host and no Origin |
 | `http-token-env` | `docs/assistants.md` | `test/mcp-http.test.mjs` | the MCP server answers over loopback HTTP only with the token, a local Host and no Origin |
 | `json` | `site/guides/bind-project.md` | `test/journey-live-compile.test.mjs` | CLI answers through JSON stdin without restarting the live session |
+| `judge-api-key-env` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | a journey judge step passes on a high score and writes the score row |
+| `judge-endpoint` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | a journey judge step passes on a high score and writes the score row |
+| `judge-model` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | a journey judge step passes on a high score and writes the score row |
+| `judge-provider` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | a journey judge step passes on a high score and writes the score row |
 | `key` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | register a frozen revision and approve one exact launch with an account-scoped retry key |
 | `lease` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | browser serve hands out a usable endpoint and closes it when the lease ends |
 | `library` | `site/guides/project-tools.md` | `test/journey-libraries.test.mjs` | a workspace library is downloaded from MaxoPerf with hash checks |
@@ -868,6 +886,7 @@ Failure recovery: `docs/errors.md`.
 | `type` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |
 | `unquarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | unquarantine with insufficient evidence throws exit 2 and leaves files byte-identical |
 | `until` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
+| `update-baseline` | `README.md` | `test/journey-deterministic-network.test.mjs` | --deterministic needs a browser scenario and its companions need --deterministic |
 | `url` | `docs/journeys.md` | `test/journey-cli.test.mjs` | a positional v1 step project uses the native run path and accepts run flags |
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
 | `webdriver` | `site/guides/browser-sessions.md` | `test/journey-session-local.test.mjs` | a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it |
@@ -914,8 +933,10 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_VALUE_UNAVAILABLE` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/error-docs.test.mjs` | both spellings of one YAML key are refused as conflicting_yaml_keys |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
+| `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a failed deterministic key returns deterministic_precheck_failed |
 | `free_exhausted` | `docs/errors.md` | `test/free-api-runtime.test.mjs` | cancel insufficient admissions before returning a provider and offer reset and alternate provider |
 | `invalid_action_sequence` | `docs/errors.md` | `test/error-docs.test.mjs` | an action sequence in runtime mode is refused as invalid_action_sequence |
 | `invalid_runtime_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | agent rejects an invalid action in inherited runtime mode before granting a preview |
 | `invalid_step_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
+| `score_regression` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a score drop past the baseline limit is score_regression on every surface |
 | `tool_error` | `site/guides/project-tools.md` | `test/journey-tool-lifecycle.test.mjs` | tool failures carry a stable code and tool name, never peer text |

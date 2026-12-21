@@ -398,6 +398,7 @@ def schema_entries(key,text,schema,items,actions):
     named={scope for group in scopes.values() for scope,_,_ in group}
     known={item['title'] for item in items}
     details=[]
+    alts={}
     for scope,node,heading in scopes[key]:
         start=text.index('## '+heading)
         end=text.find('\n## ',start)
@@ -411,9 +412,16 @@ def schema_entries(key,text,schema,items,actions):
             path=relative if scope=='project' or (scope=='step' and nested and relative.split('.')[0] in actions) else scope+'.'+relative
             if path in known or (scope=='project' and path.startswith(('execution.','ai.'))):continue
             known.add(path)
+            alts[path]=kebab
             anchor='field-'+path.replace('<name>','name').replace('.','-')
             aliases=[path.removesuffix(name)+kebab] if kebab else []
             if path.startswith('ai.compiled.scriptEval.'):aliases.extend(spelling_paths(path)[1:])
+            # A kebab-aliased parent object also accepts the kebab spelling of its children's paths.
+            parts=path.split('.')
+            if len(parts)>1:
+                variants=product(*[[p,alts['.'.join(parts[:i+1])]] if alts.get('.'.join(parts[:i+1])) else [p] for i,p in enumerate(parts)])
+                aliases.extend('.'.join(v) for v in variants)
+                aliases[:]=[a for a in dict.fromkeys(aliases) if a!=path]
             if path!=name and name not in actions:aliases.extend([name,kebab] if kebab else [name])
             if path.startswith('mcp.servers.<name>.'):
                 aliases.extend('server.'+n for n in (name,kebab) if n)

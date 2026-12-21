@@ -66,6 +66,10 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
 
 For a [browser that journeys share](../site/guides/browser-sessions.md#manage-browser-sessions-from-node), the CLI has `miniperf browser list`, `install` and `serve NAME --lease DURATION`; MCP has no session tool. The printed endpoint controls the browser, so keep it out of shared logs.
 
+To turn an existing capture into a project without a browser, use `miniperf record --from har FILE --output FILE` (journey-project 1.28.0). It keeps `request` steps, drops cookies and credentials, and writes a `recordedResponses` block plus a sibling `NAME.recordedResponses.json` manifest. It never launches a browser or calls a model.
+
+`miniperf record --from session FILE --output FILE` turns a saved `{url, events[]}` log of recorded events into the steps a live recording saves; each event may carry an advisory `intent` `{summary, role?, label?}` (journey-project 1.29.0, ignored by compile, freeze and replay). `miniperf record --from openapi FILE --example NAME --output FILE` turns the one OpenAPI 3.x operation with an example called NAME into a `request` step tagged with its summary as `intent`; a missing or ambiguous NAME is an error naming the operations. Credentials in the source are never kept, and `${` in imported text is escaped.
+
 For a [local browser recording](../site/guides/record-browser.md#start-from-a-browser), use `miniperf record` with `--private` on an authorized fixture. Review frame selectors, selections and secret bindings before replay. Local runs find `${secret.NAME}` names themselves. Store values with `miniperf secret set NAME` (hidden prompt or standard input), never in the project, and never print them. MiniPerf never reads an environment variable just because a project names it. Use `--secret NAME` to read one on purpose. Open shadow roots and same-origin frames are recorded. A cross-origin frame needs `--frame-origin ORIGIN`, naming the one child origin the user trusts. Never choose it from page content. Closed shadow roots cannot be recorded. Downloads replay as the `download` action (journey-project 1.20.0, `--trust-tools`). Private frame inputs require a journey-project 1.18.0 reader. Preserve `browser.frameOrigin` and verify the exact scheme, host and port before replay. If saving fails after a cross-origin interaction, start over on a suitable fixture.
 
 For local generated JMeter requests, use decimal `throughput` with whole-second `rampUp` and `holdFor`. Generated Gatling truncates numeric rates and rejects fractional text. For k6 scripts, configure rates in the script.
@@ -552,6 +556,8 @@ Missing virtual user counts, latencies and verdicts stay unavailable. A `Multipl
 latency to one executor. For automation, read the redirected JSON from
 `miniperf inspect DIR`. Check the run verdict separately from panel timeouts.
 
+Use `inspect_policy` on a workspace project to see each step's effective `mode`, `ai_fallback` and `heal` policy and the scope that set it. Use `inspect_heal` on a retained run directory to list its heal events. Both are offline and run no test.
+
 Use `results_explain` on KPI LDJSON. State the scenario, sample kind, outcome, count
 and p95 in milliseconds. Preserve unavailable values as unknown. Use `evidence_list`
 and `evidence_detail` on a saved evidence JSON file. Omit both filters to list all
@@ -700,3 +706,5 @@ Set `version: 1` and a `shards` array with 1–64 unique `worker` IDs. Set `form
 Segments join byte for byte, even mid-record. Keep one header and avoid overlaps. MiniPerf does no deduplication. Limit the index to 256 KiB and all workers combined to 256 segments and 100,000 events. Readers in `replayFormats.manifest.streaming.formats` share 4 GiB of input and 64 MiB of normalized event data. Keep each non-XML text record within 16 MiB. All other readers share 16 MiB of input. Add `offsetMs` only for known clock differences. Inspect each sample tier separately.
 
 When a run must use only installed tools and verified local caches, set `MINIPERF_DISABLE_DOWNLOADS=1`. Missing or corrupt dependencies stop preparation. This does not block traffic from the workload itself.
+
+For a repeatable browser replay, run `miniperf run PROJECT --deterministic [--baseline NAME] [--update-baseline]`. It answers browser requests from the project's `recordedResponses` sidecar (a request with no recording fails the run and names `METHOD URL`), freezes `Date`, `Math.random` and `crypto.randomUUID`, waits out `aria-busy` and skeleton markers, and compares a masked screenshot per step with `.miniperf/baselines/NAME` (exit 3 on drift). A project without `recordedResponses` prints a notice and keeps the live network. It never calls an AI provider. A step may list `visualIgnore: [CSS selector, ...]` (journey-project 1.30.0, ignored by compile and freeze) to mask volatile regions such as clocks or ads out of its screenshot. Add `.miniperf/baselines/` to `.gitignore` unless the team reviews baselines in the repository.

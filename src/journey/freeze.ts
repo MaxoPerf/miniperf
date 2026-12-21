@@ -72,6 +72,8 @@ function comparable(steps:unknown[]):unknown[]{
   return steps.map(step=>{
     if(!step||typeof step!=='object')return step;
     const row={...step as Row};
+    // The record form {summary,...} is advisory and ignored by the engine. A string intent is sent to the provider by heal, so it must match.
+    if(row.intent!==undefined&&typeof row.intent!=='string')delete row.intent;
     if(row.ai!==undefined){
       delete row.instructions;
       delete row.directives;

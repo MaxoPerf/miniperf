@@ -41,6 +41,16 @@ await activateJourneyCompilation('shop.yaml','saved.json',{revision:review.revis
 
 Runnable proof: `node --test test/journey-compile-scope.test.mjs`.
 
+## Bound what a step may spend: `ai_fallback` and `heal`
+
+A pinned browser step replays its saved locator. When it cannot, MiniPerf walks a fallback chain. Two keys bound that chain on an `ai` block or on one step:
+
+- `ai_fallback: false` forbids model calls when the pinned step cannot replay. The step fails instead.
+- `heal: forbidden` forbids repairing the pin. `heal: {max_attempts, confidence, review_diff}` bounds an attempt count, a minimum confidence and whether the repair waits for review. An `assert` step accepts only `forbidden`.
+- `mode: frozen` replays pins and never spends AI. `miniperf run --frozen` applies it to the whole run.
+
+Each heal is written as a receipt row in the run's AI log. Inspect the effective policy of a project, or the heals of a retained run, without running a test: `miniperf inspect policy PROJECT.yaml` and `miniperf inspect heal RUN_DIR`, with `--json` for scripts. The MCP tools `inspect_policy` and `inspect_heal` return the same rows.
+
 ## Diagnostics
 
 | Message | Meaning | Fix |
