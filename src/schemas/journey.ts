@@ -160,7 +160,7 @@ const step = {
     },
   ],
 };
-// Browser provider keys arrived in 1.25.0. Older readers must not gain them.
+// Browser provider keys arrived in 1.31.0. Older readers must not gain them.
 const providerKeys={provider:true,capabilities:true,credentialsRef:true} as const;
 const { $schema: browserDraft, ...browserOptions } =
   z.toJSONSchema(optionsSchema.omit({frameOrigin:true,...providerKeys}));
@@ -709,7 +709,7 @@ function release122Schema(){
 }
 function providerSchema(){
   const schema=reportingSchema('1.24.0');
-  schema.$id='urn:miniperf:journey-project:1.25.0';
+  schema.$id='urn:miniperf:journey-project:1.31.0';
   const browser=(schema.$defs as {browser:{anyOf:Shape[]}}).browser;
   const {$schema,...options}=z.toJSONSchema(optionsSchema);
   browser.anyOf[1]=withYamlAliases({...options,properties:{...options.properties,name:browserName}});
@@ -744,7 +744,7 @@ function reportingSchema(version:'1.23.0'|'1.24.0'){
 }
 export const journeyContracts = [
   {
-    kind:'project', version:'1.25.0' as const,
+    kind:'project', version:'1.31.0' as const,
     changes:'Select a cloud browser provider with browser.provider, capabilities and credentialsRef.',
     schema:providerSchema(),
   },
