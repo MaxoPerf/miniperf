@@ -381,6 +381,9 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
                   ? el.value : el instanceof HTMLSelectElement ? el.selectedOptions[0]?.text??'' : el.innerText.trim());
                 reasonCode='read';
               }else{
+                // Nothing is sent until the target can take input; a failure here was not delivered.
+                if(mode==='type')for(const state of ['visible','enabled','editable'] as const)await target.waitForElementState(state,{timeout});
+                else {await target.waitForElementState('enabled',{timeout});await target.hover({timeout,trial:true});}
                 dispatched=true;
                 if(mode==='type')await target.fill(input as string,{timeout});
                 else await target.click({timeout});
