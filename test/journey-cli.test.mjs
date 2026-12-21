@@ -673,7 +673,9 @@ test('compile flags: consent flags resolve project secrets like --live; plain co
   const missing=/Missing secret ACCESS_TOKEN/;
   assert.match((await failure(cli('compile','shop.yaml','--live'))).stderr,missing);
   assert.match((await failure(cli('compile','shop.yaml','--allow-generated','--share-page'))).stderr,missing);
-  // Without both consent flags compile stays offline: no secret prompt, and the native click compiles.
+  // Without both consent flags compile stays offline: no secret prompt, and a line with a stated selector
+  // compiles natively. No agent CLI or provider is involved, so this holds on any machine.
+  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click CSS #buy'},{type:{css:'input',value:'${secret.ACCESS_TOKEN}'}}]}}});
   await cli('compile','shop.yaml','--allow-generated');
   await cli('compile','shop.yaml');
 });
