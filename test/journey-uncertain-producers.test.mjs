@@ -160,7 +160,7 @@ test('P5 http write aborted in the same tick it was issued stays uncertain',asyn
   const stop=new AbortController();
   const pending=request(post('http://127.0.0.1:'+port),context({signal:stop.signal}));
   stop.abort();
-  await assert.rejects(pending,error=>isUncertain(error)||error?.name==='AbortError');
+  await assert.rejects(pending,isUncertain);
 });
 
 // ---- P6: WebSocket and gRPC ----
@@ -181,6 +181,30 @@ test('P6 websocket 1006 before any send is not uncertain',async t=>{
   t.after(()=>{for(const peer of peers)peer.terminate();});
   await assert.rejects(protocolRequest('websocket',{url:'ws://127.0.0.1:'+port,receive:1,timeout:'2s'},context()),
     error=>!isUncertain(error));
+});
+
+async function abortedWebsocket(t,request){
+  const {websocketPeers}=await import('./websocket-server.mjs');
+  let seen;
+  const got=new Promise(done=>{seen=done;});
+  const server=createServer();
+  const peers=websocketPeers(server,socket=>{socket.on('message',()=>seen());if(!request.send)seen();});
+  const port=await listen(t,server);
+  t.after(()=>{for(const peer of peers)peer.terminate();});
+  const stop=new AbortController();
+  const outcome=protocolRequest('websocket',{url:'ws://127.0.0.1:'+port,timeout:'5s',...request},context({signal:stop.signal}))
+    .then(()=>undefined,error=>error);
+  await got;
+  stop.abort();
+  return outcome;
+}
+test('P6 websocket aborted after a send is uncertain',async t=>{
+  assert.equal(isUncertain(await abortedWebsocket(t,{send:'x',receive:1})),true);
+});
+
+test('P6 websocket aborted with nothing sent is not uncertain',async t=>{
+  const error=await abortedWebsocket(t,{receive:1});
+  assert.ok(error&&!isUncertain(error));
 });
 
 test('P6 websocket refused connection is not uncertain',async()=>{
@@ -205,9 +229,9 @@ async function grpcRun(t,port,method,{abort}={}){
   return protocolRequest('grpc',{url:'grpc://127.0.0.1:'+port,proto:'orders.proto',method:'shop.Orders/'+method,
     message:{id:'a'},timeout:'3s'},ctx);
 }
-async function dyingGrpcServer(t){
+async function dyingGrpcServer(t,onCall){
   const server=new grpc.Server();
-  const die=()=>server.forceShutdown();
+  const die=onCall??(()=>server.forceShutdown());
   const passthrough=path=>({path,requestStream:false,responseStream:false,requestDeserialize:x=>x,
     responseSerialize:x=>x,requestSerialize:x=>x,responseDeserialize:x=>x});
   server.addService({Get:passthrough('/shop.Orders/Get'),Peek:passthrough('/shop.Orders/Peek')},{Get:die,Peek:die});
@@ -220,6 +244,26 @@ test('P6 grpc UNAVAILABLE after the call was sent is uncertain for an unsafe met
   const port=await dyingGrpcServer(t);
   await assert.rejects(grpcRun(t,port,'Get'),isUncertain);
   await assert.rejects(grpcRun(t,await dyingGrpcServer(t),'Peek'),error=>!isUncertain(error));
+});
+
+// The server takes the call and never answers, so the abort lands after the request was sent.
+async function abortedGrpc(t,method){
+  let seen;
+  const got=new Promise(done=>{seen=done;});
+  const port=await dyingGrpcServer(t,()=>seen());
+  const stop=new AbortController();
+  const outcome=grpcRun(t,port,method,{abort:stop}).then(()=>undefined,error=>error);
+  await got;
+  stop.abort();
+  return outcome;
+}
+test('P6 grpc aborted after the call was sent is uncertain for an unsafe method',async t=>{
+  assert.equal(isUncertain(await abortedGrpc(t,'Get')),true);
+});
+
+test('P6 grpc aborted after the call was sent is not uncertain for an idempotent method',async t=>{
+  const error=await abortedGrpc(t,'Peek');
+  assert.ok(error&&!isUncertain(error));
 });
 
 test('P6 grpc refused port is not uncertain even for an unsafe method',async t=>{
@@ -375,7 +419,7 @@ async function mcpBridge(t,serverSource){
   t.after(()=>rm(dir,{recursive:true,force:true}));
   await writeFile(join(dir,'peer.mjs'),serverSource);
   const file=join(dir,'peer.yaml');
-  await writeFile(file,JSON.stringify({version:1,capabilities:{stock:{mcp:{command:process.execPath,args:['peer.mjs']},tools:['ok','die','bad']}}}));
+  await writeFile(file,JSON.stringify({version:1,capabilities:{stock:{mcp:{command:process.execPath,args:['peer.mjs']},tools:['ok','die','bad','shape','bare']}}}));
   const audit=[];
   const started=await startBridge({file,allow:['stock'],ttlMs:60000,tokenDir:join(dir,'tokens'),
     signal:new AbortController().signal,audit:event=>audit.push(event)});
@@ -392,10 +436,12 @@ const peerSource=`import {Server} from ${sdk('server/index.js')};
 import {StdioServerTransport} from ${sdk('server/stdio.js')};
 import {CallToolRequestSchema,ListToolsRequestSchema,McpError,ErrorCode} from ${sdk('types.js')};
 const server=new Server({name:'peer',version:'1'},{capabilities:{tools:{}}});
-server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:['ok','die','bad'].map(name=>({name,inputSchema:{type:'object'}}))}));
+server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:['ok','die','bad','shape','bare'].map(name=>({name,inputSchema:{type:'object'},
+  ...name==='shape'||name==='bare'?{outputSchema:{type:'object',properties:{n:{type:'number'}},required:['n']}}:{}}))}));
 server.setRequestHandler(CallToolRequestSchema,async({params})=>{
   if(params.name==='die'){setTimeout(()=>process.exit(1),20);await new Promise(()=>{});}
   if(params.name==='bad')throw new McpError(ErrorCode.InvalidParams,'bad arguments');
+  if(params.name==='shape')return {content:[{type:'text',text:'ok'}],structuredContent:{n:'not a number'}};
   return {content:[{type:'text',text:'ok'}]};
 });
 await server.connect(new StdioServerTransport());
@@ -410,6 +456,19 @@ test('P9 connect tool call the peer rejected for its arguments is an error, not 
   const {client,audit}=await mcpBridge(t,peerSource);
   await assert.rejects(client.callTool({name:'bad'}));
   assert.deepEqual(audit.filter(e=>e.operation==='tool bad').map(e=>e.outcome),['error']);
+});
+
+// The client rejects these after the peer ran the tool, so they are not "the call never ran".
+test('P9 connect tool whose result misses its output schema is uncertain, the write ran',async t=>{
+  const {client,audit}=await mcpBridge(t,peerSource);
+  await assert.rejects(client.callTool({name:'shape'}));
+  assert.deepEqual(audit.filter(e=>e.operation==='tool shape').map(e=>e.outcome),['uncertain']);
+});
+
+test('P9 connect tool with an output schema and no structured result is uncertain',async t=>{
+  const {client,audit}=await mcpBridge(t,peerSource);
+  await assert.rejects(client.callTool({name:'bare'}));
+  assert.deepEqual(audit.filter(e=>e.operation==='tool bare').map(e=>e.outcome),['uncertain']);
 });
 
 // ---- P10: outcome precedence ----

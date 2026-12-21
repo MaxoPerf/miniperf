@@ -9,7 +9,7 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | Code | Meaning | Before you retry |
 | --- | --- | --- |
 | <a id="step_failed"></a>`STEP_FAILED` | The action failed. A failed assertion also reports `failed_assertion` as its outcome. | Read the step and its evidence, then fix the test or the application. |
-| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline, or a browser action waited for its target and was never sent. | Safe to run again. Raise the timeout (`browser.timeout` for a browser action) or fix the target or the slow dependency. |
+| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline, or a browser action waited for its target and was never sent. | Safe to run again, except a gRPC `DEADLINE_EXCEEDED` on a non-idempotent method, which is `UNCERTAIN`. Raise the timeout (`browser.timeout` for a browser action) or fix the target or the slow dependency. |
 | <a id="uncertain"></a>`UNCERTAIN` | A write, browser action or tool call was interrupted, timed out or cancelled after it was sent. | Check the effect first. |
 
 ## Did the action run?
@@ -28,12 +28,12 @@ A browser action that was not sent reports `Browser <action>: timed out after <N
 
 When MiniPerf cannot tell whether the target applied a write, it keeps `UNCERTAIN`. These cases are deliberate:
 
-- A browser click or fill that times out after its pre-check passed. A timeout on an array target (`locators`) keeps the generic `Browser <action>: timed out after <N>ms` text with no reason. A healed element later found not actionable behaves as before. Tests: `test/journey-uncertain-browser.test.mjs`.
+- A browser click or fill that times out after its pre-check passed. A timeout on an array target (`locators`) keeps the generic `Browser <action>: timed out after <N>ms` text with no reason, but only for `click`, `doubleClick`, `contextClick`, `download`, `type`, `typeSecret`, `editContent` and a `waitFor` of `clickable` or `notclickable`. Any other action with an array target gets the reason text. A healed element later found not actionable behaves as before. Tests: `test/journey-uncertain-browser.test.mjs`.
 - An HTTP write whose abort lands in the tick the request is issued, a POST reset after the body, or a POST aborted after the server read it. A reset GET, HEAD, OPTIONS or TRACE is an error, and a refused POST connection did not run. Tests: `test/journey-uncertain-producers.test.mjs`.
-- A WebSocket close with code 1006 after a send. A gRPC `UNAVAILABLE`, `INTERNAL`, `UNKNOWN`, `CANCELLED` or abort on a non-idempotent method after the connection was made. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A WebSocket close with code 1006 after a send. A WebSocket aborted after a send. A gRPC `UNAVAILABLE`, `INTERNAL`, `UNKNOWN`, `CANCELLED`, `DEADLINE_EXCEEDED` or abort on a non-idempotent method after the connection was made. An idempotent method (`NO_SIDE_EFFECTS` or `IDEMPOTENT`) is not uncertain: an abort or deadline there is a plain error or `TIMED_OUT`. Tests: `test/journey-uncertain-producers.test.mjs`.
 - A request in flight when the run is cancelled. A runtime AI follow-up that fails after it was sent, or whose response is too large, reports `RUNTIME_AI_ACTION_UNCERTAIN`. A follow-up to a refused connection reports `RUNTIME_AI_REQUEST_FAILED` instead. Tests: `test/journey-uncertain-producers.test.mjs`.
 - A native driver still running when the drain grace ends gives one uncertain sample. Tests: `test/journey-uncertain-producers.test.mjs`.
-- A connect POST that was lost, or a tool write lost mid-call. Only a peer that answers `InvalidParams` or `MethodNotFound` counts as not run, and the audit line shows `error`. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A connect POST that was lost, or a tool write lost mid-call. Only a peer that answers `InvalidParams` or `MethodNotFound` counts as not run, and the audit line shows `error`. A tool result that fails its declared output schema, or has none when one is declared, ran, so the audit line shows `uncertain`. Tests: `test/journey-uncertain-producers.test.mjs`.
 - A tool call still open when the step ends, or whose outcome was lost, turns a failed step into `ACTION_UNCERTAIN`. An uncertain assertion or target verdict ends as outcome `uncertain` through its `_UNCERTAIN` code, and no action ran. Tests: `test/journey-uncertain-producers.test.mjs`.
 
 Every producer is listed with its proving test in `test/journey-uncertain-registry.test.mjs`. The CLI output for these codes is covered by `test/journey-uncertain-cli.test.mjs`.

@@ -6,18 +6,21 @@ import {join} from 'node:path';
 
 // TASK-2019 AC6: every UNCERTAIN producer site in src/ is registered with the test that proves both sides.
 // Counts are compared per file:marker, so a second site in a registered file is red too.
-const markers=["'UncertainError'",'"UncertainError"',"'UNCERTAIN'","_UNCERTAIN'",'uncertain:true',':{uncertain',"'uncertain'"];
+// 'uncertain()' counts the call sites of the local helper, so a second `throw uncertain()` in a registered file is red.
+const markers=["'UncertainError'",'uncertain()','"UncertainError"',"'UNCERTAIN'","_UNCERTAIN'",'uncertain:true',':{uncertain',"'uncertain'"];
 const browser='test/journey-uncertain-browser.test.mjs',runtime='test/journey-runtime.test.mjs',producers='test/journey-uncertain-producers.test.mjs';
-const sites=(id,test,file,counts)=>Object.entries(counts).map(([marker,count])=>({id,file,marker,count,test}));
+// needle: for a file reached by a named existing test instead of a "Pn ..." titled case, the text that test must still contain.
+const sites=(id,test,file,counts,needle)=>Object.entries(counts).map(([marker,count])=>({id,file,marker,count,test,needle}));
+const brokerTest='test/journey-api-broker.test.mjs',apiRuntimeTest='test/journey-api-runtime.test.mjs';
 const registry=[
   ...sites('P1',browser,'src/journey/browser.ts',{"'UncertainError'":1}),
   ...sites('P2',runtime,'src/journey/runtime.ts',{"_UNCERTAIN'":4,"'uncertain'":4}),
-  ...sites('P3',producers,'src/journey/runtime-step.ts',{"'UncertainError'":1,"_UNCERTAIN'":2}),
-  ...sites('P3',producers,'src/journey/broker.ts',{"_UNCERTAIN'":8,"'uncertain'":1}),
-  ...sites('P3',producers,'src/journey/api-runtime.ts',{"_UNCERTAIN'":2,"'uncertain'":1}),
+  ...sites('P3',producers,'src/journey/runtime-step.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,'uncertain()':2}),
+  ...sites('P3',brokerTest,'src/journey/broker.ts',{"_UNCERTAIN'":8,"'uncertain'":1},'a managed API step keeps an uncertain tool outcome'),
+  ...sites('P3',apiRuntimeTest,'src/journey/api-runtime.ts',{"_UNCERTAIN'":2,"'uncertain'":1},'one reservation per attempted call, including uncertainty'),
   ...sites('P4',producers,'src/journey/tools.ts',{"'UncertainError'":2,'uncertain:true':1}),
   ...sites('P5',producers,'src/journey/http.ts',{"'UncertainError'":1}),
-  ...sites('P6',producers,'src/journey/protocols.ts',{"'UncertainError'":1}),
+  ...sites('P6',producers,'src/journey/protocols.ts',{"'UncertainError'":1,'uncertain()':4}),
   ...sites('P7',producers,'src/journey/engine.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,"'uncertain'":1}),
   ...sites('P8',producers,'src/journey/native-journey.ts',{"'UNCERTAIN'":1}),
   ...sites('P9',producers,'src/connect.ts',{"'uncertain'":2}),
@@ -42,14 +45,15 @@ async function scan(root) {
 const expected=Object.fromEntries([...registry,...allowed].map(e=>[e.file+' '+e.marker,e.count]));
 const diff=found=>[...new Set([...Object.keys(found),...Object.keys(expected)])].sort()
   .filter(key=>found[key]!==expected[key]).map(key=>`${key}: found ${found[key]??0}, registered ${expected[key]??0}`);
-const missingTitles=read=>registry.filter((e,i)=>registry.findIndex(o=>o.id===e.id&&o.test===e.test)===i)
-  .filter(e=>!new RegExp('[\'"`]'+e.id+' ').test(read(e.test))).map(e=>`${e.id} has no case titled "${e.id} ..." in ${e.test}`);
+const missingTitles=read=>registry.filter((e,i)=>registry.findIndex(o=>o.id===e.id&&o.test===e.test&&o.needle===e.needle)===i)
+  .filter(e=>!(e.needle?read(e.test).includes(e.needle):new RegExp('[\'"`]'+e.id+' ').test(read(e.test))))
+  .map(e=>e.needle?`${e.id} proof "${e.needle}" is gone from ${e.test}`:`${e.id} has no case titled "${e.id} ..." in ${e.test}`);
 
 test('every UNCERTAIN producer site is registered with its count',async()=>{
   assert.deepEqual(diff(await scan(process.cwd())),[]);
 });
 
-test('every registered producer has a test case titled with its id',async()=>{
+test('every registered producer has a test case titled with its id, or a named existing proof',async()=>{
   const texts=new Map();
   for(const e of registry)if(!texts.has(e.test))texts.set(e.test,await readFile(e.test,'utf8'));
   assert.deepEqual(missingTitles(file=>texts.get(file)),[]);
@@ -67,7 +71,14 @@ test('the guard is red for an unregistered site, a vanished site and a missing t
   await writeFile(file,original.replace("'UncertainError'","'OtherError'"));
   assert.deepEqual(diff(await scan(root)),["src/journey/http.ts 'UncertainError': found 0, registered 1"]);
   await writeFile(file,original);
+  const protocols=join(root,'src/journey/protocols.ts'),protocolsText=await readFile(protocols,'utf8');
+  await writeFile(protocols,protocolsText+"\nexport const stray=()=>{throw uncertain();};\n");
+  assert.deepEqual(diff(await scan(root)),["src/journey/protocols.ts uncertain(): found 5, registered 4"]);
+  await writeFile(protocols,protocolsText);
   assert.deepEqual(diff(await scan(root)),[]);
-  assert.deepEqual(missingTitles(()=>"test('P1 x')"),registry.filter((e,i)=>e.id!=='P1'&&registry.findIndex(o=>o.id===e.id)===i)
-    .map(e=>`${e.id} has no case titled "${e.id} ..." in ${e.test}`));
+  const titled=missingTitles(()=>"test('P1 x')");
+  assert.ok(titled.every(line=>!line.startsWith('P1 ')));
+  assert.ok(titled.includes('P2 has no case titled "P2 ..." in test/journey-runtime.test.mjs'));
+  assert.ok(titled.includes(`P3 proof "a managed API step keeps an uncertain tool outcome" is gone from ${brokerTest}`));
+  assert.ok(titled.includes(`P3 proof "one reservation per attempted call, including uncertainty" is gone from ${apiRuntimeTest}`));
 });
