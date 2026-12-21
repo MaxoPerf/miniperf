@@ -10,6 +10,9 @@ import {stringify,parse} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
+// The first Chrome launch on a cold CI runner can take longer than the 4 s browser.timeout these tests use
+// (the first live test failed that way on two runs of an unrelated PR). Launch it once, outside any test budget.
+if(chrome)await promisify(execFile)(chrome,['--headless=new','--no-sandbox','--disable-gpu','--dump-dom','about:blank'],{timeout:60000}).catch(()=>{});
 const live=(name,fn)=>test(name,{skip:!chrome,timeout:60000},fn);
 async function fixture(t,...steps){
   const root=await mkdtemp(join(process.cwd(),'.live-'));
@@ -716,7 +719,9 @@ live('a hash rewritten while the page is read does not abort',async t=>{
 // The page rewrites its hash only when the test calls flip(), and flip() resolves once the page confirms it did.
 // Calling flip() inside the provider or onQuestion callback puts exactly one hash rewrite between the live read
 // and the dispatch re-check. No timers and no unbounded rewrites, so it is the same on a loaded runner.
-const hashOnDemand='<script>history.replaceState(null,"","#start");let n=0;(async()=>{for(;;){if(await(await fetch("/wait")).text()==="true"){history.replaceState(null,"","#h"+n++);await fetch("/ack")}else await new Promise(r=>setTimeout(r,25))}})()</script>';
+const hashOnDemand='<script>history.replaceState(null,"","#start");let n=0,gone=false;addEventListener("pagehide",()=>{gone=true});'+
+  '(async()=>{while(!gone){try{if(await(await fetch("/wait")).text()==="true"){history.replaceState(null,"","#h"+n++);await fetch("/ack")}}catch{return}'+
+  'await new Promise(r=>setTimeout(r,50))}})()</script>';
 
 live('a hash rewritten between the live read and the dispatch check still compiles an AI click',async t=>{
   const ai=await shop(t,{'/':'<h1>Shop</h1>'+hashOnDemand+'<button>Open cart</button>'});
