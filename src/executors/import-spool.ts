@@ -1,5 +1,5 @@
 import {createReadStream} from 'node:fs';
-import {lstat,mkdir,mkdtemp,open,readdir,rm,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,mkdtemp,open,readdir,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -32,6 +32,8 @@ function decode(line:string):SampleEvent{
 }
 
 const staleMs=24*60*60*1000;
+/** A live import refreshes its directory mtime at least this often so the stale sweep never takes it. */
+const heartbeatMs=60*1000;
 /** Best effort: remove spill directories a crashed import left behind. Only our own, old, real directories with our name prefix. */
 export async function sweepStale(base:string,now=Date.now()){
   try{
@@ -60,6 +62,7 @@ export class EventSpool {
   private rows:SampleEvent[]=[];
   private runs:string[]=[];
   private directory?:string;
+  private touched=0;
   /** `base` is where runs go: MINIPERF_SPILL_DIR, else <project>/.miniperf/tmp (disk-backed), else the OS temp directory. */
   constructor(readonly memory:number,readonly total:number,private readonly project?:string){}
 
@@ -83,6 +86,14 @@ export class EventSpool {
     return base;
   }
 
+  /** Heartbeat: the sweep ages a directory by mtime, and a long merge writes nothing into it. */
+  private async touch(){
+    const directory=this.directory,now=Date.now();
+    if(!directory||now-this.touched<heartbeatMs)return;
+    this.touched=now;
+    await utimes(directory,new Date(now),new Date(now)).catch(()=>{});
+  }
+
   private async spill(){
     if(!this.rows.length)return;
     this.rows.sort((a,b)=>a.timestamp-b.timestamp);
@@ -94,6 +105,7 @@ export class EventSpool {
     }finally{await file.close();}
     this.runs.push(path);
     this.rows=[];
+    await this.touch();
   }
 
   /** Sort, then return a factory that yields the ordered events; call it once per pass. */
@@ -107,6 +119,7 @@ export class EventSpool {
   }
 
   private async *merge():AsyncGenerator<SampleEvent>{
+    this.touched=0;
     const inputs=this.runs.map(path=>{
       const stream=createReadStream(path,{encoding:'utf8'});
       return {stream,lines:createInterface({input:stream,crlfDelay:Infinity})[Symbol.asyncIterator]()};
@@ -118,7 +131,8 @@ export class EventSpool {
     };
     try{
       for(let i=0;i<inputs.length;i++)await advance(i);
-      for(;;){
+      for(let n=0;;n++){
+        if(n%4096===0)await this.touch();
         let best=-1;
         // Strict less-than keeps the earlier run at ties, so arrival order survives.
         for(let i=0;i<heads.length;i++)if(heads[i]&&(best<0||heads[i]!.timestamp<heads[best]!.timestamp))best=i;

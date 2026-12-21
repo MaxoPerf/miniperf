@@ -236,3 +236,22 @@ test('crash leftovers: an old symlink with the spill prefix is never followed or
   assert.ok((await readdir(base)).includes('miniperf-manifest-link'),'symlink kept');
   assert.equal(await readFile(join(outside,'keep'),'utf8'),'x');
 });
+
+test('a long import keeps its spill directory fresh so the 24 h sweep never removes it',async t=>{
+  const base=await spillTo(t);
+  const spool=new EventSpool(2,100,undefined);
+  t.after(()=>spool.cleanup());
+  const ev=n=>({timestamp:n,label:'l',success:true,elapsed:1,responseCode:'200'});
+  for(let n=0;n<5;n++)await spool.push(ev(n));
+  const [name]=(await readdir(base)).filter(d=>d.startsWith('miniperf-manifest-'));
+  assert.ok(name,'spill directory exists');
+  const dir=join(base,name),past=new Date(Date.now()-25*3600*1000);
+  await utimes(dir,past,past);
+  const pass=await spool.finish();
+  const it=pass();
+  await it.next();
+  assert.ok(Date.now()-(await stat(dir)).mtimeMs<3600*1000,'merge refreshed the directory mtime');
+  await (await import('../dist/executors/import-spool.js')).sweepStale(base);
+  assert.ok((await readdir(base)).includes(name),'active import survives a sweep by a concurrent import');
+  await it.return?.();
+});
