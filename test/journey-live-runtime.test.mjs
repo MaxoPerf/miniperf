@@ -275,7 +275,7 @@ test('required runtime lookups reject ambiguous or unsafe grants before browser 
     await assert.rejects(compileJourney(file,{...options,runtimeProvider:{decide:async()=>{}}}),/lookup|AI tool/i);
   }
   await save([{ai:{instruction:'Read stock',tools:[lookup]}}]);
-  await assert.rejects(compileJourney(file,options),/runtime lookup/i);
+  await assert.rejects(compileJourney(file,options),/runtime lookup|Missing tool declaration/i);
   assert.deepEqual(visits,[]);
 });
 

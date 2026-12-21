@@ -138,6 +138,15 @@ jobs:
         run: bash scripts/ci/install-ubuntu.sh libnss3-tools
       # The JVM tool journey skips without this image, and the reporter below fails on any skip.
       - run: docker pull maven:3.9-eclipse-temurin-21
+      # Journey tests that compile for k6 start the pinned binary from PATH.
+      - name: Install the pinned k6 for native journeys
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
+          tar -xzf k6.tar.gz
+          echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
       - name: Exercise every native journey against Chrome
         run: |
           set -euo pipefail
