@@ -50,6 +50,10 @@ test('project, AI and bundle --json outputs match their cataloged schemas', asyn
   run('tool-try', ['project', 'tools', 'try', 'greet.hello', 'miniperf.yaml', '--args', '{"name":"x"}', '--trust-tools', '--json']);
   run('ai-settings', ['ai', 'use', 'openai', '--model', 'm', '--api-key-env', 'OPENAI_KEY', '--json']);
   run('ai-settings', ['ai', 'use', '--show', '--json']);
+  run('ai-settings', ['ai', 'use', 'gw', '--provider', 'openai', '--model', 'm', '--json']);
+  run('ai-settings', ['ai', 'use', 'gw', '--json']);
+  run('ai-settings', ['ai', 'use', '--show', 'gw', '--json']);
+  run('ai-settings', ['ai', 'use', '--reset', 'gw', '--json']);
   run('ai-settings', ['ai', 'use', '--reset', '--json']);
   run('ai-discovery', ['ai', 'discover', '--json']);
   run('ai-probe', ['ai', 'probe', '--provider', 'openai', '--check', 'compile', '--model', 'm', '--json']);

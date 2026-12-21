@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -75,7 +75,11 @@ async function fixture(t,concurrency=1,iterations=1,driver){
   const endpoint=['--runtime-endpoint',origin];
   const run=(engine,budget,...args)=>cli('run',engine,'--allow-generated','--runtime-provider','maxoperf',
     ...endpoint,'--runtime-budget',budget,...args);
-  return {calls,allowance,cli,endpoint,run};
+  const save=async config=>{
+    await mkdir(join(cwd,'.config','miniperf'),{recursive:true});
+    await writeFile(join(cwd,'.config','miniperf','config.json'),JSON.stringify(config));
+  };
+  return {calls,allowance,cli,endpoint,run,save,origin,env};
 }
 
 function anonymous(calls){
@@ -166,3 +170,28 @@ for(const [engine,binary] of Object.entries(engines)){
         response:{status:200,body:'{"state":"scheduled"}'}}});
   });
 }
+
+test('executor plans ignore saved and environment settings and check only an explicit maxoperf provider',async t=>{
+  const {calls,cli,origin,env,save}=await fixture(t);
+  await save({runtime:{provider:'maxoperf',endpoint:origin},profiles:{mine:{provider:'maxoperf',endpoint:origin},
+    other:{provider:'openai',endpoint:'https://other.example/v1',apiKeyEnv:'OPENAI_API_KEY'}}});
+  Object.assign(env,{MINIPERF_RUNTIME_PROVIDER:'maxoperf',MINIPERF_RUNTIME_ENDPOINT:origin});
+  await assert.rejects(()=>cli('plan','k6','--check-free'),error=>error.code===88);
+  assert.deepEqual(calls,[]);
+  const plan=await cli('plan','k6','--check-free','--runtime-provider','mine');
+  assert.equal(plan.freeRuntime.code,'available');
+  assert.deepEqual(calls.map(c=>[c.method,c.url]),[['GET',base+'allowance']]);
+  calls.length=0;
+  for(const [args,message] of [[['--runtime-provider','openai'],/needs a maxoperf runtime provider/],[['--runtime-provider','other'],/needs a maxoperf runtime provider/],
+    [['--runtime-provider','other','--runtime-endpoint',origin],/needs a maxoperf runtime provider/],
+    [['--runtime-budget','6'],/Use --check-free with a local journey plan/]]){
+    await assert.rejects(()=>cli('plan','k6','--check-free',...args),error=>message.test(error.stderr)&&error.code===1);
+    assert.deepEqual(calls,[]);
+  }
+});
+
+test('a free run above its runtime budget is rejected before any traffic',async t=>{
+  const {calls,run}=await fixture(t,1,3);
+  await assert.rejects(run('k6','1'),error=>/exceed the authorized free --runtime-budget/.test(error.stderr)&&error.code===1);
+  assert.deepEqual(calls,[]);
+});

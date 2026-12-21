@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {allowanceCode,allowanceFreeRemaining,allowanceResetAt} from './mcp-free-allowance.js';
 import {nativeApiEngines} from '../journey/project.js';
 
 // CLI summaries are extensible. Keep the existing numeric discriminator on
@@ -10,7 +11,7 @@ const engine=z.enum(nativeApiEngines());
 const schemaVersion=z.literal('1.0.0');
 const demand={initialDecisions:estimate,peakDemand:estimate};
 const freeRuntime=object({
-  ...demand,code:z.enum(['available','exhausted']),remaining:count,freeRemaining:count,resetAt:z.iso.datetime()
+  ...demand,code:allowanceCode,remaining:count,freeRemaining:allowanceFreeRemaining,resetAt:allowanceResetAt
 }).optional();
 const scenario=object({
   name:text,browsers:strings.min(1),concurrency:positive,steps:count,driver:engine.optional(),

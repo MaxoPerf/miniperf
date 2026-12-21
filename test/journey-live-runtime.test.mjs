@@ -61,7 +61,9 @@ test('live evaluation requires explicit consent and a visual adapter before any 
   const {file,save,visits,options,cli}=await fixture(t);
   await save([ai('assert')]);
   const runtimeProvider={decide:assert.fail};
+  await save([ai('act')]);
   await assert.rejects(compileJourney(file,{...options,evaluateRuntime:false,provider:runtimeProvider}),/evaluate-runtime/);
+  await save([ai('assert')]);
   await assert.rejects(compileJourney(file,{...options,evaluateRuntime:'false',runtimeProvider}),/boolean/);
   await assert.rejects(compileJourney(file,{...options,live:false,runtimeProvider}),/compile --live/);
   await assert.rejects(compileJourney(file,{...options,runtimeProvider:{...runtimeProvider,supportsVision:false}}),/visual provider/);
@@ -72,7 +74,7 @@ test('live evaluation requires explicit consent and a visual adapter before any 
 });
 
 test('runtime type, read, click and assertion reach a later compile target without persisting evidence',native,async t=>{
-  const {file,save,visits,options,lock,root}=await fixture(t);
+  const {file,save,visits,options,lock,root,origin}=await fixture(t);
   const receipts=[],evaluations=[],compiles=[];
   await save([
     ai('type',{input:'${secret.CODE}'}),
@@ -98,7 +100,7 @@ test('runtime type, read, click and assertion reach a later compile target witho
   }};
   const secrets={CODE:'private-entry'};
   await compileJourney(file,{...options,secrets,compileProvider,runtimeProvider,sharePage:true,allowGenerated:true,onRuntimeReceipt:r=>receipts.push(r)});
-  assert.deepEqual(compiles,[{prompt:'Choose Finish',page:{targets:[{role:'button',name:'Finish'}]}}]);
+  assert.deepEqual(compiles,[{prompt:'Choose Finish',page:{url:origin+'/next',targets:[{role:'button',name:'Finish'}],forms:[],headings:[]}}]);
   assert.deepEqual(evaluations,['type','read','act','assert']);
   assert.deepEqual(receipts.map(r=>r.reasonCode),['typed','read','clicked','assertion_passed']);
   const content=await readFile(lock,'utf8');
@@ -297,7 +299,7 @@ test('the compiler and visual evaluator share a pinned MCP resource declaration'
   const {tools,mcp}=parse(await readFile('examples/api/journey/resource.yaml','utf8'));
   await writeFile(join(root,'warehouse.mjs'),await readFile('examples/api/journey/warehouse.mjs'));
   await save([
-    {ai:{action:'assert',instruction:'Verify the next button according to policy',tools:['inventory.policy']}},
+    {ai:{action:'assert',instruction:'Check the css button says Continue according to policy',tools:['inventory.policy']}},
     {ai:{instruction:'Verify policy',mode:'runtime',tools:[{call:'inventory.policy'}]}}
   ],{tools,mcp});
   const seen=[];
@@ -325,7 +327,7 @@ test('a tunnel supplies the same MCP resource to live compilation, evaluation an
   const [line]=await once(service.stdout,'data',{signal:AbortSignal.timeout(10000)});
   const tunnels={stock:String(line).trim()};
   await save([
-    {ai:{action:'assert',instruction:'Check the next button against policy',tools:['inventory.policy']}},
+    {ai:{action:'assert',instruction:'Check the css button says Continue according to policy',tools:['inventory.policy']}},
     {ai:{instruction:'Verify policy',mode:'runtime',tools:[{call:'inventory.policy'}]}}
   ],{tools,mcp});
   const seen=[];

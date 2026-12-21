@@ -84,7 +84,7 @@ test('zero visits cannot generate guesses or replace a reviewed lock',async t=>{
   const before=await readFile(lock);
   await save([{repeat:0,steps:[visit('skip'),{ai:'Choose fruit'}]}]);
   let called=false;
-  await assert.rejects(compileJourney(file,{...options,provider:{compile:async()=>{called=true;return [];}}}),/did not visit/);
+  await assert.rejects(compileJourney(file,{...options,sharePage:true,allowGenerated:true,provider:{compile:async()=>{called=true;return [];}}}),/did not visit/);
   assert.equal(called,false);
   assert.deepEqual(traffic,[]);
   assert.deepEqual(await readFile(lock),before);

@@ -16,7 +16,6 @@ const selector = z.union([
 ]);
 const cssCheck = z.strictObject({ assertText: z.strictObject({ css: text, expected: text }) });
 const locatorCheck = z.strictObject({ assertText: z.strictObject({ locators, expected: text }) });
-export const generatedTextCheck = z.union([cssCheck, locatorCheck]);
 const originalAction = z.union([
   z.strictObject({ go: text }),
   z.strictObject({ click: selector }),
