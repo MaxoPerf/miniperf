@@ -167,9 +167,11 @@ test('never forwards browser artifacts, headers or a credential as API evidence'
 
 // feature: errorCodes/RUNTIME_AI_RECEIPT_UNCONFIRMED
 test('unexpected decision or receipt fields cannot convert a failure to success',linux,async t=>{
-  const {state,run,records}=await fixture(t);
+  const {state,run,records,frames}=await fixture(t);
   state.reply=frame=>({...assertion(frame),unexpected:'private'});
-  await assert.rejects(run(),/PROVIDER_UNAVAILABLE/);
+  // The worker may have stored the decision, so the receipt is unconfirmed and no capture_failed is sent.
+  await assert.rejects(run(),/RECEIPT_UNCONFIRMED/);
+  assert.equal(frames.some(f=>f.operation==='complete'),false);
   state.reply=assertion;
   state.ack={accepted:true,code:'RUNTIME_AI_NOT_AUTHORIZED'};
   await assert.rejects(run(),/RECEIPT_UNCONFIRMED/);
