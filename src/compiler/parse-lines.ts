@@ -10,6 +10,13 @@ export type AiStepLine = {
   depth?: number;
 };
 
+/**
+ * Version of the line grammar both editors read: unheaded lines belong to the transaction `Main`, indentation counts only
+ * under a line that ends with a colon, and one-line sugar expands to header plus child. 1 = MiniPerf `project import-ai` before
+ * it adopted these rules (unnamed block, strict indentation). Bump it with a change to the grammar and to the shared golden fixture.
+ */
+export const AI_LINES_CONTRACT = 2;
+
 /** `1:`, `Step 2.`, `3)`: the number prefix and its (single-space) separator; `$1` is the indentation before it. */
 export const NUMBER_PREFIX_RE = /^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i;
 /** The prefix, then the rest of the line. */

@@ -77,3 +77,9 @@ export const AI_DIRECTIVES = define({
   else: { group: 'Flow control', aliases: ['otherwise', 'else'], intent: 'Run these steps when the preceding If condition is false', example: 'Otherwise:\n  Scroll to the bottom of the screen', parts: [['Scroll to the bottom of the screen', 'step']], evalIds: ['FLW-002'] },
   loop: { group: 'Flow control', aliases: ['repeat', 'loop'], intent: 'Repeat indented steps a fixed number of times', example: 'Repeat 5 times:\n  Scroll down one page', parts: [['5', 'count'], ['Scroll down one page', 'step']], evalIds: ['FLW-005', 'FLW-006'] },
 });
+
+/**
+ * Editor examples a local compile cannot honour: `miniperf project import-ai` refuses them (sensitive-instruction guard) because a
+ * compiled instruction only produces go, click, wait, type, a text check or a key press. Write the YAML step instead.
+ */
+export const HOSTED_ONLY_DIRECTIVES = ['clearCookies', 'typeSecret', 'storeCookie', 'storeStorage', 'setCookie'] as const;
