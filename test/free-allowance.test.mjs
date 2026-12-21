@@ -37,6 +37,13 @@ test('allowance is a fresh anonymous GET with no admission, evidence or credenti
   }
 });
 
+test('fields added to the allowance reply are ignored and never surfaced',async t=>{
+  const {origin}=await endpoint(t,res=>res.end(JSON.stringify({...available(),tier:'beta',token:'PRIVATE'})));
+  const value=await freeRuntimeAllowance({origin});
+  assert.ok(!JSON.stringify(value).includes('PRIVATE'));
+  assert.deepEqual(Object.keys(value).sort(),['code','freeRemaining','remaining','resetAt']);
+});
+
 test('a spent soft allowance is exhaustion even while the server hard cap stays open',async t=>{
   const reply={...available(),freeRemaining:0};
   const {origin}=await endpoint(t,res=>res.end(JSON.stringify(reply)));
@@ -50,7 +57,7 @@ test('reject malformed, stale, contradictory or overlong allowance replies witho
       {freeRemaining:1.5},{freeRemaining:'5'},{freeRemaining:Number.MAX_SAFE_INTEGER+1},{freeRemaining:undefined},
       {remaining:29},{remaining:'30'},{resetAt:'2020-01-02T00:00:00.000Z'},
       {resetAt:'2099-02-31T00:00:00Z'},{resetAt:'2099-03-01T00:00:00+01:00'},
-      {resetAt:'2099-01-01T00:00:00'},{token:'PRIVATE'}].map(patch=>JSON.stringify({...good,...patch})),
+      {resetAt:'2099-01-01T00:00:00'}].map(patch=>JSON.stringify({...good,...patch})),
     '{"code":"PRIVATE",',JSON.stringify(good).replace('{','{"co\\u0064e":"exhausted",'),
     JSON.stringify(good)+' '.repeat(8192),
   ];

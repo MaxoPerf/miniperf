@@ -77,9 +77,10 @@ async function readReply(response:Response){
   return parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
 }
 
+// Tolerant of additive reply fields: unknown keys are dropped, never forwarded (public-contract-compat).
 const availability=allowance.extend({
   code:allowanceCode,remaining:allowanceAvailable,
-}).strict();
+});
 
 /** Read current anonymous capacity without reserving a session or submitting a project. */
 export async function freeRuntimeAllowance(options:{origin?:string;signal?:AbortSignal}={}){
