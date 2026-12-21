@@ -67,8 +67,10 @@ async function runCase(c:BenchCase,o:BenchOptions,hash:string,lib:EngineLib|unde
       const real=o.provider?createProvider({...o.provider,signal,onUsage:u=>seen.push(u)}):undefined;
       const script=fixture.script(fx.base);
       const provider={
-        async compile(instruction:string,...rest:unknown[]){
-          const steps=real?await (real as any).compile(instruction,...rest):structuredClone(script[instruction]);
+        async compile(prompt:string,...rest:unknown[]){
+          // A browser step's prompt may lead with an earlier-steps block; the instruction is its last line.
+          const instruction=prompt.slice(prompt.lastIndexOf('\n')+1);
+          const steps=real?await (real as any).compile(prompt,...rest):structuredClone(script[instruction]);
           if(steps===undefined)throw new Error('scripted corpus has no answer for "'+instruction+'"');
           questions.set(instruction,steps);return steps;},
         async decide(){throw new Error('compile must not decide');}};

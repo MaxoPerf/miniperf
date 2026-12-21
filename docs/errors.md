@@ -9,8 +9,34 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | Code | Meaning | Before you retry |
 | --- | --- | --- |
 | <a id="step_failed"></a>`STEP_FAILED` | The action failed. A failed assertion also reports `failed_assertion` as its outcome. | Read the step and its evidence, then fix the test or the application. |
-| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline. | Safe to run again. Raise the timeout or fix the slow dependency. |
+| <a id="timed_out"></a>`TIMED_OUT` | A read or a wait passed its deadline, or a browser action waited for its target and was never sent. | Safe to run again, except a gRPC `DEADLINE_EXCEEDED` on a non-idempotent method or a WebSocket deadline after a send, which are `UNCERTAIN`. Raise the timeout (`browser.timeout` for a browser action) or fix the target or the slow dependency. |
 | <a id="uncertain"></a>`UNCERTAIN` | A write, browser action or tool call was interrupted, timed out or cancelled after it was sent. | Check the effect first. |
+
+## Did the action run?
+
+The classification applies to the native journey browser, HTTP, protocol, tool and connect paths. Adapters (JMeter, k6 HTTP and browser, Gatling, Locust) report their own outcomes.
+
+| Outcome | Code | Did it run? | Do |
+| --- | --- | --- | --- |
+| Not sent: target missing, hidden, disabled, not editable, or covered or moving | `TIMED_OUT` | No | Run again. Fix the target or raise `browser.timeout`. |
+| Sent, result lost | `UNCERTAIN` | Maybe | Check the effect in the application, then run again. |
+| Runtime AI could not choose or judge | `RUNTIME_AI_TARGET_UNCERTAIN`, `RUNTIME_AI_ASSERTION_UNCERTAIN`, `RUNTIME_AI_DECISION_UNCERTAIN` | No | Name the control or ask a checkable question. |
+
+A browser action that was not sent reports `Browser <action>: timed out after <N>ms waiting for the target (<reason>). The <action> was not sent; safe to run again. Raise browser.timeout or fix the target.` The reason is `not found`, `hidden`, `disabled`, `not editable` or `covered or moving`. A sent action reports `Browser <action>: outcome uncertain. Check effects before retrying.` Tests: `test/journey-uncertain-browser.test.mjs`.
+
+### Cases that stay uncertain
+
+When MiniPerf cannot tell whether the target applied a write, it keeps `UNCERTAIN`. These cases are deliberate:
+
+- A browser click or fill that times out after its pre-check passed. A timeout on an array target (`locators`) keeps the generic `Browser <action>: timed out after <N>ms` text with no reason, but only for `click`, `doubleClick`, `contextClick`, `download`, `type`, `typeSecret`, `editContent` and a `waitFor` of `clickable` or `notclickable`. Any other action with an array target gets the reason text. A healed element later found not actionable behaves as before. Tests: `test/journey-uncertain-browser.test.mjs`.
+- An HTTP write whose abort lands in the tick the request is issued, a POST reset after the body, or a POST aborted after the server read it. A reset GET, HEAD, OPTIONS or TRACE is an error, and a refused POST connection did not run. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A WebSocket close with code 1006 after a send. A WebSocket aborted after a send. A gRPC `UNAVAILABLE`, `INTERNAL`, `UNKNOWN`, `CANCELLED`, `DEADLINE_EXCEEDED` or abort on a non-idempotent method after the connection was made. An idempotent method (`NO_SIDE_EFFECTS` or `IDEMPOTENT`) is not uncertain: an abort or deadline there is a plain error or `TIMED_OUT`. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A request in flight when the run is cancelled. A runtime AI follow-up that fails after it was sent, or whose response is too large, reports `RUNTIME_AI_ACTION_UNCERTAIN`. A follow-up to a refused connection reports `RUNTIME_AI_REQUEST_FAILED` instead. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A native driver still running when the drain grace ends gives one uncertain sample. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A connect POST that was lost, or a tool write lost mid-call. Only a peer that answers `InvalidParams` or `MethodNotFound` counts as not run, and the audit line shows `error`. A tool result that fails its declared output schema, or has none when one is declared, ran, so the audit line shows `uncertain`. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A tool call still open when the step ends, or whose outcome was lost, turns a failed step into `ACTION_UNCERTAIN`. An uncertain assertion, target or decision verdict ends as outcome `uncertain` through its `_UNCERTAIN` code, and no action ran. Tests: `test/journey-uncertain-producers.test.mjs`.
+
+Every producer is listed with its proving test in `test/journey-uncertain-registry.test.mjs`. The CLI output for these codes is covered by `test/journey-uncertain-cli.test.mjs`.
 
 ## Runtime AI reason codes
 
@@ -40,7 +66,7 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | <a id="runtime_ai_assertion_uncertain"></a>`RUNTIME_AI_ASSERTION_UNCERTAIN` | The model could not judge the assertion. | Ask a question the visible evidence can answer. |
 | <a id="runtime_ai_value_unavailable"></a>`RUNTIME_AI_VALUE_UNAVAILABLE` | A read found no value to return. | Check the response and the instruction. |
 | <a id="runtime_ai_request_denied"></a>`RUNTIME_AI_REQUEST_DENIED` | The model chose a request outside `allow`. | The request was not sent. Review `allow`. |
-| <a id="runtime_ai_request_failed"></a>`RUNTIME_AI_REQUEST_FAILED` | The server answered a follow-up request with an error. | The request was sent. Check its effect. |
+| <a id="runtime_ai_request_failed"></a>`RUNTIME_AI_REQUEST_FAILED` | The server answered a follow-up request with an error, or the connection was refused. | An error answer means the request was sent, so check its effect. A refused connection never ran, so run again. |
 | <a id="runtime_ai_action_uncertain"></a>`RUNTIME_AI_ACTION_UNCERTAIN` | A click, type, follow-up request or AI tool call was sent and its result is unknown. | Check the effect first. |
 | <a id="runtime_ai_receipt_unconfirmed"></a>`RUNTIME_AI_RECEIPT_UNCONFIRMED` | A managed worker could not confirm the decision receipt, or its reply to the first decision request could not be read, so a decision may exist. MiniPerf reports this code and never `capture_failed` or success. | The action may have run. Check the effect first. |
 

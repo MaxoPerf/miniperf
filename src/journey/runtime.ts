@@ -537,7 +537,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             checkSource();
             const release=options.acquire?.();
             const start=performance.now();
-            const timeout=Math.min(options.acquire?2000:20000,Math.max(1,clock.remaining()));
+            // Each wait gets what is left of the budget, not a fresh copy of it.
+            const timeout=()=>Math.min(options.acquire?2000:20000,Math.max(1,clock.remaining()));
             let value:unknown;
             try {
               if(mode==='read'){
@@ -545,14 +546,18 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
                   ? el.value : el instanceof HTMLSelectElement ? el.selectedOptions[0]?.text??'' : el.innerText.trim());
                 reasonCode='read';
               }else{
+                // Nothing is sent until the target can take input; a failure here was not delivered.
+                if(mode==='type')for(const state of ['visible','enabled','editable'] as const)await target.waitForElementState(state,{timeout:timeout()});
+                // A wait only needs its target visible, so a disabled target is still valid.
+                else if(operation!=='wait'){await target.waitForElementState('enabled',{timeout:timeout()});await target.hover({timeout:timeout(),trial:true});}
                 dispatched=true;
-                if(mode==='type')await target.fill(input as string,{timeout});
-                else if(operation==='press')await target.press(local!.key,{timeout});
+                if(mode==='type')await target.fill(input as string,{timeout:timeout()});
+                else if(operation==='press')await target.press(local!.key,{timeout:timeout()});
                 else if(operation==='wait'){
                   dispatched=false;
                   const match=/^([1-9][0-9]{0,4})(ms|s)$/.exec(local!.timeout)!;
-                  await target.waitForElementState('visible',{timeout:Math.min(timeout,Number(match[1])*(match[2]==='s'?1000:1))});
-                }else await target.click({timeout});
+                  await target.waitForElementState('visible',{timeout:Math.min(timeout(),Number(match[1])*(match[2]==='s'?1000:1))});
+                }else await target.click({timeout:timeout()});
                 if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
                 reasonCode=mode==='type'?'typed':operation==='press'?'pressed':operation==='wait'?'waited':'clicked';
               }

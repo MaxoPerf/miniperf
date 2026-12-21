@@ -13,12 +13,12 @@ test('a restarted compile publishes nothing from the interrupted run and ignores
   const file=join(root,'shop.yaml'),lockFile=join(root,'shop.lock.yaml');
   const source=steps=>writeFile(file,stringify({scenarios:{shop:{steps}}}));
   const asked=[];
-  const provider={compile:async instruction=>{asked.push(instruction);return [{click:{css:'#'+instruction.split(' ')[1]}}];}};
+  const provider={compile:async instruction=>{asked.push(instruction.split('\n').pop());return [{click:{css:'#'+instruction.split('\n').pop().split(' ')[1]}}];}};
   // The provider answers the second line only after the run was interrupted.
   const interrupted=async()=>{
     const stop=new AbortController();
     await assert.rejects(compileJourney(file,{signal:stop.signal,provider:{compile:async instruction=>{
-      if(instruction==='Click pay')stop.abort(Error('interrupted'));
+      if(instruction.endsWith('Click pay'))stop.abort(Error('interrupted'));
       return [{click:{css:'#late'}}];
     }}}),/interrupted/);
   };

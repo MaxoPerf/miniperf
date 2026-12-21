@@ -596,6 +596,20 @@ const literalRequest=(instruction:string)=>{
   } catch {return undefined;}
 };
 
+const selectorKeys=['css','role','name','locators','id','xpath','linktext'];
+// Kind and selector only: typed values and expected text never reach a later prompt.
+const brief=(action:Record<string,unknown>)=>{
+  const [kind,value]=Object.entries(action)[0];
+  return {[kind]:isMap(value)?Object.fromEntries(selectorKeys.filter(key=>key in value).map(key=>[key,value[key]])):{}};
+};
+const pathParts=(path:string)=>[...path.matchAll(/(\w+)\[(\d+)\]/g)].map(m=>[m[1],+m[2]] as const);
+// A step is earlier when it precedes this one, entering only plain `steps` groups; then/else/do branches are other paths.
+const precedes=(earlier:string,path:string)=>{
+  const a=pathParts(earlier),b=pathParts(path);
+  let i=0;
+  while(i<a.length-1&&i<b.length-1&&a[i][0]===b[i][0]&&a[i][1]===b[i][1])i++;
+  return i<b.length&&a[i][0]===b[i][0]&&a[i][1]<b[i][1]&&a.slice(i+1).every(([key])=>key==='steps');
+};
 /** Match before inference so a typo cannot cause a full paid compile. */
 function selection(steps:unknown[], options:CompileOptions) {
   const {step,until,changed,frozen} = options;
@@ -854,11 +868,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
+  const trail:{path:string;id:string;instruction:string;provider?:string;actions:Entry['actions']}[]=[];
   const controls:NonNullable<Lock['scenarios'][string]['controls']>=[];
   const oldControls=new Map((previous?.controls??[]).map(c=>[c.path,c]));
   const oldAlternatives=new Map((previous?.inactiveControls??[]).map(c=>[c.path,c]));
   const inactiveControls:NonNullable<Lock['scenarios'][string]['inactiveControls']>=[];
   const inactive:Entry[]=[];
+  const earlierSteps=(path:string)=>trail.filter(e=>precedes(e.path,path));
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
   const ids = new Set<string>();
   let prefix = base;
@@ -1332,7 +1348,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           }
           if (!output) {
             if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
-            const prompt=preparationPrompt(sequence,allow,form,localInput,guidance);
+            // Browser steps only: an HTTP or script step has no page to continue from. Newest first until 4096 bytes. A native or live step's text never went to a provider, so only its id and brief actions are shown.
+            const visible=allow||script?[]:earlierSteps(pathId).filter(e=>!('runtime' in e.actions[0])&&!('request' in e.actions[0]));
+            const seen:string[]=[];
+            for(let i=visible.length-1,size=-1;i>=0;i--){
+              const e=visible[i];
+              const line=e.id+(e.provider&&e.provider!=='native'&&e.provider!=='live'?' '+JSON.stringify(e.instruction):'')+' => '+JSON.stringify(e.actions.map(brief));
+              size+=Buffer.byteLength(line)+1;
+              if(size>4096)break;
+              seen.push(line);
+            }
+            seen.reverse();
+            const earlier=seen.length?['Earlier steps in this scenario. The browser is already on the page these steps left it on. Continue from there; do not repeat them.',...seen]:[];
+            const prompt=[...earlier,preparationPrompt(sequence,allow,form,localInput,guidance)].join('\n');
             const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
@@ -1461,6 +1489,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           resolvedEntry=compiled;
           return executed;
         }
+        const before=earlierSteps(pathId).flatMap(e=>e.actions.map(action=>({id:e.id,action})));
+        let run=0,ids:string[]=[];
+        for(let at=0;at<before.length;at++){
+          let n=0;
+          while(n<compiled.actions.length&&at+n<before.length&&isDeepStrictEqual(before[at+n].action,compiled.actions[n]))n++;
+          if(n>run){run=n;ids=[...new Set(before.slice(at,at+n).map(item=>item.id))];}
+        }
+        if(run>=2)options.onWarning?.(where+': compiled actions repeat earlier steps ('+ids.join(', ')+'). Review before running.');
+        // Masked like this step's own prompt: a later prompt must not learn a local value repeated in prose.
+        trail.push({path:pathId,id,instruction:localInputGuidance(instruction,form,typeof localInput==='string'?localInput:undefined),provider:compiled.provider,actions:compiled.actions});
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{...(allow&&metadata),id:id+'.'+(i+1)}:metadata;

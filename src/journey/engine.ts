@@ -483,7 +483,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           ...(code?{responseCode:code}:{}),
           ...(error!==undefined?{error:{code:code??interrupted?.toUpperCase()??'STEP_FAILED',
             message:interrupted==='uncertain'?'Journey outcome uncertain. Check effects before retrying.':
-              interrupted==='timed_out'?'Journey action timed out':'Journey action failed'}}:{})
+              interrupted==='timed_out'?(error as {safeMessage?:boolean}|undefined)?.safeMessage===true?(error as Error).message:'Journey action timed out':'Journey action failed'}}:{})
         };
         const add=()=>writer.add(sample);
         await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
@@ -699,9 +699,11 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             try {
               await followUp(choice,mode==='type'?resolve(ai.input):undefined,source!.origin);
             } catch(error) {
-              // The server answered, or delivery and effects are unknown.
+              // The server answered or never got the request, or delivery and effects are unknown.
+              const cause=error instanceof Error&&error.cause instanceof Error&&'code' in error.cause?error.cause.code:undefined;
               record({...done,outcome:'operational_failure',actionMs:Math.round(performance.now()-started),
-                reasonCode:error instanceof Error&&'status' in error?'RUNTIME_AI_REQUEST_FAILED':'RUNTIME_AI_ACTION_UNCERTAIN'});
+                reasonCode:error instanceof Error&&('status' in error||cause==='ECONNREFUSED'||cause==='ENOTFOUND')
+                  ?'RUNTIME_AI_REQUEST_FAILED':'RUNTIME_AI_ACTION_UNCERTAIN'});
               throw error;
             }
             record({...done,actionMs:Math.round(performance.now()-started)});

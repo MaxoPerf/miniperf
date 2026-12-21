@@ -151,7 +151,7 @@ Press Ctrl+C to revoke. Listeners close, open connections are cut, tunnels close
 
 Every request and tool call prints one audit line, or one JSON object with `--json`. It records the time, session, capability, allowed path pattern or tool name, status and outcome. It never records credentials, headers, query strings, arguments or bodies.
 
-A write or tool call that was cut off is reported as `uncertain`. It may have taken effect. Check the target before running it again.
+A write or tool call that was cut off is reported as `uncertain`. It may have taken effect. Check the target before running it again. A GET that was lost is an `error`. A peer that answers `InvalidParams` or `MethodNotFound` did not run the call, so that is an `error`. A tool result that fails its declared output schema is still `uncertain`, because the tool ran. See [Error codes](errors.md#uncertain).
 
 ## Limits
 
