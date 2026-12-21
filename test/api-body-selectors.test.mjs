@@ -52,3 +52,8 @@ test('malformed or ambiguous body selectors fail before any engine is chosen',()
   compileNativeApi(project({order:{setCookie:'sid'},b:{html:'formRef'}}),'k6');
   compileNativeApi(project({order:{setCookie:'sid'},b:'$.id'}),'locust');
 });
+
+test('the exported k6 correlation module uses no sticky regular expression (k6 rejects the flag at load time)',()=>{
+  const files=compileNativeApi(project({order:{xml:'/a/b'}}),'k6').files;
+  assert.doesNotMatch(files['correlation.js'],/\/[dgimsu]*y[dgimsuy]*(?=[;,).\s])/);
+});
