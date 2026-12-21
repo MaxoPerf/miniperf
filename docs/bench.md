@@ -59,7 +59,8 @@ reasons when any of these hold, otherwise exit 0:
 
 1. a case in `--base` is missing from `--head` (new cases in `head` are listed and allowed);
 2. `pass` got worse: `true -> false` or `true -> null` (a previously passing case that is now untested). `null -> null` is unchanged;
-3. `costUsd` or `p95OverheadMs` grew by more than `--max-regression` percent (default 20). When the base value is 0 there is no
+3. `costUsd` grew by more than `--max-regression` percent (default 20). `p95OverheadMs` must grow by more than `--max-regression`
+   percent and by more than 50 ms absolute (smaller moves are scheduler jitter). When the base value is 0 there is no
    percentage: it regresses only above an absolute floor, 0.01 USD or 50 ms.
 
 An unreadable file or one without a `rows` array fails with a usage error (non-zero exit), never a silent pass.

@@ -45,6 +45,16 @@ test('D4 costUsd and p95 beyond --max-regression regress; zero base has no divis
   assert.ok(bad.regressions.every(x=>!/NaN|Infinity/.test(x.reason)));
 });
 
+test('D4b p95 needs both the percentage and a 50 ms absolute rise',()=>{
+  const c=(b,h)=>compareSummaries({rows:[row('a',{p95OverheadMs:b})]},{rows:[row('a',{p95OverheadMs:h})]},20).regressions.length;
+  assert.equal(c(100,400),1);   // +300% and +300 ms
+  assert.equal(c(10,40),0);     // +300% but only +30 ms: jitter floor
+  assert.equal(c(1000,1050),0); // exactly +50 ms is not past the floor (and only +5%)
+  assert.equal(c(100,151),1);   // +51 ms and +51%
+  assert.equal(c(200,250),0);   // +50 ms, +25%: floor holds
+  assert.equal(c(200,251),1);   // +51 ms, +25.5%
+});
+
 test('D5 two identical bench runs compare clean (exit 0), via the CLI',async t=>{
   const d=await scratch(t);
   const a=join(d,'a'),b=join(d,'b');
