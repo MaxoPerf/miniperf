@@ -174,6 +174,8 @@ miniperf project inspect reviewed.json --frozen --revision "$FROZEN_REVISION"
 miniperf run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_REVISION"
 ```
 
+The copy marks each pinned browser action `mode: frozen`, so a pin that no longer matches the page fails instead of asking a provider to repair it, even when you omit `--frozen`. A copy that uses `mode: frozen` needs journey schema 1.25.0 or later. Copies written before this change keep `mode: compiled` and still replay, but can still repair a broken pin unless you pass `--frozen`.
+
 If your local compiler used an MCP server or a project module, look for `compilerToolsOmitted: true` in the freeze preview. MiniPerf removes compiler grants, the tool registry and MCP configuration from the copy when no execution still references them. Files used only by the compiler stay on your machine. The original keeps its grants so you can compile again.
 
 If replay still needs tools, `compilerNamespacesOmitted` counts the compiler-only namespaces removed. MiniPerf keeps declarations needed by direct calls, scheduled calls, hooks and runtime lookups, including servers shared by multiple namespaces. Review the copied instructions, generated actions and other assets for sensitive data before upload.
