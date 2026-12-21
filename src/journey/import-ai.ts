@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import {parseArgs} from '../cli-options.js';
-import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE} from '../compiler/parse-lines.js';
+import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE, sourceLineDepths} from '../compiler/parse-lines.js';
 import {instruction as readInstruction, splitBlock} from '../compiler/line-syntax.js';
 import { stringify } from 'yaml';
 import { controlInstruction } from './control.js';
@@ -58,8 +58,8 @@ export function importAIInstructions(raw: string) {
 // Headers whose indented body describes one page script instead of native steps. These need a body.
 const scriptHeader = /^((for\s*each|for every|while|repeat until)\b.+|(?:(?:run|use) )?javascript)\s*:$/i;
 // As in the hosted compiler, every other indented colon block is a script too, unless it is a native header.
-const nativeHeader = /^(?:(?:if|else|otherwise|use)\b|repeat\b.*\btimes?\s*:)/i;
-type Source = { text: string; depth: number; line: number; row?: AIEditorLine };
+const nativeHeader = /^(?:@(?:runtime|compiled)\s+)?(?:(?:if|else|otherwise|use)\b|repeat\b.*\btimes?\s*:)/i;
+type Source = { text: string; depth: number; line: number; row?: AIEditorLine; typed?: number };
 
 function convert(input: string | readonly AIEditorLine[]) {
   const steps: Step[] = [];
@@ -186,7 +186,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     for (const child of [header, ...body])
       if (child.row?.pin || child.row?.executionMode !== undefined || child.text.startsWith('@'))
         fail(child.line, 'A JavaScript block takes plain instructions without pins or modes.');
-    const text = ['JavaScript block:', header.text, ...body.map((l) => '  '.repeat(l.depth - depth) + l.text)].join('\n');
+    const text = ['JavaScript block:', header.text, ...body.map((l) => '  '.repeat((l.typed ?? l.depth) - (header.typed ?? depth)) + l.text)].join('\n');
     const guidance = [header, ...body].flatMap((l) => l.row?.guidance ?? []);
     for (const entry of guidance) assertSafePrompt(entry, 'AI instructions line ' + line);
     if (text.length > 8192 || lines.length >= 10000) fail(line, 'Split long instructions into smaller projects.');
@@ -206,6 +206,8 @@ function convert(input: string | readonly AIEditorLine[]) {
         heading(item.heading, item.line);
         continue;
       }
+      // A stray indent (not under a block) is refused for an instruction or a script header; a script body keeps its own nesting.
+      if ((item.typed ?? 0) > item.depth) fail(item.line, 'Indent only under a block, at most four levels.');
       close(item.depth);
       const after = queued[i + 1];
       const header = readInstruction(item.text).text;
@@ -258,21 +260,32 @@ function convert(input: string | readonly AIEditorLine[]) {
       }
       queued.push({ text: row.text, depth: row.depth ?? 0, line, row });
     }
-  } else
+  } else {
+    // The hosted editor reads the same text: its depth rules (shared parser) and a transaction named Main for lines before any heading.
+    const depths = sourceLineDepths(input);
+    let named = false;
     for (const [index, source] of input.split(/\r?\n/).entries()) {
       const line = index + 1;
       if (!source.trim()) continue;
       if (source.length > 8192) fail(line, 'Shorten the source line.');
       if (source.trimStart().startsWith('#')) {
+        named = true;
         queued.push({ heading: source.trim().replace(/^#+\s*/, ''), line });
         continue;
       }
       const unnumbered = source.replace(NUMBER_PREFIX_RE, '$1');
-      const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
-      if (spaces % 2 || !unnumbered.trim())
-        fail(line, 'Use two spaces per level and a nonempty instruction.');
-      queued.push({ text: unnumbered.trim(), depth: spaces / 2, line });
+      const text = unnumbered.trim();
+      if (!text) fail(line, 'Use a nonempty instruction.');
+      // The hosted editor flattens a stray indent; a draft for review refuses it, so the YAML never hides a mistake.
+      const typed = Math.floor(unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length / 2);
+
+      if (!named) {
+        named = true;
+        queued.push({ heading: 'Main', line });
+      }
+      queued.push({ text, depth: depths[index] ?? 0, line, typed });
     }
+  }
   emit();
   close(-1);
   return {

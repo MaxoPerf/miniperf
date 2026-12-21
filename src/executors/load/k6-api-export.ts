@@ -9,7 +9,7 @@ export function k6RequestSource(steps:ReturnType<typeof apiNativePlan>['steps'])
   const requests=steps.map(step=>{
     const payload=validateNativePayload(step);
     const {id,method,url,status,extract,query,data}=step;
-    return {id,method,url,status,extract,query,data,...payload,
+    return {id,method,url,status,extract,query,data,...payload,...(step.ttl&&{ttl:step.ttl}),
       ...(step.when&&{when:step.when}),...(step.retry&&{retry:step.retry}),...(step.cleanup&&{cleanup:true}),...(step.upload&&{upload:step.upload})};
   });
   const uploads=requests.some(step=>step.upload);
@@ -33,7 +33,7 @@ export const k6Rate = "import { Rate } from 'k6/metrics';\nconst extraction = ne
 export const k6Extract = `    if (step.extract) {
       let passed = false;
       try {
-        bindings.extract(response, step.extract);
+        bindings.extract(response, step.extract, step.ttl);
         passed = true;
       } finally {
         extraction.add(passed, tags);
@@ -132,7 +132,7 @@ function withData(url, data) {
 `:'';
   const request=data?send.replace('step.url','step.data ? withData(step.url, step.data) : step.url'):send;
   const main=`// Run with: k6 run main.js
-import http from 'k6/http';
+import http from 'k6/http';${uploads?"\nimport { b64decode as miniperfDecode } from 'k6/encoding';":''}
 import exec from 'k6/execution';
 import { check, fail${ramp||think||retries?', sleep':''} } from 'k6';
 ${bridge?"import { evaluate, runtimeThresholds"+(grants.length?', authorize':'')+(control?', runControls':'')+(acts?', fits':'')+" } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n"+k6Rate:''}
@@ -154,7 +154,7 @@ const byId = new Map(steps.map(step => [step.id, step]));
 const control = ${JSON.stringify(publicNativeControl(control))};`:''}
 ${uploads?`
 function bodyOf(step) {
-  return step.upload ? { [step.upload.field]: http.file(step.upload.content, step.upload.filename, step.upload.contentType) } :
+  return step.upload ? { [step.upload.field]: http.file(step.upload.base64 === undefined ? step.upload.content : miniperfDecode(step.upload.base64, 'std'), step.upload.filename, step.upload.contentType) } :
     (step.body ?? null);
 }
 `:''}${dataset}${follow}

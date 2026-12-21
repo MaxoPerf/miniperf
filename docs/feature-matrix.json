@@ -2697,6 +2697,10 @@
      "doc": "site/guides/correlation.md",
      "test": "test/editor.test.mjs"
     },
+    "repair": {
+     "doc": "site/guides/correlation.md",
+     "test": "test/api-correlation-drift.test.mjs"
+    },
     "no-correlate": {
      "doc": "site/guides/correlation.md",
      "test": "test/api-autolink.test.mjs"

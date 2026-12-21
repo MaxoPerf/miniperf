@@ -828,6 +828,7 @@ Failure recovery: `docs/errors.md`.
 | `region` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `regions` | `site/guides/launch.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
 | `register` | `docs/connect.md` | `test/connect.test.mjs` | registration failure exposes nothing and CLI run binding requires registration |
+| `repair` | `site/guides/correlation.md` | `test/api-correlation-drift.test.mjs` | plan --correlate FILE --repair prints the diff, exits 1 on drift and never writes the project |
 | `reset` | `site/guides/choose-provider.md` | `test/ai-provider-defaults.test.mjs` | ai use stores 0600 names only, supports roles, show and reset |
 | `resource-sha256` | `site/guides/bind-project.md` | `test/journey-resource-cloud.test.mjs` | cloud register and run show the exact resource digest and reject CLI overrides |
 | `restore` | `site/guides/pinned-flows.md` | `test/journey-flow-snapshots.test.mjs` | restore nested workspace sources, repair a local page for one consumer and replay the packed project offline |

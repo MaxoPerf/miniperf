@@ -497,6 +497,10 @@ Use `--json` on the plan command to emit a machine-readable review. Automation c
 - **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of URLs, bodies and recorded headers combined, and 128 candidates.
 - **Sensitive data** — keep credentials and personal information out of query strings. The target, proxies or third-party logs may save the full URL. Protect the original recordings separately.
 
+## Check an approved project for drift
+
+After a service changes a field name, compare one fresh run of an approved project with its bindings: `miniperf plan shop.yaml --correlate fresh.json --repair`. It prints each drifted binding with a reviewable repair diff and exits 1 on drift. It changes nothing. Ambiguous renames and malformed bodies get no repair candidate.
+
 ## Review with a local agent
 
 Call `journey_compile` over the [local MCP server](mcp.md) with the following arguments. Use workspace-relative files of at most 1 MiB each. The server compares recordings without sending them to a provider, creating files or starting a test.

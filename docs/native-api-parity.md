@@ -5,7 +5,8 @@ What an `executor: http` plan supports when k6, JMeter, Locust or Gatling runs i
 | Journey feature | Native drivers | Tests under `test/` |
 | --- | --- | --- |
 | Ordered requests with an exact status, headers and body | Yes. `status` is required and redirects are not followed | `api-native-plan`, `api-native-payload` |
-| Extraction and query correlation | Yes. `compile --correlate` can link sentence-compiled requests by probing the target; compilation is traffic-free by default | `api-autolink`, `api-correlation*`, `api-location-correlation`, `api-header-correlation` |
+| Extraction and query correlation | Yes. `compile` also links sentence-compiled requests by probing the target (`--correlate`, `--no-correlate`) | `api-autolink`, `api-correlation*`, `api-location-correlation`, `api-header-correlation` |
+| Cookie, XML and HTML-input extraction (`setCookie`, `xml`, `html` selectors) | k6 and Locust only. JMeter and Gatling reject these selectors before any request (`not emitted ... yet`) until their plugins read them | `api-body-selectors`; plugin readers pinned from `MaxoPerf/load-testing-plugins` |
 | Runtime AI `assert`, `act`, `type`, `read`, `tools` | Yes in local plans without AI controls. Plans containing AI controls, managed runs and free runtimes accept only tool-free `assert` | `api-native-actions`, `api-native-broker`, `api-free-native` |
 | Reusable flows and directives | Yes with `run --executor`. Directives only guide response assertions | `api-native-flows`, `api-native-flow-cli` |
 | CSV and inline datasets | `run --executor` only. Not in portable projects or managed drivers | `api-native-datasets` |

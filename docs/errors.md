@@ -42,7 +42,7 @@ A failed sample carries the HTTP status when a server answered. Otherwise it car
 | <a id="runtime_ai_request_denied"></a>`RUNTIME_AI_REQUEST_DENIED` | The model chose a request outside `allow`. | The request was not sent. Review `allow`. |
 | <a id="runtime_ai_request_failed"></a>`RUNTIME_AI_REQUEST_FAILED` | The server answered a follow-up request with an error. | The request was sent. Check its effect. |
 | <a id="runtime_ai_action_uncertain"></a>`RUNTIME_AI_ACTION_UNCERTAIN` | A click, type, follow-up request or AI tool call was sent and its result is unknown. | Check the effect first. |
-| <a id="runtime_ai_receipt_unconfirmed"></a>`RUNTIME_AI_RECEIPT_UNCONFIRMED` | A managed worker could not confirm the decision receipt. | The action may have run. Check the effect first. |
+| <a id="runtime_ai_receipt_unconfirmed"></a>`RUNTIME_AI_RECEIPT_UNCONFIRMED` | A managed worker could not confirm the decision receipt, or its reply to the first decision request could not be read, so a decision may exist. MiniPerf reports this code and never `capture_failed` or success. | The action may have run. Check the effect first. |
 
 ### AI flow control
 

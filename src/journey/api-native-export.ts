@@ -17,6 +17,15 @@ export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:st
   for(const [i,step] of plan.steps.entries()){
     if(executor!=='k6'&&!portable&&step.assertions.length&&plan.steps.some(s=>s.when||s.retry||s.cleanup||s.upload))
       throw Error('steps['+i+'] ('+step.id+'): runtime steps with when, retry, cleanup or upload are not emitted for '+executor+' yet. No request was sent.');
+    // Only the k6 and Locust plugins read cookies, XML and HTML. Never let another engine misread them.
+    if(!['k6','locust'].includes(executor))
+      for(const [name,selector] of Object.entries(step.extract??{}))
+        if(!Array.isArray(selector)&&('setCookie' in selector||'xml' in selector||'html' in selector))
+          throw Error('steps['+i+'] ('+step.id+'): extract '+name+' uses a cookie, xml or html selector, which is not emitted for '+(portable?'portable ':'')+executor+' yet. No request was sent.');
+    if(step.upload?.base64!==undefined&&!['k6','locust'].includes(executor))
+      throw Error('steps['+i+'] ('+step.id+'): binary upload is not emitted for '+(portable?'portable ':'')+executor+' yet. No request was sent.');
+    if(step.ttl&&!['k6','locust'].includes(executor))
+      throw Error('steps['+i+'] ('+step.id+'): correlation ttl is not emitted for '+(portable?'portable ':'')+executor+' yet. No request was sent.');
     for(const feature of ['when','retry','cleanup','upload'] as const)
       if(step[feature]!==undefined&&!allowed.includes(feature))
         throw Error('steps['+i+'] ('+step.id+'): '+feature+' is not emitted for '+(portable?'portable ':'')+executor+' yet. No request was sent.');

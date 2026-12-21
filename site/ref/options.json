@@ -124,6 +124,7 @@
   "publish": "With connect, also publish an allowed capability through a MaxoPerf tunnel.",
   "publish-token": "Use the named tunnel token from an environment variable, as NAME=ENV.",
   "register": "Register the connect session with MaxoPerf.",
+  "repair": "With plan --correlate FILE, print drift and a reviewable repair diff for approved bindings. Changes nothing.",
   "reset": "With ai use, remove the saved provider choice, or with a name, that AI profile.",
   "run": "Bind a registered connect session to a run and close it when the run ends.",
   "runtime-api-key-env": "Environment variable holding the evaluator provider key.",

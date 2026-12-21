@@ -22,7 +22,7 @@ const block='for each row:\n  Click the row';
 test('imported JavaScript blocks keep their body as one explicit script instruction', ()=>{
   for(const header of ['JavaScript:','Run JavaScript:','For each row:', 'For every item:']){
     const {yaml}=importAIInstructions(header+'\n  Click the row\n    then read it\nClick #done');
-    const steps=parse(yaml).scenarios.main.steps;
+    const steps=parse(yaml).scenarios.main.steps.flatMap(block=>block.steps);
     assert.equal(steps.length,2);
     assert.deepEqual(steps[0].ai,{instruction:'JavaScript block:\n'+header+'\n  Click the row\n    then read it',action:['scriptEval']});
     assert.equal(steps[1].ai.instruction,'Click #done');
@@ -35,7 +35,7 @@ test('imported JavaScript blocks keep their body as one explicit script instruct
 
 // The hosted compiler reads every indented colon block that is not a native header as JavaScript.
 test('any other indented block header opens a JavaScript block, native headers keep their meaning', ()=>{
-  const steps=text=>parse(importAIInstructions(text).yaml).scenarios.main.steps;
+  const steps=text=>parse(importAIInstructions(text).yaml).scenarios.main.steps.flatMap(block=>block.steps);
   for(const header of ['Add every product to the cart:','Each row:','Repeat for each row:','Repeat until done:']){
     assert.deepEqual(steps(header+'\n  Click Add')[0].ai,{instruction:'JavaScript block:\n'+header+'\n  Click Add',action:['scriptEval']});
     assert.deepEqual(steps('Repeat 2 times:\n  '+header+'\n    Click Add')[0].steps[0].ai.action,['scriptEval']);

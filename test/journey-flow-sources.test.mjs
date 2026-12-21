@@ -168,9 +168,9 @@ test('imported MaxoPerf lines keep literal quotes and normalize onrun without er
   assert.equal(called.mode,'compile-on-run');
   assert.equal(automatic.mode,'auto');
   assert.equal(inherited.mode,undefined);
-  assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].mode,'compile-on-run');
+  assert.equal(parse(importAIInstructions('@onrun Use open with A="x, y"').yaml).scenarios.main.steps[0].steps[0].mode,'compile-on-run');
   assert.equal(step([{lineId:'a',text:'Click Buy',executionMode:'onrun'}])[0].ai.mode,'compile-on-run');
-  assert.equal(parse(importAIInstructions('@onrun Click Buy').yaml).scenarios.main.steps[0].ai.mode,'compile-on-run');
+  assert.equal(parse(importAIInstructions('@onrun Click Buy').yaml).scenarios.main.steps[0].steps[0].ai.mode,'compile-on-run');
   assert.throws(()=>importAIInstructions('Use open with A="x'),/flow name and arguments/);
 });
 
