@@ -15,6 +15,7 @@ async function grid() {
   return { calls, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) };
 }
 
+// feature: workloadKeys/remoteCapabilities workloadKeys/remoteUrl
 test('no provider setting leaves settings untouched and allocates nothing', async () => {
   const result = await allocateSeleniumSession({ headless: true }, 'chrome', new AbortController().signal);
   assert.equal(result, undefined);

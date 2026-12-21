@@ -7,6 +7,7 @@ import {newDeterministicRun,finishRun} from '../dist/journey/deterministic-repla
 import {fileStore} from '../dist/journey/baseline-diff.js';
 import {native,serve,open,entry} from './journey-deterministic-helpers.mjs';
 
+// feature: cliFlags/deterministic cliFlags/update-baseline
 test('--deterministic needs a browser scenario and its companions need --deterministic',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.det-cli-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

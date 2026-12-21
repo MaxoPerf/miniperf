@@ -41,6 +41,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf ai` | Discover, probe and choose AI providers. |
 | `miniperf tool` | Run a command contributed by a plugin. |
 | `miniperf plugin` | Find, install, update and remove signed plugins from the [registry](#plugin-registry-commands). |
+| `miniperf judge` | Score a labelled corpus of responses with the judge and report where it disagrees. |
 | `miniperf inspect` | Read saved results and evidence. |
 | `miniperf assistant` | Explain saved results locally or with an installed agent. |
 | `miniperf mcp` | Serve the MCP tools over standard input and output. |

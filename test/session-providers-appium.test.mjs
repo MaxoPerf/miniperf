@@ -14,6 +14,7 @@ const json=(status,body={})=>new Response(JSON.stringify(body),{status,headers:{
 const server=()=>mock((url,init)=>init?.method==='DELETE'?json(200,{value:null}):json(200,{value:{sessionId:'appium-session-789',capabilities:{}}}));
 const p=appiumProvider(env);
 
+// feature: workloadKeys/credentialsRef
 test('U1 native-app capability keys are refused naming the boundary, with no HTTP call',async()=>{
   for(const key of ['app','bundleId','appPackage','appium:app','appium:bundleId','appium:appPackage']){
     const calls=server();

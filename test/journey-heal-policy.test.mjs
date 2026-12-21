@@ -15,6 +15,7 @@ async function plan(t,steps,top={}){
 }
 
 // covers: step policy defaults stay permissive
+// feature: aiKeys/ai_fallback
 test('omitted ai_fallback and heal default permissively',async t=>{
   const [r]=(await plan(t,[{ai:'Click Buy'}]))();
   assert.equal(r.aiFallback,true);

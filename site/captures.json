@@ -516,6 +516,19 @@
       438
     ]
   },
+  "example-journey-cloud-provider-yaml": {
+    "build": "72228ea637596dcd12ada9bfee950f251d2032c9",
+    "caption": "Inspect the execution plan for cloud-provider.yaml",
+    "command": "miniperf plan examples/journey/cloud-provider.yaml --explain",
+    "exit": 0,
+    "gif": "a4497450d7aaa60aa63345257ddcccb929c7c87dff4f42a1a0b631b418ea35bb",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\nbrowse · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\n    scenario · \"maxomart-shop.md\"\n  steps[2] · auto (default) · project steps[2]\n    scenario · \"maxomart-shop.md\"\n\nSteps\nbrowse\n├─ 1  Step 1  go\n├─ 2  Step 2  ai\n└─ 3  Step 3  ai\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "6e57bf9e961c0a4ab07a214ad631ebfd6d1fb4851ad3712dd76f8fbf4de77576",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "example-journey-compile-on-run-yaml": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Inspect the execution plan for compile-on-run.yaml",
@@ -706,6 +719,19 @@
     "gif": "b46ed25c59be7d24c9b7008c72b0310bcd7afc0fba28a27fd504acfe1380437c",
     "output": "Plan only. No request is sent to the target.\n\nScenarios\nstock · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[2] · auto (default) · project steps[2]\n\nSteps\nstock\n├─ 1  Step 1  call\n├─ 2  Step 2  assert\n├─ 3  Step 3  ai\n└─ 4  Step 4  assert\nShared runtime AI limit · 30 decisions per run · within-limit",
     "png": "8251e80afbc26ad4d325a02a88607440a5bd5dd09c24fa203c2e90ecba61a552",
+    "size": [
+      1146,
+      438
+    ]
+  },
+  "example-journey-judge-yaml": {
+    "build": "72228ea637596dcd12ada9bfee950f251d2032c9",
+    "caption": "Inspect the execution plan for judge.yaml",
+    "command": "miniperf plan examples/journey/judge.yaml --explain",
+    "exit": 0,
+    "gif": "29da73b5ee9fbd3c12ff0958c807559706c71fc757c0a8a4d38237af53df6902",
+    "output": "Plan only. No request is sent to the target.\n\nScenarios\norder · 1 step · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n\nSteps\norder\n└─ 1  Step 1  GET /api/orders/A1\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "a4c0c8aa2494f64f0cb9234730ff3b38b356b9a1620d7fa38454253d80a94ab2",
     "size": [
       1146,
       438

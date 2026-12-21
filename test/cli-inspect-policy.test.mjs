@@ -23,6 +23,7 @@ async function workspace(t){
   return dir;
 }
 
+// feature: mcpTools/inspect_heal mcpTools/inspect_policy
 test('inspect policy prints effective mode, ai_fallback and heal with source',async t=>{
   const dir=await workspace(t);
   const human=cli('policy',join(dir,'shop.yaml'));

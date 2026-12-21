@@ -31,6 +31,7 @@ async function setup(t,input=har) {
   return dir;
 }
 
+// feature: scenarioKeys/recordedResponses
 test('record --from rejects unknown kinds naming the valid one',async()=>{
   await assert.rejects(recordCommand(['--from','bogus','x','--output','y.yaml']),e=>/har/.test(e.message)&&/bogus/.test(e.message));
 });

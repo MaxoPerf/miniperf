@@ -101,6 +101,10 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `driverVersion` | Project | Exact engine version a native API run requires. |
 | `datasets` | Project | Named row sources assigned to users or visits. |
 | `variables`, `variablesLifetime` | Project or scenario | Declared values and persistence policy. Scenario settings override project defaults. |
+| `ai_fallback`, `heal` | `ai` block or step | `ai_fallback: false` forbids model calls when a pinned step cannot replay. `heal: forbidden` or `{max_attempts, confidence, review_diff}` bounds repairing a broken pin. See [AI compiler](../../docs/ai-compiler.md). |
+| `load` | Scenario | Mixed protocol and browser load: `protocolVus`, `browserVus`, `duration` and `regions`. |
+| `runtimeAi` | Scenario | Sample which iterations spend runtime AI decisions (`sampling`) and cap them with a hard `budget`. |
+| `recordedResponses` | Scenario | Pins the sibling `NAME.recordedResponses.json` manifest (`sha256`, `count`) that `--deterministic` serves instead of the network. |
 | `headers` | Project, scenario, transaction | Inherited headers. Override an API request inside `request.headers`. |
 | `tools`, `mcp` | Project | Namespaces for callable methods and `mcp.servers` connections. |
 | `hooks` | Project, scenario or executable step | Ordered tool calls attached to lifecycle events. |

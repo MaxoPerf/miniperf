@@ -25,6 +25,7 @@ async function setup(t) {
 }
 const run=(dir,...args)=>recordCommand(['--from','openapi',join(dir,'o.json'),'--output',join(dir,'out.yaml'),...args]);
 
+// feature: cliFlags/example
 test('record --from openapi turns the named example into one request step with intent',async t=>{
   const dir=await setup(t);
   assert.equal(await run(dir,'--example','checkout_201'),0);

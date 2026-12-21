@@ -19,6 +19,10 @@ judge:
   budget: {max_cost_usd: 0.05, timeout_ms: 20000}
 ```
 
+## Calibrate a judge with `miniperf judge`
+
+`miniperf judge calibrate CORPUS.json [--provider NAME] [--model NAME] [--endpoint URL] [--api-key-env NAME]` scores a saved corpus of labelled responses and reports how the judge agrees with the labels. Set a default judge for every run with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env`, or `MINIPERF_JUDGE_PROVIDER`, `MINIPERF_JUDGE_MODEL`, `MINIPERF_JUDGE_ENDPOINT` and `MINIPERF_JUDGE_API_KEY_ENV`.
+
 ## Outcomes
 
 A judge step passes or fails on its score. Every other result is a stable code listed in [judge outcomes](errors.md#judge-outcomes): `deterministic_precheck_failed`, `judge_unavailable`, `judge_uncertain`, `judge_refused`, `budget_exhausted` and `score_regression`. None is retried automatically.

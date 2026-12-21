@@ -634,6 +634,8 @@ These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `rem
 | `remote-os` | `remote-*` | Only `linux` is accepted. `REMOTE_OS` is the fallback. |
 | `chromeBinary`, `driverPath` | `selenium` | Chrome executable and its driver. |
 | `firefoxBinary`, `geckodriverPath` | `selenium` | Firefox executable and its driver. |
+| `remoteUrl`, `remoteCapabilities` | `selenium` | Run the generated test on an existing `http(s)` WebDriver server with these capabilities. Exclusive with `provider`. |
+| `provider`, `credentialsRef` | `selenium` | Allocate a Sauce Labs or Appium session. See [cloud providers](../../docs/cloud-providers.md). |
 | `noSandbox` | `selenium` | `true` starts the browser without its sandbox. Use only in a container that needs it. |
 | `generate-flow-markers` | `selenium` | Adds markers that group generated steps into flows. |
 | `skip-on-failure` | `selenium`, `apiritif` | Stop the rest of the scenario after a failed step. A scenario value wins. |
