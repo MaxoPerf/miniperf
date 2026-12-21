@@ -98,12 +98,13 @@ test('reject unsupported request settings even after valid requests and assertio
   }
 });
 
-test('reject non-runtime, dynamic and ambiguous steps without resolving files, tools or secrets',()=>{
+test('reject unresolved, dynamic and ambiguous steps without resolving files, tools or secrets',()=>{
+  assert.deepEqual(apiNativePlan(project([get,{...check,mode:'auto'}])),apiNativePlan(project([get,check])));
   assert.throws(()=>apiNativePlan(project([check,get])),/preceding request/);
   for(const [step,error] of [
     [{id:'step-1',...check},/duplicate/],[{id:'bad id',...get},/id/],
     [{use:'missing.yaml'},/use/],[{ai:'use missing',mode:'runtime'},/flow/],
-    [{...check,save:'result'},/save/],[{...check,mode:'auto'},/mode/],
+    [{...check,save:'result'},/save/],[{...check,mode:'invalid'},/mode/],
     [{ai:'check'},/runtime/],[{ai:{...check.ai,tools:['store']}},/tools/],
     [{ai:{...check.ai,compiled:[]}},/compiled/],[{ai:{...check.ai,action:'read'}},/save/],
     [{ai:{...check.ai,instruction:'   '}},/instruction/],

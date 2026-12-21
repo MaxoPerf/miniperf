@@ -39,7 +39,7 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
   if (host.sample && !labels.size) throw Error('JMeter telemetry requires request IDs');
   const file = 'results.jtl';
   const path = join(host.cwd, file);
-  const grant = summary.runtimeCalls > 0;
+  const grant = summary.runtimeCalls > 0 || host.controlBridge === true;
   const assets = ['main.jmx'];
   if (grant) assets.push('runtime.groovy');
   if (summary.files.includes('correlation.groovy')) assets.push('correlation.groovy');

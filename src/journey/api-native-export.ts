@@ -1,18 +1,17 @@
 import {canPackageApi,nativeApiExecutorList,type NativeApiExecutor} from '../portable-executors.js';
-import {apiNativePlan} from './api-native-plan.js';
+import {apiNativeBounds,apiNativeControls,apiNativePlan,bindNativePlan} from './api-native-plan.js';
 import {k6ApiExport} from '../executors/load/k6-api-export.js';
 import {jmeterApiExport} from '../executors/load/jmeter-api-export.js';
 import {locustApiExport} from '../executors/load/locust-api-export.js';
 import {gatlingApiExport} from '../executors/load/gatling-api-export.js';
 
 const exporters:Record<NativeApiExecutor,(plan:ReturnType<typeof apiNativePlan>,timeoutMs:number)=>Record<string,string>>={k6:k6ApiExport,jmeter:jmeterApiExport,locust:locustApiExport,gatling:gatlingApiExport};
-/** Report labels in execution order. A follow-up takes the ID of its act or type step. */
-export function apiRequestIds(plan:ReturnType<typeof apiNativePlan>):string[]{
-  return plan.steps.flatMap(step=>[step.id,...step.assertions.filter(check=>check.allow).map(check=>check.id)]);
-}
+export {apiNativeLabels as apiRequestIds} from './api-native-plan.js';
 
 /** Features a native emitter does not write yet. Reject them before any request, naming the step. */
 export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:string,portable=false){
+  if(portable&&plan.requestGrants)throw Error('Runtime requests require host authorization');
+  if(portable&&plan.control)throw Error('Portable load projects cannot run live AI controls');
   const emitting:Record<string,string[]>={k6:['when','retry','cleanup','upload'],locust:['when','retry','cleanup','upload'],jmeter:['when','retry','cleanup','upload'],gatling:['when','retry','cleanup','upload']};
   const allowed=portable?[]:emitting[executor]??[];
   for(const [i,step] of plan.steps.entries()){
@@ -34,24 +33,44 @@ export function requireEmitted(plan:ReturnType<typeof apiNativePlan>,executor:st
 }
 
 export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
-  return compileNativeShard(yaml,executor,timeoutMs);
+  const result=compileNativeShard(yaml,executor,timeoutMs);
+  if(result.plan.requestGrants)throw Error('Runtime requests require a MiniPerf host. Use run --executor');
+  if(result.plan.steps.some(step=>step.assertions.some(check=>check.predicate)))
+    throw Error('Compiled assertions require the MiniPerf host to bind the reviewed predicate; use run --executor');
+  return result;
+}
+
+export function controlLocation(scenario:string,{id,kind,path}:{id:string;kind:string;path:string}){
+  const yaml=['scenarios',scenario,...path.split(/[.[\]]/).filter(Boolean).map(key=>/^\d+$/.test(key)?Number(key):key)];
+  return {id,kind,yaml};
 }
 
 /** Native samples and errors carry these labels. Each maps back to its YAML step. Written beside an exported project, never part of a run. */
 export function apiSourceMap(executor:string,plan:ReturnType<typeof apiNativePlan>){
+  return JSON.stringify(apiSourceLocations(executor,plan),null,2)+'\n';
+}
+
+export function apiSourceLocations(executor:string,plan:ReturnType<typeof apiNativePlan>){
   const {scenario}=plan;
-  return JSON.stringify({version:1,executor,scenario,requests:plan.steps.flatMap((step,i)=>[
-    {label:step.id,yaml:step.path??['scenarios',scenario,'steps',i]},
-    ...step.assertions.filter(check=>check.allow).map(check=>({label:check.id,yaml:['scenarios',scenario,'steps',i],followUpOf:step.id}))])},null,2)+'\n';
+  const requests=plan.steps.flatMap((step,i)=>{
+    const yaml=step.path??['scenarios',scenario,'steps',i];
+    return [{label:step.id,yaml},...step.assertions.filter(check=>check.allow).map(check=>({label:check.id,yaml,followUpOf:step.id}))];
+  });
+  const controls=Array.from(apiNativeControls(plan.control),node=>{
+    const location=controlLocation(scenario,node);
+    if(node.refresh)requests.push({label:node.id,yaml:[...location.yaml,...(node.kind==='waitFor'?['waitFor']:[]),'refresh']});
+    return location;
+  });
+  return {version:1,executor,scenario,requests,...(controls.length&&{controls})};
 }
 
 // Partition only a validated plan. Never accept generated files or rewrite
 // YAML text to select the worker's share of a frozen execution.
 export function compileNativeShard(yaml:string,executor:string,timeoutMs:number,
-    partition?:{index:number;count:number}){
+    partition?:{index:number;count:number},controlTimeoutMs?:number,reviewedAssertions?:ReadonlyMap<string,import('./predicate.js').Predicate>){
   if(!canPackageApi(executor))throw Error('Choose --executor '+nativeApiExecutorList);
   if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>20000)throw Error('Invalid runtime timeout');
-  const plan=apiNativePlan(yaml);
+  const plan=bindNativePlan(yaml,reviewedAssertions);
   requireEmitted(plan,executor);
   if(partition!==undefined){
     const {index,count}=partition;
@@ -61,14 +80,22 @@ export function compileNativeShard(yaml:string,executor:string,timeoutMs:number,
     plan.users=Math.floor(plan.users/count)+Number(index<plan.users%count);
     plan.shard={index,count};
   }
-  const files=exporters[executor](plan,timeoutMs);
+  const files=exporters[executor](plan,plan.control?controlTimeoutMs??timeoutMs:timeoutMs);
   const {scenario,users,iterations}=plan;
+  if(plan.requestGrants){
+    // Refuse an older runtime plugin before launching the engine. Check only
+    // the host-owned plugin, never the main script containing authored URLs.
+    const plugin={k6:'runtime.js',jmeter:'runtime.groovy',locust:'miniperf_runtime.py',gatling:'MiniPerfRuntime.java'}[executor];
+    if(!files[plugin]?.includes('/v2/authorize'))throw Error('Runtime requests require an updated native plugin');
+  }
   // These stay on the host. The bridge masks a type input once it has been requested.
   const steps=plan.steps.flatMap(request=>request.assertions.map(({id,instruction,action,allow,tools,headers,body,input})=>
     ({scenario,stepId:id,instruction,...(action&&{action}),...(allow&&{allow}),...(tools&&{tools}),
       ...(action==='type'&&{input,headers,body})})));
-  const summary={executor,scenario,users,iterations,requests:apiRequestIds(plan).length*users*iterations,
-    runtimeCalls:steps.length*users*iterations,files:Object.keys(files)};
+  for(const [stepId,{instruction}] of plan.requestGrants??[])steps.push({scenario,stepId,instruction});
+  const {requests,runtimeCalls}=apiNativeBounds(plan);
+  const summary={executor,scenario,users,iterations,requests:requests*users*iterations,
+    runtimeCalls:runtimeCalls*users*iterations,files:Object.keys(files)};
   return {files,steps,summary,plan};
 }
 

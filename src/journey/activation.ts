@@ -47,7 +47,7 @@ async function prepare(file:string,path:string,options:Selection,show:boolean){
     const next=beginCompilation(candidate).before;
     const trial=beginCompilation(copy);
     if(!isDeepStrictEqual(trial.before,batch.before))throw Error('Local compilation changed during review.');
-    const changes=[];
+    const changes:Array<{scenario:string;id:string;before:unknown;after:unknown}>=[];
     const scenarios=[];
     for(const {name} of selected.scenarios){
       const old=batch.before.scenarios[name],record=next.scenarios[name];
@@ -57,6 +57,27 @@ async function prepare(file:string,path:string,options:Selection,show:boolean){
       for(const id of new Set([...before.keys(),...after.keys()])){
         const a=before.get(id),b=after.get(id);
         if(!isDeepStrictEqual(a,b))changes.push({scenario:name,id,before:describe(a,show),after:describe(b,show)});
+      }
+      // Controls are reviewed artifacts too. Include them in the comparison so
+      // a predicate-only change cannot be activated without appearing in review.
+      type Control={id:string;path:string;sourceHash:string;outputHash:string;provider:string;mode:string;predicate?:unknown};
+      type ControlItem={state:'active'|'inactive';control:Control};
+      const controls=(value:Scenario|undefined)=>{
+        const record=value as (Scenario & {controls?:Control[];inactiveControls?:Control[]})|undefined;
+        return new Map<string,ControlItem>([
+          ...(record?.controls??[]).map(control=>[control.path,{state:'active',control}] as [string,ControlItem]),
+          ...(record?.inactiveControls??[]).map(control=>[control.path+'\0inactive',{state:'inactive',control}] as [string,ControlItem])
+        ]);
+      };
+      const oldControls=controls(old),newControls=controls(record);
+      const controlDescription=(item:ControlItem|undefined)=>item?{
+        state:item.state,path:item.control.path,mode:item.control.mode,sourceHash:item.control.sourceHash,outputHash:item.control.outputHash,
+        ...(show?{provider:item.control.provider,predicate:item.control.predicate}:{})
+      }:null;
+      for(const path of new Set([...oldControls.keys(),...newControls.keys()])){
+        const a=oldControls.get(path),b=newControls.get(path);
+        if(!isDeepStrictEqual(a,b))changes.push({scenario:name,id:(b??a)!.control.id,
+          before:controlDescription(a),after:controlDescription(b)});
       }
       scenarios.push(name);
       trial.stage(name,record);

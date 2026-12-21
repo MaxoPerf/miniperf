@@ -243,6 +243,7 @@ figure .transcript summary:after{right:20px}
 figure .transcript summary:focus-visible{outline-offset:-3px}
 figure .transcript .code{margin:0}
 figure .transcript pre{border:0;border-top:1px solid var(--line);border-radius:0;white-space:pre-wrap;overflow-wrap:anywhere}
+figure .transcript pre[data-language="text"]{white-space:pre;overflow-wrap:normal}
 /* Hero clip: article-width card, command block attached 12px below. */
 .hero-clip{margin:0 0 12px;border:0;background:none;max-width:100%}
 .hero-clip video{display:block;width:100%;height:auto;aspect-ratio:16/9;border:1px solid var(--ctp-surface0);border-radius:var(--r);background:var(--ctp-crust);box-shadow:0 18px 40px #0009}

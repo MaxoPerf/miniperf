@@ -92,6 +92,7 @@ export function lifecycle(project:Fields,signal:AbortSignal,tools:ReturnType<typ
     return result as T;
   }
   return {
+    emit,
     phase:<T>(phase:typeof phases[number]|typeof addedPhases[number],work:()=>Promise<T>,
       off?:(hook:()=>Promise<void>)=>Promise<void>)=>around(project.hooks,'project',phase,work,true,off),
     event:(name:'onSkip'|'onRetry')=>emit(project.hooks,'project',name),

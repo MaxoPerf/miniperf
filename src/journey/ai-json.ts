@@ -47,16 +47,19 @@ export function aiJson(value:unknown, sensitive:Set<string>,limit:number):string
   return json;
 }
 
+export function collectCredentialValue(secrets:Set<string>,value:string) {
+  // Fetch trims header padding. Protect the original, trimmed and scheme-free values.
+  const normalized=value.trim();
+  if(value)secrets.add(value);
+  if(normalized)secrets.add(normalized);
+  const credential=normalized.replace(/^(?:bearer|basic)\s+/i,'');
+  if(credential)secrets.add(credential);
+}
+
 export function collectCredentials(secrets:Set<string>,...sources:unknown[]) {
   for(const source of sources) {
     if(source&&typeof source==='object') for(const [key,value] of Object.entries(source)) {
-      if(privateKey.test(key)&&typeof value==='string'&&value) {
-        // Fetch trims header padding. Protect both spellings and the credential without its scheme.
-        const normalized=value.trim();
-        secrets.add(value);
-        secrets.add(normalized);
-        secrets.add(normalized.replace(/^(?:bearer|basic)\s+/i,''));
-      }
+      if(privateKey.test(key)&&typeof value==='string')collectCredentialValue(secrets,value);
     }
   }
 }

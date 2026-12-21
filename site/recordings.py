@@ -143,6 +143,9 @@ def inline(body,key):
     if key=='import-results':
         body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
         body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
+    if key=='http-decisions':
+        body=insert(body,'compiled-order-replay','miniperf compile compiled-branch.yaml',captures['compiled-order-replay']['caption'])
+        body=insert(body,'example-ai-flow-control-branch-yaml','miniperf run branch.yaml',captures['example-ai-flow-control-branch-yaml']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
     if key=='mcp':
@@ -169,6 +172,14 @@ def insert(body,recording,needle,caption,key=''):
     return body[:end]+clip(recording,caption)+body[end:]
 
 def lookup(body,key):
+    if key=='cli':
+        for recording,needle in (
+            ('native-control-export','miniperf compile --frozen journey.yaml --executor k6 --output scripts'),
+            ('native-control-launch','miniperf runtime serve --frozen journey.yaml --export scripts'),
+            ('example-load-lab-k6-yaml','miniperf inspect k6-out --plain'),
+        ):
+            body=insert(body,recording,needle,captures[recording]['caption'])
+        return body
     if key=='modules':
         body=insert(body,'monitor-lag','Monitoring criteria',captures['monitor-lag']['caption'])
     if key.startswith('executor-'):
@@ -176,12 +187,12 @@ def lookup(body,key):
         recording='example-load-lab-'+engine+'-yaml' if engine in ('k6','jmeter','locust','gatling') else key
         caption=captures[recording]['caption']
         if engine.startswith('remote-'):caption='Loopback worker · '+caption
-    elif key=='cli' or key.startswith('cli-'):
-        recording='cmd-'+(key[4:] or 'root')
+    elif key.startswith('cli-'):
+        recording='cmd-'+key[4:]
         if key=='cli-plan-compile-run':
             end=body.index('</pre>')+len('</pre>')
             return body[:end]+clip('compile-project',captures['compile-project']['caption'])+clip('replay-project',captures['replay-project']['caption'])+body[end:]
-        recording={'cmd-root':'example-load-lab-k6-yaml','cmd-project':'example-mixed-load-group-yaml'}.get(recording,recording)
+        if recording=='cmd-project':recording='example-mixed-load-group-yaml'
         caption=captures[recording]['caption']
     else:
         recording,caption={

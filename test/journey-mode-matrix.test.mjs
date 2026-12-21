@@ -75,6 +75,15 @@ test('a failed compile names the failure code and nothing from the provider repl
     error=>/compile provider failed$/.test(error.message)&&!error.message.includes('sk-secret'));
 });
 
+test('a scalar click permits exactly one generated click',async t=>{
+  const file=await project(t,{scenarios:{shop:{steps:[{ai:{instruction:'Click Buy',action:'click'}}]}}});
+  const click={click:{css:'#buy'}};
+  const compile=actions=>compileJourney(file,{signal:t.signal,compileProvider:{compile:async()=>actions}});
+  await assert.rejects(compile([click,click]),/expected action sequence/);
+  await assert.rejects(access(file.replace(/\.yaml$/,'.lock.yaml')));
+  await compile([click]);
+});
+
 // covers: frozen mode and step policy resolve through the same override chain
 test('frozen resolves at every scope and explains its source with fallback and heal policy',async t=>{
   const file=await project(t,{

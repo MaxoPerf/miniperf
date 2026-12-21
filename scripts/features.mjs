@@ -59,7 +59,9 @@ async function workloadKeys(){
 export async function areas(){
   const schema=JSON.parse(read('schemas/journey-v1.schema.json'));
   // Kebab spellings are aliases of the camelCase keys.
-  const keys=node=>Object.keys(node.properties).filter(name=>!name.includes('-'));
+  // A shorthand string beside the object form makes a schema `anyOf`; its keys come from the object variant.
+  const props=node=>Object.assign({},node.properties,...(node.anyOf??[]).map(props));
+  const keys=node=>Object.keys(props(node)).filter(name=>!name.includes('-'));
   const block=(file,start,end)=>read(file).split(start)[1].split(end)[0];
   const src=sources();
   const executors=Object.keys(JSON.parse(read('site/ref/executors.json')));

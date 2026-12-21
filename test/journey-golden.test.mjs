@@ -34,5 +34,5 @@ test('a provider cannot add pacing or invent a timeout the instruction did not a
     ['Open the cart',[{pauseFor:'30s'}]],
     ['Wait up to 45 seconds for the results',[{wait:{css:'#results',condition:'visible',timeout:'46s'}}]],
     ['Read 45 rows',[{wait:{css:'#results',condition:'visible',timeout:'45s'}}]],
-  ]) await assert.rejects(compileSteps([{ai:line}],{...options,provider:async()=>reply}),/invalid or unsafe/);
+  ]) await assert.rejects(compileSteps([{ai:line,...(line.startsWith('Read')&&{save:'rows'})}],{...options,provider:async()=>reply}),/invalid or unsafe|expected one storeText action/);
 });

@@ -12,7 +12,8 @@ These commands require a MaxoPerf API with MiniPerf registration and launch supp
 | Managed workload | [Public values](bind-project.md#register-public-environment-values) | [Workspace tunnels](bind-project.md#register-workspace-tunnels) | [Workspace secrets](bind-project.md#register-workspace-secrets) |
 | --- | --- | --- | --- |
 | Deterministic journey | Yes | Yes | Yes |
-| Journey with [approved runtime AI](approve-runtime.md#approve-managed-runtime-ai) | Yes | Yes, with [separate AI origin approval](approve-runtime.md#review-a-tunnel-and-runtime-ai-together) | No |
+| Built-in journey with [approved runtime AI](approve-runtime.md#approve-managed-runtime-ai) | Yes | Yes, with [separate AI origin approval](approve-runtime.md#review-a-tunnel-and-runtime-ai-together) | No |
+| Native HTTP or browser journey with AI controls | No | No | No |
 | Load plan | No | No | No |
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
@@ -35,6 +36,8 @@ miniperf "${launch[@]}" --json
 ```
 
 The preview makes no network request. Its `confirm` digest covers the parsed review, destination and launch key. Changing any of them requires another preview. Give an agent a read-only review step first. Require explicit permission before it issues the following command, which can start billable load. Replace `CONFIRM` with the reviewed digest.
+
+For [AI flow control](approve-runtime.md#approve-managed-runtime-ai), a matching development build saves a version `1.1.0` review. Check `test.decisionGrant`, `test.controls` and `test.syncStartRequired` before using its digest. Keep the questions and refresh URLs private. Other reviews retain version `1.0.0`. SDK registration, launch and receipt requests still send the approved policy as `runtime`. If an older client refuses a decision review, upgrade the client and repeat the preview. Never remove fields to make the file load.
 
 ```bash
 miniperf "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json

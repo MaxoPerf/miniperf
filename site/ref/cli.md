@@ -48,6 +48,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf plan` | Show what a project would do without sending requests. |
 | `miniperf compile` | Write the reviewed lock for AI steps. |
 | `miniperf run` | Run a journey or a workload. |
+| `miniperf runtime` | [Run a reviewed native export](#native-ai-control-exports) with a scoped loopback host. |
 | `miniperf jmx2yaml` | Convert a JMeter plan to YAML. |
 | `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |
 | `miniperf swagger2yaml` | Convert a Swagger description to YAML. |
@@ -75,6 +76,54 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 
 `MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
 
+For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
+
+## Native AI control exports
+
+Use a development build with `miniperf runtime serve` and the matching native plugin. Review the [seven engine prerequisites](../../examples/engines/load-lab/README.md#compare-the-seven-targets) and choose one scenario, one execution, fixed users and iterations, and a `driver` matching `--executor`. Keep monitors, external bindings and credentials out of the journey. Browser exports also exclude tools and hooks.
+
+In native HTTP control plans, give each request an expected status. Omit request retry and cleanup. Other runtime AI steps can only assert without tools. Combining controls with `act`, `type`, `read` or assertion tools fails before export. To stagger fixed users, set `rampUp` (alias `ramp-up`) to at most one hour. JMeter requires whole seconds and Gatling requires whole milliseconds. Partitioned runs cannot use a ramp.
+
+**Local HTTP hooks.** A frozen native HTTP control plan can call reviewed code at these events.
+
+| Place `hooks` on | Available events |
+| --- | --- |
+| The project | `beforeRun`, `afterRun`, `beforeWorker`, `afterWorker`, `onFailure`, `onCancel`, `teardown` |
+| A live AI control | `before`, `after`, `onFailure`, `onCancel`, `teardown` |
+
+Each event takes a list of calls with `call: namespace.method` and optional `with` arguments. Declare the referenced namespace as a reviewed local module or a `node` command with explicit `args: ["-e", "…"]` implementing the [tool protocol](../guides/project-tools.md#extend-the-test). You can use literal data, `${run.id}`, `${hook.scope}` and `${hook.event}` in arguments. On a control visit you can also use `${user.id}` and `${iteration.id}`. MCP, hook result `save`, loop-item hooks and hooks on ordinary steps are unavailable here. Add `--trust-tools` (alias `-trust-tools`) to the frozen local run or `runtime serve`, alongside `--allow-generated`, after reviewing the code. Managed and free runs exclude these hooks.
+
+| Target | Journey selection | Limits for AI controls |
+| --- | --- | --- |
+| JMeter | `executor: http`, `driver: jmeter` | Install Java and JMeter. Use literal requests. |
+| k6 HTTP | `executor: http`, `driver: k6` | Use the HTTP binary and response evidence. |
+| Gatling | `executor: http`, `driver: gatling` | Prepare the Java project and dependencies before launch. |
+| Locust | `executor: http`, `driver: locust` | Use a Python environment with Locust installed. |
+| Playwright | `executor: browser`, `driver: playwright` | Start with `go` on a reviewed origin. Use one top-level page in Chrome (default) or the selected Chromium installation. |
+| Selenium | `executor: browser`, `driver: selenium` | Install Chrome (default) or the selected Chromium build and a matching ChromeDriver. Return to the top-level page before asking a question. |
+| k6 browser | `executor: browser`, `driver: k6-browser` | Requires the k6 browser module and Chrome (default) or the selected Chromium installation. Use a single page with literal navigation and clicks. Tab or frame switches and nonempty sensitive bindings are rejected. |
+
+For a local k6 HTTP example, copy [branch.yaml](../../examples/ai/flow-control/branch.yaml) to `journey.yaml` in a fresh directory. Add `driver: k6` beside `executor: http`. Start the [loopback shop](../../examples/ai/flow-control/README.md) in another terminal. Plan the journey and write its lock, then export into a new directory.
+
+```sh
+miniperf plan journey.yaml --explain
+miniperf compile journey.yaml
+miniperf compile --frozen journey.yaml --executor k6 --output scripts
+```
+
+For browser exports, keep the same MiniPerf installation and driver modules. The script refers to their installed paths. With `--json`, the browser compiler reports `requests: null` because the page determines which requests run. The source map pins the bundle and plugin revisions and the `aiControlV1` capability.
+
+Review both branches, their target and the generated files before consenting. The following command **runs the export once** and sends response evidence to the deterministic fixture. The local host checks the frozen project, plugin revision, source map and executable files before starting. It runs from the verified original source, lock and module snapshot. Edit the source and compile a new export for any change. Edited or extra export files fail verification. The host supplies temporary credentials outside the script and closes on exit or cancellation. The run has a ten-minute deadline.
+
+```sh
+miniperf runtime serve --frozen journey.yaml --export scripts --allow-generated \
+  --runtime-provider local --runtime-model fixture --runtime-endpoint http://127.0.0.1:41421/v1
+```
+
+Expect one completed iteration and a single notification on a fresh shop. Check the [receipts](results.md#inspect-ai-decisions) and effects before retrying any interrupted launch. To launch the reviewed journey directly, use `miniperf run journey.yaml --executor k6 --frozen --allow-generated` with the same explicit provider options. This starts another test. Its decision limit comes from [the reviewed peak demand](journey.md#review-demand-and-permission). The `--runtime-budget` option applies only to driverless native HTTP assertions. Stop the shop with Ctrl+C after your last run.
+
+For any [AI flow control](journey.md#ai-flow-control) journey, `miniperf run journey.yaml --frozen --strict-replay` refuses live questions before traffic. Use `--strict-replay` or `-strict-replay` with a frozen journey when inference is forbidden.
+
 ## Choose a YAML format
 
 | If your test contains | Use | Keep out of this format |
@@ -93,6 +142,15 @@ miniperf --help
 miniperf -lint examples/engines/load-lab/k6.yaml
 miniperf --install-tools -o modules.install-checker.include=k6
 ```
+
+To run the [Books k6 HTTP example](../../examples/engines/load-lab/README.md#k6-http), start `node server.mjs` from `examples/engines/load-lab` in another terminal. Wait for `Books ready`, then run these commands from the same directory with a fresh `k6-out` path.
+
+```sh
+miniperf -n -o settings.artifactsDir=k6-out k6.yaml
+miniperf inspect k6-out --plain
+```
+
+Look for two transactions with zero known failures and both book names in the server log. Stop the Books server with Ctrl+C.
 
 | Long option | Short | Effect |
 | --- | --- | --- |

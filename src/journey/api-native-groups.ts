@@ -1,10 +1,10 @@
-import {runtimeAiMessage} from './decision-budget.js';
+import {decisionsPerRun,runtimeAiMessage} from './decision-budget.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {fields,list} from './project.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
-import {apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
-import {apiRequestIds} from './api-native-export.js';
+import {apiNativeBounds,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
 import {runNativeApi,type NativeApiRunOptions} from './api-native-run.js';
+import {previewApiIntent,prepareNativeRunIntents} from './api-intent.js';
 
 /** Most named groups in one project, and the most users across all of them. */
 export const maxApiGroups=16;
@@ -108,17 +108,19 @@ export function splitApiGroups(yaml:string):ApiGroupSource[]{
 export function apiNativeGroups(yaml:string,expand:(group:string)=>string=group=>group):ApiGroupPlan[]{
   const groups=splitApiGroups(yaml).map(source=>{
     const expanded=expand(source.yaml);
-    const plan=apiNativePlan(expanded);
+    const plan=apiNativePlan(previewApiIntent(expanded).yaml);
     const {users,iterations}=plan;
-    const checks=plan.steps.reduce((total,step)=>total+step.assertions.length,0);
+    const {requests,runtimeCalls}=apiNativeBounds(plan);
     const schedule:ApiGroupSchedule={startsAtMs:0,users,iterations,rampUpMs:plan.rampUpMs??0,
-      requests:apiRequestIds(plan).length*users*iterations,runtimeCalls:checks*users*iterations};
+      requests:requests*users*iterations,runtimeCalls:runtimeCalls*users*iterations};
     return {...source,yaml:expanded,plan,schedule};
   });
   const users=groups.reduce((total,group)=>total+group.schedule.users,0);
   if(users>maxApiGroupUsers)throw Error('Groups total '+users+' users. The limit is '+maxApiGroupUsers+'. No requests were sent.');
   const requests=groups.reduce((total,group)=>total+group.schedule.requests,0);
   if(!Number.isSafeInteger(requests))throw Error('Total request count must be a safe integer');
+  if(groups.some(group=>group.plan.control)&&groups.reduce((n,group)=>n+group.schedule.runtimeCalls,0)>decisionsPerRun)
+    throw Error('Native HTTP groups exceed the '+decisionsPerRun+' decision budget');
   return groups;
 }
 
@@ -133,16 +135,27 @@ export function previewApiGroups(groups:ApiGroupPlan[]):ApiGroupPreview{
  * left running) before this returns or throws. */
 export async function runNativeApiGroups(yaml:string,executor:string,options:NativeApiRunOptions,
     expand?:(group:string)=>string){
-  const groups=apiNativeGroups(yaml,expand);
-  const preview=previewApiGroups(groups);
+  options.signal.throwIfAborted();
+  if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
+  if(!['k6','locust','jmeter','gatling'].includes(executor))throw Error('Choose a supported native API executor');
+  // Validate every group and budget before calling the compiler or launching.
+  const initial=apiNativeGroups(yaml,expand);
+  const preview=previewApiGroups(initial);
   const {runtimeCalls}=preview.totals;
-  const {runtime,freeRuntime}=options;
-  if(freeRuntime&&groups.length>1)throw Error('Free runtime supports one execution. Choose --runtime-provider for several groups');
+  const {onWarning,runtime,...rest}=options;
+  const {freeRuntime}=rest;
+  if(freeRuntime&&initial.length>1)throw Error('Free runtime supports one execution. Choose --runtime-provider for several groups');
   if(runtimeCalls&&runtime&&runtimeCalls>runtime.maxCalls)
     throw Error('Planned API runtime calls across groups exceed the authorized --runtime-budget');
-  const {onWarning,...rest}=options;
+  if(runtime&&!runtimeCalls)throw Error('No API runtime assertions in this plan');
   const warning=runtimeAiMessage(preview.totals.users,Math.max(0,...preview.groups.map(g=>g.runtimeCalls/(g.users*g.iterations))));
   if(warning)onWarning?.(warning);
+  const {requireEmitted}=await import('./api-native-export.js');
+  for(const group of initial)requireEmitted(group.plan,executor);
+  const prepared:string[]=[];
+  for(const group of initial)
+    prepared.push(await prepareNativeRunIntents(group.yaml,options.compileProvider,options.signal,executor));
+  const groups=initial.map((group,index)=>({...group,yaml:prepared[index]}));
   const stop=new AbortController();
   const signal=AbortSignal.any([options.signal,stop.signal]);
   const many=groups.length>1;
@@ -150,7 +163,7 @@ export async function runNativeApiGroups(yaml:string,executor:string,options:Nat
     try{
       return await runNativeApi(group.yaml,executor,{...rest,signal,
         ...(options.sample&&{sample:row=>options.sample!(many?{...row,label:group.name+'/'+row.label}:row)}),
-        ...(runtime&&{runtime:{...runtime,maxCalls:group.schedule.runtimeCalls}})});
+        ...(runtime&&group.schedule.runtimeCalls>0&&{runtime:{...runtime,maxCalls:group.schedule.runtimeCalls}})});
     }catch(error){
       stop.abort();
       throw error;

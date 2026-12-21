@@ -5,7 +5,11 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import {parseArgs} from '../cli-options.js';
 import {MAX_BLOCK_DEPTH, NUMBER_PREFIX_RE, sourceLineDepths} from '../compiler/parse-lines.js';
+import {instruction as readInstruction, splitBlock} from '../compiler/line-syntax.js';
 import { stringify } from 'yaml';
+import { controlInstruction } from './control.js';
+import { isExplicitPromptQuestion, looksLikeQuestion } from './prompt-syntax.js';
+import { hasInstructionExpression, runtimeVerb } from './prompt-source.js';
 import { condition } from './conditions.js';
 import { assertSafePrompt, literalCredential, unsafeInput } from './compile.js';
 import { readUse } from './flows.js';
@@ -18,21 +22,6 @@ function fail(line: number, reason: string): never {
   throw Error('AI instructions line ' + line + ': ' + reason);
 }
 
-// The delimiter in If value == "Sale: 5": Click #buy is the second colon.
-function splitBlock(text: string) {
-  let quote = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quote) {
-      if (c === '\\') i++;
-      else if (c === quote) quote = '';
-    } else if (c === '"' || c === "'") quote = c;
-    else if (c === ':' && (!text[i + 1] || /\s/.test(text[i + 1])))
-      return [text.slice(0, i).trim(), text.slice(i + 1).trim()];
-  }
-  return [];
-}
-
 const editorLine = z.strictObject({
   lineId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   text: z
@@ -43,8 +32,7 @@ const editorLine = z.strictObject({
     .regex(/^[^\0\r\n]+$/),
   transaction: z.string().trim().min(1).max(2000).optional(),
   depth: z.number().int().min(0).max(MAX_BLOCK_DEPTH).optional(),
-  // onrun is MaxoPerf's "compiled at start" and applies to Use lines only.
-  executionMode: z.enum(['auto', 'runtime', 'compiled', 'onrun']).optional(),
+  executionMode: z.enum(['auto', 'runtime', 'compiled', 'compile-on-run', 'onrun']).optional(),
   guidance: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
   pin: locators.optional(),
   skip: z.literal(false).optional(),
@@ -70,7 +58,7 @@ export function importAIInstructions(raw: string) {
 // Headers whose indented body describes one page script instead of native steps. These need a body.
 const scriptHeader = /^((for\s*each|for every|while|repeat until)\b.+|(?:(?:run|use) )?javascript)\s*:$/i;
 // As in the hosted compiler, every other indented colon block is a script too, unless it is a native header.
-const nativeHeader = /^(?:@(?:runtime|compiled)\s+)?(?:(?:if|else|otherwise)\b|repeat\b.*\btimes?\s*:)/i;
+const nativeHeader = /^(?:@(?:runtime|compiled)\s+)?(?:(?:if|else|otherwise|use)\b|repeat\b.*\btimes?\s*:)/i;
 type Source = { text: string; depth: number; line: number; row?: AIEditorLine; typed?: number };
 
 function convert(input: string | readonly AIEditorLine[]) {
@@ -90,20 +78,19 @@ function convert(input: string | readonly AIEditorLine[]) {
     if (text.length > 8192 || lines.length >= 10000)
       fail(line, 'Split long instructions into smaller projects.');
     const body = frames[depth].body;
-    const prefix = row ? null : /^@(runtime|compiled|onrun)\s+(.+)$/i.exec(text);
-    const requested = row?.executionMode ?? prefix?.[1].toLowerCase();
-    // Auto inherits the flow or project default, so it is never written.
-    const mode = requested === 'auto' ? undefined : requested;
+    const {text: instruction, executionMode} = row ?? readInstruction(text);
+    const mode = executionMode === 'onrun' ? 'compile-on-run' : executionMode;
     const guidance = row?.guidance ?? [];
     for (const entry of guidance) assertSafePrompt(entry, 'AI instructions line ' + line);
     const metadata = guidance.length ? { directives: guidance } : {};
-    const instruction = prefix?.[2] ?? text;
-    if (instruction.startsWith('@')) fail(line, 'Expected @compiled, @runtime or @onrun followed by an instruction.');
+    if (!instruction || instruction.startsWith('@'))
+      fail(line, 'Use one mode (@auto, @compiled, @compile-on-run or @runtime) followed by an instruction. Set executionMode on editor rows.');
     if (/^(if|repeat|else|otherwise)\b/i.test(instruction)) {
-      if (row?.pin || guidance.length || mode)
-        fail(line, 'Put the mode on an action inside the block.');
-      const [header, child] = splitBlock(instruction);
-      if (!header) fail(line, 'End the block header with a colon.');
+      if (row?.pin || ((mode || guidance.length) && !/^if\s/i.test(instruction)))
+        fail(line, 'Put modes and guidance on questions or actions and pins on Click actions.');
+      const block = splitBlock(instruction);
+      if (!block) fail(line, 'End the block header with a colon.');
+      const [header, child] = block;
       const nested: Step[] = [];
       const repeat = /^repeat\s+([1-9]\d*)\s+times?$/i.exec(header);
       if (/^(else|otherwise)$/i.test(header)) {
@@ -116,12 +103,17 @@ function convert(input: string | readonly AIEditorLine[]) {
         body.push({ id: identify(header, line, row), repeat: Number(repeat[1]), steps: nested });
       } else if (/^if\s+/i.test(header)) {
         const predicate = header.slice(2).trim();
-        try {
-          condition(predicate);
-        } catch {
-          fail(line, 'Use a native boolean expression after If.');
+        let native = true;
+        try { condition(predicate); } catch { native = false; }
+        if (native && (mode || guidance.length))
+          fail(line, 'Remove AI settings from a native If expression.');
+        if (!native) {
+          if (!(mode ? isExplicitPromptQuestion(predicate) : looksLikeQuestion(predicate)))
+            fail(line, 'Use a native boolean expression after If. For AI, write a static question such as "If Is the order confirmed?:".');
+          controlInstruction({path:'AI instructions line '+line, question:predicate, guidance});
         }
-        body.push({ id: identify(header, line, row), if: predicate, then: nested });
+        const operand = native ? predicate : { ai: predicate, ...(mode && {mode}) };
+        body.push({ id: identify(header, line, row), ...metadata, if: operand, then: nested });
       } else fail(line, 'Expected Repeat N times, If, Otherwise or Else.');
       frames.push({ body: nested, line });
       if (child && row) fail(line, 'Expand inline editor blocks into individual rows.');
@@ -147,21 +139,27 @@ function convert(input: string | readonly AIEditorLine[]) {
           fail(line, 'Pass sensitive flow arguments as secret:NAME.');
       }
       if (row?.pin) fail(line, 'A flow cannot have a click pin.');
-      body.push({ id, ...metadata, ...call, ...(mode ? { mode: mode === 'onrun' ? 'compile-on-run' : mode } : {}) });
+      body.push({ id, ...metadata, ...call, ...(mode && {mode}) });
       return;
     }
-    if (mode === 'onrun') fail(line, '@onrun applies to a Use line only.');
     assertSafePrompt(instruction, 'AI instructions line ' + line);
+    // A legacy Type value is opaque data. Validate the rest of the instruction.
+    const syntax = instruction
+      .replace(/^(type|enter) [^\s$]+ (in|into) /i, '$1 $2 ')
+      .replace(/(matches the regex .+)$/i, match => match.replace(/\{\d+(?:,\d*)?\}/g, ''));
+    if (hasInstructionExpression(syntax) || /^\S+(?:\s+(?:for|in))?\s+\[[^\]]*$/i.test(syntax))
+      fail(line, 'Use a plain instruction or specify native syntax in journey YAML.');
     const ai: Step = { instruction };
     if (mode) ai.mode = mode;
     if (mode === 'runtime') {
       if (instruction.length > 2000) fail(line, 'Shorten the runtime instruction.');
-      if (/^(assert|check|verify)\s/i.test(instruction)) ai.action = 'assert';
-      else if (/^(click|select|tap|scroll)\s/i.test(instruction)) ai.action = 'act';
-      else fail(line, 'Use an explicit runtime assertion or action. Author type and read in YAML.');
+      // Explicit Check has always meant assert in this draft format.
+      ai.action = /^check\s/i.test(instruction) ? 'assert' : runtimeVerb(instruction);
+      if (!ai.action) fail(line, 'Use Verify, Assert, Click or Tap for runtime import. Specify other operations explicitly in journey YAML.');
     }
     if (row?.pin) {
       if (!/^click\s/i.test(instruction)) fail(line, 'A locator pin needs an explicit Click instruction.');
+      if (mode === 'compile-on-run') fail(line, 'Remove the pin before choosing compile-on-run.');
       ai.action = 'act';
       ai.compiled = [{ click: { locators: row.pin } }];
     }
@@ -186,7 +184,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     if (depth > MAX_BLOCK_DEPTH || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
     if (!body.length) fail(line, 'Expected an indented body.');
     for (const child of [header, ...body])
-      if (child.row?.pin || (child.row?.executionMode ?? 'auto') !== 'auto' || child.text.startsWith('@'))
+      if (child.row?.pin || child.row?.executionMode !== undefined || child.text.startsWith('@'))
         fail(child.line, 'A JavaScript block takes plain instructions without pins or modes.');
     const text = ['JavaScript block:', header.text, ...body.map((l) => '  '.repeat((l.typed ?? l.depth) - (header.typed ?? depth)) + l.text)].join('\n');
     const guidance = [header, ...body].flatMap((l) => l.row?.guidance ?? []);
@@ -212,12 +210,21 @@ function convert(input: string | readonly AIEditorLine[]) {
       if ((item.typed ?? 0) > item.depth) fail(item.line, 'Indent only under a block, at most four levels.');
       close(item.depth);
       const after = queued[i + 1];
+      const header = readInstruction(item.text).text;
+      // Other controls require choices, bounds or a destination. Do not turn
+      // an incomplete control into a request to generate a page script.
+      const loop = /^(?:while|repeat until)\s+(.+):$/i.exec(header);
+      if (/^(?:switch|decide|wait-?for|until)\b.*[?:]$/i.test(header) ||
+          (loop && (looksLikeQuestion(loop[1]) || loop[1].endsWith('?'))))
+        fail(item.line, 'Write this control with its required options in journey YAML.');
       const opensBlock =
-        item.text.endsWith(':') && !nativeHeader.test(item.text) && !!after && !('heading' in after) && after.depth > item.depth;
+        item.text.endsWith(':') && !nativeHeader.test(header) && !!after && !('heading' in after) && after.depth > item.depth;
       if (!scriptHeader.test(item.text) && !opensBlock) {
         append(item.text, item.depth, item.line, item.row);
         continue;
       }
+      if (hasInstructionExpression(header.slice(0, -1)))
+        fail(item.line, 'Use a plain block header or specify native syntax in journey YAML.');
       const body: Source[] = [];
       for (let next = queued[i + 1]; next && !('heading' in next) && next.depth > item.depth; next = queued[++i + 1])
         body.push(next);
@@ -300,7 +307,7 @@ export async function importAICommand(args: string[]) {
     },
   });
   if (values.help) {
-    console.log(help);
+    console.log(help + '\nUse "@runtime If the cookie banner is visible:" for a live question. Indent its actions and align "Otherwise:" with the header. Plain If accepts native expressions and questions such as "Is the order confirmed?". Prefix a question, action or Use line with @auto, @compiled, @compile-on-run (@onrun) or @runtime.');
     return 0;
   }
   if (positionals.length !== 1 || !values.output || !/(?<!\.lock)\.ya?ml$/i.test(values.output))

@@ -1,3 +1,4 @@
+import './ai-contribution-policy.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -329,4 +330,22 @@ test('each native HTTP driver runs frozen CLI and MCP checks under strict qualif
   }
   const full=JSON.parse(await read('package.json')).scripts['test:qualification'];
   assert.match(full,/MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling .*require-all-tests\.mjs .*test\/qualify-http-drivers\.mjs/);
+});
+
+test('installed control qualification covers every native HTTP and browser driver without skips',async()=>{
+  const selected=new Set();
+  for(const name of ['native','native-load']){
+    const workflow=parse(await read('.github/workflows/'+name+'.yml'));
+    for(const job of Object.values(workflow.jobs)){
+      for(const {run,env} of job.steps??[]){
+        if(run?.includes('node scripts/ci/qualify-controls.mjs')){
+          for(const driver of env.MINIPERF_CONTROL_DRIVERS.split(','))selected.add(driver);
+        }
+      }
+    }
+  }
+  assert.deepEqual(selected,new Set(['k6','jmeter','gatling','locust','playwright','selenium','k6-browser']));
+  const check=await read('scripts/ci/qualify-controls.mjs');
+  for(const item of ['packCli','require-all-tests.mjs','qualify-control-effects.mjs','control-parity.test.mjs'])
+    assert.ok(check.includes(item),item);
 });

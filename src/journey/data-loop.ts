@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {readBundleFile} from './bundle.js';
@@ -45,7 +46,7 @@ export function loadLoopFiles(root:string,steps:unknown[],cache:{files:LoopFiles
         }
         files.set(file,cache.files.get(file)!);
       }
-      for(const key of ['steps','do','then','else']) if(Array.isArray(step[key])) visit(step[key]);
+      for(const slot of childSlots(step)) visit(slot.steps);
     }
   }
   visit(steps);

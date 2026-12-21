@@ -1,3 +1,4 @@
+import {childSlots} from './control.js';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,openSync,readFileSync,readSync,realpathSync,statSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -100,7 +101,7 @@ export function referencedToolNamespaces(project:Fields,scenario:Fields,steps:un
       if(Object.hasOwn(step,'call')) add(step.call,path);
       if(record(step.ai)&&Array.isArray(step.ai.tools)) for(const tool of step.ai.tools) add(record(tool)?tool.call:tool,path);
       hooks(step.hooks,path);
-      for(const field of ['steps','then','else','do']) visit(step[field],path+'.'+field,owner);
+      for(const slot of childSlots(step)) visit(slot.steps,path+'.'+slot.key,owner);
     }
   }
   hooks(project.hooks);

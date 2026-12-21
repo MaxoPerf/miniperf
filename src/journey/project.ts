@@ -1,3 +1,4 @@
+import {condition} from './conditions.js';
 import {journeyCriteria} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
@@ -10,14 +11,16 @@ import {isObject} from '../plan.js';
 import {BrowserSelectionError,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
-import {estimateRuntime,sharedBudget} from './decision-budget.js';
+import {estimateRuntime,estimateBillable,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
 import {readFileSync} from 'node:fs';
-import {dirname} from 'node:path';
-import {LineCounter,parseDocument} from 'yaml';
+import {basename,dirname} from 'node:path';
+import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
+import {localPredicate} from './predicate.js';
+import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -42,7 +45,19 @@ export type NativeApiEngine=NativeApiExecutor;
 export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
   return nativeApiEngines().some(engine=>engine===value);
 }
+export type NativeBrowserDriver='playwright'|'selenium'|'k6-browser';
+export function isBrowserDriver(value:unknown):value is NativeBrowserDriver{
+  return value==='playwright'||value==='selenium'||value==='k6-browser';
+}
+export function supportsControlEvidence(browser:string){
+  return ['chrome','chromium','edge','msedge'].includes(browser.toLowerCase());
+}
+
 export interface Journey {
+  nativeHookBundle?:ReturnType<typeof import('./exchange.js').journeyBundle> & {restore:(root:string)=>Promise<unknown>};
+  browserDriver?:NativeBrowserDriver;
+  controls?:PlannedControl[];
+  evidenceOrigins?:Map<string,string>;
   driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
   sources?:ReturnType<typeof resolveFlows>['sources'];
@@ -130,6 +145,33 @@ export function browserConfiguration(project:Fields,scenario:Fields) {
   return {name,options};
 }
 
+// Resolve line numbers only on a failed check, from the exact source already read.
+// The expanded path distinguishes repeated calls of the same authored step.
+export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+  const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
+  const result=[];
+  for(const path of paths){
+    const source=plan.sources?.[path];
+    if(!source)continue;
+    const label=source.file||basename(file);
+    const location=plan.name+'.'+path+' ('+label+':'+source.path+')';
+    if(!docs.has(source.file)){
+      const lines=new LineCounter();
+      const text=source.file?plan.flowPins[source.file].content:project;
+      docs.set(source.file,{doc:parseDocument(text,{lineCounter:lines,prettyErrors:false}),lines});
+    }
+    const {doc,lines}=docs.get(source.file)!;
+    const keys=source.path.match(/[\w-]+/g)??[];
+    const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
+    if(isNode(step)&&step.range){
+      const {line,col}=lines.linePos(step.range[0]);
+      result.push(location+' at '+label+':'+line+':'+col);
+    }else result.push(location);
+    if(result.length===16)break;
+  }
+  return result;
+}
+
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
   return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
 }
@@ -166,11 +208,11 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
     if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
-       row.duration!==undefined||timingKeys.some(key=>Object.hasOwn(row,key))))
+       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&Object.hasOwn(row,key))))
       throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
-    if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
+    if(!driver&&row.driver!==undefined&&!isBrowserDriver(row.driver)&&row.driver!=='native')throw new InvalidJourney('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
     const load=mixedLoad(scenario.load,name);
     if(load?.duration!==undefined&&row.duration!==undefined)throw new InvalidJourney(name+': set the duration once, in load.duration or in execution');
@@ -194,9 +236,26 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
     const {steps,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,read:typeof upstream==='function'?upstream:undefined,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
-      pages:project.pages as Record<string,string>|undefined
+      pages:project.pages as Record<string,string>|undefined,nativeRuntimeRequests:!!driver
     });
-    countSteps(steps,(row,kind)=>{
+    const executor=String(row.executor??'journey');
+    const evidenceOrigins=new Map<string,string>();
+    const controls=controlTree(steps,executor,sources,(path,message)=>{
+      const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
+      throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
+    },evidenceOrigins);
+    const invalid=(path:string,reason:string):never=>{
+      const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
+      throw new InvalidJourney((where??name+'.'+path)+': '+reason);
+    };
+    if(driver&&!controls.length&&(row.rampUp!==undefined||row['ramp-up']!==undefined))
+      throw new InvalidJourney('A native API driver requires fixed iterations without ramp-up unless the plan declares controls');
+    countSteps(steps,(row,kind,path)=>{
+      if(kind==='branch'&&!isQuestion(row.if)||
+          kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
+        try {condition(kind==='branch'?row.if:row.assert);}
+        catch(error){invalid(path,(error as Error).message);}
+      }
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
       if(kind==='request'&&isObject(row.request)){
@@ -217,10 +276,22 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     for(const browser of browsers){
       if(typeof browser!=='string'||!browser.trim()) throw new BrowserSelectionError('Expected a non-empty browser name.');
       const {normalized}=validateBrowser(browser,config.options);
+      if(controls.length&&executor!=='http'&&!supportsControlEvidence(normalized))
+        invalid(controls[0].path,'AI controls require isolated browser evidence, unavailable for the selected browser');
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    const base={...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
+    // Playwright was already accepted as the default for legacy journeys.
+    const browserDriver=isBrowserDriver(row.driver)&&(controls.length||row.driver!=='playwright')?row.driver:undefined;
+    if(browserDriver){
+      if(!controls.length||executor!=='browser'||execution.length!==1||Object.keys(scenarios).length!==1||
+         browsers.length!==1||!['chrome','chromium'].includes(String(browsers[0]))||pacing.iterations===null)
+        throw new InvalidJourney('A native browser control driver requires a single Chromium browser scenario with fixed iterations');
+      only(row,['executor','driver','scenario','iterations','concurrency','browser'],'native browser execution');
+      only(scenario,['steps','flowSnapshot'],'native browser scenario');
+      only(project,['version','name','execution','scenarios'],'native browser project');
+    }
+    const base={...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
     // A load block splits one scenario into a protocol pool and a browser pool of one run.
     if(load){
       if(driver||row.executor==='http')throw new InvalidJourney(name+': load needs a journey execution, not a native API driver or executor: http');
@@ -229,6 +300,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }else plans.push(base);
   }
   if(!plans.length) throw new InvalidJourney('No matching execution');
+  checkControlBudget(plans,file,text);
   // One reviewed decision is shared by every row of a scenario. Pin its
   // ordered browser choices just like an authored matrix, without multiplying
   // user budgets or modifying the YAML used for export.
@@ -258,26 +330,63 @@ function mixedLoad(value:unknown,where:string){
 }
 export type Project=ReturnType<typeof readProject>;
 
+export function checkControlBudget(plans:Journey[],file:string,source?:string){
+  if(!plans.some(plan=>plan.controls?.length))return;
+  let remaining=decisionsPerRun;
+  for(const plan of plans){
+    const {peakDemand}=estimateRuntime(plan);
+    if(peakDemand===null||peakDemand>remaining){
+      const path=excessDecisionPath(plan,remaining);
+      const [where]=stepLocations(plan,file,source??readFileSync(file,'utf8'),new Set([path]));
+      throw new InvalidJourney((where??plan.name+'.'+path)+': AI control demand is unknown or exceeds '+decisionsPerRun+' decisions');
+    }
+    remaining-=peakDemand;
+  }
+}
+
 export function coordination(project:Project['project'],hasSharedAction:boolean){
   return hasSharedAction||Object.hasOwn(project.variables??{},'shared')?{coordination:'shared-v1' as const}:{};
 }
 
-export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind)=>void,scenario='journey'):number {
-  const count=(items:unknown[])=>countSteps(items,visit,scenario);
-  return steps.reduce<number>((total,step)=>{
-    const row=fields(step,'step');
-    const kind=checkStepAction(row,scenario);
-    visit?.(row,kind);
-    if(kind==='branch') return total+count(list(row.then,'then'))+count(list(row.else??[],'else'));
-    if(kind==='transaction') return total+count(list(row.steps,'steps'));
-    if(kind==='loop') return total+count(list(row.steps??row.do,'steps'));
-    return total+1;
-  },0);
+export function countSteps(steps:unknown[],visit?:(row:Fields,kind:ActionKind,path:string)=>void,scenario='journey'):number {
+  function count(items:unknown[],parent:string):number {
+    return items.reduce<number>((total,step,index)=>{
+      const path=parent+'['+index+']';
+      const row=fields(step,'step');
+      const kind=checkStepAction(row,scenario+'.'+path);
+      visit?.(row,kind,path);
+      if(kind==='branch'){list(row.then,'then');list(row.else??[],'else');}
+      else if(kind==='transaction')list(row.steps,'steps');
+      else if(kind==='loop')list(row.steps??row.do,'steps');
+      else if(kind!=='choice')return total+1;
+      return total+childSlots(row).reduce((sum,slot)=>sum+count(slot.steps,path+'.'+slot.key),0);
+    },0);
+  }
+  return count(steps,'steps');
+}
+
+// Review the exact expanded row. Offline projections are never execution grants.
+export function summarizeControls(plan:Journey,showGuidance=false){
+  if(!plan.controls?.length)return [];
+  const rows=new Map<string,Fields>();
+  countSteps(plan.steps,(row,_,path)=>rows.set(path,row));
+  return plan.controls.map(({question,refresh,guidance,mode,...control})=>{
+    const row=rows.get(control.path)!;
+    const prepared=preparedControl(row),binding=prepared??projectedControl(row);
+    const predicate=binding?.predicate??(!binding&&mode&&mode!=='runtime'?localPredicate({
+      domain:control.evidence==='http'?'http':'browser',question,mode,guidance:guidance??[],
+      labels:control.labels,signal:new AbortController().signal
+    }):undefined);
+    const resolution=mode==='runtime'||binding?.mode==='runtime'?'runtime':
+      prepared?'prepared':binding?'locked':predicate?'local':'unresolved';
+    return {...control,mode:'decide' as const,...(mode&&{executionMode:mode,resolution}),
+      ...(showGuidance&&{question,...(guidance&&{guidance}),...(predicate&&{predicate})})};
+  });
 }
 
 export function explainProject(bundle:Project,showGuidance=false,profile?:string){
   const summaries=summarizeProject(bundle);
-  const estimates=bundle.plans.map(estimateRuntime);
+  const estimates=bundle.plans.map(estimateBillable);
   const runBudget=sharedBudget(estimates);
   // Which layer supplied each config key. Values stay out, they can be private.
   const config=profileValues(bundle.project,profile).sources;
@@ -286,7 +395,13 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
     ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
     pageUses:bundle.plans[index].pageUses??[],
     tunnels:tunnelNames(bundle,bundle.plans[index],profile),
-    runtimeAI:{...estimates[index],runBudget},
+    runtimeAI:{...estimates[index],runBudget,...(bundle.plans[index].controls&&{
+      capability:'aiControlV1' as const,
+      controls:(showGuidance?summarizeControls(bundle.plans[index],true):summary.controls??[]).map((control,i)=>{
+        const refresh=bundle.plans[index].controls![i].refresh;
+        return {...control,...(refresh&&{refresh:{method:refresh.method}})};
+      })
+    })},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))
@@ -294,9 +409,11 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
 }
 
 export function summarizeProject(bundle:Project) {
-  return bundle.plans.map(({name,driver,browsers,concurrency,pacing,steps})=>{
+  const estimates=bundle.plans.map(estimateBillable);
+  const runBudget=sharedBudget(estimates);
+  return bundle.plans.map(({name,driver,browserDriver,browsers,concurrency,pacing,steps,controls},index)=>{
     let shared=false;
     const count=countSteps(steps,(_,kind)=>{shared ||= kind==='shared';});
-    return {name,...(driver&&{driver}),browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
+    return {name,...(driver&&{driver}),...(browserDriver&&{browserDriver}),browsers,concurrency,...pacing,steps:count,...(controls?.length&&{controls:summarizeControls(bundle.plans[index]),runtimeAI:{...estimates[index],runBudget}}),...coordination(bundle.project,shared)};
   });
 }

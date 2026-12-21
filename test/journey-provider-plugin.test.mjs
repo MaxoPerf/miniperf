@@ -125,3 +125,35 @@ test('CLI compiles a journey lock through an installed plugin with a gateway hea
   assert.match(lock,/#order/);
   assert.ok(!lock.includes(key)&&!stdout.includes(key));
 });
+
+test('HTTP and browser decisions require a runtime-capable plugin before sharing evidence',async t=>{
+  const {calls,endpoint}=await server(t,()=>({reply:JSON.stringify({decision:{
+    schemaVersion:3,kind:'decision',observationId:'shop',value:false
+  }})}));
+  const shop={mode:'decide',observationId:'shop',response:{status:202,body:'awaiting review'}};
+  const page={mode:'decide',observationId:'shop',pngBase64};
+  const create=async capabilities=>createProvider({...base,endpoint,pluginDir:await plugin(t,capabilities)});
+  const compiler=await create({...all,operations:['compile']});
+  for(const input of [shop,page])
+    await assert.rejects(compiler.decideControl('Confirmed?',input,t.signal),/unsupported_operation/);
+  assert.equal(calls.length,0);
+  const runtime=await create({...all,operations:['runtime'],vision:false});
+  assert.equal((await runtime.decideControl('Confirmed?',shop,t.signal)).value,false);
+  await assert.rejects(runtime.decideControl('Confirmed?',page,t.signal),/unsupported_operation/);
+  assert.equal(calls.length,1);
+  const vision=await create({...all,operations:['runtime']});
+  assert.equal((await vision.decideControl('Confirmed?',page,t.signal)).value,false);
+  assert.deepEqual(calls.map(({body})=>[body.operation,body.image]),[['runtime',undefined],['runtime',pngBase64]]);
+});
+
+test('plugin predicate translation validates structured and duplicate-key replies',async t=>{
+  const pluginDir=await plugin(t,all);
+  let reply=JSON.stringify({predicate:{version:1,domain:'http',cases:[{test:{kind:'status',equals:202},value:true}]}});
+  const {calls,endpoint}=await server(t,()=>({reply}));
+  const provider=createProvider({...base,endpoint,pluginDir});
+  const request={domain:'http',question:'Is the status 202?',guidance:[],mode:'compiled',signal:base.signal};
+  assert.equal((await provider.compilePredicate(request)).predicate.cases[0].test.equals,202);
+  assert.equal(calls[0].body.operation,'compile');
+  reply='{"predicate":null,"predicate":null}';
+  await assert.rejects(provider.compilePredicate(request),/invalid_response/);
+});

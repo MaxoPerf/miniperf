@@ -156,7 +156,7 @@ Keep planning offline unless the user wants a MaxoPerf allowance check. Use `min
 
 For visual checks in an offline compile, start with a short instruction like `- ai: Verify the photo shows a mountain lake`. Look for `runtime: assert` in the reviewed lock and `runtime (lock)` in `miniperf plan --explain`. If a visual judgment must run on every replay, verify the decision or set runtime mode explicitly. Confirm permission to send page evidence to the selected evaluator.
 
-Check the effective mode of each AI step. It defaults to `auto`. Prefer omitting `action` for unconstrained compilation. For runtime checks omit `action` on journey readers 1.10.0 or later. It defaults to `assert`. Always name `act`, `type` or `read` explicitly. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. Use journey 1.5.0 or later for pinned navigation, CSS waits and key presses. Use 1.14.0 or later for ordered `locators` or named page targets on reviewed waits and presses. Preserve selector order and send the key once. Verify destinations, inputs and keys before replay. See `examples/api/journey/reviewed-form.yaml`.
+Check the effective mode of each AI step and control. It defaults to `auto`; explicit `auto` overrides an inherited setting. Plain questions in controls are shorthand for the equivalent `ai` mapping. `compiled` uses a reviewed reusable rule on fresh evidence, `compile-on-run` resolves again before each run, and `runtime` evaluates live. Review both possible effects and the rule; a frozen live control still needs an evaluator, while strict replay refuses it before traffic. Prefer omitting `action` for unconstrained compilation. For runtime checks omit `action` on journey readers 1.10.0 or later. It defaults to `assert`. Always name `act`, `type` or `read` explicitly. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. Use journey 1.5.0 or later for pinned navigation, CSS waits and key presses. Use 1.14.0 or later for ordered `locators` or named page targets on reviewed waits and presses. Preserve selector order and send the key once. Verify destinations, inputs and keys before replay. See `examples/api/journey/reviewed-form.yaml`.
 
 A piped `run` prints measured rows and a sectioned summary; read results with `--json` or the artifacts rather than parsing that text. On a terminal the dashboard stays open until `q`, so set `CI=1` when you drive a run through a pseudo-terminal. The terminal shows `STARTING` during validation and preparation. SDK integrations can observe `onExecutionStart` before scenario dispatch. Check sample counts before reporting that requests reached the target.
 
@@ -407,7 +407,38 @@ Check targets, redirects, load, hooks and data access. With permission to write 
 any required provider, run `miniperf compile miniperf.yaml`. Inspect generated actions
 and the lock before authorized traffic with `miniperf run miniperf.yaml --frozen --json`.
 
-Frozen replay still evaluates runtime AI steps. Use `miniperf ai discover` offline,
+Import an AI condition explicitly with `@runtime If the cookie banner is visible:`.
+Indent the actions and align `Otherwise:` with the header. Keep deterministic expressions
+such as `If loop.first:` in ordinary mode. Inspect `flow_resolve` or the plan above for
+each control's path, masked evidence type and peak demand. Review the target origins,
+the shared 30-decision limit and the provider before granting read-only `decide` access.
+An action or assertion grant does not authorize a decision. For local controls, pass
+`--runtime-provider NAME` or `--provider NAME` explicitly. Saved settings, automatic
+detection and free evaluation do not grant decision access. A provider plugin must declare
+`runtime` for HTTP and browser decisions, plus `vision` for a page. Insufficient
+evidence stops the visit. Never substitute a negative answer or retry automatically.
+
+For a [native control export](https://miniperf.io/library/ref-cli.html#native-ai-control-exports),
+check for `miniperf runtime serve --help` and the matching local driver. Review one
+fixed scenario with an explicit `driver` and no external bindings. For example, with
+`driver: k6` and a reviewed lock, use
+`miniperf compile journey.yaml --frozen --executor k6 --output scripts`.
+Inspect the generated program and `source-map.json`. This is a local export.
+Only after separate approval of the provider, evidence, traffic and charges, run
+`miniperf runtime serve --frozen journey.yaml --export scripts --runtime-provider NAME --allow-generated`
+with the approved provider settings. This command immediately runs the verified files.
+A direct `miniperf run` would send a second workload. If verification fails, review the
+source and regenerate into an empty directory.
+
+Frozen replay still evaluates runtime AI steps. To reject live AI before traffic, use
+`miniperf run miniperf.yaml --frozen --strict-replay` or set both `frozen` and
+`strictReplay` to true with the SDK. Review each visit with `--progress --json`.
+For offline review, run `miniperf inspect RUN.ai.ldjson --plain` or give the workspace-relative `.ai.ldjson` path to `results_explain`
+or `miniperf assistant explain --results PATH`. Match observations and terminal records
+by `visitId`. A successful false is a decision. Check `skippedSlots` and the final outcome.
+An unknown charge may still incur a cost. Reconcile usage and effects before retrying.
+
+Use `miniperf ai discover` offline,
 then save the choice once as an AI profile (`miniperf ai use NAME --provider KIND --model M --endpoint URL --api-key-env VAR`, then `miniperf ai use NAME`, or `miniperf ai use KIND` for an installed agent; inspect with `miniperf ai use --show`) or set `MINIPERF_AI_PROVIDER`. Per run, pass `--compile-provider` and `--runtime-provider` separately or one shared
 `--provider`, each a kind or an AI profile name (never the project `--profile`). Any flag for a phase replaces that phase's environment and saved default; sources never merge. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
 and model costs. After cancellation check for partial tool effects and provider usage
@@ -627,6 +658,7 @@ and potentially spend quota. After interruption use `cloud_compile_status` with
 Pull and inspect the ready copy before registering it. Generation never starts load.
 
 Use `cloud_review` with `--allow-cloud` and the registered `testId` to recheck a saved test.
+For AI controls request `schemaVersion` `1.4.0`. Check `decisionGrant`, `controls` and `syncStartRequired`. Ask the operator to compare questions, refresh URLs and exact origins privately in the CLI preview before approving load.
 For regional load, request `schemaVersion` `1.3.0` and compare every ordered `placement.regions` entry with the approved split.
 For fixed resources compare `resourceSha256` and each `resourceReads` entry with the frozen
 plan. Check names, versions, tunnel aliases, static worker call sites and zero AI evidence

@@ -1,0 +1,7 @@
+# Called from nested-v1.yaml. Each check sends a fresh GET.
+steps:
+  - waitFor:
+      ai: 'Is the order confirmed?'
+      refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
+      maxAttempts: 4
+      timeout: 12s

@@ -111,6 +111,12 @@ The registry dispatches a declared `resource` using MCP `resources/read` before 
 
 [Hook dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
 
+### Trace a control visit
+
+Development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
+
+[Native control exports](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) carry a source map with the reviewed revision, plugin revision and `aiControlV1` capability. The local host checks the exported files and negotiates the capability before target traffic. Provider credentials stay outside the program. Control messages and inference time stay outside application measurements. A missing terminal cannot stand in for skipped work.
+
 ## Trace a native HTTP driver
 
 `nativeProjection` validates the expanded scenario, matches each assertion to its prepared path and passes a literal plan to the native generator. Duplicate instructions retain distinct identities. `nativeDemand` limits the whole run to 30 decisions. A managed worker verifies the assigned engine, uses the supervisor broker and receives only its shard’s decision budget. A local launch requires explicit approval for generated code.

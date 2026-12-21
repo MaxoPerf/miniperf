@@ -9,6 +9,9 @@ export interface NativeApiSample {
 }
 
 export interface NativeApiHost {
+  /** A control bridge is required even if every decision is compiled locally. */
+  controlBridge?:boolean;
+  gatlingVersion?:import('./gatling-api-pom.js').GatlingVersion;
   requestIds?:readonly string[];
   sample?:(row:NativeApiSample)=>void;
   cwd:string;

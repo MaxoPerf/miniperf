@@ -178,3 +178,23 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
 
 const saved = (c: ReportOptions, directory: string | undefined) => directory === undefined ? '' :
   '\n' + paragraph(c, `Saved to ${directory} · read it again with miniperf inspect ${/[^\w./-]/.test(directory) ? `'${directory.replace(/'/g, `'\\''`)}'` : directory} --plain`);
+
+const controlAdvice=new Map([
+  ['RUNTIME_AI_DECISION_INVALID','Check that the provider returns a boolean or an exact allowed label.'],
+  ['RUNTIME_AI_DECISION_UNCERTAIN','Review the masked evidence and clarify the question.'],
+  ['RUNTIME_AI_ATTEMPTS_EXHAUSTED','Check the last observation and the attempt limit.'],
+  ['RUNTIME_AI_RECEIPT_UNCONFIRMED','Check effects and charges before retrying.']
+]);
+
+export function describeReceipt(row:Omit<import('../journey/runtime-step.js').ReplayReceipt,'invocationId'|'stepId'>){
+  if(row.mode!=='decide')return safe(row.path+' · user '+row.userId+' · '+row.outcome+' · '+row.decisions+' decisions · '+row.reasonCode);
+  return safe([
+    row.scenario+'.'+row.path,'user '+row.userId,'iteration '+row.iteration,
+    row.loop?.length&&'loop '+row.loop.join('.'),row.event,'attempt '+row.attempt,row.outcome,
+    row.value!==undefined&&'value '+JSON.stringify(row.value),row.reasonCode,
+    row.event==='decision'&&row.decisions+' live AI call'+(row.decisions===1?'':'s'),
+    row.event==='decision'&&row.aiMs+' ms',row.skippedSlots?.length&&'skipped '+row.skippedSlots.join(', '),
+    'charge '+row.chargeStatus,'run '+row.runId,'visit '+row.visitId,row.observationId&&'evidence '+row.observationId,
+    row.event==='terminal'&&controlAdvice.get(row.reasonCode)
+  ].filter(Boolean).join(' · '));
+}

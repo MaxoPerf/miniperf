@@ -31,7 +31,7 @@ signal=home.replace('href="releases/','href="../releases/').replace('href="./"',
 (out/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: https://miniperf.io/sitemap.xml\n')
 def tracked(folder):
     names=subprocess.check_output(['git','ls-files','-z','--',folder],cwd=mp,text=True)
-    return [name for name in names.split('\0') if name]
+    return [name for name in names.split('\0') if name and name!='examples/.npmignore']
 for prefix,name in [('examples','miniperf-examples'),('agent-skill','miniperf-skill')]:
     with zipfile.ZipFile(out/'assets'/(name+'.zip'),'w',zipfile.ZIP_DEFLATED) as z:
         for f in tracked(prefix):

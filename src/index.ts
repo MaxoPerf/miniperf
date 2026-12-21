@@ -16,7 +16,7 @@ export * from './controls/registry.js';
 export { explainResults } from './assistant/service.js';
 export { evaluateRuntimeAssertion, type RuntimeAssertionOptions, type RuntimeAssertionReceipt, type RuntimeObservation } from './assistant/runtime-assertion.js';
 export type {JourneyOutcome} from './journey/outcomes.js';
-export {planJourney,compileJourney,runJourney} from './journey/api.js';
+export {planJourney,compileJourney,runJourney,planJourneyOwners,planJourneyLive,planJourneyPreparation} from './journey/api.js';
 export {BrowserSessionManager,SessionError,sessionProviderKinds,type BrowserSessionProvider,type ProviderCapabilities,type SessionInfo,type SessionProviderKind} from './journey/session-provider.js';
 export {remoteBrowserSessions,type RemoteSessionProvider,type RemoteSessionOptions,type RemoteSession} from './journey/session-remote.js';
 export {installedSessionProvider,downloadedSessionProvider,attachedSessionProvider} from './journey/session-providers-local.js';
@@ -25,9 +25,9 @@ export {createProvider as createJourneyProvider,type JourneyProviderOptions} fro
 export {editJourney,inspectJourney} from './journey/edits.js';
 export type {WorkerGroup} from './journey/worker-groups.js';
 export {previewLoadWorkers,previewJourneyBundle,packJourney,inspectJourneyBundle,inspectFrozenJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';
-export {externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
+export {inspectControlReceipts,externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
 
-export type {CompileProgress} from './journey/compile.js';
+export type {CompileProgress,MiniPerfTranslation} from './journey/compile.js';
 export {previewPageElement,pinPageElement,previewFlowSnapshot,compareFlowSources,pinJourneyFlows} from './journey/pin-flows.js';
 export {readPageMap,editPageMap,exportPageMap,importPageMap,type SharedPageMap,type PageMapEdit} from './journey/page-maps.js';
 export {fetchFlowSources} from './journey/flow-sources.js';
