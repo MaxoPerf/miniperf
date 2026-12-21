@@ -1,4 +1,5 @@
 import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
+import {htmlFields,markupFormat,xmlFields} from './api-markup.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {parseStrictJson} from './strict-json.js';
 import {createHash} from 'node:crypto';
@@ -86,8 +87,14 @@ export function parseCorrelationJson(raw:string):unknown {
 function leaves(body:string,privateValues:Set<string>,contentType=''):Values {
   const found:Values=new Map();
   if(!/^\s*[\[{]/.test(body)){
-    const format=bodyFormat(contentType);
-    if(format){
+    const format=bodyFormat(contentType),markup=markupFormat(contentType);
+    if(markup){
+      const fields=(markup==='xml'?xmlFields:htmlFields)(body);
+      if(fields){
+        for(const [key,value] of fields.found)if(publicValue(value,4096))found.set(key,value);else hideValue(privateValues,value);
+        for(const value of fields.hidden)hideValue(privateValues,value);
+      }else maskMarkup(body,privateValues);
+    }else if(format){
       const values=bodyFields(body,format);
       if(values)collectFields(format,values,found,privateValues);
       else maskMalformed(body,format,privateValues);
@@ -145,6 +152,12 @@ function maskMalformed(raw:string,format:'form'|'text',hidden:Set<string>){
       if(separator>=0)hideValue(hidden,line.slice(separator+1));
     }
   }
+}
+
+// A body the runtime would refuse still cannot echo its attribute or text values into a later query.
+function maskMarkup(raw:string,hidden:Set<string>){
+  for(const [,double,single] of raw.matchAll(/=\s*(?:"([^"]*)"|'([^']*)')/g))hideValue(hidden,double??single);
+  for(const [,text] of raw.matchAll(/>([^<>]+)</g))if(text.trim())hideValue(hidden,text);
 }
 
 function redirectFields(step:Step,raw:string,found:Values,hidden:Set<string>){
