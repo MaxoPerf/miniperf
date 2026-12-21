@@ -20,7 +20,7 @@ The classification applies to the native journey browser, HTTP, protocol, tool a
 | --- | --- | --- | --- |
 | Not sent: target missing, hidden, disabled, not editable, or covered or moving | `TIMED_OUT` | No | Run again. Fix the target or raise `browser.timeout`. |
 | Sent, result lost | `UNCERTAIN` | Maybe | Check the effect in the application, then run again. |
-| Runtime AI could not choose or judge | `RUNTIME_AI_TARGET_UNCERTAIN`, `RUNTIME_AI_ASSERTION_UNCERTAIN` | No | Name the control or ask a checkable question. |
+| Runtime AI could not choose or judge | `RUNTIME_AI_TARGET_UNCERTAIN`, `RUNTIME_AI_ASSERTION_UNCERTAIN`, `RUNTIME_AI_DECISION_UNCERTAIN` | No | Name the control or ask a checkable question. |
 
 A browser action that was not sent reports `Browser <action>: timed out after <N>ms waiting for the target (<reason>). The <action> was not sent; safe to run again. Raise browser.timeout or fix the target.` The reason is `not found`, `hidden`, `disabled`, `not editable` or `covered or moving`. A sent action reports `Browser <action>: outcome uncertain. Check effects before retrying.` Tests: `test/journey-uncertain-browser.test.mjs`.
 
@@ -34,7 +34,7 @@ When MiniPerf cannot tell whether the target applied a write, it keeps `UNCERTAI
 - A request in flight when the run is cancelled. A runtime AI follow-up that fails after it was sent, or whose response is too large, reports `RUNTIME_AI_ACTION_UNCERTAIN`. A follow-up to a refused connection reports `RUNTIME_AI_REQUEST_FAILED` instead. Tests: `test/journey-uncertain-producers.test.mjs`.
 - A native driver still running when the drain grace ends gives one uncertain sample. Tests: `test/journey-uncertain-producers.test.mjs`.
 - A connect POST that was lost, or a tool write lost mid-call. Only a peer that answers `InvalidParams` or `MethodNotFound` counts as not run, and the audit line shows `error`. A tool result that fails its declared output schema, or has none when one is declared, ran, so the audit line shows `uncertain`. Tests: `test/journey-uncertain-producers.test.mjs`.
-- A tool call still open when the step ends, or whose outcome was lost, turns a failed step into `ACTION_UNCERTAIN`. An uncertain assertion or target verdict ends as outcome `uncertain` through its `_UNCERTAIN` code, and no action ran. Tests: `test/journey-uncertain-producers.test.mjs`.
+- A tool call still open when the step ends, or whose outcome was lost, turns a failed step into `ACTION_UNCERTAIN`. An uncertain assertion, target or decision verdict ends as outcome `uncertain` through its `_UNCERTAIN` code, and no action ran. Tests: `test/journey-uncertain-producers.test.mjs`.
 
 Every producer is listed with its proving test in `test/journey-uncertain-registry.test.mjs`. The CLI output for these codes is covered by `test/journey-uncertain-cli.test.mjs`.
 

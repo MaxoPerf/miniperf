@@ -548,7 +548,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
               }else{
                 // Nothing is sent until the target can take input; a failure here was not delivered.
                 if(mode==='type')for(const state of ['visible','enabled','editable'] as const)await target.waitForElementState(state,{timeout:timeout()});
-                else {await target.waitForElementState('enabled',{timeout:timeout()});await target.hover({timeout:timeout(),trial:true});}
+                // A wait only needs its target visible, so a disabled target is still valid.
+                else if(operation!=='wait'){await target.waitForElementState('enabled',{timeout:timeout()});await target.hover({timeout:timeout(),trial:true});}
                 dispatched=true;
                 if(mode==='type')await target.fill(input as string,{timeout:timeout()});
                 else if(operation==='press')await target.press(local!.key,{timeout:timeout()});

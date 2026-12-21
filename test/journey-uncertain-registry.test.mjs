@@ -14,7 +14,7 @@ const sites=(id,test,file,counts,needle)=>Object.entries(counts).map(([marker,co
 const brokerTest='test/journey-api-broker.test.mjs',apiRuntimeTest='test/journey-api-runtime.test.mjs';
 const registry=[
   ...sites('P1',browser,'src/journey/browser.ts',{"'UncertainError'":1}),
-  // 7 = 4 dispatched-effect sites + 3 pre-dispatch verdict codes (TARGET_UNCERTAIN list entry and throw, DECISION_UNCERTAIN list entry): nothing was sent.
+  // 7 _UNCERTAIN' sites: pre-dispatch (nothing sent) are the ASSERTION_UNCERTAIN and TARGET_UNCERTAIN throws and the DECISION_UNCERTAIN and TARGET_UNCERTAIN list entries; dispatched are the 3 ACTION_UNCERTAIN.
   ...sites('P2',runtime,'src/journey/runtime.ts',{"_UNCERTAIN'":7,"'uncertain'":4}),
   ...sites('P3',producers,'src/journey/runtime-step.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,'uncertain()':2}),
   ...sites('P3',brokerTest,'src/journey/broker.ts',{"_UNCERTAIN'":8,"'uncertain'":1},'a managed API step keeps an uncertain tool outcome'),
@@ -33,7 +33,7 @@ const allowed=[
   {file:'src/assistant/runtime-assertion.ts',marker:"_UNCERTAIN'",count:1,reason:'receipt code list of the assertion parser'},
   {file:'src/journey/live-compile.ts',marker:"'uncertain'",count:3,reason:'re-throws or maps an interruption an engine already classified; it produces none'},
   {file:'src/journey/live-compile.ts',marker:"_UNCERTAIN'",count:1,reason:'receipt reason code for an already-classified interruption'},
-  {file:'src/journey/provider.ts',marker:"'uncertain'",count:2,reason:'runtime-AI decision verdict: no action was sent when the decision is uncertain'},
+  {file:'src/journey/provider.ts',marker:"'uncertain'",count:2,reason:'runtime-AI decision verdict: DECISION_UNCERTAIN is pre-dispatch, no action was sent; the engine maps it to UNCERTAIN through interruption()'},
   {file:'src/journey/provider.ts',marker:"_UNCERTAIN'",count:1,reason:'failure code for that pre-dispatch verdict'},
   {file:'src/terminal/report.ts',marker:"_UNCERTAIN'",count:1,reason:'report hint text for a receipt code'},
 ];

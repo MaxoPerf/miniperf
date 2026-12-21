@@ -1497,7 +1497,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if(n>run){run=n;ids=[...new Set(before.slice(at,at+n).map(item=>item.id))];}
         }
         if(run>=2)options.onWarning?.(where+': compiled actions repeat earlier steps ('+ids.join(', ')+'). Review before running.');
-        trail.push({path:pathId,id,instruction,provider:compiled.provider,actions:compiled.actions});
+        // Masked like this step's own prompt: a later prompt must not learn a local value repeated in prose.
+        trail.push({path:pathId,id,instruction:localInputGuidance(instruction,form,typeof localInput==='string'?localInput:undefined),provider:compiled.provider,actions:compiled.actions});
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{...(allow&&metadata),id:id+'.'+(i+1)}:metadata;
