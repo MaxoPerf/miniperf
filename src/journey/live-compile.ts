@@ -12,9 +12,10 @@ import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {checkLoop,createLoop,withLoopScope} from './loops.js';
 import {condition} from './conditions.js';
 import {interruption} from './outcomes.js';
+import {redactEvidenceText} from '../evidence.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import type {BrowserContext,ElementHandle} from 'playwright-core';
+import type {BrowserContext,ElementHandle,Page} from 'playwright-core';
 import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {compiledApiAssertion,evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
@@ -29,9 +30,12 @@ import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type P
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
-export type LiveEvidence={targets:Target[];textChecks?:number};
+export type LiveEvidence={url:string;targets:Target[];
+  forms:{css:string;type:string;label:string}[];headings:{css:string}[];done?:object[]};
+/** A step the browser pass cannot run. Without --live, compile falls back to offline. */
+export class LiveUnsupported extends Error {}
 type Settings={
-  evaluateRuntime?:boolean;evaluator?:Partial<Evaluator> & {decideControl?:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>};freeRuntime?:FreeRuntimeOptions;
+  forced?:boolean;evaluateRuntime?:boolean;evaluator?:Partial<Evaluator> & {decideControl?:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>};freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
   suggestions?:PageSuggestion[];
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
@@ -46,16 +50,24 @@ export function liveDriver(bundle:Project,options:Settings){
   const runtimeSteps:Fields[]=[];
   let free:Awaited<ReturnType<typeof admitFreeRuntime>>;
   if(plans.length!==1||plans[0].browsers.length!==1)
-    throw Error('Live compilation requires one scenario and one browser. Select --scenario and --browsers.');
+    throw Error('Live compilation requires one browser per scenario. Select --browsers.');
   const plan=plans[0];
   const maps=options.suggestions?reviewMaps(root,project.pages,plan.flowPins,plan.scenario.flowSnapshot!==undefined):[];
   const config=browserConfiguration(project,plan.scenario).options;
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
-  const unsupported=()=>Error('Live compilation does not support hooks, browser scripts, file actions or frame switches.');
+  const unsupported=()=>new LiveUnsupported('Live compilation does not support hooks, browser scripts, file actions or frame switches.');
   if(project.hooks||plan.scenario.hooks||['recording','trace','video','har'].some(key=>key in config)) throw unsupported();
   const predicates=new Map<string,ReturnType<typeof condition>>();
   const headers=new Map<string,unknown[]>();
+  const origins=new Set<string>();
+  // An opaque origin ("null": about:blank, error pages, data:) names no destination and is never allowed.
+  function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
+  const farTabs:string[]=[];
+  function checkOrigin(url:string){
+    if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
+      throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
+  }
   const rules=[project,plan.scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
   const layersFor=(plain:unknown[])=>headerLayers(plain.map(value=>resolve(value)),rules.map(value=>resolve(value)));
   function preflight(steps:unknown[],path:string,inherited:unknown[],bounded=false){
@@ -109,24 +121,28 @@ export function liveDriver(bundle:Project,options:Settings){
         const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
         if(bounded&&Array.isArray(ai.tools)&&ai.tools.length)throw unsupported();
         if((ai.mode??step.mode)==='runtime'){
-          if(!options.evaluateRuntime)throw Error('Live compilation requires --evaluate-runtime to share masked runtime evidence and execute runtime steps.');
-          checkRuntimeStep(ai,options.trustTools);
-          if(options.freeRuntime){
-            if(Array.isArray(ai.tools)&&ai.tools.length)throw Error('Free runtime does not accept tool calls. Select a tool-capable runtime provider.');
+          // A runtime assertion is pinned without being checked. Every other runtime action needs the flag.
+          if(!options.evaluateRuntime){
+            if(ai.action!=='assert')throw new LiveUnsupported('Live compilation requires --evaluate-runtime to share masked runtime evidence and execute runtime steps.');
           }else{
-            if(typeof options.evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider.'+providerHint);
-            if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+            checkRuntimeStep(ai,options.trustTools);
+            if(options.freeRuntime){
+              if(Array.isArray(ai.tools)&&ai.tools.length)throw Error('Free runtime does not accept tool calls. Select a tool-capable runtime provider.');
+            }else{
+              if(typeof options.evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider.'+providerHint);
+              if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+            }
+            runtimeSteps.push(step);
           }
-          runtimeSteps.push(step);
         }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
           // HTTP requests. Compilation validates them and no page is observed.
         }else if(Array.isArray(ai.action)||ai.action==='click'){
-          const sequence=actionSequence(ai,ai.mode??step.mode,key)!;
-          if(sequence[0]==='scriptEval')
-            throw Error('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
-          if(!sequence.every((kind,i)=>kind==='assertText'||(i===0&&kind==='click')))
-            throw Error('Live compilation accepts an optional initial click followed by text checks. Compile other sequences without --live.');
+          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval')
+            throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
+        // Instructions and directives name the origins a browser pass may visit.
+        for(const text of [typeof step.ai==='string'?step.ai:ai.instruction,...(Array.isArray(ai.directives)?ai.directives:[])])
+          for(const [url] of String(text??'').matchAll(/https?:\/\/[^\s"'`<>)\]]+/g))allowOrigin(url.replace(/[.,;:!?]+$/,''));
       }
       if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
         if(!scriptAccess(step)) throw unsupported();
@@ -151,8 +167,38 @@ export function liveDriver(bundle:Project,options:Settings){
   function keep(marked:unknown,value:unknown){if(marked===true)mark(value);}
   const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...formMasks(plans)].filter(Boolean);
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
+  // A tab opened by a click is checked once it commits. One outside the named origins stops the compile.
+  const tabChecks:Promise<void>[]=[];
+  const openTabs=new Set<Page>();
+  function watch(tab:Page){
+    if(openTabs.add(tab).size>10)farTabs.push('more than 10 extra tabs');
+    tab.on('close',()=>openTabs.delete(tab));
+    if(tab.isClosed())openTabs.delete(tab);
+    const verify=()=>{
+      const url=tab.url();
+      if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
+      farTabs.push(url);
+      tab.close().catch(()=>{});
+    };
+    tab.on('framenavigated',frame=>{if(frame===tab.mainFrame())verify();});
+    const check=tab.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{}).then(verify).then(()=>{tabChecks.splice(tabChecks.indexOf(check),1);});
+    tabChecks.push(check);
+  }
+  // A tab outside the named origins ends the whole compile, whenever it commits.
+  async function clean(wait:boolean){
+    if(wait&&browser){await browser.settle();await new Promise(done=>setTimeout(done,1500));}
+    await Promise.all(tabChecks);
+    if(farTabs.length){
+      await Promise.allSettled([...openTabs].map(tab=>tab.close()));
+      checkOrigin('about:blank');
+    }
+  }
   async function session(){
-    return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
+    if(!browser){
+      browser=await launchBrowser(plan.browsers[0],config,options.signal);
+      browser.page.context().on('page',watch);
+    }
+    return browser;
   }
   let unsafeEvidence=false;
   let selectedPaths:ReadonlySet<string>|undefined;
@@ -345,25 +391,93 @@ export function liveDriver(bundle:Project,options:Settings){
       if(key===target)throw halt;
     }
   }
+  // One filter for every name, label and id that may leave the machine.
+  const shareable=(text:string)=>text.length<=120&&!/[\x00-\x1f]|\$\{|https?:|@|bearer |password|token[:=]/i.test(text)&&
+    !sensitive.some(s=>text.includes(s))&&redactEvidenceText(text)===text;
+  function secretSegment(segment:string){
+    let text=segment;
+    try{text=decodeURIComponent(segment);}catch{}
+    return sensitive.some(s=>text.includes(s))||redactEvidenceText(text)!==text||/[^@]@[^@]+\.[^@]/.test(text)||
+      /^eyJ[\w-]+\.[\w-]+\./.test(text)||text.length>=16&&/\d/.test(text);
+  }
   async function observe(){
     const active=await session();
     await active.settle();
+    await Promise.all(tabChecks);
     const page=active.page;
+    checkOrigin(page.url());
     const tree=await page.locator('body').ariaSnapshot({timeout:5000}).catch(()=>{throw Error('Live page snapshot unavailable');});
     if(tree.length>524288) throw Error('Live page snapshot exceeds the observation limit');
     const all:Target[]=[];
     for(const match of tree.matchAll(/^\s*- (button|link) ("(?:[^"\\]|\\.)*")/gm)){
       let name:string;
       try{name=JSON.parse(match[2]);}catch{continue;}
-      if(!name||name.length>120||/[\x00-\x1f]|\$\{|https?:|@|bearer |password|token[:=]/i.test(name)||
-         sensitive.some(s=>name.includes(s))) continue;
+      if(!name||!shareable(name)) continue;
       all.push({role:match[1] as Target['role'],name});
       if(all.length>200) throw Error('Too many live targets. Use an explicit browser action.');
     }
     const targets=all.filter(t=>all.filter(u=>isDeepStrictEqual(t,u)).length===1);
     return {all,targets,page,url:page.url()};
   }
-  let pending:Awaited<ReturnType<typeof observe>>|undefined;
+  // Everything a provider may see: no query, values, heading text or hidden fields.
+  const bare=(href:string)=>{const u=new URL(href);u.hash='';return u.href;};
+  const moved=()=>Error('Invalid or changed live target. Review the current page.');
+  async function look(){
+    const current=await observe();
+    // A move during the read destroys the page context. Say so rather than surface the browser error.
+    return read(current).catch(error=>{
+      if(!current.page.isClosed()&&bare(current.page.url())!==bare(current.url))throw moved();
+      throw error;
+    });
+  }
+  async function read(current:Awaited<ReturnType<typeof observe>>){
+    // Runtime visibility is per viewport. Page through the document so lower targets are evidence too,
+    // then restore the scroll position. A click scrolls its own target into view.
+    const visible=await visibleClickTargets(current.page);
+    const origin=await current.page.evaluate(()=>scrollY);
+    try{
+      for(let step=0;step<40;step++){
+        const moved=await current.page.evaluate(()=>{const before=scrollY;scrollBy({top:innerHeight-100,behavior:'instant'});return scrollY>before;});
+        if(!moved)break;
+        visible.push(...await visibleClickTargets(current.page));
+      }
+    }finally{await current.page.evaluate(y=>scrollTo({top:y,behavior:'instant'}),origin);}
+    current.targets=current.targets.filter(t=>visible.some(v=>isDeepStrictEqual(t,v)));
+    const controls=await current.page.evaluate(()=>{
+      const shown=(el:Element)=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&
+        el.getClientRects().length>0&&!el.closest('[data-runtime-ai-redact]');
+      const unique=(id:string)=>/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id)&&document.querySelectorAll('#'+id).length===1;
+      const forms=[...document.querySelectorAll('input,textarea')].flatMap(el=>{
+        const type=el.tagName==='TEXTAREA'?'textarea':(el.getAttribute('type')??'text').toLowerCase();
+        if(!['textarea','text','email','search','tel','url','number'].includes(type)||!unique(el.id)||!shown(el))return [];
+        // A label may wrap a control, whose text is its value.
+        const tag=document.querySelector('label[for="'+el.id+'"]')?.cloneNode(true) as Element|undefined;
+        tag?.querySelectorAll('input,textarea,select').forEach(node=>node.remove());
+        const label=tag?.textContent?.trim()||el.getAttribute('aria-label')||el.getAttribute('placeholder')||'';
+        return [{id:el.id,type,label:label.replace(/\s+/g,' ').trim()}];
+      });
+      const headings=[...document.querySelectorAll('h1,h2')].filter(shown).flatMap(el=>{
+        const tag=el.tagName.toLowerCase();
+        return unique(el.id)?[{id:el.id,css:'#'+el.id}]:document.querySelectorAll(tag).length===1?[{id:'',css:tag}]:[];
+      });
+      return {forms,headings};
+    });
+    // The page may have moved while the controls were read. The packet describes one URL only.
+    // Only a hash change is tolerated. A new query, path or origin is a move.
+    const after=current.page.url();
+    checkOrigin(after);
+    if(bare(after)!==bare(current.url))throw moved();
+    current.url=after;
+    const url=new URL(current.url);
+    const packet:LiveEvidence={
+      url:url.origin+url.pathname.split('/').map(part=>secretSegment(part)?':redacted':part).join('/'),
+      targets:current.targets,
+      forms:controls.forms.filter(f=>shareable(f.id)&&shareable(f.label)).map(({id,type,label})=>({css:'#'+id,type,label})),
+      headings:controls.headings.filter(h=>shareable(h.id)).map(({css})=>({css})),
+    };
+    return {...current,packet};
+  }
+  let pending:Awaited<ReturnType<typeof look>>|undefined;
   let choice:{element:ElementHandle;target:Target;id:string;page:Awaited<ReturnType<typeof observe>>} | undefined;
   const handles:ElementHandle[]=[];
   function checkDispatch(){
@@ -373,7 +487,13 @@ export function liveDriver(bundle:Project,options:Settings){
   async function release(){
     await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
   }
+  async function forget(){
+    pending=undefined;
+    await release();
+  }
   return {
+    forced:!!options.forced,
+    forget,
     async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,range?:ReadonlySet<string>){
       selectedPaths=range;
       try {await walk(plan.steps,'steps',dispatch,target);}
@@ -409,28 +529,20 @@ export function liveDriver(bundle:Project,options:Settings){
       choice={element:selected.element,target,id:selected.id,page:current};
       return {actions:[{click:target}],answer};
     },
-    async evidence(instruction:string,intent?:unknown,textChecks=0):Promise<LiveEvidence|undefined>{
-      if(intent==='assert'){
-        if(!options.allowGenerated)throw Error('Review generated checks before enabling --allow-generated.');
-        return;
-      }
-      if(!/^(?:click|choose|select|tap|press|activate)\s/i.test(instruction))
-        throw Error('A live provider needs an explicit click instruction. Use an assertion or a native step for other actions.');
+    async evidence(done?:object[]):Promise<LiveEvidence>{
       if(!options.sharePage||!options.allowGenerated)
         throw Error('Review page sharing and generated actions before enabling --share-page and --allow-generated.');
-      pending=await observe();
-      const visible=await visibleClickTargets(pending.page);
-      pending.targets=pending.targets.filter(t=>visible.some(v=>isDeepStrictEqual(t,v)));
-      if(!pending.targets.length) throw Error('No unique live target. Supply an explicit browser action.');
-      const {page,targets}=pending;
-      for(const {role,name} of targets){
-        const elements=await page.getByRole(role,{name,exact:true}).elementHandles();
+      await forget();
+      const seen=await look();
+      for(const {role,name} of seen.targets){
+        const elements=await seen.page.getByRole(role,{name,exact:true}).elementHandles();
         if(elements.length!==1) throw Error('Ambiguous or changed live target');
         handles.push(elements[0]);
       }
-      return {targets:structuredClone(targets),...(textChecks?{textChecks}:{})};
+      pending=seen;
+      return structuredClone({...seen.packet,...(done&&{done})});
     },
-    async execute(step:Fields,path:string,generated=false,suggest=false){
+    async execute(step:Fields,path:string,generated=false,suggest=false,guarded=generated){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
       const kind=checkStepAction(step,plan.name);
       if(kind==='ai'){
@@ -457,6 +569,7 @@ export function liveDriver(bundle:Project,options:Settings){
         const active=await session();
         await active.setHeaders(layersFor(headers.get(path)!));
         await active.settle();
+        checkOrigin(active.page.url());
         const access=Array.isArray(ai.tools)&&ai.tools.length
           ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
           :undefined;
@@ -515,46 +628,63 @@ export function liveDriver(bundle:Project,options:Settings){
         if(draft)options.suggestions.push(draft);
         currentSignal.throwIfAborted();
       }
-      if(choice){
-        const {page:before,target,id,element}=choice;
-        const current=await observe();
-        const match=current.page.getByRole(target.role,{name:target.name,exact:true}).and(current.page.locator('#'+id));
-        if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
-           !isDeepStrictEqual(action.click,{...target,elementId:id})||
-           !await match.evaluate((node,original)=>node===original,element,{timeout:1500}).catch(()=>false)||
-           !await eligibleClick(current.page,element)) throw Error('Invalid or changed live target. Review the current page.');
-        choice=undefined;
-        checkDispatch();
-        try {await active.clickObserved(element);}
-        finally {await release();}
-        return;
+      // A source "go" names an allowed origin. Generated ones are already in the instruction.
+      if(!generated){
+        const base=typeof config.baseURL==='string'?config.baseURL:undefined;
+        for(const named of [action.go,action.openWindow])if(typeof named==='string')allowOrigin(String(resolve(named)),base);
       }
-      if(pending){
-        const current=await observe();
-        if(current.page!==pending.page||current.url!==pending.url||!isDeepStrictEqual(current.all,pending.all)||
-           !pending.targets.some(t=>isDeepStrictEqual(action.click,t))) throw Error('Invalid or changed live target. Review the current page.');
-        const index=pending.targets.findIndex(t=>isDeepStrictEqual(action.click,t));
-        const {role,name}=pending.targets[index];
-        const visible=await visibleClickTargets(current.page);
-        if(!visible.some(t=>isDeepStrictEqual(action.click,t))) throw Error('Unavailable or changed live target');
-        const target=handles[index];
-        const same=await current.page.getByRole(role,{name,exact:true})
-          .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
-        if(!same) throw Error('Invalid or changed live target. Review the current page.');
-        pending=undefined;
+      const dispatch=async()=>{
+        if(choice){
+          const {page:before,target,id,element}=choice;
+          const current=await observe();
+          const match=current.page.getByRole(target.role,{name:target.name,exact:true}).and(current.page.locator('#'+id));
+          if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
+             !isDeepStrictEqual(action.click,{...target,elementId:id})||
+             !await match.evaluate((node,original)=>node===original,element,{timeout:1500}).catch(()=>false)||
+             !await eligibleClick(current.page,element)) throw Error('Invalid or changed live target. Review the current page.');
+          choice=undefined;
+          checkDispatch();
+          try {await active.clickObserved(element);}
+          finally {await release();}
+          return;
+        }
+        // Rule 6: the provider's view must still hold before the first action of its reply.
+        if(pending&&generated){
+          const before=pending;
+          const current=await look();
+          if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
+             !isDeepStrictEqual(current.packet,before.packet)) throw Error('Invalid or changed live target. Review the current page.');
+          pending=undefined;
+          const click=action.click;
+          if(click&&typeof click==='object'&&'role' in click){
+            const index=before.targets.findIndex(t=>isDeepStrictEqual(click,t));
+            if(index<0) throw Error('Invalid or changed live target. Review the current page.');
+            const {role,name}=before.targets[index];
+            const target=handles[index];
+            const same=await current.page.getByRole(role,{name,exact:true})
+              .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
+            if(!same) throw Error('Invalid or changed live target. Review the current page.');
+            checkDispatch();
+            try {await active.clickObserved(target);}
+            finally {await release();}
+            if(typeof save==='string') assign(scope,save,undefined);
+            return;
+          }
+          await release();
+        }else if(pending) await forget();
         checkDispatch();
-        try {await active.clickObserved(target);}
-        finally {await release();}
-        if(typeof save==='string') assign(scope,save,undefined);
-        return;
-      }
-      checkDispatch();
-      const access=scriptAccess(action);
-      if(access&&(!options.trustTools||generated)) throw unsupported();
-      const result=await active.execute(access?action:fields(resolve(action),'live browser action'),scope);
-      keep(marked,result);
-      if(typeof save==='string') assign(scope,save,result);
+        const access=scriptAccess(action);
+        if(access&&(!options.trustTools||generated)) throw unsupported();
+        const result=await active.execute(access?action:fields(resolve(action),'live browser action'),scope);
+        keep(marked,result);
+        if(typeof save==='string') assign(scope,save,result);
+      };
+      if(guarded)checkOrigin(active.page.url());
+      await dispatch();
+      await clean(false);
+      if(guarded){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
     },
+    async finish(){await clean(true);},
     async close(){
       await release();
       await Promise.all([browser?.close(),tools?.close(),free?.close().catch(()=>process.emitWarning(

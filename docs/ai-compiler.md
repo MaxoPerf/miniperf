@@ -20,7 +20,7 @@ The mode is resolved from the most specific level: line, then call (`use:` with 
 
 A lock does not depend on the engine that replays it. `test/journey-compile-engines.test.mjs` replays one compiled lock with its indicator waits in Chromium, Firefox and WebKit, and checks that a wait which never completes fails the run before the next click. Choose the engine with `browser.name`.
 
-A live compile never guesses between identical controls: it fails and writes no lock. A lost or rejected provider behaves the same way. A draft compiled with `--until` cannot run with `--frozen`.
+A compile with a browser pass never guesses between identical controls: it fails and writes no lock. A lost or rejected provider behaves the same way. A draft compiled with `--until` cannot run with `--frozen`.
 
 ## Compare, activate and roll back
 

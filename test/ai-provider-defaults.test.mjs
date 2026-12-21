@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {stringify} from 'yaml';
-import {applyAiDefaults,resolveAi,useCommand,configPath} from '../dist/journey/provider-defaults.js';
+import {applyAiDefaults,expandProfile,resolveAi,useCommand,configPath} from '../dist/journey/provider-defaults.js';
+import {validate} from '../dist/schemas/index.js';
 
 async function sandbox(t,agents=[]){
   const dir=await mkdtemp(join(tmpdir(),'mp-ai-'));
@@ -112,4 +113,98 @@ test('saved settings apply to run and an explicit flag still wins',async t=>{
   assert.match((await cli(['ai','use','--show'])).stdout,/runtime: agy/);
   const other=await cli(['run','--frozen','--runtime-provider','local','--runtime-model','m','--runtime-endpoint','http://127.0.0.1:9/v1']);
   assert.doesNotMatch(other.stderr+other.stdout,/Runtime AI requires/);
+});
+
+const capture=async fn=>{const log=console.log,lines=[];console.log=line=>lines.push(line);try{await fn();}finally{console.log=log;}return lines.join('\n');};
+const gateway={provider:'byo',model:'M',endpoint:'https://models.example.com/v1',apiKeyEnv:'MY_KEY',apiKeyHeader:'X-Api-Key'};
+const gatewayArgs=['gateway','--provider','byo','--endpoint',gateway.endpoint,'--model','M','--api-key-env','MY_KEY','--api-key-header','X-Api-Key'];
+const saved=async env=>JSON.parse(await readFile(configPath(env),'utf8'));
+const put=async(env,config)=>{await mkdir(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});await writeFile(configPath(env),typeof config==='string'?config:JSON.stringify(config));};
+
+test('a 0.1.1 config keeps its defaults when a profile is saved, shown, activated, redefined and reset',async t=>{
+  const {env}=await sandbox(t);
+  const old={compile:{provider:'codex',model:'m1'},runtime:{provider:'agy'}};
+  await put(env,old);
+  await quiet(()=>useCommand(gatewayArgs,env));
+  assert.deepEqual(await saved(env),{...old,profiles:{gateway}});
+  assert.equal((await stat(configPath(env))).mode&0o777,0o600);
+  const all=JSON.parse(await capture(()=>useCommand(['--show','--json'],env)));
+  const {$schema,schemaVersion,...shape}=all;
+  assert.deepEqual(validate('ai-settings','1.0.0',all),[]);
+  assert.deepEqual(shape,{file:configPath(env),...old,profiles:{gateway}});
+  const one=JSON.parse(await capture(()=>useCommand(['--show','gateway','--json'],env)));
+  assert.deepEqual(validate('ai-settings','1.0.0',one),[]);
+  assert.deepEqual(one.profiles,{gateway});
+  assert.equal(one.compile,undefined);
+  assert.match(await capture(()=>useCommand(['--show'],env)),/compile: codex[\s\S]*profile gateway: byo/);
+  assert.match(await capture(()=>useCommand(['--show','gateway'],env)),/^profile gateway: byo .*\$MY_KEY/);
+
+  await quiet(()=>useCommand(['gateway','--compile-only'],env));
+  assert.deepEqual((await saved(env)).compile,{...gateway,profile:'gateway'});
+  assert.deepEqual((await saved(env)).runtime,old.runtime);
+  await quiet(()=>useCommand(['gateway','--provider','openai','--model','n'],env));
+  assert.deepEqual((await saved(env)).compile,{provider:'openai',model:'n',profile:'gateway'});
+  const before=await readFile(configPath(env),'utf8');
+  await assert.rejects(useCommand(['gateway','--provider','maxoperf'],env),/maxoperf/);
+  assert.equal(await readFile(configPath(env),'utf8'),before);
+  await quiet(()=>useCommand(['free','--provider','maxoperf','--runtime-only'],env));
+  assert.deepEqual((await saved(env)).runtime,{provider:'maxoperf',profile:'free'});
+
+  const reset=JSON.parse(await capture(()=>useCommand(['--reset','gateway','--json'],env)));
+  assert.deepEqual(validate('ai-settings','1.0.0',reset),[]);
+  assert.equal(reset.reset,true);
+  assert.equal(reset.profile,'gateway');
+  assert.deepEqual(await saved(env),{runtime:{provider:'maxoperf',profile:'free'},profiles:{free:{provider:'maxoperf'}}});
+});
+
+test('invalid profile names and fields are rejected and leave the file unchanged',async t=>{
+  const {env}=await sandbox(t);
+  await quiet(()=>useCommand(gatewayArgs,env));
+  await quiet(()=>useCommand(['free','--provider','maxoperf'],env));
+  const before=await readFile(configPath(env),'utf8');
+  const profile=(provider,...rest)=>['p','--provider',provider,...rest];
+  for(const args of [
+    ['codex','--provider','codex'],['Bad','--provider','codex'],['-x','--provider','codex'],['a'.repeat(65),'--provider','codex'],
+    ...['codex','claude','cursor','agy'].flatMap(kind=>[profile(kind,'--endpoint','https://h/v1'),profile(kind,'--stream'),profile(kind,'--api-key-env','K','--api-key-header','X')]),
+    profile('agy','--api-key-env','K'),
+    profile('maxoperf','--model','m'),profile('maxoperf','--api-key-env','K'),profile('maxoperf','--stream'),profile('maxoperf','--endpoint','https://h/v1'),profile('maxoperf','--api-key-header','X'),
+    profile('anthropic','--stream'),profile('plugin:pkg#a:b','--stream'),profile('byo','--api-key-header','X'),
+    profile('byo','--api-key-env','sk-not-a-name'),profile('gateway'),profile('nosuch'),profile(' '),
+    ...['https://u:p@h/v1','https://h/v1?k=1','https://h/v1#f','http://h/v1','nonsense'].map(url=>profile('byo','--endpoint',url)),
+    profile('local','--endpoint','https://h/v1'),
+    ['gateway','--model','other'],['free'],['free','--compile-only'],
+    ['--show','nosuch'],['--reset','nosuch'],['--show','constructor'],['--reset','gateway','--model','m'],['--show','--provider','byo'],
+  ])await assert.rejects(quiet(()=>useCommand(args,env)),Error,args.join(' '));
+  assert.equal(await readFile(configPath(env),'utf8'),before);
+  await quiet(()=>useCommand(['free','--runtime-only'],env));
+  assert.equal((await saved(env)).runtime.profile,'free');
+});
+
+test('legacy saves keep profiles and write no marker',async t=>{
+  const {env}=await sandbox(t);
+  await quiet(()=>useCommand(gatewayArgs,env));
+  await quiet(()=>useCommand(['codex','--compile-only'],env));
+  assert.deepEqual(await saved(env),{compile:{provider:'codex'},profiles:{gateway}});
+  const hints=[],error=console.error;
+  console.error=m=>hints.push(m);
+  try{await quiet(()=>useCommand(['unknown-thing','--runtime-only'],env));}finally{console.error=error;}
+  assert.deepEqual(hints,['unknown provider or profile "unknown-thing" saved as a legacy provider']);
+  assert.deepEqual((await saved(env)).runtime,{provider:'unknown-thing'});
+});
+
+test('expandProfile returns kinds untouched and overlays a saved profile without leaking its key',async t=>{
+  const {env}=await sandbox(t);
+  await put(env,'{broken');
+  for(const provider of ['codex','plugin:pkg#a:b'])assert.deepEqual(expandProfile({provider,model:'m'},env),{provider,model:'m'});
+  await put(env,{compile:{provider:'codex'},profiles:{gateway,claudeapi:{provider:'anthropic',model:'c',apiKeyEnv:'A_KEY'},bad:{provider:'nosuch'},worse:null}});
+  assert.equal(resolveAi(input(env))?.settings.provider,'codex');
+  assert.deepEqual(expandProfile({provider:'gateway'},env),gateway);
+  assert.deepEqual(expandProfile({provider:'gateway',model:'o',endpoint:undefined,stream:true},env),{...gateway,model:'o',stream:true});
+  assert.deepEqual(expandProfile({provider:'gateway',endpoint:gateway.endpoint},env),gateway);
+  const other='https://other.example.com/v1';
+  assert.deepEqual(expandProfile({provider:'gateway',endpoint:other},env),{provider:'byo',model:'M',endpoint:other});
+  assert.deepEqual(expandProfile({provider:'gateway',endpoint:other,apiKeyEnv:'B'},env),{provider:'byo',model:'M',endpoint:other,apiKeyEnv:'B'});
+  assert.throws(()=>expandProfile({provider:'claudeapi',endpoint:other},env),/--endpoint differs from AI profile "claudeapi", so its key is not reused\. Pass --api-key-env\./);
+  for(const provider of ['nosuch','constructor'])assert.throws(()=>expandProfile({provider},env),{message:`Unknown provider or profile "${provider}". Run miniperf ai use --show.`});
+  for(const provider of ['bad','worse'])assert.throws(()=>expandProfile({provider},env),new RegExp('AI profile "'+provider+'"'));
 });

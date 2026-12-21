@@ -88,7 +88,7 @@ Use a script when a rule needs logic that native steps cannot express. Only a st
     action: [scriptEval]
 ```
 
-The compiler writes one `scriptEval` with literal source and a `vars` mapping, using **journey-lock 1.3.0**. The script can read or write only journey variables that the instruction names. It cannot use AI tools or runtime mode. Read the code in the lock before you run it. Running it requires `--trust-tools`. `compile --live` rejects these blocks because it would run code that nobody has reviewed, so compile such a journey without `--live`. If other steps need the live pass, replace the block with the `scriptEval` step you reviewed. A replay with `--frozen` uses the reviewed code without a provider. The MaxoPerf managed runner rejects projects that require the browser script permission.
+The compiler writes one `scriptEval` with literal source and a `vars` mapping, using **journey-lock 1.3.0**. The script can read or write only journey variables that the instruction names. It cannot use AI tools or runtime mode. Read the code in the lock before you run it. Running it requires `--trust-tools`. `compile --live` rejects these blocks because it would run code that nobody has reviewed, so compile such a journey without `--live`. Automatic browser passes fall back to offline with a warning. If other steps need the live pass, replace the block with the `scriptEval` step you reviewed. A replay with `--frozen` uses the reviewed code without a provider. The MaxoPerf managed runner rejects projects that require the browser script permission.
 
 ### Fixed pauses
 

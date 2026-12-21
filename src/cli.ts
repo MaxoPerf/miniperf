@@ -71,7 +71,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'ai' && argv[1] === 'use') return (await import('./journey/provider-defaults.js')).useCommand(argv.slice(2));
   if (argv[0] === 'ai' && argv[1] === 'probe') return (await import('./journey/probe.js')).probeCommand(argv.slice(2));
   if (argv[0] === 'ai') {
-    const usage='miniperf ai discover    Find installed agent commands\nminiperf ai use PROVIDER [--model NAME] [--endpoint URL] [--api-key-env NAME] [--compile-only|--runtime-only]  Save the AI provider for compile and run\nminiperf ai use --show | --reset\nminiperf ai probe       Preview a synthetic provider check';
+    const usage='miniperf ai discover    Find installed agent commands\nminiperf ai use PROVIDER [--model NAME] [--endpoint URL] [--api-key-env NAME] [--compile-only|--runtime-only]  Save the AI provider for compile and run\nminiperf ai use NAME --provider PROVIDER [settings] [--compile-only|--runtime-only]  Save an AI profile\nminiperf ai use NAME [--compile-only|--runtime-only]  Make a saved AI profile the default\nminiperf ai use --show [NAME] | --reset [NAME]\nminiperf ai probe       Preview a synthetic provider check';
     if (argv.length === 1 || argv.length === 2 && ['--help','-help','-h'].includes(argv[1])) { process.stdout.write(usage+'\n'); return 0; }
     throw new CliArgumentError('Unknown ai command "'+argv[1]+'".\n'+usage);
   }

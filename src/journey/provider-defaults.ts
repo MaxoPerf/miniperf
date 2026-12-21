@@ -2,11 +2,17 @@ import {accessSync,constants,existsSync,mkdirSync,readFileSync,statSync,writeFil
 import {homedir} from 'node:os';
 import {delimiter,dirname,isAbsolute,join} from 'node:path';
 import {parseArgs} from 'node:util';
-import {agentCommands} from './provider.js';
+import {providerEndpoint} from '../assistant/provider.js';
+import {freeOrigin} from './free-runtime.js';
+import {agentCommands,pluginProvider} from './provider.js';
 
 export type AiRole='compile'|'runtime';
 export interface AiSettings{provider:string;model?:string;endpoint?:string;apiKeyEnv?:string;apiKeyHeader?:string;stream?:boolean}
-type Config=Partial<Record<AiRole,AiSettings>>;
+type SavedDefault=AiSettings&{profile?:string};
+type Config=Partial<Record<AiRole,SavedDefault>>&{profiles?:Record<string,AiSettings>};
+
+export const providerKinds=['codex','claude','agy','cursor','local','byo','openai','anthropic','maxoperf'];
+const isKind=(value:string)=>providerKinds.includes(value)||value.startsWith('plugin:');
 
 /** Appended to "no provider" errors so the fix is one copy-paste away. */
 export const providerHint=' Run `miniperf ai use codex` (or claude, cursor, agy; see `miniperf ai discover`) once, or pass --provider NAME.';
@@ -40,6 +46,9 @@ function readConfig(env:NodeJS.ProcessEnv):Config{
       throw Error(file+': "'+role+'" needs a provider. Run miniperf ai use --reset.');
     out[role]=row as AiSettings;
   }
+  // Profile rows are validated only when selected, so a bad one cannot break unrelated runs.
+  const profiles=(parsed as Config|null)?.profiles;
+  if(profiles)out.profiles=profiles;
   return out;
 }
 
@@ -50,6 +59,49 @@ function writeConfig(env:NodeJS.ProcessEnv,config:Config){
   writeFileSync(temp,JSON.stringify(config,null,2)+'\n',{mode:0o600});
   chmodSync(temp,0o600);
   renameSync(temp,file);
+}
+
+const profileNamed=(config:Config,name:string)=>config.profiles&&Object.hasOwn(config.profiles,name)?{row:config.profiles[name]}:undefined;
+
+/** Strict rules for a saved or selected profile. The legacy `ai use KIND` save does not apply them. */
+function checkProfile(row:AiSettings){
+  const provider=row?.provider;
+  if(typeof provider!=='string'||!(providerKinds.includes(provider)||pluginProvider(provider)))throw Error('--provider must be one of '+providerKinds.join(', ')+' or plugin:PKG#ID');
+  const {model,endpoint,apiKeyEnv,apiKeyHeader,stream}=row;
+  if([model,endpoint,apiKeyEnv,apiKeyHeader].some(v=>v!==undefined&&(typeof v!=='string'||!v.trim()))||stream!==undefined&&typeof stream!=='boolean')
+    throw Error('invalid setting value');
+  if(apiKeyEnv&&!cannotUseEnv.test(apiKeyEnv))throw Error('--api-key-env takes an environment variable name, not the key itself');
+  if(agentCommands.has(provider)&&(endpoint||apiKeyHeader||stream))throw Error(provider+' uses its installed CLI and takes no endpoint, key header or streaming');
+  if(provider==='agy'&&apiKeyEnv)throw Error('agy takes no key');
+  if(provider==='maxoperf'&&(model||apiKeyEnv||apiKeyHeader||stream))throw Error('maxoperf free runtime takes no model, key or streaming');
+  if(stream&&(provider==='anthropic'||pluginProvider(provider)))throw Error(provider+' does not support streaming');
+  if(apiKeyHeader&&!apiKeyEnv)throw Error('--api-key-header needs --api-key-env');
+  if(provider==='maxoperf'&&endpoint)freeOrigin(endpoint);
+  if(endpoint){
+    const local=provider==='local'||!['byo','openai'].includes(provider)&&endpoint.startsWith('http:');
+    providerEndpoint({mode:local?'local':'byo',endpoint});
+  }
+}
+
+/** Kind or plugin: returned unchanged without reading config. Profile name: profile plus defined overrides. Unknown: throws. */
+export function expandProfile(given:AiSettings,env:NodeJS.ProcessEnv=process.env):AiSettings{
+  const name=given.provider;
+  if(isKind(name))return given;
+  const found=profileNamed(readConfig(env),name);
+  if(!found)throw Error(`Unknown provider or profile "${name}". Run miniperf ai use --show.`);
+  try{checkProfile(found.row);}
+  catch(error){throw Error(`AI profile "${name}": ${(error as Error).message}`);}
+  const profile=found.row;
+  const overrides=Object.fromEntries(Object.entries(given).filter(([key,value])=>key!=='provider'&&value!==undefined));
+  const out:AiSettings={...profile};
+  // A saved key is never sent to an endpoint it was not saved with.
+  if(given.endpoint!==undefined&&given.endpoint!==profile.endpoint){
+    if(profile.provider==='anthropic'&&given.apiKeyEnv===undefined)
+      throw Error(`--endpoint differs from AI profile "${name}", so its key is not reused. Pass --api-key-env.`);
+    delete out.apiKeyEnv;
+    delete out.apiKeyHeader;
+  }
+  return Object.assign(out,overrides);
 }
 
 function envLayer(role:AiRole,env:NodeJS.ProcessEnv):AiSettings|undefined{
@@ -136,45 +188,84 @@ export function applyAiDefaults(v:Record<string,any>,input:Omit<ResolveInput,'fl
 }
 
 const usage='Usage: miniperf ai use PROVIDER [--model NAME] [--endpoint URL] [--api-key-env NAME] [--api-key-header NAME] [--stream] [--compile-only|--runtime-only]\n'+
-  '       miniperf ai use --show | --reset\n'+
+  '       miniperf ai use NAME --provider PROVIDER [settings] [--compile-only|--runtime-only]   Save an AI profile (and make it that default)\n'+
+  '       miniperf ai use NAME [--compile-only|--runtime-only]   Make a saved AI profile the default\n'+
+  '       miniperf ai use --show [NAME] | --reset [NAME]\n'+
   'Saves the provider for compile and run in '+'$XDG_CONFIG_HOME/miniperf/config.json (names of environment variables, never key values).';
+
+const describe=(s:SavedDefault)=>[s.provider,s.model&&'model '+s.model,s.endpoint&&'endpoint '+s.endpoint,s.apiKeyEnv&&'key in $'+s.apiKeyEnv,s.apiKeyHeader&&'header '+s.apiKeyHeader,s.stream&&'stream',s.profile&&'from AI profile '+s.profile].filter(Boolean).join(' · ');
+const roles=['compile','runtime'] as const;
 
 export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env):Promise<number>{
   const {values,positionals}=parseArgs({args,allowPositionals:true,options:{
-    model:{type:'string'},endpoint:{type:'string'},'api-key-env':{type:'string'},'api-key-header':{type:'string'},stream:{type:'boolean'},
+    provider:{type:'string'},model:{type:'string'},endpoint:{type:'string'},'api-key-env':{type:'string'},'api-key-header':{type:'string'},stream:{type:'boolean'},
     'compile-only':{type:'boolean'},'runtime-only':{type:'boolean'},show:{type:'boolean'},reset:{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   if(values.help){console.log(usage);return 0;}
   const file=configPath(env);
+  const print=async(result:object,text:string)=>console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',result)):text);
+  const [name,...extra]=positionals;
   if(values.show||values.reset){
-    if(positionals.length||Object.keys(values).some(k=>!['show','reset','json'].includes(k))||values.show&&values.reset)throw Error(usage);
-    if(values.reset){
+    if(extra.length||Object.keys(values).some(k=>!['show','reset','json'].includes(k))||values.show&&values.reset)throw Error(usage);
+    if(values.reset&&name===undefined){
       const {rmSync}=await import('node:fs');
       rmSync(file,{force:true});
-      console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{reset:true,file})):'Removed '+file);
+      await print({reset:true,file},'Removed '+file);
       return 0;
     }
     const config=readConfig(env);
-    if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{file,...config})));
-    else if(!Object.keys(config).length)console.log('No saved AI settings ('+file+'). Autodetect: '+(detectAgent(env)??'no agent command on PATH')+'. Run: miniperf ai use PROVIDER');
-    else for(const role of ['compile','runtime'] as const){
-      const s=config[role];
-      if(s)console.log(role+': '+[s.provider,s.model&&'model '+s.model,s.endpoint&&'endpoint '+s.endpoint,s.apiKeyEnv&&'key in $'+s.apiKeyEnv,s.apiKeyHeader&&'header '+s.apiKeyHeader,s.stream&&'stream'].filter(Boolean).join(' · '));
+    const found=name===undefined?undefined:profileNamed(config,name);
+    if(name!==undefined&&!found)throw Error(`Unknown AI profile "${name}". Run miniperf ai use --show.`);
+    if(values.reset){
+      delete config.profiles![name!];
+      const cleared=roles.filter(role=>config[role]?.profile===name);
+      for(const role of cleared)delete config[role];
+      writeConfig(env,config);
+      await print({reset:true,file,profile:name},'Removed AI profile '+name+(cleared.length?' and the '+cleared.join(' and ')+' default that used it':''));
+    }else if(found)await print({file,profiles:{[name!]:found.row}},'profile '+name+': '+describe(found.row??{}));
+    else{
+      const lines=[...roles.flatMap(role=>config[role]?[role+': '+describe(config[role])]:[]),
+        ...Object.entries(config.profiles??{}).map(([profile,row])=>'profile '+profile+': '+describe(row??{}))];
+      await print({file,...config},lines.join('\n')||'No saved AI settings ('+file+'). Autodetect: '+(detectAgent(env)??'no agent command on PATH')+'. Run: miniperf ai use PROVIDER');
     }
     return 0;
   }
-  const [provider,...extra]=positionals;
-  if(!provider?.trim()||extra.length||values['compile-only']&&values['runtime-only'])throw Error(usage);
-  for(const [flag,value] of Object.entries({model:values.model,endpoint:values.endpoint,'api-key-env':values['api-key-env'],'api-key-header':values['api-key-header']}))
+  if(!name?.trim()||extra.length||values['compile-only']&&values['runtime-only'])throw Error(usage);
+  for(const [flag,value] of Object.entries({provider:values.provider,model:values.model,endpoint:values.endpoint,'api-key-env':values['api-key-env'],'api-key-header':values['api-key-header']}))
     if(value!==undefined&&!value.trim())throw Error('--'+flag+' must not be empty');
   if(values['api-key-env']&&!cannotUseEnv.test(values['api-key-env']))
     throw Error('--api-key-env takes an environment variable name, not the key itself');
-  if(provider==='maxoperf'&&(values.model||values['api-key-env']||values.stream))throw Error('maxoperf free runtime takes no model, key or streaming');
-  const row:AiSettings={provider,...(values.model&&{model:values.model}),...(values.endpoint&&{endpoint:values.endpoint}),
+  const settings:Omit<AiSettings,'provider'>={...(values.model&&{model:values.model}),...(values.endpoint&&{endpoint:values.endpoint}),
     ...(values['api-key-env']&&{apiKeyEnv:values['api-key-env']}),...(values['api-key-header']&&{apiKeyHeader:values['api-key-header']}),...(values.stream&&{stream:true})};
   const config=readConfig(env);
-  if(!values['runtime-only'])config.compile=row;
-  if(!values['compile-only'])config.runtime=row;
+  const chosen=values['compile-only']?['compile'] as const:values['runtime-only']?['runtime'] as const:roles;
+  const label=values['compile-only']?'compile':values['runtime-only']?'run':'compile and run';
+  const found=values.provider===undefined&&!isKind(name)?profileNamed(config,name):undefined;
+  let targets:readonly AiRole[]=chosen;
+  let row:SavedDefault;
+  let saved='Saved '+name+' for '+label+' in '+file;
+  if(values.provider!==undefined){
+    if(isKind(name)||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name))throw Error('An AI profile name is up to 64 of a-z, 0-9, _ and -, starts with a letter or digit and is not a provider');
+    const profile={provider:values.provider,...settings};
+    checkProfile(profile);
+    config.profiles={...config.profiles,[name]:profile};
+    const activate=values['compile-only']||values['runtime-only'];
+    // Defaults copied from this profile follow its new definition.
+    targets=roles.filter(role=>config[role]?.profile===name||activate&&chosen.some(c=>c===role));
+    row={...profile,profile:name};
+    saved='Saved AI profile '+name+' in '+file+(targets.length?' and set it as the '+targets.join(' and ')+' default':'');
+  }else if(found){
+    if(Object.keys(settings).length)throw Error(`"${name}" is a saved AI profile. Repeat --provider to redefine it.`);
+    checkProfile(found.row);
+    row={...found.row,profile:name};
+  }else{
+    if(name==='maxoperf'&&(values.model||values['api-key-env']||values.stream))throw Error('maxoperf free runtime takes no model, key or streaming');
+    if(!isKind(name))console.error('unknown provider or profile "'+name+'" saved as a legacy provider');
+    row={provider:name,...settings};
+  }
+  if(row.profile&&row.provider==='maxoperf'&&targets.includes('compile'))
+    throw Error('maxoperf is a free runtime and cannot be the compile default. Use --runtime-only.');
+  for(const role of targets)config[role]=row;
   writeConfig(env,config);
-  console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',{file,...config})):'Saved '+provider+' for '+(values['compile-only']?'compile':values['runtime-only']?'run':'compile and run')+' in '+file);
+  await print({file,...config},saved);
   return 0;
 }

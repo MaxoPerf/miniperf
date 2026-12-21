@@ -190,10 +190,10 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 | `compile FILE --preview` | Resolve offline without writing a lock or contacting providers and tools. Unresolved instructions can fail. |
 | `compile FILE` | Publish reviewed candidates to the sibling `NAME.lock.yaml`. Inspect generated actions, destinations, selectors, data, and provenance. A matching source, dependency set, and preceding action chain allow reuse. |
 | `--step ID`, `--until ID`, `--changed` | Choose one. Recompile a selected AI leaf, compile through a selected step, or compile changed steps. Use one scenario for a step or endpoint. Select by ID, expanded path, or ordinal. Refresh stale prerequisites with `--until`. |
-| `compile FILE --live` | Execute one scenario with one browser once. This can change the target application. Excludes preview, frozen mode, hooks, recordings, uploads, screenshots, and frame switches. Ordered generation accepts text checks with an optional initial click. |
-| `--ask`, `--suggest-pages` | During live compilation, resolve ambiguous clicks via stdin or request page-map suggestions. Suggestions require `--json`. |
-| `--share-page` | Permit live compiler access to eligible button and link names and roles. Provider-selected clicks additionally need `--allow-generated`. |
-| `--evaluate-runtime` | During live compilation, authorize runtime evidence sharing and operations. Requires a runtime evaluator. Ordinary compilation leaves these decisions for replay. |
+| `compile FILE --live` | Force a browser pass: execute every selected scenario once, one after another, with one browser each. This can change the target application. Excludes preview, frozen mode, hooks, recordings, uploads, screenshots, and frame switches. Without `--live`, compile opens a browser only for unresolved browser AI lines and only with `--allow-generated --share-page`, and falls back to offline with a warning if the line cannot run. Ordered multi-page lines compile in rounds of up to 10 and 40 actions in total. |
+| `--ask`, `--suggest-pages` | In a browser pass, resolve ambiguous clicks via stdin (`--ask`), or request page-map suggestions (`--suggest-pages`, which needs `--live --json`). |
+| `--share-page` | Permit sending page evidence to the compile provider: URL origin and path, button and link names and roles, form labels with CSS IDs, and heading selectors. Generated actions also need `--allow-generated`. Alone it is an error. |
+| `--evaluate-runtime` | In a browser pass, authorize runtime evidence sharing and operations. Requires a runtime evaluator. Ordinary compilation leaves these decisions for replay. |
 | `run FILE --frozen` | Check required locks and replay without recompilation. Stale or missing required entries fail. Runtime steps still evaluate. |
 | `--allow-generated` | Permit execution of generated actions without frozen replay, including cached provider output. Without this permission a non-frozen run stops for review when it encounters generated actions. |
 | `--trust-tools` | Broad local permission for reviewed tools, hooks, scripts, browser paths, connections, and recording. Review declarations before granting access. Frozen mode grants no tool permission. |
@@ -204,7 +204,7 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 
 Use either a shared provider or phase-specific providers. Each set of options requires its own provider name. Keep keys out of YAML and command arguments. Supply the name of an environment variable that holds the key.
 
-For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` settings, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. Managed assignments use the reviewed settings.
+For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` default, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. A provider name in a flag, the environment or a saved default may be a kind or an AI profile saved with `miniperf ai use NAME --provider KIND`; any flag for the phase replaces the other sources. Managed assignments use the reviewed settings and never expand an AI profile.
 
 | Value | Shared | Compile | Runtime |
 | --- | --- | --- | --- |
@@ -232,7 +232,7 @@ For a local phase with no explicit provider settings, the first available source
 | `openai` | Defaults to `https://api.openai.com/v1`. Requires a model. | Bind an API key explicitly. Select a model supporting the requested structured output and images. |
 | `maxoperf` | Accountless evaluation only via `--runtime-provider maxoperf` | Subject to service admission, remaining allowance, and reset time. No key, model override, streaming, or runtime tools. Up to 256 distinct action/instruction pairs. |
 
-Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. Daily session limits can block new runs even with decisions left. The check sends no project and reserves nothing. Ordinary planning stays offline.
+Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. The check sends no project and reserves nothing; [the allowance rules](guide-choose-provider.html#use-maxoperf-runtime-ai-without-an-account) are in one place. Ordinary planning stays offline.
 
 ### Provider isolation and cancellation
 
@@ -366,7 +366,7 @@ Use the [native API guide’s `api.yaml` and local bookstore](guide-native-api.h
 miniperf plan api.yaml --executor k6 --check-free --json
 ```
 
-The check sends an anonymous GET without project data and reserves nothing. Require `freeRuntime.code` to be `available` and at least six free decisions. Browser and API checks share daily capacity. Set `--runtime-budget` to cover the full `runtimeCalls` count. Both must fit within 30 decisions.
+Require `freeRuntime.code` to be `available` and at least six free decisions. Set `--runtime-budget` to cover the full `runtimeCalls` count. See the [allowance and budget rules](guide-choose-provider.html#check-http-responses-with-the-same-free-allowance).
 
 Approve the target and data sharing before running. The evaluator receives the instruction, response status and redacted body. Use only public data. The load engine runs locally without launching a fleet. Omit API keys, model overrides and AI tools.
 

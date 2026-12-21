@@ -54,11 +54,12 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       out('Use author --file PATH to validate journey actions without compiling AI instructions. Add --content YAML to preview edits.\n');
       out('Use explain --results RUN.ai.ldjson to inspect control visits offline without a provider.\n');
       out('Result selection: [--tier transaction|step|request] [--filter all|passed|failed_error_code|failed_assertion] [--scenario-id ID] [--scenario-ref NAME] [--executor NAME] [--label LABEL] [--step-label LABEL] [--from-ms INCLUSIVE] [--to-ms EXCLUSIVE]\n');
-      out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
+      out('Usage: miniperf assistant freeze (deprecated) --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
       out(hostedUsage);
       return 0;
     }
     if (!['author','diagnose','explain','freeze'].includes(operation)) throw new Error('Unknown assistant operation');
+    if (operation === 'freeze') err('assistant: freeze is deprecated; use miniperf project freeze\n');
     const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--include-result-comparison','--exclude-failed-transactions']);
     const allowed = operation==='freeze'
       ? new Set(['--file','--output','--revision','--apply','--confirm'])

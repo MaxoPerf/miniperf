@@ -458,7 +458,7 @@ The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its
 
 The SHA-256 digest covers ordered method descriptors, counts, alias, server identity, fixed path, resource URI, AI flag and timeout. It excludes the bound origin and resource contents. Pair it with the archive revision and separately review the actual tunnel destination. CLI and SDK inspection show method names. Local agent confirmations receive only totals and the digest. The review does not change `permissions`, worker limits or managed admission.
 
-When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, live target choices and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
+When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, browser-pass rounds and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
 
 A generated action sequence narrows the local decoder to the requested length and kinds. MiniPerf checks the order again before accepting the actions. A custom SDK compiler receives a separate copy of the sequence as its optional fourth argument. Mutating it cannot change the project's constraints.
 
@@ -592,6 +592,12 @@ A sequence becomes a transaction with one measured step per action. Local hooks 
 
 Provider-generated clicks, input and text checks can carry ordered `locators`. These locks use the 1.1.0 schema with file version 1. The schema catalog retains 1.0.0 for older readers. Compile and replay with matching builds. The compiler checks variable references inside every locator, including lower-priority alternatives, and checks the action type again on cached replay. An assertion instruction accepts only generated `assertText` entries. A provider can return several checks in one response. Their samples use the same parent and numbered child labels as authored sequences.
 
+
+### The browser pass
+
+A browser pass compiles a line against the page itself. `--live` forces it for every selected scenario, one after another with its own browser. Without `--live`, it needs `--allow-generated --share-page`, no tunnel bindings and a line that still needs page evidence. `api.ts` first runs the compiler with `precheck` on every scenario. That pass only validates the reusable prefix, asks no provider and drives no browser. It returns the lines that remain open. A scenario with open lines gets a driver. If the driver reports `LiveUnsupported` (hooks, browser scripts, file actions or frame switches), the scenario compiles offline with a warning, unless `--live` forced it, which fails instead.
+
+Each driver may visit only origins its scenario names in a `go` step, instruction or directive. The host enforces this and validates every action; the provider only proposes. A line with page evidence compiles in rounds. Each round sends the provider the current page (`url`, `targets`, `forms`, `headings` and the actions `done` so far). The provider replies with the next actions and one `{continue: true}` or `{done: true}` marker. The host validates and runs them, then observes again. A line stops after 10 rounds or 40 actions in total. An empty first round is an error.
 
 ### Verify selector and provider behavior
 

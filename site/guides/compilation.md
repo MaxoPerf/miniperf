@@ -34,14 +34,14 @@ If a provider is needed for an uncached instruction, offline preview stops. Use 
 
 The [live example](../../examples/api/journey/live.yaml) uses `ai: Click Reserve book`. The library has one visible button with that accessible name.
 
-**Live compilation executes the journey.** The first command clicks the button. The second opens another session and repeats the reservation. Use this pattern on a disposable fixture.
+**A browser pass executes the journey.** `--live` forces it; without `--live`, compile runs a browser only for unresolved lines when you pass `--allow-generated --share-page`. The first command clicks the button. The second opens another session and repeats the reservation. Use this pattern on a disposable fixture.
 
 ```sh
 miniperf compile examples/api/journey/live.yaml --live --progress
 miniperf run examples/api/journey/live.yaml --frozen --json
 ```
 
-Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The live compiler can match this name without an AI provider. Expect one completed iteration with zero failures on replay.
+Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The compiler can match this name without an AI provider. Expect one completed iteration with zero failures on replay.
 
 For a deliberately ambiguous page, try the [two-edition example](../../examples/api/journey/choose.yaml). Use `miniperf compile examples/api/journey/choose.yaml --live --ask` in a terminal and select the hardcover edition. The final assertion checks that your choice produced **Hardcover**.
 

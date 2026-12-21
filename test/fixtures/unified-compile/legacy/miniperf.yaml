@@ -1,0 +1,8 @@
+version: 1
+scenarios:
+  shop:
+    browser: {name: chrome, timeout: 4s}
+    steps:
+      - go: ${env.SHOP}
+      - ai: Click Reserve
+      - assertText: {css: h1, expected: Cart}

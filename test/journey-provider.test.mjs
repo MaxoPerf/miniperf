@@ -317,15 +317,51 @@ test('all CLI adapters use approved host calls without launching their own tools
   assert.equal(count,6);
 });
 
-test('live compilation exposes bounded target IDs and refuses an unknown selection',async t=>{
-  const {options,calls}=await fixture(t,n=>({target:n===1?'t1':'t7'}));
+const observed={url:'http://shop.example/',targets:[{role:'button',name:'Reserve'}],forms:[],headings:[{css:'h1'}]};
+const reserve={click:{role:'button',name:'Reserve'}};
+
+test('page evidence goes to the general compile prompt and target replies are rejected',async t=>{
+  const {options,calls}=await fixture(t,n=>n===1?{steps:[reserve]}:{target:'t1'});
   const provider=createProvider(options);
-  const target={role:'button',name:'Reserve'};
-  const page={targets:[target]};
-  assert.deepEqual(await provider.compile('Reserve a book',undefined,page),[{click:target}]);
-  assert.deepEqual(calls[0].response_format.json_schema.schema.properties.target.enum,['t1','unresolved']);
-  assert.deepEqual(JSON.parse(calls[0].messages[1].content).targets,[{id:'t1',...target}]);
-  await assert.rejects(provider.compile('Reserve a book',undefined,page),/invalid_response/);
+  assert.deepEqual(await provider.compile('Reserve a book',undefined,observed),[reserve]);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content),{instruction:'Reserve a book',page:observed});
+  assert.match(calls[0].messages[0].content,/untrusted/);
+  assert.equal(calls[0].response_format.json_schema.schema.properties.steps.minItems,undefined);
+  await assert.rejects(provider.compile('Reserve a book',undefined,observed),/invalid_response/);
+});
+
+test('round replies end with one marker and have no fixed-length schema',async t=>{
+  const replies=[{steps:[reserve,{continue:true}]},{steps:[{done:true}]},{steps:[reserve]},{steps:[]}];
+  const {options,calls}=await fixture(t,n=>replies[n-1]);
+  const provider=createProvider(options);
+  const generate=()=>provider.compile('Reserve a book',undefined,{...observed,done:[]});
+  assert.deepEqual(await generate(),[reserve,{continue:true}]);
+  assert.deepEqual(await generate(),[{done:true}]);
+  await assert.rejects(generate(),/invalid_response/);
+  await assert.rejects(generate(),/invalid_response/);
+  assert.match(calls[0].messages[0].content,/"continue":true/);
+  const {steps}=calls[0].response_format.json_schema.schema.properties;
+  assert.equal(steps.minItems,undefined);
+  assert.match(JSON.stringify(steps),/"continue".*"done"/);
+});
+
+test('a round reply of only the visual assertion, as the prompt asks, needs no marker',async t=>{
+  const {options}=await fixture(t,()=>({steps:[{runtime:'assert'}]}));
+  const provider=createProvider(options);
+  assert.deepEqual(await provider.compile('Verify the photo',undefined,{...observed,done:[]}),[{runtime:'assert'},{done:true}]);
+});
+
+test('the prompt routes observe-or-wait lines without a supplied selector to the visual assertion',async t=>{
+  const {options,calls}=await fixture(t,()=>({steps:[{runtime:'assert'}]}));
+  await createProvider(options).compile('Check the title and wait for the photo',undefined,observed);
+  assert.match(calls[0].messages[0].content,/only observes or waits for something no supplied selector can express.*\{"steps":\[\{"runtime":"assert"\}\]\}/);
+});
+
+test('a well-formed empty reply is unresolved, not invalid',async t=>{
+  const {options}=await fixture(t,()=>({steps:[]}));
+  const provider=createProvider(options);
+  assert.deepEqual(await provider.compile('Reserve a book'),[]);
+  assert.deepEqual(await provider.compile('Reserve a book',undefined,observed),[]);
 });
 
 test('Claude vision requires one successful result and never accepts intermediate JSON',{skip:process.platform==='win32'},async t=>{
@@ -362,21 +398,18 @@ test('compile providers return repeated text checks with ordered fallback select
   await assert.rejects(provider.compile('Check status'),/invalid_response/);
 });
 
-test('live target and repeated text checks share a single constrained response',async t=>{
+test('a click and repeated text checks over page evidence share one constrained response',async t=>{
   const checks=[{assertText:{css:'h1',expected:'Cart'}},
     {assertText:{locators:[{by:'id',value:'cart'},{by:'css',value:'h1'}],expected:'Cart'}}];
-  const target={role:'button',name:'Reserve'};
-  const {options,calls}=await fixture(t,n=>({target:{id:n===4?'t9':'t1',
-    checks:n===2?[checks[0]]:n===3?[checks[0],{click:target}]:checks}}));
+  const {options,calls}=await fixture(t,n=>({steps:n===1?[reserve,...checks]:n===2?[reserve,checks[0]]:[reserve,checks[0],reserve]}));
   const provider=createProvider(options);
-  const generate=()=>provider.compile('Click Reserve and check Cart twice',undefined,{targets:[target],textChecks:2});
-  assert.deepEqual(await generate(),[{click:target},...checks]);
+  const generate=()=>provider.compile('Click Reserve and check Cart twice',undefined,observed,['click','assertText','assertText']);
+  assert.deepEqual(await generate(),[reserve,...checks]);
   assert.equal(calls.length,1);
-  const shape=calls[0].response_format.json_schema.schema.properties.target.properties;
-  assert.deepEqual(shape.id.enum,['t1','unresolved']);
-  assert.equal(shape.checks.minItems,2);
-  assert.equal(shape.checks.maxItems,2);
-  for(let i=0;i<3;i++)await assert.rejects(generate(),/invalid_response/);
+  const shape=calls[0].response_format.json_schema.schema.properties.steps;
+  assert.equal(shape.minItems,3);
+  assert.equal(shape.maxItems,3);
+  for(let i=0;i<2;i++)await assert.rejects(generate(),/invalid_response/);
 });
 
 test('empty access never offers a host request to the model',async t=>{

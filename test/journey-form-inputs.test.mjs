@@ -100,8 +100,9 @@ test('refuses unsafe declarations and incompatible AI modes before any browser, 
     {mode:'runtime'},{compiled:actions},{input:'Portland'},{action:'assert'},
     {action:['type','click']},{tools:['shop.checkout']},{instruction:'Call shop.checkout'},{typo:true}
   ])await assert.rejects(compileSteps([{ai:{instruction,formInputs,...fields}}],{...options,provider}),/formInputs/);
-  await assert.rejects(compileSteps([{ai:{instruction,formInputs}}],{
-    ...options,provider,live:{async traverse(){calls++;}}
+  // Generated HTTP requests are never a browser form.
+  await assert.rejects(compileSteps([{ai:{instruction,formInputs,allow:{origins:['http://shop.example'],methods:['POST']}}}],{
+    ...options,api:true,provider,live:{async traverse(){calls++;}}
   }),/formInputs/);
   assert.equal(calls,0);
   await assert.rejects(access(lock),{code:'ENOENT'});

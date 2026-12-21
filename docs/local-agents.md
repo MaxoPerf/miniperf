@@ -40,7 +40,7 @@ From the directory containing `examples`, start the local library in one termina
 node examples/api/journey/server.mjs
 ```
 
-Open [the visual test](../examples/api/journey/forest.yaml). It asks “Ensure page shows a picture of a book with a forest cover”. Run the check with the agent you just probed.
+Open [the visual test](../examples/api/journey/forest.yaml). It asks “Ensure page shows a picture of a book with a forest cover”. Run the check with the agent you just probed. To skip the flag next time, save it once with `miniperf ai use codex --runtime-only`.
 
 ```sh
 miniperf run examples/api/journey/forest.yaml --runtime-provider codex --json
@@ -66,7 +66,7 @@ Frozen replay keeps compiled actions fixed. The runtime assertion still needs a 
 
 ## Use different credentials for each phase
 
-Example with Codex compiling and Claude Code evaluating. Set the two environment variables securely in your shell first. Pass only their names to MiniPerf. Review the lock between commands.
+Example with Codex compiling and Claude Code evaluating. Set the two environment variables securely in your shell first. Pass only their names to MiniPerf. Review the lock between commands. To reuse the settings, save each as an AI profile, for example `miniperf ai use builder --provider codex --api-key-env CODEX_API_KEY`, and select it with `--compile-provider builder`. [Saved AI profiles](../site/guides/choose-provider.md#set-your-ai-provider-once) cover the full rules. The flags below are the per-run form.
 
 ```sh
 miniperf compile examples/api/journey/forest-agent.yaml --compile-provider codex --compile-api-key-env CODEX_API_KEY

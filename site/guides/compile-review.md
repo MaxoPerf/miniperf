@@ -46,7 +46,7 @@ miniperf compile --frozen
 
 For automation, validate the final `--json` object against the [offline schema catalog](../../docs/schemas.md). Use `journey-plan` for `plan` (including `--explain`) and `journey-compile` for `compile` (including `--preview` and `--changed`). With `--executor`, both commands return `journey-native-summary`. These summaries include `schemaVersion: "1.0.0"`. Older builds omitted this field. Allow extra fields when reading summaries. With `--correlate`, use `journey-correlation-plan` or `journey-correlation-compile`. Both saved formats retain numeric `version: 1`.
 
-Add `--progress` to see which instructions compile locally, reuse a cached action, call a provider or defer to runtime. With `--progress --json`, stderr carries one JSON event per decision and stdout carries the final summary. The SDK equivalent is `compileJourney(file, { signal, onProgress: event => console.error(event) })`. Each event contains the scenario name, expanded step path, selected mode and decision. A provider call emits `inferring` before dispatch and `generated` after validation. Wait for successful completion before using the lock.
+Add `--progress` to see which instructions compile locally, reuse a cached action, call a provider or defer to runtime. With `--progress --json`, stderr carries one JSON event per decision and stdout carries the final summary. The SDK equivalent is `compileJourney(file, { signal, onProgress: event => console.error(event) })`. Each event contains the scenario name, expanded step path, selected mode and decision. A provider call emits `inferring` before dispatch and `generated` after validation. With `--progress --json` each warning is a `{"warning":"..."}` line on stderr; otherwise warnings are plain text on stderr. Wait for successful completion before using the lock.
 
 Discovery checks executables on PATH. Codex, Claude Code, Cursor and agy have visual runtime adapters. Discovery cannot verify your login or the selected model’s image support. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 
@@ -178,7 +178,9 @@ Use one selector at a time. Choose a single scenario with `--scenario` in a mult
 
 ## Compile against a live browser
 
-Use a disposable target with synthetic data. **Live compilation executes steps.** It can issue requests, click buttons and change server state before a lock is written. A later failure preserves the previous lock but cannot reverse earlier actions. Inspect the target before you retry.
+There is one `miniperf compile`. You never choose a compiler, only whether compile may run your journey in a browser. Plain `compile` stays offline and sends no traffic. Add `--allow-generated --share-page` and compile opens a browser only for a browser AI line that is still unresolved after cached, pinned, native and runtime lines are handled. Add `--live` to force a browser pass for every selected scenario, one after another, with one browser each. `--share-page` alone is an error that names the missing flag. Automatic passes never open tunnels, so bind tunnels with `--live`.
+
+Use a disposable test environment with synthetic data. **A browser pass executes steps.** It can issue requests, click buttons and change server state before a lock is written. A later failure preserves the previous lock but cannot reverse earlier actions. Inspect the target before you retry. Page content such as button names and field labels is untrusted and can steer a model toward another visible control on the same origin, so compile against a test environment, not production.
 
 Start the [library server](../../examples/api/journey/server.mjs) as above. From the repository root, compile [the browser example](../../examples/api/journey/live.yaml) once and check the lock before running it.
 
@@ -197,9 +199,12 @@ miniperf compile examples/api/journey/live.yaml --live --progress \
   --share-page --allow-generated
 ```
 
-- `--share-page` permits sending accessible button and link names to the selected provider. Labels may contain personal data. The live target list omits input values, raw HTML and screenshots. Instructions, directives and results from explicitly granted AI tools are separate inputs.
-- `--allow-generated` permits the compiler to act on a provider selection, including previously generated actions from a lock. For a new provider selection, begin the instruction with click, choose, select, tap, press or activate. The provider chooses an ID from the unique visible targets allowed by the runtime masking and link policy. If the page replaces that element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
+- `--share-page` permits sending page evidence to the selected provider: the page URL origin and path (no query or fragment), button and link names with roles, form field labels with their CSS IDs, and heading selectors. Labels may contain personal data. It omits input values, password, hidden and file fields, heading text, raw HTML and screenshots, and it drops any entry that looks like a secret. Instructions, directives and results from explicitly granted AI tools are separate inputs.
+- `--allow-generated` permits the compiler to act on actions a provider returns, including previously generated actions from a lock. Compile checks every returned action before it runs. Each selector must come from the page evidence or be written in your instruction or directives as a selector (a `#id`, a `.class`, or something containing `[`). Expected text must be quoted from your instruction. A line that asks to `Verify …` fails if the reply drops the check, and the error names the sentence. If the page replaces a clicked element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
+- A line that needs several pages (for example a checkout) compiles in rounds of at most ten, with at most 40 actions in total. Each round is one provider call, so one such line costs several calls. If a line stops at a page that does not name its fields, add selectors to the instruction.
 - `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
+
+If an automatic pass reaches a step it cannot run (hooks, recordings, file or frame actions, or runtime click, type and read without `--evaluate-runtime`) and a line is unresolved, compile prints a warning with the reason and falls back to offline. `--live` fails instead. Compile also warns on stderr about lines compiled without page evidence, about runtime assertions, which are pinned but not checked during compile, and about a `Check` or `Confirm` sentence that produced no assertion. With `--json` these warnings stay on stderr and stdout is one JSON document.
 
 Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Runtime steps require [explicit evaluation](loop-items.md#compile-through-runtime-ai-steps). Live mode accepts [reviewed page scripts](browser-sessions.md#run-reviewed-page-scripts) with explicit variable access. Use ordinary compilation for lifecycle hooks, frame switches, file actions and scripts without a `vars` mapping. Preview and frozen compilation cannot be combined with live mode.
 
@@ -214,6 +219,12 @@ await compileJourney('examples/api/journey/live.yaml', {
   onProgress: ({path,decision}) => console.error(path,decision)
 });
 ```
+
+Pass `live: true` to force a browser pass, `live: false` for offline only, or omit it. Omitted, `compileJourney` runs a browser pass only when `allowGenerated` and `sharePage` are both true, no tunnels are bound, and a line needs page evidence. Pass `onWarning` to receive the fallback and unchecked-assertion notices.
+
+### Page provider contract
+
+A compiler's `compile(instruction, access, page, sequence)` receives `page` as `{url, targets, forms, headings, done}`. `url` is the origin and path, `targets` hold `{role, name}` for buttons and links, `forms` hold `{css, type, label}`, `headings` hold `{css}`, and `done` lists actions already executed (present only for multi-page lines). Endpoints, plugins and SDK compilers no longer answer `{"target": …}` and `page.textChecks` is gone. Reply with a plain action array: click a target with `{click: {role, name}}`, and use selectors from `forms` and `headings` or written in the instruction. A line with `done` is a round: end the array with exactly one `{continue: true}` or `{done: true}`. A plain array is still valid for a single-round line (an explicit `action` list, `ai.tools`, or a click verb). A provider that cannot resolve the line returns an empty array.
 
 ## Require evidence for a visual check
 
@@ -255,7 +266,7 @@ miniperf compile examples/api/journey/choose.yaml
 miniperf run examples/api/journey/choose.yaml --frozen --json
 ```
 
-The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` to replace a previous answer.
+The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` (or `--ask` with `--allow-generated --share-page`) to replace a previous answer.
 
 ### Connect an agent
 

@@ -63,6 +63,16 @@ miniperf run --runtime-provider 'plugin:my-inference#my-model:chat' \
 
 `request.prompt` holds the instructions and `request.context` holds the JSON task. Yield the model's JSON reply as text. To use a project tool, the model replies with the tool request described in the prompt and MiniPerf calls the tool itself. Tool proposal events are rejected. The `post` limit for a request with an image is 4 MiB.
 
+To avoid retyping the endpoint, model and key variable, save the package as an AI profile, then select it by name. The profile stores the variable name, never the key.
+
+```sh
+miniperf ai use chat --provider 'plugin:my-inference#my-model:chat' --endpoint https://models.example.com/v1/chat/completions --model MODEL --api-key-env MY_KEY
+miniperf compile --provider chat
+miniperf run --runtime-provider chat --runtime-endpoint http://127.0.0.1:8080/v1/chat/completions
+```
+
+The last command overrides the endpoint, so the profile's `MY_KEY` binding is dropped. Pass `--runtime-api-key-env` if that endpoint needs a key. [Rules for AI profiles](../site/guides/choose-provider.md#set-your-ai-provider-once). `miniperf assistant` and `ai probe` take a provider kind only.
+
 Naming the provider on the command line is the approval. There is no preview digest, so the package is imported and receives each prompt, context and screenshot. Project files cannot select a provider. The reply is rejected if it repeats your credential. Streaming with `--stream` applies to built-in HTTP providers only.
 
 Throw `new InferenceFailure(code)` to return a typed failure. Version 1 accepts `incompatible_version`, `invalid_request`, `unsupported_operation`, `unauthorized`, `refused`, `rate_limited`, `unavailable`, `timeout`, `cancelled`, `limit_exceeded` and `invalid_response`. The CLI emits the failure code and exits 1. Unknown provider exceptions use `unavailable`. Check the package with `miniperf sdk check PATH --capabilities assistant:inference`.

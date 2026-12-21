@@ -1,0 +1,14 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:2e5b71d00e74fdd8e9391c92aa5763c74d70b12f592dfd1d2500b5662e67bc9b
+    steps:
+      - id: steps[1]
+        sourceHash: sha256:3b86342f7907f359edf269420cf0ad4b58541669c4d6fa3ecb145d4dbb6c7a54
+        outputHash: sha256:082494ac1fd4cdc969624a8a8deecf7354d63419f3dc279d3fd9097ec555812f
+        provider: live
+        actions:
+          - click:
+              role: button
+              name: Reserve

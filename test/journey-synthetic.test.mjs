@@ -65,7 +65,9 @@ test('synthetic mode is explicit and confined to generated browser steps',async 
     {action:'assert'},{action:['click']},{compiled:checkout},{input:'private'},{tools:['shop.checkout']},
     {instruction:'Call shop.checkout'},{typo:'private'}
   ])await assert.rejects(compileSteps([{ai:{...ai,...fields}}],{...options,provider}),/synthetic|ai.data/);
-  await assert.rejects(compileSteps([{ai}],{...options,provider,live:{async traverse(){calls++;}}}),/synthetic|ai.data/);
+  // Generated HTTP requests are never a browser form.
+  await assert.rejects(compileSteps([{ai:{...ai,allow:{origins:['http://shop.example'],methods:['POST']}}}],
+    {...options,api:true,provider,live:{async traverse(){calls++;}}}),/synthetic|ai.data/);
   assert.equal(calls,0);
   await assert.rejects(access(lock),{code:'ENOENT'});
 });

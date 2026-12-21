@@ -78,6 +78,8 @@ These options apply to local assistant operations. Result filters require `--res
 
 ### miniperf assistant freeze
 
+Deprecated: use `miniperf project freeze F --output D --revision R`, which replaces `--file F --output D --revision R --apply --confirm`.
+
 | Flag | Meaning |
 | --- | --- |
 | `--file PATH` | Required. Preview a frozen copy of this project. |
