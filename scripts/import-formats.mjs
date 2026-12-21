@@ -31,6 +31,8 @@ export async function page(){
       'Import it: `miniperf import '+row.file+' --format '+row.format+' --output results`','',
       'The saved sample `test/fixtures/import-matrix/'+row.file+'` imports as '+row.expect.samples+' samples, '+row.expect.failed+' failed, '+row.expect.unclassified+' unclassified.','',
     ]),
+    '## Manifest limits','',
+    'Spillable manifest rows keep up to '+manifest.memoryEvents.toLocaleString('en-US')+' events in memory (`MINIPERF_MANIFEST_MEMORY_EVENTS`) and allow up to '+manifest.maxEvents.toLocaleString('en-US')+' in total (`MINIPERF_MANIFEST_MAX_EVENTS`); aggregate and standalone rows are capped at '+snapshots.maxEvents.toLocaleString('en-US')+'.','',
     '## Troubleshooting','',
     '- `no measurements`: the file parsed but holds no samples. Check that the run finished and the output option above was set.',
     '- `Incomplete ...` or `Invalid ...`: the final record is truncated or the format name is wrong. Copy the file after the producer exits.',

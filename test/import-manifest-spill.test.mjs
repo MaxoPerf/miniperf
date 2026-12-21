@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {lutimes,mkdir,mkdtemp,readdir,readFile,rm,stat,symlink,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -193,4 +193,46 @@ test('the formats page states 10,000,000 only for rows that spill, 100,000 for a
     assert.match(rows[format],/100,000 events per file; 10,000,000 events in a manifest/,format);
   }
   assert.match(rows['jmeter-csv'],/10,000,000 events in a manifest/);
+  const text=await page();
+  assert.match(text,/100,000 events in memory \(`MINIPERF_MANIFEST_MEMORY_EVENTS`\) and allow up to 10,000,000 in total \(`MINIPERF_MANIFEST_MAX_EVENTS`\)/);
+});
+
+test('crash leftovers: an old own spill directory is swept; a fresh one and a foreign name are kept',async t=>{
+  limits(t,250,10_000);
+  const base=await spillTo(t);
+  const old=join(base,'miniperf-manifest-old'),fresh=join(base,'miniperf-manifest-fresh'),foreign=join(base,'other-old');
+  for(const d of [old,fresh,foreign])await mkdir(d);
+  const past=new Date(Date.now()-25*3600*1000);
+  await utimes(old,past,past);await utimes(foreign,past,past);
+  await replay(t,await project(t,'sw-',300));
+  const left=await readdir(base);
+  assert.ok(!left.includes('miniperf-manifest-old'),'old spill dir swept');
+  assert.ok(left.includes('miniperf-manifest-fresh'),'fresh dir kept');
+  assert.ok(left.includes('other-old'),'foreign name kept');
+});
+
+test('the default project spill directory is git-ignored without replacing an existing file',async t=>{
+  limits(t,250,10_000);
+  delete process.env.MINIPERF_SPILL_DIR;
+  const dir=await project(t,'gi-',300);
+  await replay(t,dir);
+  assert.equal(await readFile(join(dir,'.miniperf','.gitignore'),'utf8'),'*\n');
+  await writeFile(join(dir,'.miniperf','.gitignore'),'mine\n');
+  await replay(t,dir);
+  assert.equal(await readFile(join(dir,'.miniperf','.gitignore'),'utf8'),'mine\n');
+});
+
+test('crash leftovers: an old symlink with the spill prefix is never followed or removed',{skip:process.platform==='win32'},async t=>{
+  limits(t,250,10_000);
+  const base=await spillTo(t);
+  const outside=await mkdtemp(join(tmpdir(),'sweep-outside-'));
+  t.after(()=>rm(outside,{recursive:true,force:true}));
+  await writeFile(join(outside,'keep'),'x');
+  const link=join(base,'miniperf-manifest-link');
+  await symlink(outside,link);
+  const past=new Date(Date.now()-25*3600*1000);
+  await utimes(outside,past,past);await lutimes(link,past,past);
+  await replay(t,await project(t,'sl-',300));
+  assert.ok((await readdir(base)).includes('miniperf-manifest-link'),'symlink kept');
+  assert.equal(await readFile(join(outside,'keep'),'utf8'),'x');
 });
