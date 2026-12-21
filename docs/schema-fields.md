@@ -531,7 +531,7 @@ Version 1.33.0, owner miniperf. Unknown fields are rejected.
 | `hooks` | projectHooks | no | none |  |
 | `execution` | array of execution or array of object or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
 | `scenarios` | object | yes | none |  |
-| `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
+| `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. WebSocket and gRPC steps match by their http or https equivalent (ws and grpc as http, wss and grpcs as https). |
 | `header-rules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `monitors` | object | no | none | Signals polled by one worker during the run, with failure criteria on them. |
 | `driverVersion` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |

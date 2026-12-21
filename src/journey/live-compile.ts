@@ -604,7 +604,7 @@ export function liveDriver(bundle:Project,options:Settings){
             result=response;
           }else if(kind==='websocket'||kind==='grpc'){
             const response=await protocolRequest(kind,fields(resolve(step[kind]),kind),{root,
-              headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),signal:currentSignal,cookies,onSensitive:mark});
+              headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),layers:layersFor(headers.get(path)!.slice(0,-1)),signal:currentSignal,cookies,onSensitive:mark});
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
           }else{
