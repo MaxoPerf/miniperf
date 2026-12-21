@@ -11,7 +11,7 @@ export type HealEvent={
   /** 1-based rung attempt count for this step invocation. */
   attempt:number;
 };
-export interface HealPolicy {aiFallback?:boolean;heal?:HealConfig|'forbidden';frozen?:boolean}
+export interface HealPolicy {aiFallback?:boolean;heal?:HealConfig|'forbidden';frozen?:boolean;/** Names the step in a frozen refusal. */step?:string}
 /** A rung either names the element to act on, or has already performed the action through the runtime decision loop. */
 export type Rung<T>=(attempt:number)=>Promise<{element?:T;performed?:boolean;to:unknown;confidence:number;reason:string}|undefined>;
 export interface Ladder<T> {
@@ -60,5 +60,8 @@ export async function resolveWithFallback<T>(ladder:Ladder<T>,policy:HealPolicy,
           reason:answer.reason,axis:'ai',attempt})};
     }
   }
-  throw ctx.fail('missing actionable target'+(policy.aiFallback===false?' (ai_fallback forbidden)':policy.frozen?' (frozen)':config==='forbidden'?' (heal forbidden)':''));
+  // A frozen step wins over the other reasons: it never spends AI, whatever ai_fallback or heal say.
+  if(policy.frozen)throw ctx.fail('missing actionable target (frozen): '+(policy.step?'step "'+policy.step+'"':'this step')+
+    ' is frozen (mode: frozen or --frozen), so only its pinned locators were tried and no AI heal ran. Repair the locator and recompile, or remove mode: frozen.');
+  throw ctx.fail('missing actionable target'+(policy.aiFallback===false?' (ai_fallback forbidden)':config==='forbidden'?' (heal forbidden)':''));
 }

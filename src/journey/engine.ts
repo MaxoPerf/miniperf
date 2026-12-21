@@ -766,7 +766,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             await (await session()).execute({assertText:{css,expected:text}});
           }
         },
-        async browser(s) {
+        async browser(s,_position,stepName) {
           const {save,sensitive:_marked,hooks:_stepHooks,id,label,headers:stepHeaders,ai_fallback:aiFallback,heal:healSetting,intent,visualIgnore,...action}=s;
           const active=await session();
           await active.setHeaders(layersFor([...headers,stepHeaders]));
@@ -807,7 +807,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           })||undefined;
           const runStep=()=>{currentSignal().throwIfAborted();return active.execute(resolved,scope,{
             narrow:rung(1),full:rung(decisionsPerStep),
-            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,
+            aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,step:stepName,
             heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
             // A heal rides the receipt channel as a row with its own step and heal fields.
             onHeal:heal=>{
