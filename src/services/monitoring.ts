@@ -9,9 +9,9 @@ import { createGraphiteClient } from './graphite.js';
 import { derivedRules, withDerived } from '../monitor-derived.js';
 export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'|'seconds'|'milliseconds'|'unspecified'}
 /** Why an observation is absent. A failed request with no finer cause has none. */
-export const gapReasons=['timeout','stale','partial','missing','malformed'] as const;
+export const gapReasons=['timeout','stale','clock-skew','partial','missing','malformed'] as const;
 export type GapReason=typeof gapReasons[number];
-export interface MonitorHealth {source:string;metric:string;polls:number;failed:number;dropped:number;rateLimited?:number}
+export interface MonitorHealth {source:string;metric:string;polls:number;failed:number;dropped:number;rateLimited?:number;clockSkew?:number}
 export interface MonitoringOptions {
   monitorSources?:Readonly<Record<string,MonitorSourceFactory>>;
   monitorPermissions?:readonly string[];
