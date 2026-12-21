@@ -69,6 +69,14 @@ test('frozen and heal forbidden never call a provider',async()=>{
     await assert.rejects(resolveWithFallback({targets,pinned:async()=>undefined,narrow:rung,full:rung},policy,ctx()),/missing actionable target/);
   assert.equal(calls,0);
 });
+test('frozen wins over an explicit ai_fallback true and names the step',async()=>{
+  let calls=0;
+  const rung=async()=>{calls++;};
+  await assert.rejects(resolveWithFallback({targets,pinned:async()=>undefined,narrow:rung,full:rung},{frozen:true,aiFallback:true,step:'Pay now',heal},ctx()),
+    /\(frozen\): step "Pay now" is frozen .*recompile, or remove mode: frozen/);
+  await assert.rejects(resolveWithFallback({targets,pinned:async()=>undefined,narrow:rung,full:rung},{frozen:true,aiFallback:false,heal},ctx()),/\(frozen\): this step is frozen/);
+  assert.equal(calls,0);
+});
 test('frozen still replays pinned alternatives',async()=>{
   const r=await resolveWithFallback({targets,pinned:async()=>({element:'e',index:1})},{frozen:true,heal},ctx());
   assert.equal(r.heal.axis,'deterministic');

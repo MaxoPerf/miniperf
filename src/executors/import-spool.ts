@@ -1,5 +1,5 @@
 import {createReadStream} from 'node:fs';
-import {mkdir,mkdtemp,open,rm} from 'node:fs/promises';
+import {lstat,mkdir,mkdtemp,open,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -29,6 +29,22 @@ function decode(line:string):SampleEvent{
   if(omitted)omittedReplayConnect.add(event);
   if(delivery)event[jtlDelivery]=delivery;
   return event;
+}
+
+const staleMs=24*60*60*1000;
+/** Best effort: remove spill directories a crashed import left behind. Only our own, old, real directories with our name prefix. */
+export async function sweepStale(base:string,now=Date.now()){
+  try{
+    const uid=process.getuid?.();
+    for(const name of await readdir(base)){
+      if(!name.startsWith('miniperf-manifest-'))continue;
+      try{
+        const path=join(base,name);
+        const info=await lstat(path);
+        if(info.isDirectory()&&(uid===undefined||info.uid===uid)&&now-info.mtimeMs>staleMs)await rm(path,{recursive:true,force:true});
+      }catch{}
+    }
+  }catch{}
 }
 
 /**
@@ -61,6 +77,9 @@ export class EventSpool {
     const env=process.env.MINIPERF_SPILL_DIR;
     const base=env?resolve(env):this.project?join(resolve(this.project),'.miniperf','tmp'):tmpdir();
     if(env||this.project)await mkdir(base,{recursive:true,mode:0o700});
+    // Keep spilled events out of version control; never replace a file the user wrote.
+    if(!env&&this.project)await writeFile(join(base,'..','.gitignore'),'*\n',{flag:'wx',mode:0o600}).catch(()=>{});
+    await sweepStale(base);
     return base;
   }
 
