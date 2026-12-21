@@ -52,6 +52,7 @@ test('unchecked selector kinds are reported, never assumed intact',()=>{
   assert.deepEqual(report.drifted,[{step:'a',variable:'v',selector:'xml:/o/i',reason:'unchecked'}]);
 });
 
+// feature: cliFlags/repair
 test('plan --correlate FILE --repair prints the diff, exits 1 on drift and never writes the project', async t=>{
   const {execFile}=await import('node:child_process');
   const {promisify}=await import('node:util');
