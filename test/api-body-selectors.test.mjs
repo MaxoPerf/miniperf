@@ -57,3 +57,20 @@ test('the exported k6 correlation module uses no sticky regular expression (k6 r
   const files=compileNativeApi(project({order:{xml:'/a/b'}}),'k6').files;
   assert.doesNotMatch(files['correlation.js'],/\/[dgimsu]*y[dgimsuy]*(?=[;,).\s])/);
 });
+
+// The pinned k6 compiles the module at load time. A regular expression it cannot compile (sticky flag,
+// repeat count above 1000) aborts every script importing it, before any request.
+const k6Binary=process.env.MINIPERF_NATIVE_K6_BINARY;
+test('the exported k6 scripts load in the real k6 for every selector kind',{skip:!k6Binary&&'Requires native k6',timeout:60000},async t=>{
+  const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const dir=await mkdtemp(join(tmpdir(),'k6-load-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  for(const selector of [{header:'X-Order-Id'},{setCookie:'sid'},{xml:'/a/b'},{html:'formRef'},{form:'orderRef'}]){
+    for(const [name,text] of Object.entries(compileNativeApi(project({order:selector}),'k6').files))await writeFile(join(dir,name),text);
+    await promisify(execFile)(k6Binary,['inspect','main.js'],{cwd:dir}).catch(error=>{throw Error(JSON.stringify(selector)+' '+error.stderr);});
+  }
+});
