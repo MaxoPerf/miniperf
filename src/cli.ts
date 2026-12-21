@@ -4,7 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 
-const commands = ['assistant','bench','browser','check','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','plugin','project','record','run','sdk','secret','tool','watch'];
+const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','lsp','mcp','monitor','plan','plugin','project','record','run','sdk','secret','tool','watch'];
 
 async function main(argv: string[]): Promise<number> {
   if(argv.includes('--allow-unsigned-plugin')){
@@ -79,6 +79,7 @@ async function main(argv: string[]): Promise<number> {
     const close = commands.map(name => [distance(first, name), name] as const).sort((a, b) => a[0] - b[0])[0]!;
     throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run miniperf --help for the list.');
   }
+  if (argv[0] === 'ci') return (await import('./journey/ci.js')).ciCommand(argv.slice(1));
   if (['plan','compile','run'].includes(argv[0])) {
     const {journeyCommand}=await import('./journey/cli.js');
     return journeyCommand(argv[0],argv.slice(1));

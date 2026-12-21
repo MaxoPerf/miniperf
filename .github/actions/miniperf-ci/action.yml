@@ -1,0 +1,42 @@
+name: MiniPerf CI
+description: Run miniperf ci on the projects a change could affect and annotate failures on the pull request. No MaxoPerf account needed.
+inputs:
+  tests:
+    description: Glob of MiniPerf project files
+    default: '**/*.{yml,yaml}'
+  since:
+    description: Git ref to select changes against
+    default: ${{ github.event.pull_request.base.sha }}
+  frozen:
+    description: Fail with exit code 4 when a compiled lock is stale
+    default: 'false'
+  env:
+    description: Space separated environment variable names to bind into journeys
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MP_TESTS: ${{ inputs.tests }}
+        MP_SINCE: ${{ inputs.since }}
+        MP_FROZEN: ${{ inputs.frozen }}
+        MP_ENV: ${{ inputs.env }}
+        MP_OUT: ${{ runner.temp }}/miniperf-ci
+      run: |
+        args=(--tests "$MP_TESTS" --format junit,sarif --output "$MP_OUT")
+        [ -n "$MP_SINCE" ] && args+=(--since "$MP_SINCE")
+        [ "$MP_FROZEN" = true ] && args+=(--frozen)
+        for n in $MP_ENV; do args+=(--env "$n"); done
+        code=0
+        npx --yes @maxoperf/miniperf@0.1.1 ci "${args[@]}" || code=$?
+        echo "MP_EXIT=$code" >> "$GITHUB_ENV"
+    - if: always() && hashFiles(format('{0}/miniperf-ci/sarif.json', runner.temp)) != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ runner.temp }}/miniperf-ci/sarif.json
+    - if: always() && hashFiles(format('{0}/miniperf-ci/annotations.json', runner.temp)) != ''
+      shell: bash
+      run: node "${{ github.action_path }}/annotate.mjs" "${{ runner.temp }}/miniperf-ci/annotations.json"
+    - shell: bash
+      run: exit "${MP_EXIT:-1}"

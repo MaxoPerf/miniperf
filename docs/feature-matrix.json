@@ -74,6 +74,10 @@
      "doc": "agent-skill/SKILL.md",
      "test": "test/editor.test.mjs"
     },
+    "ci": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-end-to-end.test.mjs"
+    },
     "watch": {
      "doc": "docs/editor.md",
      "test": "test/editor.test.mjs"
@@ -2405,6 +2409,38 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "baseline": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-report.test.mjs"
+    },
+    "format": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-report.test.mjs"
+    },
+    "evidence": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-quarantine.test.mjs"
+    },
+    "no-quarantine": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-quarantine.test.mjs"
+    },
+    "quarantine": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-quarantine.test.mjs"
+    },
+    "unquarantine": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-quarantine.test.mjs"
+    },
+    "since": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-selection.test.mjs"
+    },
+    "tests": {
+     "doc": "docs/ci.md",
+     "test": "test/ci-selection.test.mjs"
+    },
     "http-port": {
      "doc": "docs/assistants.md",
      "test": "test/mcp-http.test.mjs"

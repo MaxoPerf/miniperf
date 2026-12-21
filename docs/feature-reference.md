@@ -17,6 +17,7 @@ Failure recovery: `docs/errors.md`.
 | `bench` | `docs/bench.md` | `test/bench-run-cli.test.mjs` | H1 corpusHash is stable and tracks file contents only for the selected suites |
 | `browser` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | browser list reports each local browser and bad usage exits 2 |
 | `check` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | check reports position and exit status for CI |
+| `ci` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 1 healthy control: full run exits 0 with well-formed reports |
 | `cloud` | `site/guides/cloud-monitoring.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
 | `compile` | `agent-skill/SKILL.md` | `test/journey-cloud-compile.test.mjs` | failed compilation returns a structured reason and a nonzero exit code |
 | `connect` | `docs/connect.md` | `test/connect.test.mjs` | a journey runs through connect with scoped credentials and fails closed without them |
@@ -734,6 +735,7 @@ Failure recovery: `docs/errors.md`.
 | `backup` | `site/guides/frozen-replay.md` | `test/journey-activation.test.mjs` | refuse stale review, backup collision, partial drafts and source mismatch before replacing a lock |
 | `base` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
 | `base-sequence` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
+| `baseline` | `docs/ci.md` | `test/ci-report.test.mjs` | baseline comparison tolerates a missing baseline |
 | `break` | `docs/editor.md` | `test/editor-debug.test.mjs` | --break pauses on the nested step  |
 | `browser` | `docs/assistants.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `browser-cdp` | `docs/connect.md` | `test/connect.test.mjs` | browser endpoint bindings fail closed |
@@ -766,11 +768,13 @@ Failure recovery: `docs/errors.md`.
 | `endpoint` | `site/guides/compile-review.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `env` | `site/guides/bind-project.md` | `test/journey-public-env.test.mjs` | managed frozen CLI binds only assigned values and refuses conflicting runtime sources before traffic |
 | `evaluate-runtime` | `site/guides/loop-items.md` | `test/journey-live-runtime.test.mjs` | live evaluation requires explicit consent and a visual adapter before any traffic |
+| `evidence` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | unquarantine with enough consecutive green runs removes the entry and appends evidence |
 | `executable` | `site/guides/record-browser.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `executor` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | native CLI rejects changed flow contents before planning or writing an export |
 | `expiry` | `docs/maxoperf.md` | `test/journey-cloud-review.test.mjs` | cloud share --expiry sets the lifetime of the public link and rejects an unknown one |
 | `explain` | `site/guides/pinned-flows.md` | `test/http-journey-compile.test.mjs` | plan --explain lists the allowed destinations offline |
 | `expose` | `docs/assistants.md` | `test/journey-tunnels.test.mjs` | offline plans expose names only and CLI binds reviewed origins from the environment |
+| `format` | `docs/ci.md` | `test/ci-report.test.mjs` | JUnit counts match children and a quarantined failure is skipped with its real failure kept |
 | `frame-origin` | `site/guides/record-browser.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
 | `from` | `site/guides/project-tools.md` | `test/journey-import-mcp.test.mjs` | reject unsafe imports, credential forwarding, duplicate declarations and file aliases |
 | `frozen` | `docs/journeys.md` | `test/journey-cli.test.mjs` | frozen nested API flows return JSONPath and header values to the caller |
@@ -794,6 +798,7 @@ Failure recovery: `docs/errors.md`.
 | `module` | `site/guides/project-tools.md` | `test/tool-workbench.test.mjs` | add refuses  |
 | `name` | `site/guides/exchange.md` | `test/journey-cloud-sources.test.mjs` | source history rejects name selectors and write options before sending credentials |
 | `no-correlate` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
+| `no-quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | ci writes reports, history and baseline; quarantine keeps exit 0; a failing run leaves the baseline alone |
 | `offline` | `site/guides/services.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `only` | `site/guides/pinned-flows.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `origin` | `site/guides/launch.md` | `test/mcp-free-allowance.test.mjs` | free check has its own startup grant and requires one fixed HTTPS or loopback origin |
@@ -814,6 +819,7 @@ Failure recovery: `docs/errors.md`.
 | `publish` | `docs/connect.md` | `test/connect.test.mjs` | preview exposes nothing and consent must name declared capabilities |
 | `publish-token` | `docs/connect.md` | `test/connect.test.mjs` | connect --publish-token needs a set environment variable and a published capability |
 | `python` | `site/guides/project-tools.md` | `test/journey-tool-add.test.mjs` | project tools add --python declares the Python file as the tool source |
+| `quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | applyQuarantine never changes the exit code for a quarantined id and keeps others blocking |
 | `region` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `regions` | `site/guides/launch.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
 | `register` | `docs/connect.md` | `test/connect.test.mjs` | registration failure exposes nothing and CLI run binding requires registration |
@@ -844,11 +850,13 @@ Failure recovery: `docs/errors.md`.
 | `show` | `site/guides/choose-provider.md` | `test/ai-provider-defaults.test.mjs` | ai use stores 0600 names only, supports roles, show and reset |
 | `show-guidance` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | workspace defaults and explicit step overrides are explained and invalid inputs fail before inference |
 | `show-source` | `site/guides/pinned-flows.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
+| `since` | `docs/ci.md` | `test/ci-selection.test.mjs` | a change inside one project dependency set selects only that project |
 | `step` | `site/guides/compile-review.md` | `test/journey-flow-rewrite.test.mjs` | detaching the last pinned call removes the snapshot, and unpreservable calls fail |
 | `steps` | `docs/editor.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
 | `stream` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split provider settings reject ambiguous routing before any inference |
 | `suggest-pages` | `site/guides/page-map.md` | `test/journey-live-compile.test.mjs` | live review matches declared page maps by URL, literal title and selector before label |
 | `test` | `docs/journey-internals.md` | `test/journey-cloud-review.test.mjs` | cloud review rejects invalid selectors and unrelated approval flags before sending credentials |
+| `tests` | `docs/ci.md` | `test/ci-selection.test.mjs` | a change inside one project dependency set selects only that project |
 | `token-dir` | `docs/connect.md` | `test/connect.test.mjs` | connect --token-dir chooses where the session credential files are written |
 | `token-env` | `site/guides/exchange.md` | `test/mcp-free-allowance.test.mjs` | free check has its own startup grant and requires one fixed HTTPS or loopback origin |
 | `trust-tools` | `site/ref/browser.md` | `test/journey-live-compile.test.mjs` | closing the answer channel aborts compilation without an action or a lock |
@@ -857,6 +865,7 @@ Failure recovery: `docs/errors.md`.
 | `tunnel-refs` | `site/guides/bind-project.md` | `test/journey-resource-cloud.test.mjs` | cloud register and run show the exact resource digest and reject CLI overrides |
 | `tunnel-token` | `docs/connect.md` | `test/connect.test.mjs` | a journey runs through connect with scoped credentials and fails closed without them |
 | `type` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |
+| `unquarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | unquarantine with insufficient evidence throws exit 2 and leaves files byte-identical |
 | `until` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
 | `url` | `docs/journeys.md` | `test/journey-cli.test.mjs` | a positional v1 step project uses the native run path and accepts run flags |
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
