@@ -391,7 +391,9 @@ export async function journeyCommand(command:string,args:string[]) {
       ].join('\n'));
       return 0;
     }
-    let yaml=expandDriverlessApi(source);
+    // The expanded form of the authored file is the baseline; only a compile or recompile makes a reviewed project.
+    const expanded=expandDriverlessApi(source);
+    let yaml=expanded;
     if(command==='compile'){
       let needed=false;
       try{needed=(await import('./api-intent.js')).previewApiIntent(yaml).compileCalls>0;}catch{/* the compile below reports an invalid project */}
@@ -430,7 +432,7 @@ export async function journeyCommand(command:string,args:string[]) {
       files['source-map.json']=apiSourceMap(v.executor,plan);
       summary.files.push('source-map.json');
     }
-    if(config||v.frozen||!sameProject(yaml,source)){
+    if(config||v.frozen||!sameProject(yaml,expanded)){
       Object.assign(files,{'reviewed.yaml':yaml});
       summary.files.push('reviewed.yaml');
     }
