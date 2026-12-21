@@ -788,10 +788,10 @@ function mixedLoadSchema(){
   const count={type:'integer',minimum:0};
   const sampling=object({strategy:values('cohort','iterationsEvery'),users:integer,iterationsEvery:integer},['strategy']);
   const budget=object({max_decisions:count,max_cost_usd:{type:'number',minimum:0},stop_on_exhaust:{const:'hard'}});
-  Object.assign((schema.$defs as Record<string,any>).scenario.properties,{
+  Object.assign((schema.$defs as Record<string,any>).scenario.properties,withYamlAliases({type:'object',properties:{
     load:object({protocolVus:count,browserVus:count,duration:string,regions:{...list(string),minItems:1}}),
     runtimeAi:object({sampling,budget,compile_majority:{type:'boolean'}}),
-  });
+  }}).properties);
   return schema;
 }
 function release128Schema(){

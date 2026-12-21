@@ -557,6 +557,8 @@ Missing virtual user counts, latencies and verdicts stay unavailable. A `Multipl
 latency to one executor. For automation, read the redirected JSON from
 `miniperf inspect DIR`. Check the run verdict separately from panel timeouts.
 
+Use `inspect_policy` on a workspace project to see each step's effective `mode`, `ai_fallback` and `heal` policy and the scope that set it. Use `inspect_heal` on a retained run directory to list its heal events. Both are offline and run no test.
+
 Use `results_explain` on KPI LDJSON. State the scenario, sample kind, outcome, count
 and p95 in milliseconds. Preserve unavailable values as unknown. Use `evidence_list`
 and `evidence_detail` on a saved evidence JSON file. Omit both filters to list all

@@ -17,7 +17,7 @@ function aliases(...keys:string[]) {
 const literal:Rule={};
 const timeout:Rule={aliases:aliases('timeoutMs')};
 const server:Rule={aliases:aliases('expectedVersion')};
-const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin')};
+const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin','credentialsRef')};
 const hooks:Rule={aliases:aliases(...projectEvents,...addedProjectEvents,...loopEvents)};
 const condition:Rule={aliases:aliases('notEquals')};
 const request:Rule={
@@ -49,8 +49,8 @@ steps.items={
   },
 };
 const scenario:Rule={
-  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime','recordedResponses'),
-  fields:{browser,steps,hooks},
+  aliases:aliases('variablesLifetime','flowSnapshot','headerRules','thinkTime','recordedResponses','runtimeAi'),
+  fields:{browser,steps,hooks,load:{aliases:aliases('protocolVus','browserVus')},runtimeAi:{fields:{sampling:{aliases:aliases('iterationsEvery')}}}},
 };
 const project:Rule={
   aliases:aliases('variablesLifetime','headerRules','driverVersion'),

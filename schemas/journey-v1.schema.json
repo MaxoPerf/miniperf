@@ -967,7 +967,15 @@
               "type": "integer",
               "minimum": 0
             },
+            "protocol-vus": {
+              "type": "integer",
+              "minimum": 0
+            },
             "browserVus": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "browser-vus": {
               "type": "integer",
               "minimum": 0
             },
@@ -985,7 +993,25 @@
             }
           },
           "required": [],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "protocolVus",
+                  "protocol-vus"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "browserVus",
+                  "browser-vus"
+                ]
+              }
+            }
+          ]
         },
         "runtimeAi": {
           "type": "object",
@@ -1007,12 +1033,92 @@
                 "iterationsEvery": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "iterations-every": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               },
               "required": [
                 "strategy"
               ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "iterationsEvery",
+                      "iterations-every"
+                    ]
+                  }
+                }
+              ]
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "max_decisions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_cost_usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "stop_on_exhaust": {
+                  "const": "hard"
+                }
+              },
+              "required": [],
               "additionalProperties": false
+            },
+            "compile_majority": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "runtime-ai": {
+          "type": "object",
+          "properties": {
+            "sampling": {
+              "type": "object",
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "cohort",
+                    "iterationsEvery"
+                  ]
+                },
+                "users": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterationsEvery": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "iterations-every": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "strategy"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "iterationsEvery",
+                      "iterations-every"
+                    ]
+                  }
+                }
+              ]
             },
             "budget": {
               "type": "object",
