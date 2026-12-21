@@ -104,8 +104,14 @@ test('free check never redirects, retries or returns provider details',async t=>
   const {call}=await connect('-allow-free-check',origin);
   for(let n=1;n<=3;n++){
     const result=await call();
-    assert.equal(result.isError,true);
-    assert.equal(result.structuredContent,undefined);
+    // A reply with an added field is accepted, but the field is never surfaced.
+    if(n===3){
+      assert.notEqual(result.isError,true);
+      assert.equal(result.structuredContent.detail,undefined);
+    }else{
+      assert.equal(result.isError,true);
+      assert.equal(result.structuredContent,undefined);
+    }
     assert.doesNotMatch(JSON.stringify(result),/private-response/);
     assert.equal(requests.length,n);
   }
