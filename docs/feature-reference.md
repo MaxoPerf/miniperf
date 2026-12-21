@@ -29,6 +29,7 @@ Failure recovery: `docs/errors.md`.
 | `mcp` | `site/guides/mcp.md` | `test/assistant-comparison.test.mjs` | library and stdio MCP return the same opt-in aggregate comparison, retaining existing defaults |
 | `monitor` | `site/guides/monitor-extension.md` | `test/monitor-extension-guide.test.mjs` | monitor extension guide installs the documented plugin and enforces a strict one-second limit |
 | `plan` | `agent-skill/SKILL.md` | `test/journey-free-plan.test.mjs` | plan stays offline by default and --check-free sends one anonymous GET while summing local demand |
+| `plugin` | `site/guides/extending.md` | `test/plugin-registry-cli.test.mjs` | search matches name and summary case-insensitively, and --kind filters |
 | `project` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `record` | `agent-skill/SKILL.md` | `test/journey-record-boundaries.test.mjs` | record rejects a frame origin that is not a bare HTTP(S) origin |
 | `run` | `packages/sdk/README.md` | `test/journey-cli.test.mjs` | native run ramps a finite cohort, bounds admission rate and drains users |

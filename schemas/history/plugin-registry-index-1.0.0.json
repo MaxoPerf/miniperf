@@ -1,0 +1,89 @@
+[
+  {
+    "id": "plugin-registry-index",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "plugin registry"
+    ],
+    "consumers": [
+      "miniperf plugin CLI"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:plugin-registry-index:1.0.0",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "generated": {
+          "type": "string"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "compatible": {
+                "type": "string"
+              },
+              "homepage": {
+                "type": "string"
+              },
+              "deprecated": {
+                "type": "boolean"
+              },
+              "supersededBy": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "package",
+              "publisher",
+              "summary",
+              "kinds",
+              "capabilities",
+              "compatible",
+              "deprecated"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "generated",
+        "plugins"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:9bb285bf297274cc3ae243917fd3a89e3233dd4e901dbed7f57eaa3dd6825f2e",
+    "changes": "Initial curated plugin registry index: a finding aid, not a trust boundary."
+  }
+]
