@@ -158,6 +158,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-outcome | 1.1.0 | miniperf | `sha256:e87d55f5f0a7a1e3f926333a41bd3dd360273caeab8b366dc00d1fc1e52258f3` | Represent case descendants in outcome positions. |
 | journey-plan | 1.2.0 | miniperf | `sha256:54ae9b8de277d11dabfd2c9bd3ed6b071f1c760451f357955889bec516598718` | Report control execution modes, their source and resolution, and optional guidance and deterministic rules. |
 | journey-compile | 1.1.0 | miniperf | `sha256:f42d8e98e737a4ebb980b71b0a5236713d0e499e9026d70f5a7d82b19597ed81` | Report compiled control modes and resolutions with the remaining live demand. |
+| journey-compile | 1.2.0 | miniperf | `sha256:7c16e2a3ad9107ba1c844914d340f8e28ea23e39696bbb6ac19921ed3cf2f9ff` | Report for each English line whether it was reused or compiled, and why. |
 | result-manifest | 1.0.0 | miniperf | `sha256:e2adb0224db3fd019f135cd3ea66bbe043267d99b09bac1ea09c45c33015af56` | Initial version 1 manifest of worker reports. |
 | monitor-recording | 1.0.0 | miniperf | `sha256:0e3fd8c1f8f8829af49bf1b90a5a197e559a2a9badc747d8be48805c3615c58c` | Initial version 1 recording of monitoring checks and samples. |
 | external-report | 1.0.0 | miniperf | `sha256:8c008a31fbcc00ef99ec25d52b1b72a62f56ce53f798563c37b0a1b6e3ca174c` | Initial description of report schema versions 1, 2 and 3. |

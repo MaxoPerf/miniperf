@@ -368,19 +368,21 @@ Changes:
 
 ## `journey-compile`
 
-Version 1.1.0, owner miniperf. Extra fields are allowed.
+Version 1.2.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` or `"1.2.0"` | yes | none |  |
 | `steps` | integer | yes | none | minimum 0; maximum 9007199254740991 |
-| `scenarios` | array of object | yes | none |  |
+| `scenarios` | array of object or object | yes | none |  |
 | `suggestions` | array of object | no | none |  |
+| `lines` | array of object | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial compile JSON output.
 - 1.1.0: Report compiled control modes and resolutions with the remaining live demand. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Report for each English line whether it was reused or compiled, and why. Migrating from 1.1.0: remove or rename `scenarios[].name`, `scenarios[].browsers`, `scenarios[].concurrency`, `scenarios[].steps`, `scenarios[].driver`, `scenarios[].iterations`, `scenarios[].durationMs`, `scenarios[].arrivalRate`, `scenarios[].rampMs`, `scenarios[].initialConcurrency`, `scenarios[].rampWorkers`, `scenarios[].coordination`, `scenarios[].controls`, `scenarios[].browserDriver`, `scenarios[].runtimeAI`; check the value of `scenarios`.
 
 ## `journey-correlation-compile`
 

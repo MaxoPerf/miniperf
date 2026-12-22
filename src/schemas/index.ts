@@ -6,7 +6,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {isBrowserDriver,isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
-import {journeyOutputs,controlJourneyOutputs,modeJourneyOutputs} from './journey-output.js';
+import {journeyOutputs,controlJourneyOutputs,modeJourneyOutputs,compileLinesOutput} from './journey-output.js';
 import {childSlots,controlNode,isQuestion} from '../journey/control.js';
 import {isPromptQuestion,normalizePromptStep} from '../journey/prompt-source.js';
 import {runtimeSequence} from '../journey/runtime-sequence.js';
@@ -385,6 +385,12 @@ for(const [id,{shape,version,changes}] of Object.entries(modeJourneyOutputs)){
   entries.push({...prior,version,schema,changes,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex')});
 }
+{
+  const prior=entries.find(entry=>entry.id==='journey-compile')!;
+  const schema={...z.toJSONSchema(compileLinesOutput),$id:'urn:miniperf:journey-compile:1.2.0'};
+  entries.push({...prior,version:'1.2.0',schema,changes:'Report for each English line whether it was reused or compiled, and why.',
+    digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex')});
+}
 for(const format of dataFormats){
   const {id,title,producers,consumers,changes,shape}=format,version=('version' in format?format.version:undefined)??'1.0.0';
   const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':'+version,title,...shape};
@@ -464,7 +470,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
     }
   }
   const modes=modeOutputVersion(id,value);
-  if(modes&&(version!==modes||!record(value)||value.schemaVersion!==modes))
+  if(modes&&!(id==='journey-compile'&&version==='1.2.0')&&(version!==modes||!record(value)||value.schemaVersion!==modes))
     return ['AI control output requires '+id+' '+modes];
   if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
     return ['Invalid control summary'];
@@ -731,6 +737,7 @@ export function inferVersion(id: string, value: unknown): Version {
   return minimumVersion(id, value);
 }
 function modeOutputVersion(id:string,value:unknown){
+  if(id==='journey-compile'&&record(value)&&value.schemaVersion==='1.2.0')return;
   if((id==='journey-plan'||id==='journey-compile')&&record(value)){
     const {version}=modeJourneyOutputs[id];
     if(value.schemaVersion===version)return version;
@@ -744,6 +751,7 @@ function modeOutputVersion(id:string,value:unknown){
 export function minimumVersion(id: string, value: unknown): Version {
   if(id==='editor-check')return record(value)&&value.schemaVersion==='1.1.0'?'1.1.0':'1.0.0';
   if(Object.hasOwn(journeyOutputs,id)){
+    if(id==='journey-compile'&&record(value)&&value.schemaVersion==='1.2.0')return '1.2.0';
     const modes=modeOutputVersion(id,value);
     if(modes)return modes;
     if(Object.hasOwn(controlJourneyOutputs,id)&&value&&typeof value==='object'&&

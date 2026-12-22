@@ -1,0 +1,61 @@
+[
+  {
+    "id": "journey-compile",
+    "version": "1.2.0",
+    "value": {
+      "schemaVersion": "1.2.0",
+      "steps": 3,
+      "scenarios": [
+        {
+          "name": "shop",
+          "browsers": [
+            "chrome"
+          ],
+          "concurrency": 1,
+          "rampMs": 0,
+          "durationMs": null,
+          "arrivalRate": null,
+          "iterations": 1,
+          "steps": 3,
+          "controls": [
+            {
+              "kind": "if",
+              "path": "steps[1]",
+              "id": "steps[1]",
+              "modeSource": "ai",
+              "controlVersion": 1,
+              "evidence": "http",
+              "children": [
+                "then",
+                "else"
+              ],
+              "mode": "decide",
+              "executionMode": "compiled",
+              "resolution": "prepared"
+            }
+          ],
+          "runtimeAI": {
+            "perIteration": 0,
+            "initialDecisions": 0,
+            "decisionsPerStep": 1,
+            "peakDemand": 0,
+            "runBudget": {
+              "decisionsPerRun": 30,
+              "status": "within-limit",
+              "maxDecisions": 0
+            }
+          }
+        }
+      ],
+      "lines": [
+        {
+          "scenario": "shop",
+          "path": "steps[0]",
+          "line": 12,
+          "result": "compiled",
+          "reason": "changed"
+        }
+      ]
+    }
+  }
+]
