@@ -786,7 +786,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           if(v['allow-generated'])return;
           const before=located(file,compiled.filter(line=>line.result==='compiled'));
           let url:unknown;
-          try{const bundle=readProject(file,selection.scenario);url=browserConfiguration(bundle.project,bundle.plans[0].scenario).options.baseURL;}catch{/* named below */}
+          try{
+            const bundle=readProject(file,selection.scenario),[plan]=bundle.plans;
+            url=browserConfiguration(bundle.project,plan.scenario).options.baseURL??(plan.steps as {go?:string}[]).find(step=>step.go)?.go;
+          }catch{/* named below */}
           url??=before.flatMap(line=>(line.actions??[]) as {go?:string}[]).map(action=>action.go).find(Boolean);
           process.stderr.write(open.length+(open.length===1?' step needs':' steps need')+' to see the page:\n'+
             open.map(row=>'  '+row.file+':'+row.line+'  '+safe(row.text)).join('\n')+
@@ -874,7 +877,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }catch{/* The run itself reports an invalid project. */}
     // The live view takes the screen and keys, so it opens after preparation and its questions.
     let view:ReturnType<typeof attachTerminal>|undefined;
-    const openView=()=>{view=interactive?attachTerminal({handoff:{project:file,results:directory},aggregator,meta,users:()=>users,onStop:()=>{stoppedByUser=true;stop();},controls:assignment?undefined:controls}):undefined;};
+    const openView=()=>{if(interactive)process.stdin.resume();view=interactive?attachTerminal({handoff:{project:file,results:directory},aggregator,meta,users:()=>users,onStop:()=>{stoppedByUser=true;stop();},controls:assignment?undefined:controls}):undefined;};
     // No dashboard: the same rows and summary a piped project run prints. The closing line below names the results.
     const stream=!interactive&&!v.json?attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta,users:()=>users.active}):undefined;
     const decisions:string[]=[];
