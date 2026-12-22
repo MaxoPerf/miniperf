@@ -245,6 +245,10 @@ test('--compare prints the change per label and keeps exit 0',async t=>{
   assert.equal(run(now,'--compare').stdout,result.stdout);
   assert.equal(run('--compare',old).stdout,result.stdout);
   assert.equal(run('now','--compare','old').status,0);
+  const request='GET https://u:pw1@h.test/a?token=SECRET1';
+  await saved(root,'x',{request});await saved(root,'y',{request});
+  const masked=run('y','--compare','x').stdout;
+  assert.match(masked,/p95 GET https/);assert.doesNotMatch(masked,/pw1|SECRET1/);
 });
 
 test('--compare names missing labels, other projects and zero values',async t=>{

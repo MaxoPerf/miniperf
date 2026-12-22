@@ -290,6 +290,7 @@ test('a saved run with failed steps counts them in the header and lists them fir
   terminal.finish('saved');
   for(let i=0;i<30;i++)input.emit('data',']');
   assert.match(written,/Step 11/);assert.match(written,/503/);
+  assert.match(written,/\[ \] scroll/);assert.doesNotMatch(written,/\+ 0 more/);
   terminal.dispose();
   const {failures:_,...workload}=run;
   const plain=view({run:workload});
