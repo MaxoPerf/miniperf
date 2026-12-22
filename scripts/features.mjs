@@ -76,7 +76,7 @@ export async function areas(){
       ...[...block('src/journey/declarations.ts','controlHandlers = {','}').matchAll(/^\s+'?([a-zA-Z-]+)'?:/gm)].map(m=>m[1]),
       ...[...block('src/journey/declarations.ts','browserActions = [',']').matchAll(/'([a-zA-Z]+)'/g)].map(m=>m[1]),
     ],
-    pluginContributions:[...block('packages/sdk/src/index.ts','interface PluginContributions {','\n}').matchAll(/^\s+(\w+)\?:/gm)].map(m=>m[1]),
+    pluginContributions:[...block('packages/sdk/src/index.ts','interface PluginContributions extends EngineContributions {','\n}').matchAll(/^\s+(\w+)\?:/gm)].map(m=>m[1]),
     executors,
     // Every event a plugin hook can subscribe to, taken from the built host list.
     hookEvents:[...(await import('../dist/plugin-hooks.js')).pluginHookEvents],
