@@ -241,7 +241,9 @@ export function checkComments(doc: Document, lines: LineCounter, text: string, f
     const newline = text.indexOf('\n', end);
     const authored = text.slice(start, newline < 0 ? text.length : newline).trimEnd();
     const { line, col } = lines.linePos(text.indexOf('#', end));
-    found.push({ line, column: col, message: `Text after # is a comment. To keep it, write: '${authored.replaceAll("'", "''")}'` });
+    // A quoted list item is a step only when its words make it one. `ai:` always does.
+    const bare = /^[ \t]*-[ \t]+$/.test(text.slice(text.lastIndexOf('\n', start) + 1, start)) && typeof normalizePromptStep(authored, file) === 'string';
+    found.push({ line, column: col, message: `Text after # is a comment. To keep it, write: ${bare ? 'ai: ' : ''}'${authored.replaceAll("'", "''")}'` });
   });
   return found;
 }

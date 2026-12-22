@@ -4,7 +4,7 @@
   "branch-key.yaml": {"code": "unknown_key", "line": 6, "column": 9, "message": "Unknown key than."},
   "browser-key.yaml": {"code": "unknown_key", "line": 6, "column": 9, "message": "Unknown key timout."},
   "call-key.yaml": {"code": "unknown_key", "line": 6, "column": 9, "message": "Unknown key wiht."},
-  "comment-cut-short.yaml": {"code": "comment_cut", "line": 5, "column": 15, "message": "Text after # is a comment. To keep it, write: 'Click #submit'"},
+  "comment-cut-short.yaml": {"code": "comment_cut", "line": 5, "column": 15, "message": "Text after # is a comment. To keep it, write: ai: 'Click #submit'"},
   "comment-cut.yaml": {"code": "comment_cut", "line": 5, "column": 20, "message": "Text after # is a comment. To keep it, write: 'Click Save #primary'"},
   "expect-step.yaml": {"code": "unknown_key", "line": 6, "column": 9, "message": "Unknown key expect. Use failure criteria"},
   "flow-key.yaml": {"code": "unknown_key", "line": 3, "column": 5, "file": "flows/orders.yaml", "message": "Unknown key methd."},
