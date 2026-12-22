@@ -309,9 +309,7 @@ test('a real run gives authored names, its causes and a printed command that wor
     execution:Object.keys(scenarios).map(scenario=>({scenario,iterations:1}))}));
   const printed=[];
   for(let i=0;i<2;i++){
-    // The closing lines are for a terminal, so the run gets one.
-    const done=spawnSync('script',['-qec',`'${process.execPath}' '${cli}' run shop.yaml`,'/dev/null'],
-      {cwd:root,encoding:'utf8',timeout:60000,env:{...process.env,CI:''}});
+    const done=await run(root,['run','shop.yaml']);
     const line=/^Report: (miniperf inspect .+ --html report-\w+\.html)\r?$/m.exec(done.stdout);
     assert.ok(line,done.stdout+done.stderr);
     printed.push(line[1]);

@@ -1,5 +1,5 @@
 import {longOption} from './cli-options.js';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readSavedVerdict,readSourceVerdict,sourceVerdictLines,verdictLines} from './saved-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
 import type {InspectionVerdict,StreamHashes} from './schemas/run-verdict.js';
@@ -9,11 +9,12 @@ import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
 import { constants } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstat, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ResultAggregator, sampleKinds, type HistoricalErrorRow, type SampleKind } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
+import type { RunSummary } from './journey/failures.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
 import { selectScopedEvidence } from './selected-evidence.js';
 import { plainActivity, plainScenarios, plainSummary } from './terminal/plain.js';
@@ -221,6 +222,29 @@ async function inspectPolicyHeal(kind:'policy'|'heal',args:string[]):Promise<num
 }
 export {confine as confineToWorkspace};
 
+/** The saved summary of a run, when the folder has one that can be read. */
+async function readSummary(directory:string):Promise<RunSummary|undefined> {
+  try{
+    const value:unknown=JSON.parse(await readBounded(join(directory,'run-summary.json'),{remaining:streamLimit}));
+    if(!validate('run-summary','1.0.0',value).length)return value as RunSummary;
+  }catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;}
+  process.stderr.write('The run summary could not be read.\n');
+}
+/** Writes the whole report or nothing, and replaces a file only when asked to. */
+async function writeReport(file:string,content:string,force:boolean) {
+  if(!force){
+    const {outputExists,publish}=await import('./journey/starter.js');
+    try{return await publish(file,content);}
+    catch(error){
+      if((error as Error).message===outputExists().message)throw new Error(file+' exists. Use --force to replace it.');
+      throw error;
+    }
+  }
+  const temporary=file+'.'+randomUUID()+'.tmp';
+  try{await writeFile(temporary,content,{flag:'wx',mode:0o600});await rename(temporary,file);}
+  finally{await rm(temporary,{force:true});}
+}
+
 export async function runInspect(args:string[]):Promise<number> {
   if(args[0]==='policy'||args[0]==='heal')return inspectPolicyHeal(args[0],args.slice(1));
   if(args[0]&&longOption(args[0])==='--formats'){
@@ -254,7 +278,7 @@ export async function runInspect(args:string[]):Promise<number> {
     ].join('\n\n'):JSON.stringify(formats));
     return 0;
   }
-  const usage='Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]\n       miniperf inspect RUN.ai.ldjson [--plain|--json]';
+  const usage='Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]\n       miniperf inspect <artifact-dir> --html FILE [--force]\n       miniperf inspect RUN.ai.ldjson [--plain|--json]';
   if(args[0]&&['--help','-help','-h'].includes(args[0])){process.stdout.write(usage+'\n');return 0;}
   const path=args[0];if(!path||path.startsWith('-'))throw new Error(usage);
   if(path.endsWith('.ai.ldjson')){
@@ -270,6 +294,12 @@ export async function runInspect(args:string[]):Promise<number> {
   }
   let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   let explicitTier: SampleKind | undefined;
+  let html:string|undefined,force=false;
+  const names=args.slice(1).map(arg=>longOption(arg).split('=')[0]);
+  if(names.includes('--html')&&names.includes('--compare')){
+    process.stderr.write('Use --compare or --html, not both.\n');
+    return 2;
+  }
   for (let i = 1; i < args.length; i++) {
     const arg = longOption(args[i]);
     if (arg === '--tier' || arg.startsWith('--tier=')) {
@@ -279,13 +309,29 @@ export async function runInspect(args:string[]):Promise<number> {
       if (!explicitTier) throw new Error('Invalid inspect tier. Choose '+sampleKinds.join(', ')+'.');
       continue;
     }
+    if ((arg === '--html' || arg.startsWith('--html=')) && html === undefined) {
+      html = arg === '--html' ? args[++i] : arg.slice('--html='.length);
+      if (!html || html.startsWith('-')) throw new Error('--html needs a file name');
+      continue;
+    }
+    if(arg==='--force'&&!force){force=true;continue;}
     if(arg==='--plain'&&!plain){plain=true;continue;}
     if(arg==='--show-evidence'&&!showEvidence){showEvidence=true;continue;}
     if(arg==='--exclude-failed-transactions'&&!seenFilter){filter='passed';seenFilter=true;continue;}
     if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!terminalFilters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
     throw new Error(`Unknown inspect option: ${arg}`);
   }
+  if(force&&html===undefined)throw new Error('--force needs --html');
+  if(html!==undefined&&(plain||showEvidence||seenFilter||explicitTier))
+    throw new Error('--html writes the whole run. Use it with --force only.');
   const saved=await loadInspection(path);
+  if(html!==undefined){
+    const {renderReport}=await import('./inspect-html.js');
+    await writeReport(html,renderReport({folder:basename(resolve(path)),aggregate:saved.aggregate,verdict:saved.runVerdict,
+      summary:await readSummary(path)}),force);
+    process.stdout.write('Report: '+html+'\n');
+    return 0;
+  }
   const tier = explicitTier ?? 'transaction';
   const selectedEvidence = () => selectScopedEvidence(saved.aggregate, saved.evidence, tier, filter);
   if(plain){

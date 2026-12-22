@@ -197,7 +197,7 @@ thead th{color:var(--muted);font-size:.85rem;white-space:nowrap}tbody th{font-we
 .name{min-width:8rem}.wide{min-width:11rem}.problem{min-width:14rem}.where{min-width:6rem}
 .n{text-align:right;white-space:nowrap;padding-right:0;padding-left:1rem}td.word{white-space:nowrap}td.good,td.bad{font-weight:600}
 figure{margin:0 0 1rem}figcaption{color:var(--muted);font-size:.9rem;margin-bottom:.25rem}
-.plot{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:1fr 1fr auto;column-gap:.4rem;font-size:.8rem;color:var(--muted);line-height:1;font-variant-numeric:tabular-nums}
+.plot{display:grid;grid-template-columns:3rem 1fr auto;grid-template-rows:1fr 1fr auto;column-gap:.4rem;font-size:.8rem;color:var(--muted);line-height:1;font-variant-numeric:tabular-nums}
 .plot svg{grid-area:1/2/3/4;width:100%;height:5.5rem;border-block:1px solid var(--line);overflow:visible}
 .ymax,.y0{grid-column:1;text-align:right}.y0{grid-row:2;align-self:end}.x0{grid-area:3/2;padding-top:.35rem}.x1{grid-area:3/3;padding-top:.35rem}
 path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}path[d$="h0"]{stroke-width:5}path.p95{stroke:var(--p95)}path.rate{stroke:var(--rate)}
