@@ -486,6 +486,20 @@ export function parseRequest(input:Record<string,unknown>):Spec {
   return reuseParsed(result.data);
 }
 
+// A step without templates keeps one parsed request, so its timeout and address are worked out once.
+const targets=new WeakMap<Spec,{timeout:number;address:URL}>();
+function stepTarget(spec:Spec,parameters:ReturnType<typeof queryEntries>) {
+  let target=targets.get(spec);
+  if(target)return target;
+  const timeout=resolvedDuration(spec.timeout??'30s','HTTP timeout');
+  if(timeout<1||timeout>2147483647)throw Error('Invalid HTTP timeout');
+  const address=httpUrl(spec.url);
+  // Redirects replace the address and never change it.
+  for(const [key,item] of parameters)address.searchParams.append(key,String(item));
+  targets.set(spec,target={timeout:Math.ceil(timeout),address});
+  return target;
+}
+
 async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
   ctx.signal.throwIfAborted();
   const spec = parseRequest(input);
@@ -507,12 +521,10 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   const follow=spec.followRedirects ?? spec['follow-redirects'] ?? !captureLocation;
   if(captureLocation && (follow || !spec.status || !redirectStatus(spec.status)))
     throw Error('Location extraction requires a redirect status and cannot follow redirects');
-  const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
-  if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
-  using deadline = requestDeadline(ctx.signal,Math.ceil(timeout));
+  const {timeout,address} = stepTarget(spec,parameters);
+  using deadline = requestDeadline(ctx.signal,timeout);
   const {signal} = deadline;
-  let url = httpUrl(spec.url);
-  for (const [key,v] of parameters) url.searchParams.append(key,String(v));
+  let url = address;
   let method = spec.method.toUpperCase();
   const layers:HeaderLayer[] = [...(ctx.layers ?? [{headers:ctx.headers ?? {}}]), {headers:spec.headers ?? {}}];
   if (spec.auth) layers.push({headers:{authorization:'bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
