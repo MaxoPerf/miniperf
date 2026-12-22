@@ -487,7 +487,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           await delay(result.ms,undefined,{signal}).finally(()=>{appMs+=performance.now()-waiting});
           continue;
         }
-        if((result.kind==='assertion') !== (mode==='assert'))throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+        // A check may scroll to find its evidence. It may do nothing else to the page.
+        if((result.kind==='assertion') !== (mode==='assert') && !(result.kind==='action' && result.op==='scroll'))throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
         if(result.kind==='assertion' && result.outcome==='uncertain')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
         if(result.kind==='action' && result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
         const fresh=await capture(page,url,deadline(),signal,options.secrets??[]);
