@@ -5,6 +5,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
+import {readerEnv} from './helpers-reader.mjs';
 
 test('journey CLI summaries preserve the plan and compile JSON fields across modes',async t=>{
   const cwd=await mkdtemp(join(process.cwd(),'.output-'));
@@ -16,10 +17,12 @@ scenarios:
       - id: buy
         ai: Click CSS "#buy"
 `);
+  const {env,calls}=await readerEnv(t);
   async function cli(command,...args){
-    const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),command,'--json',...args],{cwd,timeout:15000});
+    const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),command,'--json',...args],{cwd,env,timeout:15000});
     const result=JSON.parse(stdout);
-    assert.equal(result.schemaVersion,'1.0.0');
+    // A compile that reports provider lines has the newer summary version.
+    assert.equal(result.schemaVersion,command==='compile'?'1.2.0':'1.0.0');
     assert.deepEqual(validate('journey-'+command,result.schemaVersion,result),[]);
     assert.equal(result.scenarios[0].name,'cart');
     return result;
@@ -31,12 +34,13 @@ scenarios:
   assert.equal(shown.scenarios[0].resolution[0].guidance[0].text,'Use the cart');
   shown.scenarios[0].resolution[0].source.calls=[42];
   assert.ok(validate('journey-plan','1.0.0',shown).length);
-  for(const flags of [['--preview'],['--step','buy'],['--until','buy'],['--changed'],[],['--frozen']]){
+  for(const flags of [['--step','buy'],['--preview'],['--until','buy'],['--changed'],[],['--frozen']]){
     const summary=await cli('compile',...flags);
     assert.deepEqual(summary.scenarios,scenarios);
     assert.equal(summary.steps,1);
-    assert.ok(validate('journey-compile','1.0.0',{...summary,steps:-1}).length);
+    assert.ok(validate('journey-compile',summary.schemaVersion,{...summary,steps:-1}).length);
   }
+  assert.equal(calls().length,1);
 });
 
 test('each summary accepts additive fields and rejects missing or unsupported discriminators',async()=>{
