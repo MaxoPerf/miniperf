@@ -465,8 +465,16 @@ function requestDeadline(user:AbortSignal,ms:number) {
   return {signal:deadline.signal,[Symbol.dispose]() {clearTimeout(timer); listener?.[Symbol.dispose]();}};
 }
 
-async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
-  ctx.signal.throwIfAborted();
+const parsedRequests=new WeakSet<object>();
+/** Marks a copy of a parsed request whose values were replaced by others that the schema accepts. */
+export function reuseParsed<T extends object>(spec:T):T {
+  parsedRequests.add(spec);
+  return spec;
+}
+
+/** Validates a resolved request. A result is accepted again without another parse. */
+export function parseRequest(input:Record<string,unknown>):Spec {
+  if(parsedRequests.has(input))return input as Spec;
   validateRetry(input);
   const result = schema.safeParse(input);
   if (!result.success) {
@@ -475,7 +483,12 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
     throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
   }
-  const spec = result.data;
+  return reuseParsed(result.data);
+}
+
+async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
+  ctx.signal.throwIfAborted();
+  const spec = parseRequest(input);
   if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)
     throw Error('HTTP request cannot specify both followRedirects and follow-redirects');
   const parameters = queryEntries(spec.params,spec.query);
