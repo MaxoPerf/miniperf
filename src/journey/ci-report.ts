@@ -1,13 +1,14 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-import {dirname,isAbsolute,join,posix,relative,resolve} from 'node:path';
+import {dirname,isAbsolute,join,posix,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {XMLBuilder} from 'fast-xml-parser';
 import {CliArgumentError} from '../arguments.js';
 import {redactEvidenceText} from '../evidence.js';
 import {readRunSummary} from '../inspect.js';
 import {redactResultText} from '../ldjson.js';
-import {formatMeasured} from './failures.js';
+import {measuredText} from './failures.js';
+import {safe} from '../terminal/chart.js';
 import type {CiFileResult,CiResult} from './ci.js';
 
 export interface QuarantineEntry { id:string; reason:string; since:string }
@@ -34,14 +35,19 @@ async function reasonsOf(file:CiFileResult):Promise<Reason[]> {
     const refused=file.refused;
     if(!refused||runNote) return [];
     const path=refused.file===undefined?undefined:isAbsolute(refused.file)?relative(process.cwd(),refused.file):inProject(refused.file);
-    return [{message:redactEvidenceText(redactResultText(refused.message)),file:path??file.file,
+    // Reports are uploaded: no folder names of this machine, and no control characters, which XML does not allow.
+    const message=refused.message.replaceAll(process.cwd()+sep,'').split('\n').map(safe).join('\n');
+    return [{message:redactEvidenceText(redactResultText(message)),file:path??file.file,
       ...(refused.line!==undefined&&{line:refused.line,column:refused.column})}];
   }
   return [
     ...(run.failures??[]).map(f=>({file:inProject(f.file),line:f.line,stepId:f.path,
       message:f.step+': '+f.reason+(f.subject===undefined||f.subject==='status'?'':' at '+f.subject)+
         (f.expected===undefined?'':' (expected '+JSON.stringify(f.expected)+')')})),
-    ...run.criteria.filter(row=>row.status==='failed').map(row=>({file:file.file,message:row.rule+': '+formatMeasured(row.actual,row.unit)})),
+    ...run.criteria.filter(row=>row.status==='failed').map(row=>{
+      const actual=measuredText(row);
+      return {file:file.file,message:row.rule+(actual==='—'?'':': '+actual)};
+    }),
   ];
 }
 /** One entry per reason; a file without any keeps the text of its exit code. */

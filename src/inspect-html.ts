@@ -1,7 +1,7 @@
 // The one-file report of a saved run. No script, no address to load and no link made from a run: every
 // text that came from a user or a server is escaped, and isolated so it cannot reorder its neighbours.
 import {redactEvidenceText} from './evidence.js';
-import {formatMeasured,type RunSummary,type StepFailure,type SummaryCriterion} from './journey/failures.js';
+import {formatMeasured,measuredText,type RunSummary,type StepFailure,type SummaryCriterion} from './journey/failures.js';
 import {redactResultText} from './ldjson.js';
 import {percentileOf,sampleKinds,type ResultAggregator} from './results.js';
 import type {InspectionVerdict} from './schemas/run-verdict.js';
@@ -86,11 +86,8 @@ function criteriaSection(summary:RunSummary|undefined):string {
   if(!summary.criteria.length)return '<p>This run had no failure criteria.</p>';
   const tone:Partial<Record<SummaryCriterion['status'],string>>={ok:'good',failed:'bad',notice:'muted','not checked':'muted'};
   const rows=[...summary.criteria].sort((a,b)=>Number(b.status==='failed')-Number(a.status==='failed')).map(row=>{
-    // A rule without a value is either a monitor rule, which never has one, or a rule that had no data.
-    const actual=row.status==='not checked'?'—':row.actual!==null?formatMeasured(row.actual,row.unit):
-      row.status==='no data'||row.status==='failed'&&row.unit!=='count'?'no data':'—';
     return '<tr><td class="word '+(tone[row.status]??'')+'">'+(row.status==='failed'?'FAILED':row.status)+'</td><td>'+
-      wide('<code>'+text(row.rule)+'</code>')+'</td>'+numbers([actual])+'</tr>';
+      wide('<code>'+text(row.rule)+'</code>')+'</td>'+numbers([measuredText(row)])+'</tr>';
   });
   return scrollTable('Failure criteria',['Result','Fails when','Actual'],rows,1);
 }
@@ -151,15 +148,16 @@ function chartSection(aggregate:ResultAggregator):string {
   const short='<p>Too short for a chart.</p>';
   const {firstMs,latestMs}=aggregate.scopeIndex('transaction');
   if(firstMs===undefined||latestMs===undefined)return short;
-  const span=(latestMs-firstMs)/1000,size=Math.max(1,Math.ceil(span/60)),buckets=Math.floor(span/size)+1;
+  const span=(latestMs-firstMs)/1000,size=Math.max(1,Math.ceil(span/60)),buckets=Math.floor((span+1)/size);
   if(buckets<3)return short;
-  const found=aggregate.groups({outcome:'all',fromMs:0},scope=>Math.floor((scope.timestampMs-firstMs)/1000/size));
+  const found=aggregate.groups({outcome:'all',fromMs:0},scope=>Math.min(buckets-1,Math.floor((scope.timestampMs-firstMs)/1000/size)));
   const points=Array.from({length:buckets},(_,i)=>{
     const s=found.get(i);
-    // The last bucket can cover fewer seconds than the others.
-    return {at:i*size,p95:percentileOf(s,0.95),rate:(s?.count??0)/Math.min(size,span+1-i*size)};
+    // Seconds left at the end belong to the last bucket: alone, one sample in one second would look like a rush.
+    return {at:i*size,p95:percentileOf(s,0.95),rate:(s?.count??0)/(i<buckets-1?size:span+1-i*size)};
   });
-  const round=(value:number)=>Math.round(value*100)/100;
+  // Two digits that count, so that one transaction a minute is not shown as 0.
+  const small=(value:number)=>value.toLocaleString('en-US',value<1?{maximumSignificantDigits:2}:{maximumFractionDigits:2});
   function plot(title:string,kind:'p95'|'rate'):string {
     const values=points.map(point=>point[kind]);
     const highest=Math.max(0,...values.filter((value):value is number=>value!==null));
@@ -167,16 +165,16 @@ function chartSection(aggregate:ResultAggregator):string {
     const runs:string[][]=[[]];
     values.forEach((value,i)=>{
       if(value===null)runs.push([]);
-      else runs.at(-1)!.push((points[i]!.at/span*100).toFixed(2)+' '+(100-value/top*100).toFixed(2));
+      else runs.at(-1)!.push((i/(buckets-1)*100).toFixed(2)+' '+(100-value/top*100).toFixed(2));
     });
     const paths=runs.filter(run=>run.length).map(run=>'<path class="'+kind+'" d="M'+run.join(' L')+(run.length===1?' h0':'')+
       '" vector-effect="non-scaling-stroke"/>').join('');
-    return '<figure><figcaption>'+title+'</figcaption><div class="plot"><span class="ymax">'+num(top)+
+    return '<figure><figcaption>'+title+'</figcaption><div class="plot"><span class="ymax">'+small(top)+
       '</span><span class="y0">0</span><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="'+title+
-      ', highest value '+num(round(highest))+'">'+paths+'</svg><span class="x0">0:00</span><span class="x1">'+elapsed(span)+'</span></div></figure>';
+      ', highest value '+small(highest)+'">'+paths+'</svg><span class="x0">0:00</span><span class="x1">'+elapsed(span)+'</span></div></figure>';
   }
   const rows=points.map(point=>'<tr><th scope="row">'+elapsed(point.at)+'</th>'+
-    numbers([point.p95===null?'—':num(point.p95),num(round(point.rate))])+'</tr>');
+    numbers([point.p95===null?'—':num(point.p95),small(point.rate)])+'</tr>');
   return plot('p95 transaction time (ms)','p95')+plot('Transactions per second','rate')+
     '<details><summary>Show the numbers</summary>'+
     scrollTable('The numbers',['Time','p95 (ms)','Transactions per second'],rows,2)+'</details>';

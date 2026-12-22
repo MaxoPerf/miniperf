@@ -588,7 +588,7 @@ export function renderScreen(state: TerminalState, index: ReturnType<ResultAggre
   onScreen.forEach((draw, i) => draw(y+1+header2+i));
   if (more) {
     const below = rowsOf.length - offset - onScreen.length;
-    canvas.put(2, y+left-2, steps.length ? `+ ${below} more rows · [ ] scroll` : `+ ${below} more groups`, 'dim');
+    canvas.put(2, y+left-2, steps.length ? (below ? `+ ${below} more rows · ` : '') + '[ ] scroll' : `+ ${below} more groups`, 'dim');
   }
   return result(offset);
 }

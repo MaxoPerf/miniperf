@@ -4,7 +4,8 @@ import {readSavedVerdict,readSourceVerdict,sourceVerdictLines,verdictLines} from
 import type {RunVerdict} from './schemas/run-verdict.js';
 import type {InspectionVerdict,StreamHashes} from './schemas/run-verdict.js';
 import {rampDuration} from './consolidator-filter.js';
-import { redactStoredItem } from './evidence.js';
+import { redactEvidenceText, redactStoredItem } from './evidence.js';
+import { redactResultText } from './ldjson.js';
 import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
@@ -244,7 +245,7 @@ export function compareRuns(before:{path:string;saved:Saved},now:{path:string;sa
       if(tier==='request'&&printed.get(name)===counts)continue;
       printed.set(name,counts);
       shared||=!!a&&!!b;
-      add(' '+safe(name),a,b);
+      add(' '+redactResultText(redactEvidenceText(safe(name))),a,b);
     }
   }
   if(!shared)rows.splice(3);

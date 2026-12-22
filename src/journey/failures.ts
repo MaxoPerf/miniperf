@@ -210,6 +210,13 @@ export function formatMeasured(actual:number|null,unit:SummaryCriterion['unit'])
   return num(Math.round(actual*100)/100)+(unit==='bytes'?' B':'');
 }
 
+/**
+ * The value of a saved row. A monitor rule never has one, and a saved row does not say that it is a monitor rule:
+ * no value in a passed row, or in a failed one that counts, means that there is none to show.
+ */
+export const measuredText=(row:SummaryCriterion):string=>row.status==='not checked'?'—':
+  row.actual!==null||row.status==='no data'||row.status==='failed'&&row.unit!=='count'?formatMeasured(row.actual,row.unit):'—';
+
 interface Reported {
   rule:string; position?:{rule:number;execution?:number}; triggered:boolean; fail?:boolean; policy?:string;
   unavailable?:boolean; skipped?:boolean; missingLabel?:string; missingFails?:boolean; actual?:number|null; unit?:SummaryCriterion['unit'];
@@ -232,7 +239,7 @@ export function criterionLines(rows:readonly Reported[],{journey=false,stopped=f
 export function criteriaTable(rows:readonly CriterionLine[]):string {
   if(!rows.length)return '';
   const cells=[['Result','Fails when','Actual'],...rows.map(row=>[row.status==='failed'?'FAILED':row.status,safe(row.rule),
-    row.monitor?row.unmeasured?'no data':'—':formatMeasured(row.actual,row.unit)])];
+    row.monitor?row.unmeasured?'no data':'—':measuredText(row)])];
   const [first,second]=[0,1].map(column=>Math.max(...cells.map(row=>width(row[column]!)))+2);
   return '\nFailure criteria\n'+cells.map(row=>'  '+pad(row[0]!,first!)+pad(row[1]!,second!)+row[2]!+'\n').join('');
 }

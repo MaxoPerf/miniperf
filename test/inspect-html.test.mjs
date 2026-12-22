@@ -196,7 +196,7 @@ test('rows are named as in the terminal and cover what the terminal covers',()=>
   assert.match(none.say('Over time'),/Too short for a chart\./);
 });
 
-test('the chart keeps gaps visible and does not draw a drop for a short last bucket',()=>{
+test('the chart keeps gaps visible and draws neither a drop nor a peak for a short last bucket',()=>{
   const chart=list=>read(render(verdicts.completed,summaryOf(),list));
   const two=chart([{},{second:1}]);
   assert.match(two.say('Over time'),/Too short for a chart\./);
@@ -209,11 +209,19 @@ test('the chart keeps gaps visible and does not draw a drop for a short last buc
   assert.equal(gaps.paths('rate').length,1);
   assert.deepEqual(gaps.rows('Over time').slice(0,2),[['0:00','100','1'],['0:01','—','0']]);
 
-  // 61 seconds of span: buckets of 2 s, the last one covers a single second.
+  // Fewer than one transaction a second is not 0, and a steady run has no rush at its end.
+  const slow=chart(Array.from({length:40},(_,i)=>({second:i*180}))).rows('Over time').map(row=>Number(row[2]));
+  assert.ok(slow.filter(Boolean).length===40&&Math.max(...slow)<0.02,slow.join());
+  const steady=chart(Array.from({length:50},(_,i)=>({second:i*2}))).rows('Over time');
+  assert.ok(steady.every(row=>Number(row[2])>=0.49&&Number(row[2])<0.7),JSON.stringify(steady.slice(-3)));
+  const minute=chart(Array.from({length:40},(_,i)=>({second:i*15})));
+  assert.match(minute.document&&JSON.stringify(minute.rows('Over time')),/"0\.1"/);
+
+  // 62 seconds: buckets of 2 s, the second left over counts for the last one.
   const long=chart(Array.from({length:62},(_,second)=>({second})).concat([{second:62}]));
   const rows=long.rows('Over time');
-  assert.equal(rows.length,32);
-  assert.deepEqual(rows.at(-1),['1:02','100','1']);
+  assert.equal(rows.length,31);
+  assert.deepEqual(rows.at(-1),['1:00','100','1']);
   assert.ok(rows.every(row=>row[2]==='1'));
   assert.equal(long.paths('p95').length,1);
   assert.match(content(long.section('Over time')),/0:00.*1:02/s);
