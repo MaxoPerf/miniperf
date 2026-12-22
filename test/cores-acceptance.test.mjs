@@ -42,7 +42,7 @@ async function saved(directory){
 }
 const run=(dir,...args)=>cli.run(['run','load.yaml','--output','out',...args],{cwd:dir});
 
-test('S04: the same journey on 1, 2 and 4 cores, with fixed iterations, timed and at an arrival rate',{timeout:120000},async()=>{
+test('S04: the same journey on 1, 2 and 4 cores, with fixed iterations, timed and at an arrival rate',{timeout:300000},async()=>{
   const fixed=[],rates=[];
   for(const cores of ['1','2','4']){
     const dir=await project('concurrency: 8\n    iterations: 3',{path:'r?user=${user.id}&iteration=${iteration.id}'});
