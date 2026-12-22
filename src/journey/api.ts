@@ -14,7 +14,10 @@ import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
 import {loadPluginFile} from '../plugin-files.js';
 import {isPluginFile} from './tool-pins.js';
-import {pluginRefs,resolveParts,whereIs} from './engine-parts.js';
+import {pluginRefs,resolveParts,whereIs,type EngineParts} from './engine-parts.js';
+import {bounded,defaultPartLimitMs,markEnginePlugins} from './part-limits.js';
+import {randomUUID} from 'node:crypto';
+import type {DataSource,DataSourceFactory} from '@maxoperf/miniperf-sdk';
 import {compiledTwin,runtimeAction} from './twin.js';
 import {deterministic} from './deterministic.js';
 import {nativeDemand} from './native-journey.js';
@@ -218,7 +221,45 @@ export async function loadParts(bundle:Project,options:Pick<CompileSettings,'plu
     packages:[...packages.keys()],packageDirs:packages,capabilities:runtimePluginCapabilities,
     files:[...files].map(([file,name])=>({name,load:()=>loadPluginFile(bundle.root,file,name)}))}):undefined;
   const parts=resolveParts(bundle,loaded,options);
-  return {parts,pluginHooks:loaded?new PluginHookRunner(loaded.registry.hooks,options.pluginTimeoutMs):options.pluginHooks};
+  return {parts,plugins:loaded?.resolved.map(plugin=>plugin.id)??[],
+    pluginHooks:loaded?new PluginHookRunner(loaded.registry.hooks,options.pluginTimeoutMs):options.pluginHooks};
+}
+
+/** The data sources of a run. They exist before the datasets, so before the engine. */
+function dataSources(bundle:Project,parts:EngineParts|undefined,
+  {signal,runId,limit,warn}:{signal:AbortSignal;runId:string;limit:number;warn:(message:string)=>void}) {
+  const sources=new Map<string,DataSource>();
+  const failed=(plugin:string,call:string,error:unknown)=>error instanceof Error&&error.name==='PluginTimeoutError'?error:
+    Error('Plugin '+plugin+' '+call+'() failed: '+parts!.mask(error instanceof Error?error.message:String(error)));
+  const closers:(()=>Promise<void>)[]=[];
+  return {
+    sources,
+    async create(){
+      for(const {kind,ref,path} of pluginRefs(bundle)){
+        if(kind!=='dataSources')continue;
+        const factory=parts!.get('dataSources',ref,path) as DataSourceFactory;
+        const settings=parts!.options('dataSources',ref,path);
+        try {
+          const source=await bounded(()=>factory.create(settings,{signal,runId,scenario:'',partition:{index:0,count:1}}),
+            limit,signal,ref.plugin+' create()');
+          if(source?.close)closers.push(async()=>{
+            try {await bounded(()=>source.close!(),limit,undefined,ref.plugin+' close()');}
+            catch(error){warn(failed(ref.plugin,'close',error).message);}
+          });
+          if(typeof source?.row!=='function')throw Error('the data source has no row()');
+          // Rows are read while users run, so a failure there is masked here.
+          sources.set(path.slice('datasets.'.length),{length:source.length,row(index){
+            try {return source.row(index);}
+            catch(error){throw failed(ref.plugin,'row',error);}
+          }});
+        }catch(error){
+          if(signal.aborted)throw signal.reason;
+          throw failed(ref.plugin,'create',error);
+        }
+      }
+    },
+    async [Symbol.asyncDispose](){await Promise.all(closers.splice(0).map(close=>close()));},
+  };
 }
 
 const browserPass=(options:CompileSettings)=>options.live===true||options.live===undefined&&!options.preview&&!options.frozen&&
@@ -655,8 +696,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   let read:Project|undefined,unreadable:{error:unknown}|undefined;
   try {read=readProject(resolve(path),options.scenario,options.browsers,options.directives);}
   catch(error){unreadable={error};}
+  let engine:{parts:EngineParts;plugins:string[]}|undefined;
   if(read){
-    const {pluginHooks}=await loadParts(read,options);
+    // Set before any import: a plugin may leave work running even when loading fails.
+    if((read.project.plugins as unknown[]|undefined)?.length||options.plugins?.length)markEnginePlugins();
+    const {pluginHooks,...loaded}=await loadParts(read,options);
+    engine=loaded;
     // Hooks need a signal, also when an SDK caller of a journey with plugins gives none.
     if(pluginHooks)options={...options,pluginHooks,signal:options.signal??new AbortController().signal};
   }
@@ -815,7 +860,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
-  const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition));
+  // Data sources get the run id, so it is chosen before the engine starts.
+  const runId=assignment?undefined:options.controls?.runId??randomUUID();
+  await using data=dataSources(bundle,engine?.parts,{signal:signal??new AbortController().signal,runId:runId??'',
+    limit:options.pluginTimeoutMs??defaultPartLimitMs,warn:options.onWarning??(message=>process.emitWarning(message))});
+  await data.create();
+  const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition,data.sources));
   if(revision!==undefined){
     if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
     const directory=resolve(options.directory);
@@ -860,8 +910,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample},
-        assignment,datasets,undefined,executeBrowserControls);
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample,
+        parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
       try {report=await execute(AbortSignal.any([...(signal?[signal]:[]),monitors.signal]));}
@@ -893,9 +943,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         throw new CriteriaExit(3,`Failure criterion ${index+1}${label} ${problem} (${description})${detail}`,{rule:index+1});
       }
     }
-    return report;
+    return {...report,...(engine?.plugins.length?{plugins:engine.plugins}:{})};
   };
-  return assignment?run():withJourneyVerdict(signal,run);
+  // Awaited here, so the data sources close after the run.
+  return await (assignment?run():withJourneyVerdict(signal,run));
 }
 
 export async function withJourneyVerdict<T>(signal:AbortSignal,run:(onOutput:NonNullable<Runtime['onOutput']>)=>Promise<T>){

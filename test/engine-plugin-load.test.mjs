@@ -1,0 +1,546 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {createServer} from 'node:http';
+import {createConnection} from 'node:net';
+import {chmodSync,existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+import {planJourney,runJourney} from '../dist/journey/api.js';
+import {executeProject} from '../dist/journey/engine.js';
+import {readProject} from '../dist/journey/project.js';
+import {prepareDatasets} from '../dist/journey/variables.js';
+import {ActiveControlRegistry} from '../dist/controls/registry.js';
+import {serveControlIpc} from '../dist/controls/ipc.js';
+import {reviewJourney} from '../dist/assistant/journey-run.js';
+
+const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+let hits=[],serverDelay=0;
+const server=createServer((request,response)=>{
+  hits.push({url:request.url,at:Date.now()});
+  setTimeout(()=>response.end('{}'),serverDelay);
+});
+await new Promise(done=>server.listen(0,'127.0.0.1',done));
+server.unref();
+const url='http://127.0.0.1:'+server.address().port+'/';
+
+/** Each test writes one plugin file. It reports to the test through this object. */
+let seen;
+function project(t,yaml,contributions,files={}){
+  const root=mkdtempSync(join(tmpdir(),'engine-load-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  hits=[];serverDelay=0;
+  seen=globalThis.pluginSeen={events:[],samples:[]};
+  const all={'buy.yaml':yaml,...(contributions&&{'plugins/burst.mjs':
+    'const seen=globalThis.pluginSeen;\nconst never=()=>new Promise(()=>{});\nexport const contributions='+contributions+';\n'}),...files};
+  for(const [name,text] of Object.entries(all)){
+    mkdirSync(dirname(join(root,name)),{recursive:true});
+    writeFileSync(join(root,name),text);
+  }
+  return root;
+}
+const run=(root,options={})=>runJourney(join(root,'buy.yaml'),{directory:join(root,'out'),trustTools:true,...options});
+
+function journey({row='',top='',path='${user.id}/${iteration.id}'}={}){
+  return `plugins: [./plugins/burst.mjs]
+${top}
+execution:
+- scenario: buy
+  ${row}
+scenarios:
+  buy:
+    steps:
+    - request: {url: "${url}${path}"}
+`;
+}
+const scheduled=(row='',top,path)=>journey({row:'scheduler: {plugin: "burst:s"}\n  '+row,top,path});
+const scheduler=body=>`{schedulers:{s:{create:(options,context)=>{seen.context=context;seen.options=options;return ${body};}}}}`;
+const always=scheduler('{admit:(user,iteration)=>{seen.events.push([user,iteration]);return true},close(){seen.events.push("closed")}}');
+
+async function control(registry,kind,extra={}){
+  const [row]=registry.targets();
+  const revision=(row.revision??0);
+  return registry.command(row.actorId,{kind,runId:'demo',sessionId:'session',correlationId:kind+revision,
+    previousRevision:revision,revision:revision+1,deadlineMs:2000,...extra});
+}
+const registry=()=>new ActiveControlRegistry({runId:'demo',sessionId:'session'});
+async function until(check){
+  for(let i=0;i<600&&!check();i++)await delay(5);
+  assert.ok(check(),'condition not reached');
+}
+
+test('a wave scheduler starts each wave on time',{timeout:20000},async t=>{
+  const root=project(t,scheduled('concurrency: 4\n  iterations: 1\n  duration: 10s'),scheduler(`{async admit(user,iteration,{startsAtMs,signal}){
+    seen.startsAtMs=startsAtMs;seen.events.push(user);
+    const wave=Math.floor(user/2)+iteration-1;
+    await new Promise(done=>setTimeout(done,Math.max(0,startsAtMs+wave*400-Date.now())));
+    return true;
+  }}`));
+  // The first run loads the request client, so the timed run starts warm.
+  await run(root,{directory:join(root,'warm')});
+  hits=[];seen.events=[];
+  const report=await run(root);
+  assert.deepEqual(report.plugins,['burst']);
+  assert.equal(report.completed,4);
+  assert.deepEqual(seen.events.sort(),[0,1,2,3]);
+  assert.equal(seen.context.users,4);
+  assert.equal(seen.context.durationMs,10000);
+  assert.equal(seen.context.scenario,'buy');
+  for(const hit of hits){
+    const user=Number(hit.url.split('/')[1])-1,late=hit.at-seen.startsAtMs-Math.floor(user/2)*400;
+    assert.ok(late>=-5&&late<50,'user '+user+' was '+late+' ms from its wave');
+  }
+});
+
+test('a scheduler row beside an ordinary row keeps to its own scenario',{timeout:10000},async t=>{
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: plain, iterations: 1}
+- {scenario: buy, iterations: 2, duration: 5s, scheduler: {plugin: "burst:s"}}
+scenarios:
+  plain: {steps: [{request: {url: "${url}plain"}}]}
+  buy: {steps: [{request: {url: "${url}buy"}}]}
+`,always);
+  await run(root);
+  assert.equal(seen.context.scenario,'buy');
+  assert.deepEqual(seen.events,[[0,1],[0,2],'closed']);
+  assert.equal(hits.length,3);
+});
+
+test('iteration limit holds although the scheduler always says yes',{timeout:10000},async t=>{
+  const root=project(t,scheduled('concurrency: 2\n  iterations: 3\n  duration: 30s'),always);
+  const report=await run(root);
+  assert.equal(report.completed,6);
+  assert.equal(hits.length,6);
+  assert.ok(seen.events.every(event=>event==='closed'||event[1]<=3));
+  assert.equal(seen.events.filter(event=>event==='closed').length,1);
+});
+
+const stuck=scheduler('{admit:()=>{seen.events.push("admit");return never()}}');
+
+test('a deadline ends a scheduler that ignores its signal',{timeout:10000},async t=>{
+  const root=project(t,scheduled('concurrency: 2\n  iterations: 5\n  duration: 600ms'),stuck);
+  const started=Date.now();
+  const report=await run(root);
+  assert.ok(Date.now()-started>=550&&Date.now()-started<3000);
+  assert.equal(report.completed,0);
+  assert.equal(hits.length,0);
+});
+
+test('stop and Ctrl-C end a scheduler that ignores its signal',{timeout:10000},async t=>{
+  const root=project(t,scheduled('concurrency: 2\n  duration: 60s'),stuck);
+  const controls=registry();
+  const stopped=run(root,{controls});
+  await until(()=>seen.events.length===2);
+  assert.equal((await control(controls,'stop')).status,'applied');
+  assert.equal((await stopped).completed,0);
+
+  const abort=new AbortController();
+  const interrupted=run(root,{signal:abort.signal,directory:join(root,'second')});
+  await until(()=>seen.events.length===4);
+  abort.abort(Error('interrupted by test'));
+  await assert.rejects(interrupted,/interrupted by test/);
+  assert.equal(hits.length,0);
+});
+
+test('pause holds a user the scheduler already let go, until resume',{timeout:10000},async t=>{
+  const root=project(t,scheduled('iterations: 1\n  duration: 30s'),
+    scheduler('{admit:()=>new Promise(done=>{seen.release=()=>done(true)})}'));
+  const controls=registry();
+  const running=run(root,{controls});
+  await until(()=>seen.release);
+  assert.equal((await control(controls,'pause')).status,'applied');
+  seen.release();
+  await delay(200);
+  assert.equal(hits.length,0);
+  assert.equal((await control(controls,'resume')).status,'applied');
+  assert.equal((await running).completed,1);
+  assert.equal(hits.length,1);
+});
+
+for(const [name,answer,reason] of [['throws','(()=>{throw Error("wave broke "+seen.options.token)})()','wave broke [REDACTED]'],
+  ['answers without a boolean','"yes"','expected true or false, not string']])
+  test('admit that '+name+' fails the run and lets other users finish',{timeout:10000},async t=>{
+    const root=project(t,scheduled('concurrency: 2\n  duration: 30s').replace('{plugin: "burst:s"}','{plugin: "burst:s", with: {token: "${secret.KEY}"}}'),
+      scheduler(`{async admit(user,iteration){
+        if(user===0){await new Promise(done=>setTimeout(done,150));return ${answer};}
+        if(iteration>1)await new Promise(done=>setTimeout(done,60000).unref());
+        return true;
+      }}`));
+    serverDelay=300;
+    const samples=[];
+    await assert.rejects(run(root,{secrets:{KEY:'topsecret'},sample:sample=>samples.push(sample)}),error=>{
+      assert.match(error.message,/^Plugin burst:s admit\(\) failed at execution\[0\]\.scheduler \(buy\.yaml:\d+\): /);
+      assert.ok(error.message.endsWith(reason),error.message);
+      return true;
+    });
+    assert.equal(hits.length,1);
+    assert.deepEqual(samples.filter(s=>s.sampleKind==='request').map(s=>s.outcome),['passed']);
+  });
+
+test('a scheduler cannot take a host control',async t=>{
+  const root=project(t,scheduled('duration: 5s'),scheduler('{admit:()=>true,control:{capabilities:[{kind:"pause"}],apply(){}},close(){seen.events.push("closed")}}'));
+  await assert.rejects(run(root),/burst:s create\(\) failed.*cannot add the control pause/);
+  assert.equal(hits.length,0);
+  assert.deepEqual(seen.events,['closed']);
+});
+
+test('the control socket changes the rate and refuses other kinds',{timeout:15000},async t=>{
+  const root=project(t,scheduled('duration: 30s'),scheduler(`(()=>{let gap=2000,wake=()=>{};return {
+    async admit(user,iteration,{signal}){
+      if(iteration>1)await new Promise(done=>{const timer=setTimeout(done,gap);wake=()=>{clearTimeout(timer);done()};
+        signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});});
+      return true;
+    },
+    control:{capabilities:[{kind:'throughput'}],apply(command){gap=1000/command.target;wake();return {status:'applied',observed:{rate:command.target}}}}
+  }})()`));
+  const controls=registry();
+  const folder=mkdtempSync(join(tmpdir(),'ctl-'));
+  chmodSync(folder,0o700);
+  const path=join(folder,'s'),token='0123456789abcdef0123';
+  const ipc=await serveControlIpc(controls,{path,token,runId:'demo',runnerId:'local'});
+  t.after(async()=>{await ipc.close();rmSync(folder,{recursive:true,force:true});});
+  const send=body=>new Promise((resolve,reject)=>{
+    let text='';
+    const socket=createConnection(path,()=>socket.write(JSON.stringify({id:'1',token,...body})+'\n'));
+    socket.on('data',chunk=>{text+=chunk;}).on('end',()=>resolve(JSON.parse(text))).on('error',reject);
+  });
+  let sent=0;
+  const command=async(kind,extra={})=>{
+    const {targets:[row]}=await send({op:'targets'});
+    const answer=await send({op:'command',actorId:row.actorId,command:{kind,runId:'demo',sessionId:'session',
+      correlationId:'c'+sent++,previousRevision:row.revision,revision:row.revision+1,...extra}});
+    return answer.receipt??answer;
+  };
+  const running=run(root,{controls});
+  t.after(async()=>{for(const row of controls.targets())await control(controls,'stop');await running.catch(()=>{});});
+  await until(()=>hits.length===1);
+  const changed=await command('throughput',{target:50});
+  assert.equal(changed.status,'applied',JSON.stringify(changed));
+  assert.equal(changed.observed.rate,50);
+  await until(()=>hits.length>=10);
+  assert.equal((await command('properties',{value:{a:1}})).status,'rejected');
+  assert.equal((await command('pause')).status,'applied');
+  await delay(100);
+  const held=hits.length;
+  await delay(200);
+  assert.equal(hits.length,held);
+  assert.equal((await command('stop')).status,'applied');
+  await running;
+});
+
+const rows=(count,extra='')=>`{dataSources:{d:{create(options,context){seen.options=options;seen.context=context;return {
+  ${extra}
+  row:index=>index<${count}?{name:'n'+index}:undefined,close(){seen.events.push('closed')}}}}}}`;
+const data=({allocation,exhaustion,row})=>journey({row,path:'${data.users.name}',top:'datasets:\n  users: {plugin: "burst:d", allocation: '+
+  allocation+', exhaustion: '+exhaustion+'}'});
+const names=()=>hits.map(hit=>hit.url.slice(1)).sort();
+
+test('a data source gives a row per iteration or per user',{timeout:10000},async t=>{
+  const each=project(t,data({allocation:'unique-per-iteration',exhaustion:'error',row:'concurrency: 2\n  iterations: 2'}),rows(4,'length:4,'));
+  await run(each,{controls:registry()});
+  assert.deepEqual(names(),['n0','n1','n2','n3']);
+  assert.equal(seen.context.scenario,'');
+  assert.equal(seen.context.runId,'demo');
+  assert.deepEqual(seen.events,['closed']);
+  const user=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'concurrency: 2\n  iterations: 2'}),rows(2));
+  await run(user);
+  assert.deepEqual(names(),['n0','n0','n1','n1']);
+});
+
+test('a data source that ends stops the run, and reuse starts over',{timeout:10000},async t=>{
+  const short=project(t,data({allocation:'unique-per-iteration',exhaustion:'error',row:'iterations: 3'}),rows(2));
+  await assert.rejects(run(short),/Dataset exhausted: users/);
+  assert.equal(hits.length,2);
+  assert.deepEqual(seen.events,['closed']);
+  const reused=project(t,data({allocation:'unique-per-iteration',exhaustion:'reuse',row:'iterations: 3'}),rows(2,'length:2,'));
+  await run(reused);
+  assert.deepEqual(names(),['n0','n0','n1']);
+});
+
+for(const [name,exhaustion,extra,message] of [
+  ['reuse without length','reuse','',/exhaustion: reuse needs a data source with a length/],
+  ['too few rows for a fixed run','error','length:2,',/Dataset exhausted: users needs 3 rows, found 2/]])
+  test('a data source with '+name+' ends the run before traffic and is closed once',async t=>{
+    const root=project(t,data({allocation:'unique-per-iteration',exhaustion,row:'iterations: 3'}),rows(2,extra));
+    await assert.rejects(run(root),message);
+    assert.equal(hits.length,0);
+    assert.deepEqual(seen.events,['closed']);
+  });
+
+test('two partitions of a data source never share a row',()=>{
+  for(const length of [6,undefined]){
+    const source={length,row:index=>index<6?{id:index}:undefined};
+    const read=index=>{
+      const {datasets:[users]}=prepareDatasets({datasets:{users:{plugin:'p:d',allocation:'unique-per-iteration'}}},'.',[],
+        {index,count:2},new Map([['users',source]]));
+      return [users.next().id,users.next().id,users.next().id];
+    };
+    assert.deepEqual([read(0),read(1)],[[0,2,4],[1,3,5]]);
+  }
+});
+
+const sink=(body='',create='')=>`{listeners:{csv:{create(config,context){seen.context=context;seen.options=config;${create}
+  return {prepare(){seen.events.push('prepare')},startup(){seen.events.push('startup')},
+    ${body||"onSample(event){seen.samples.push(structuredClone(event));event.outcome='changed';},"}
+    shutdown(){seen.events.push('shutdown')},postProcess(){seen.events.push('postProcess')}}}}}}`;
+const output=(row,extra='')=>journey({row,path:'x',top:'outputs:\n- {plugin: "burst:csv"'+extra+'}'});
+function saved(directory){
+  const totals={};
+  for(const line of readFileSync(join(directory,'maxoperf-kpis.ldjson'),'utf8').trim().split('\n')){
+    const row=JSON.parse(line);
+    if(row.outcome!=='all'||row.label==='COMBINED')continue;
+    const key=[row.label,row.sample_kind].join(' ');
+    totals[key]=(totals[key]??0)+row.count;
+  }
+  return totals;
+}
+
+test('an output gets every sample once, and saved results equal a run without it',{timeout:10000},async t=>{
+  const root=project(t,output('concurrency: 3\n  iterations: 4'),sink());
+  const samples=[];
+  await run(root,{sample:sample=>samples.push(sample)});
+  assert.deepEqual(seen.events,['prepare','startup','shutdown','postProcess']);
+  assert.equal(samples.length,36);
+  assert.deepEqual(seen.samples,samples.map(sample=>({kind:'observation',timestamp:sample.timestampMs,...sample})));
+  await assert.rejects(seen.context.emit({kind:'x',timestamp:0}),/Journey outputs cannot emit samples/);
+  const plain=project(t,output('concurrency: 3\n  iterations: 4').replace(/outputs:\n.*\n/,''),sink());
+  await run(plain);
+  assert.deepEqual(saved(join(root,'out')),saved(join(plain,'out')));
+  assert.equal(saved(join(root,'out'))['buy request'],12);
+});
+
+test('an output that throws gets no more samples and fails the run at its end',{timeout:10000},async t=>{
+  const root=project(t,output('iterations: 5'),sink("onSample(){seen.events.push('sample');throw Error('disk full '+seen.options.token)},",''),{});
+  writeFileSync(join(root,'buy.yaml'),output('iterations: 5',', with: {token: "${secret.KEY}"}'));
+  const samples=[];
+  await assert.rejects(run(root,{secrets:{KEY:'topsecret'},sample:sample=>samples.push(sample)}),
+    {message:'Output burst:csv onSample() failed: disk full [REDACTED]'});
+  assert.equal(hits.length,5);
+  assert.equal(samples.length,15);
+  assert.deepEqual(seen.events,['prepare','startup','sample','shutdown','postProcess']);
+});
+
+test('a slow output slows users instead of growing without limit',{timeout:20000},async t=>{
+  const root=project(t,output('concurrency: 2\n  iterations: 200'),sink('onSample(){return never()},'));
+  let samples=0,atFirstPause;
+  const running=run(root,{pluginTimeoutMs:600,sample:()=>samples++});
+  await delay(450);
+  atFirstPause=samples;
+  await assert.rejects(running,{message:'Plugin burst:csv onSample() did not finish within 600 ms'});
+  assert.ok(atFirstPause>=256&&atFirstPause<=258,'samples while the output was stuck: '+atFirstPause);
+  assert.equal(samples,1200);
+  assert.equal(hits.length,400);
+});
+
+const every=({schedulers='',dataSources='',listeners=''}={})=>`{
+  schedulers:{s:{create(options){seen.scheduler=options;${schedulers};return {admit:()=>true,close(){seen.events.push('s closed')}}}}},
+  dataSources:{d:{create(options){seen.data=options;${dataSources};return {row:()=>({}),close(){seen.events.push('d closed')}}}}},
+  listeners:{csv:{create(config){seen.output=config;${listeners};return {onSample(){},shutdown(){seen.events.push('o closed')}}}}},
+}`;
+const all=(token='')=>`plugins: [./plugins/burst.mjs]
+datasets:
+  users: {plugin: "burst:d"${token}}
+outputs:
+- {plugin: "burst:csv"${token}}
+execution:
+- {scenario: buy, duration: 30s, iterations: 1, scheduler: {plugin: "burst:s"${token}}}
+scenarios:
+  buy: {steps: [{request: {url: "${url}x"}}]}
+`;
+
+test('secrets reach each part and stay out of results',async t=>{
+  const root=project(t,all(', with: {token: "${secret.KEY}"}'),every());
+  await run(root,{secrets:{KEY:'topsecret'}});
+  assert.deepEqual([seen.scheduler.token,seen.data.token,seen.output.token],['topsecret','topsecret','topsecret']);
+  for(const name of readdirSync(join(root,'out')))assert.ok(!readFileSync(join(root,'out',name),'utf8').includes('topsecret'),name);
+});
+
+for(const [part,closed] of [['dataSources',[]],['schedulers',['d closed']],['listeners',['d closed','s closed']]])
+  test('a throwing create of '+part+' ends the run before traffic, masked, and closes earlier parts',async t=>{
+    const root=project(t,all(', with: {token: "${secret.KEY}"}'),every({[part]:'throw Error("bad "+(options??config).token)'.replace('options??config',part==='listeners'?'config':'options')}));
+    await assert.rejects(run(root,{secrets:{KEY:'topsecret'}}),error=>{
+      assert.match(error.message,/create\(\) failed.*: bad \[REDACTED\]$/);
+      return true;
+    });
+    assert.equal(hits.length,0);
+    assert.deepEqual(seen.events.sort(),closed);
+  });
+
+for(const [part,id] of [['dataSources','burst:d'],['schedulers','burst:s'],['listeners','burst:csv']])
+  test('a create of '+part+' that never ends is stopped and named',{timeout:10000},async t=>{
+    const root=project(t,all(),every({[part]:'return never()'}));
+    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:'Plugin '+id+' create() did not finish within 300 ms'});
+    assert.equal(hits.length,0);
+    const abort=new AbortController();
+    setTimeout(()=>abort.abort(Error('interrupted by test')),200);
+    await assert.rejects(run(root,{signal:abort.signal,directory:join(root,'second')}),/interrupted by test/);
+  });
+
+for(const phase of ['prepare','startup'])
+  test('an output '+phase+' that never ends is stopped before traffic',{timeout:10000},async t=>{
+    const root=project(t,output('iterations: 1'),`{listeners:{csv:{create:()=>({${phase}:never,onSample(){},shutdown(){seen.events.push('shutdown')}})}}}`);
+    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:'Plugin burst:csv '+phase+'() did not finish within 300 ms'});
+    assert.equal(hits.length,0);
+    assert.deepEqual(seen.events,['shutdown']);
+  });
+
+for(const [part,call,body] of [
+  ['listeners','shutdown',{listeners:'return {onSample(){},shutdown:never}'}],
+  ['listeners','postProcess',{listeners:'return {onSample(){},postProcess:never}'}],
+  ['schedulers','close',{schedulers:'return {admit:()=>true,close:never}'}],
+  ['dataSources','close',{dataSources:'return {row:()=>({}),close:never}'}]])
+  test(call+' of '+part+' that never ends or throws is reported and keeps the verdict',{timeout:10000},async t=>{
+    const root=project(t,all(),every(body));
+    const warnings=[];
+    const report=await run(root,{pluginTimeoutMs:300,onWarning:message=>warnings.push(message)});
+    assert.equal(report.completed,1);
+    assert.equal(warnings.length,1,warnings.join());
+    assert.match(warnings[0],new RegExp(call+'\\(\\) did not finish within 300 ms'));
+    const broken=project(t,all(),every({[part]:Object.values(body)[0].replace(call+':never',call+'(){throw Error("flush broke")}')}));
+    warnings.length=0;
+    assert.equal((await run(broken,{onWarning:message=>warnings.push(message)})).completed,1);
+    assert.match(warnings.join(),new RegExp(call+'\\(\\) failed: flush broke'));
+  });
+
+test('a close problem never hides an earlier error',async t=>{
+  const root=project(t,all(),every({schedulers:'return {admit:()=>{throw Error("first")},close(){throw Error("second")}}'}));
+  const warnings=[];
+  await assert.rejects(run(root,{onWarning:message=>warnings.push(message)}),/admit\(\) failed.*first$/);
+  assert.match(warnings.join(),/second/);
+});
+
+const node=(args,cwd,env={})=>new Promise(done=>{
+  execFile(process.execPath,args,{cwd,timeout:60000,env:{...process.env,HOME:cwd,...env}},(error,stdout,stderr)=>
+    done({code:error?error.code??error.signal:0,stdout,stderr}));
+});
+const lingering=`{schedulers:{s:{create:()=>{setInterval(()=>{},1000);return {admit:()=>true}}}}}`;
+
+test('the command closes a process that a plugin keeps open, and lists the plugins',{timeout:40000},async t=>{
+  const root=project(t,scheduled('iterations: 1\n  duration: 5s'),lingering);
+  const text=await node([cli,'run','buy.yaml','--trust-tools','--output','text'],root);
+  assert.equal(text.code,0,text.stderr);
+  assert.match(text.stdout,/Plugins: burst\n/);
+  assert.match(text.stderr,/A plugin left work running\. Closing\./);
+  const json=await node([cli,'run','buy.yaml','--trust-tools','--json','--output','json'],root);
+  assert.equal(json.code,0,json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout.trim().split('\n').at(-1)).plugins,['burst']);
+});
+
+test('miniperf ci never cuts a later file',{timeout:60000},async t=>{
+  const slow=`version: 1
+execution:
+- {scenario: slow, iterations: 1}
+scenarios:
+  slow:
+    steps:
+    - request: {url: "${url}slow", thinkTime: 8s}
+    - request: {url: "${url}slow", assert: {status: 500}}
+`;
+  const first=`version: 1
+plugins: [burst-pack]
+execution:
+- {scenario: buy, iterations: 1, duration: 5s, scheduler: {plugin: "burst:s"}}
+scenarios:
+  buy: {steps: [{request: {url: "${url}first"}}]}
+`;
+  const root=project(t,first,undefined,{'a.miniperf.yaml':first,'b.miniperf.yaml':slow,
+    'node_modules/burst-pack/package.json':JSON.stringify({name:'burst-pack',version:'1.0.0',type:'module',exports:'./index.js'}),
+    'node_modules/burst-pack/index.js':`export default {manifest:{id:'burst',packageVersion:'1.0.0',sdkVersion:'0.1.0',configSchema:{},hooks:[],sampleKinds:[],controls:[],capabilities:[]},
+      contributions:{schedulers:{s:{create:()=>{setInterval(()=>{},1000);return {admit:()=>true}}}}}};`});
+  rmSync(join(root,'buy.yaml'));
+  const result=await node([cli,'ci','--tests','*.miniperf.yaml'],root,{MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1'});
+  assert.equal(result.code,1,result.stdout+result.stderr);
+  assert.match(result.stdout,/a\.miniperf\.yaml/);
+  assert.match(result.stdout,/b\.miniperf\.yaml/);
+  assert.equal(hits.filter(hit=>hit.url==='/slow').length,2);
+  assert.match(result.stderr,/A plugin left work running/);
+});
+
+const loud=`(()=>{seen.events.push('imported');return {dataSources:{d:{create:()=>({row:()=>({})})}}}})()`;
+test('check, plan and doctor handle a plugin dataset without loading it',{timeout:30000},async t=>{
+  const root=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
+    `(()=>{throw Error('imported')})()`);
+  planJourney(join(root,'buy.yaml'));
+  const bundle=readProject(join(root,'buy.yaml'));
+  const {datasets:[users]}=prepareDatasets(bundle.project,bundle.root,bundle.plans);
+  assert.throws(()=>users.next(),{message:'Dataset users comes from a plugin and is available only during a run.'});
+  const checked=await node([cli,'check','buy.yaml'],root);
+  assert.equal(checked.code,0,checked.stdout+checked.stderr);
+  const doctor=await node([cli,'doctor','buy.yaml'],root);
+  // Doctor words every variable problem its own way. It reads a row, which a plugin dataset refuses offline.
+  assert.match(doctor.stdout,/\[error\] variables/);
+  assert.equal(hits.length,0);
+});
+
+test('entry points that cannot load engine plugins refuse a journey that names them',{timeout:30000},async t=>{
+  const hooksOnly=`{hooks:{h:{events:['beforeRun'],run(){seen.events.push('ran')}}}}`;
+  const root=project(t,journey({row:'iterations: 1'}),hooksOnly);
+  await assert.rejects(executeProject(readProject(join(root,'buy.yaml')),{directory:join(root,'out'),signal:new AbortController().signal}),
+    {message:'This entry point cannot run engine plugins. Use miniperf run.'});
+  const text=readFileSync(join(root,'buy.yaml'),'utf8');
+  assert.throws(()=>reviewJourney(root,{path:'buy.yaml',text},url.slice(0,-1)),/Each|journey|Rejected/);
+  const served=project(t,journey({row:'executor: http\n  driver: k6\n  iterations: 1'}),hooksOnly);
+  const result=await node([cli,'runtime','serve','buy.yaml','--frozen','--export','k6','--allow-generated'],served);
+  assert.notEqual(result.code,0);
+  assert.match(result.stderr,/Engine plugins need the built-in engine/);
+  assert.equal(hits.length,0);
+  assert.ok(!existsSync(join(root,'out')));
+  assert.deepEqual(seen.events,[]);
+});
+
+test('errors from rows, controls, close and reportFailure are masked',{timeout:15000},async t=>{
+  // An env value is no variable secret, so only the plugin mask hides it.
+  const env={TOKEN:'envsecret'};
+  const row=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
+    `{dataSources:{d:{create:()=>({row(){throw Error('row envsecret')},close(){throw Error('close envsecret')}})}}}`);
+  const warnings=[];
+  await assert.rejects(run(row,{env,onWarning:message=>warnings.push(message)}),{message:'Plugin burst:d row() failed: row [REDACTED]'});
+  assert.deepEqual(warnings,['Plugin burst:d close() failed: close [REDACTED]']);
+
+  const live=project(t,scheduled('duration: 30s'),
+    scheduler(`{admit:()=>never(),close(){throw Error('close envsecret')},control:{capabilities:[{kind:'throughput'}],apply(){throw Error('apply envsecret')}}}`));
+  const controls=registry();
+  warnings.length=0;
+  const running=run(live,{env,controls,onWarning:message=>warnings.push(message)});
+  await until(()=>controls.targets().length);
+  const receipt=await control(controls,'throughput',{target:1});
+  assert.equal(receipt.reason,'apply [REDACTED]');
+  await control(controls,'stop');
+  await running;
+  assert.deepEqual(warnings,['Plugin burst:s close() failed: close [REDACTED]']);
+
+  const reported=project(t,output('duration: 30s'),`{listeners:{csv:{create:(config,context)=>({
+    onSample(){context.reportFailure(Error('report envsecret'))}})}}}`);
+  await assert.rejects(run(reported,{env}),{message:'Output burst:csv reportFailure() failed: report [REDACTED]'});
+});
+
+test('a scheduler, a data source and a CSV output agree with the server and the saved results',{timeout:15000},async t=>{
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+datasets:
+  users: {plugin: "burst:d", with: {count: 6}, allocation: unique-per-iteration}
+outputs:
+- {plugin: "burst:csv", with: {file: samples.csv}}
+execution:
+- {scenario: buy, concurrency: 2, iterations: 3, duration: 30s, scheduler: {plugin: "burst:s"}}
+scenarios:
+  buy:
+    steps:
+    - request: {url: "${url}\${data.users.name}"}
+`,`{
+    schedulers:{s:{create:()=>({admit:async()=>true})}},
+    dataSources:{d:{create:({count})=>({length:count,row:index=>({name:'n'+index})})}},
+    listeners:{csv:{create({file}){const lines=[];return {
+      onSample(event){if(event.sampleKind==='request')lines.push(event.label+','+event.outcome)},
+      async postProcess(){(await import('node:fs')).writeFileSync(new URL('../'+file,import.meta.url),lines.join('\\n'))}}}}}
+  }`);
+  const report=await run(root);
+  assert.equal(report.completed,6);
+  assert.deepEqual(names(),['n0','n1','n2','n3','n4','n5']);
+  const lines=readFileSync(join(root,'samples.csv'),'utf8').split('\n');
+  assert.equal(lines.length,6);
+  assert.ok(lines.every(line=>line.endsWith(',passed')),lines.join());
+  assert.equal(saved(join(root,'out'))['buy request'],6);
+});
