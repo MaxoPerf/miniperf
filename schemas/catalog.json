@@ -221125,6 +221125,84 @@
     "changes": "Initial version of the project diagnostics report."
   },
   {
+    "id": "editor-check",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "check --json CLI"
+    ],
+    "consumers": [
+      "editors",
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:editor-check:1.1.0",
+      "title": "Project check report",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "anyOf": [
+            {
+              "const": "1.0.0"
+            },
+            {
+              "const": "1.1.0"
+            }
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning"
+                ],
+                "x-since": "1.1.0"
+              }
+            },
+            "required": [
+              "line",
+              "column",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "file",
+        "valid",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:840c16fb51258ecc61d0b0587d905de13f2c3413eec8d1e3bf0123cebd3d516a",
+    "changes": "Add optional severity to tell warnings from errors. Printed when a report holds a warning."
+  },
+  {
     "id": "editor-flow-extract",
     "version": "1.0.0",
     "owner": "miniperf",

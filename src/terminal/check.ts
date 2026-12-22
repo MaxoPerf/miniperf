@@ -24,12 +24,13 @@ export function collapse(found: readonly Problem[]): Problem[] {
   }).sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
-// One edit away, such as "goo" for "go" or "reqest" for "request".
-function near(a: string, b: string): boolean {
+// One edit or swapped pair away, such as "lable" for "label", "goo" for "go" or "reqest" for "request".
+export function near(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
   while (i < a.length && a[i] === b[i]) i++;
-  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) ||
+    a.length === b.length && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
 }
 
 const WIDTH = 120;
@@ -50,7 +51,7 @@ export function locate(place: string, message: string): string {
   return [safePlace, ...rows.map(part => '  ' + part)].join('\n');
 }
 
-export function checkReport(file: string, source: string, found: readonly Problem[], look: Look): string {
+export function checkReport(file: string, source: string, found: readonly Problem[], look: Look, kind = 'problem'): string {
   const lines = source.split(/\r?\n/);
   const paint = (text: string, style: string) => {
     const canvas = new Canvas(Math.max(1, [...text].length * 2), 1, look);
@@ -58,7 +59,7 @@ export function checkReport(file: string, source: string, found: readonly Proble
     return canvas.painted()[0]!;
   };
   const problems = collapse(found);
-  let out = paint(`${look.unicode ? '✗ ' : ''}${problems.length} problem${problems.length === 1 ? '' : 's'} in ${file}`, 'b rd') + '\n';
+  let out = paint(`${look.unicode ? '✗ ' : ''}${problems.length} ${kind}${problems.length === 1 ? '' : 's'} in ${file}`, kind === 'problem' ? 'b rd' : 'b ye') + '\n';
   for (const item of problems) {
     out += '\n' + locate(`${file}:${item.line}:${item.column}`, safe(item.message)) + '\n';
     for (let n = Math.max(1, item.line - 1); n <= Math.min(lines.length, item.line + 1); n++) {

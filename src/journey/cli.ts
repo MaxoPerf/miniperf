@@ -714,7 +714,7 @@ export async function journeyCommand(command:string,args:string[]) {
     let users={active:0,stopped:0},stoppedByUser=false;
     let meta:{title:string;users?:number;durationMs?:number}={title:basename(file)};
     if(!v.json)try {
-      const plans=planJourney(file,selection);
+      const plans=planJourney(file,{...selection,lenient:true});
       meta={title:basename(file),users:plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),
         ...(plans.every(p=>p.durationMs!==null)&&{durationMs:Math.max(...plans.map(p=>p.durationMs!))})};
     }catch{/* The run itself reports an invalid project. */}

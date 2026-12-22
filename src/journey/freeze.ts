@@ -231,7 +231,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
         await compileReviewedSnapshot(plan.steps,{...compilationInputs(rewritten,plan),file,signal,
           scenario:plan.name,projectTools:rewritten.project.tools,api:plan.executor==='http'},reviewed);
       }
-    }else await compileJourney(file,{signal});
+    }else await compileJourney(file,{signal,lenient:true});
     const inspection=await inspectFrozenPlan(file,signal);
     if(compilerToolsOmitted&&inspection.permissions.includes('tools'))
       throw Error('Frozen execution still requires tool access. Keep the original project.');

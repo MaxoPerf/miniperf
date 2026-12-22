@@ -141,6 +141,33 @@ const schema = z.strictObject({
   ...responseChecks,
 });
 type Spec = z.infer<typeof schema>;
+export const requestKeys=[...Object.keys(schema.shape),'judge'];
+const issueMessage=(issue:z.core.$ZodIssue)=>
+  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
+    : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
+
+/** The offline request check. A value holding ${...} is only known at run time, so it is not type checked.
+ * Nothing here runs when a request is sent. */
+export function checkRequest(input:unknown):{path:(string|number)[];unknown?:true;message:string}[] {
+  const templated=(value:unknown)=>JSON.stringify(value)?.includes('${')??false;
+  if(typeof input==='string'&&templated(input))return [];
+  if(!input||typeof input!=='object'||Array.isArray(input))return [{path:[],message:'request must be a mapping with url'}];
+  const {judge,...spec}=input as Record<string,unknown>;
+  // A judged step may spell assert-jsonpath as {path, equals}. That is left to the send path, as before.
+  if(judge!==undefined)delete spec['assert-jsonpath'];
+  const found:ReturnType<typeof checkRequest>=[];
+  if(['json','body','form','multipart'].filter(key=>spec[key]!==undefined).length>1)
+    found.push({path:[],message:'HTTP request accepts only one of json, body, form or multipart'});
+  if(spec.followRedirects!==undefined&&spec['follow-redirects']!==undefined)
+    found.push({path:['follow-redirects'],message:'HTTP request cannot specify both followRedirects and follow-redirects'});
+  for(const issue of schema.safeParse(spec).error?.issues??[]){
+    const path=issue.path as (string|number)[];
+    if(issue.code==='unrecognized_keys')for(const key of issue.keys)found.push({path:[...path,key],unknown:true,message:key});
+    else if(!templated(path.reduce<any>((value,key)=>value?.[key],spec)))
+      found.push({path,message:'Invalid HTTP request at '+path.join('.')+': '+issueMessage(issue)});
+  }
+  return found;
+}
 const extractionKeys=['extract-jsonpath','extract','extract-regexp','extract-xpath','extract-css-jquery'] as const;
 type Selector = z.infer<typeof extraction>|MarkupSelector;
 const selectorEntries=(spec:Pick<Spec,(typeof extractionKeys)[number]>)=>extractionKeys.flatMap(key=>Object.entries<Selector>(spec[key]??{}));
@@ -452,9 +479,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const message = (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
-      : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
-    throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
+    throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+issueMessage(issue));
   }
   const spec = result.data;
   if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)

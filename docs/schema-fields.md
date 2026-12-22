@@ -157,11 +157,11 @@ Changes:
 
 ## `editor-check`
 
-Version 1.0.0, owner miniperf. Unknown fields are rejected.
+Version 1.1.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `file` | string | yes | none |  |
 | `valid` | boolean | yes | none |  |
 | `diagnostics` | array of object | yes | none |  |
@@ -169,6 +169,7 @@ Version 1.0.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the project diagnostics report.
+- 1.1.0: Add optional severity to tell warnings from errors. Printed when a report holds a warning. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `editor-flow-extract`
 

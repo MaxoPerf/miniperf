@@ -189,7 +189,7 @@ function confine(root:string,rel:string){
 export async function policyRows(file:string):Promise<PolicyRow[]> {
   const {planJourney}=await import('./journey/api.js');
   const {explainPolicy}=await import('./journey/twin.js');
-  return (planJourney(file,{explain:true}) as any[]).flatMap(plan=>(plan.resolution??[]).map((r:any)=>({
+  return (planJourney(file,{explain:true,lenient:true}) as any[]).flatMap(plan=>(plan.resolution??[]).map((r:any)=>({
     scenario:String(plan.name??plan.scenario??''),path:String(r.path),...explainPolicy(r)})));
 }
 const healText=(heal:unknown)=>heal==='forbidden'||heal===undefined?String(heal??'default'):

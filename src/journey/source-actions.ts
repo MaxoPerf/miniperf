@@ -158,6 +158,7 @@ export function checkSourceActions(
   file: string,
   lines: LineCounter,
   scenario?: string,
+  onText?: (node: unknown) => void,
 ) {
   function resolve(node: unknown): unknown {
     return isAlias(node) ? node.resolve(doc) : node;
@@ -178,8 +179,18 @@ export function checkSourceActions(
     if (!isSeq(body) || visited.has(body)) continue;
     visited.add(body);
     for (const item of body.items) {
-      const step = resolve(item);
-      if (!isMap(step)) continue;
+      const step=resolve(item);
+      if (!isMap(step)) { onText?.(step); continue; }
+      const ai=resolve(step.get('ai',true));
+      onText?.(isMap(ai)?ai.get('instruction',true):ai);
+      // An address on its own is not a step, and the general message would not say why.
+      const url=step.items.find(({key})=>isScalar(key)&&key.value==='url');
+      if (url&&isScalar(url.key)&&!step.items.some(({key})=>isScalar(key)&&actionKeys.has(String(key.value)))) {
+        const {line,col}=lines.linePos(url.key.range?.[0]??0);
+        const message='Unknown key url. Put the address under request.url, or use go to open a page.';
+        throw Object.assign(Error(`${file}:${line}:${col} ${message}`),
+          {problems:[{line,column:col,severity:'error',code:'unknown_key',message}]});
+      }
       checkConflicts(step, actionKeys, file, lines, origin);
       const saved=resolve(step.get('save',true));
       const save=isScalar(saved)?saved.value:undefined;
@@ -217,4 +228,20 @@ export function checkSourceActions(
         pending.push(step.get('steps', true), step.get('do', true));
     }
   }
+}
+
+/** English steps where YAML took the rest of the line as a comment, such as `- Click #submit`. */
+export function checkComments(doc: Document, lines: LineCounter, text: string, file: string, scenario?: string) {
+  const found: (Location & { message: string })[] = [];
+  checkSourceActions(doc, file, lines, scenario, node => {
+    // Quoting the step is the fix, so only unquoted text can be cut.
+    if (!isScalar(node) || node.type !== 'PLAIN' || typeof node.value !== 'string' || !node.range || /^\s*use\s/i.test(node.value)) return;
+    const [start, end, after] = node.range;
+    if (!/^[ \t]+#/.test(text.slice(end, after))) return;
+    const newline = text.indexOf('\n', end);
+    const authored = text.slice(start, newline < 0 ? text.length : newline).trimEnd();
+    const { line, col } = lines.linePos(text.indexOf('#', end));
+    found.push({ line, column: col, message: `Text after # is a comment. To keep it, write: '${authored.replaceAll("'", "''")}'` });
+  });
+  return found;
 }
