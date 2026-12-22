@@ -191,7 +191,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     // The provider evaluates criteria in the uploaded workload.
     const remoteCriteria = plan.provisioning === 'cloud' && plan.executions.length > 0;
-    const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config), line=>artifacts!.write('warning',line));
+    const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config), line=>artifacts!.write('warning',line), Boolean(process.env.MAXOPERF_RUN_ID));
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);

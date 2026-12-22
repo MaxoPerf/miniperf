@@ -2,7 +2,7 @@ import {MonitorCriteria} from './monitor-criteria.js';
 import type {MonitoringSample} from './services/monitoring.js';
 import type {CriterionPosition} from './schemas/run-verdict.js';
 import type { UntimedKpiRow } from './untimed.js';
-import { CriteriaEvaluator, type CriterionConfig } from './criteria.js';
+import { CriteriaEvaluator, type CriterionConfig, type CriterionReport } from './criteria.js';
 import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { isObject, type RunPlan } from './plan.js';
@@ -38,21 +38,25 @@ class CriterionPopulation extends ResultAggregator {
 export class RunCriteria {
   private readonly monitors:MonitorCriteria;
   private stopVerdict?: CriteriaExit;
+  /** Rules whose missing label fails the run, as `execution:rule`. */
+  private readonly missingFails = new Set<string>();
   /** The run's ramp-up boundary, which closed seconds must not be folded across. */
   cumulativeStart?: () => number | undefined;
   private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
   private readonly scopes: { id?:string; execution?:number; evaluator:CriteriaEvaluator; data: ResultAggregator; measured:Set<string>; unread:Set<string> }[] = [];
-  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[], private readonly warning?:(message:string)=>void) {
+  // The third argument is unused: every rule computes the percentile it names.
+  // A managed runner only warns for a missing label: one runner of several can miss it legitimately.
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, _percentiles?:readonly number[], private readonly warning?:(message:string)=>void, private readonly managed=false) {
     const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
     this.monitors = new MonitorCriteria(plan.services,global.length,({rule,message})=>{
       if(this.stopVerdict) return;
       this.stopVerdict = new CriteriaExit(3,message,{rule});
       this.onStop(this.stopVerdict);
     },warning);
-    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
     plan.executions.forEach((exec,index)=>{
       const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
-      if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
+      if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped),data:new CriterionPopulation(this.countedWithoutConnect),measured:new Set(),unread:new Set()});
     });
   }
   addMonitoring(sample:MonitoringSample,service=0) { this.monitors.add(sample,service); }
@@ -106,7 +110,16 @@ export class RunCriteria {
       }
     }
   }
-  reports() { return [...this.scopes.flatMap(scope=>scope.evaluator.reports()), ...this.monitors.reports()]; }
+  /** Rows of every scope, each with the position a verdict would name it by. */
+  reports() {
+    const rules = this.scopes.flatMap(({execution,evaluator})=>evaluator.reports().map((row,index)=>(
+      {...row, position:{rule:index+1,...(execution && {execution})} as CriterionPosition,
+        ...(this.missingFails.has(`${execution}:${index+1}`) && {missingFails:true as const})})));
+    // One monitoring rule can report several series, so rows carry their rule number.
+    const monitors = this.monitors.reports(true).map(({number,...row})=>(
+      {...row, rule:row.name, actual:null, unit:'count' as CriterionReport['unit'], position:{rule:number!} as CriterionPosition}));
+    return [...rules, ...monitors];
+  }
   finish(cumulativeStartMs?:number,monitorEndMs?:number) {
     let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
     for (const {execution,evaluator,data,measured,unread} of this.scopes) {
@@ -117,6 +130,18 @@ export class RunCriteria {
           this.warning?.(`Criteria on the ${tier} tier had no data. This run measured only: ${[...unread].sort().join(', ')}. Set tier on the criterion.`);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
+      for (const {rule,criterion} of evaluator.missingLabels()) {
+        const absent = `no ${criterion.tier} is named ${JSON.stringify(criterion.label)}`;
+        if (criterion.optional) { this.warning?.(`Failure criterion ${rule} skipped: ${absent} (optional).`); continue; }
+        const seen = [...data.groups({sampleKind:criterion.tier, fromMs:0}, sample=>sample.label || undefined).keys()].slice(0,5);
+        const message = `Failure criterion ${rule} has no data: ${absent}. Seen: ${seen.join(', ') || 'none'}. If the label may be absent, use the mapping form with optional: true.`;
+        // After an early stop the run may simply not have reached the label yet.
+        if (this.managed || this.stopVerdict || !criterion.fail) this.warning?.(message);
+        else {
+          this.missingFails.add(`${execution}:${rule}`);
+          failure ??= new CriteriaExit(3, message,{rule,...(execution && {execution})});
+        }
+      }
     }
     const monitor = this.monitors.finish(monitorEndMs);
     if (monitor) failure ??= new CriteriaExit(3,monitor.message,{rule:monitor.rule});
