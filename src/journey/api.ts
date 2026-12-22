@@ -12,6 +12,9 @@ import {apiIntentRequest} from './api-intent.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
+import {loadPluginFile} from '../plugin-files.js';
+import {isPluginFile} from './tool-pins.js';
+import {pluginRefs,resolveParts,whereIs} from './engine-parts.js';
 import {compiledTwin,runtimeAction} from './twin.js';
 import {deterministic} from './deterministic.js';
 import {nativeDemand} from './native-journey.js';
@@ -194,6 +197,28 @@ function compilationSession(bundle:Project,explicit=false){
 async function pluginRunner({plugins,pluginDir,pluginTimeoutMs}:Pick<CompileSettings,'plugins'|'pluginDir'|'pluginTimeoutMs'>) {
   const {registry}=await loadPlugins({projectDir:pluginDir??process.cwd(),packages:[...plugins!],capabilities:runtimePluginCapabilities});
   return new PluginHookRunner(registry.hooks,pluginTimeoutMs);
+}
+
+/** Load what the journey and the caller name, then resolve every reference. Nothing is imported for a managed run,
+ *  and no project file is imported without consent. */
+export async function loadParts(bundle:Project,options:Pick<CompileSettings,'plugins'|'pluginDir'|'pluginTimeoutMs'|'trustTools'|'secrets'|'env'>&{assignment?:unknown;pluginHooks?:PluginHookRunner}) {
+  const listed=(bundle.project.plugins??[]) as string[];
+  if(options.assignment&&(listed.length||pluginRefs(bundle).length))
+    throw Error('Engine plugins run only in local MiniPerf. Remove plugins from the journey or run it locally.');
+  // The journey names files and packages from its own folder, the caller from the working folder.
+  const packages=new Map<string,string>(),files=new Map<string,string>();
+  for(const [entries,base] of [[options.plugins??[],process.cwd()],[listed,bundle.root]] as const)for(const entry of entries){
+    if(isPluginFile(entry))files.set(resolve(base,entry),entry);
+    else packages.set(entry,resolve(options.pluginDir??base));
+  }
+  const [first]=files.values();
+  if(first!==undefined&&!options.trustTools)
+    throw Error('Plugin file '+first+' runs code from this project. Review it, then use --trust-tools.');
+  const loaded=packages.size||files.size?await loadPlugins({projectDir:options.pluginDir??process.cwd(),
+    packages:[...packages.keys()],packageDirs:packages,capabilities:runtimePluginCapabilities,
+    files:[...files].map(([file,name])=>({name,load:()=>loadPluginFile(bundle.root,file,name)}))}):undefined;
+  const parts=resolveParts(bundle,loaded,options);
+  return {parts,pluginHooks:loaded?new PluginHookRunner(loaded.registry.hooks,options.pluginTimeoutMs):options.pluginHooks};
 }
 
 const browserPass=(options:CompileSettings)=>options.live===true||options.live===undefined&&!options.preview&&!options.frozen&&
@@ -545,6 +570,12 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
   checkAuthoredDrivers(bundle,options.trustTools);
+  // A live pass sends real requests, so it would leave out what an engine plugin adds to them.
+  if(browserPass(options)){
+    const used=pluginRefs(bundle).find(({kind})=>['transports','requestHooks','steps','extractors','checks'].includes(kind));
+    if(used)throw Error('Live compilation cannot use engine plugins ('+used.ref.plugin+' at '+whereIs(bundle,used.path)+
+      '). Compile without them, or write these steps by hand.');
+  }
   if(options.live)for(const plan of bundle.plans){
     if(!plan.controls?.some(node=>(node.mode??'runtime')==='runtime'))continue;
     if(!options.evaluateRuntime)throw Error('Live compilation of AI controls requires --evaluate-runtime.');
@@ -578,6 +609,10 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if((options.correlation?.force===true||options.correlation?.recordings!==undefined)&&options.correlation?.off!==true&&!options.live&&!options.preview&&!options.frozen){
     for(const [name,{plans:[plan],authoredSteps}] of session.targets){
       if(plan.executor!=='http')continue;
+      if(plan.scenario.transport!==undefined||(plan.scenario.requestHooks as unknown[]|undefined)?.length){
+        linked.warnings.push('Skipped correlation for '+plan.name+': it uses engine plugins.');
+        continue;
+      }
       const found=await linkResponses(compiledRequests(bundle.file,name,authoredSteps),(compiler??{}) as Parameters<typeof linkResponses>[1],options.signal,{recordings:options.correlation?.recordings});
       if(found.recordings)linked.recordings=found.recordings;
       if(found.links.length)linkCompiledRequests(bundle.file,name,found.links);
@@ -604,10 +639,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // Snapshot static bindings before the first await, so the caller cannot swap a
   // reviewed origin mid-run. Managed workers must never invoke local tunnel factories.
   let tunnels:TunnelBindings|undefined=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
-  if(options.plugins?.length){
-    if(options.assignment) throw Error('Plugin hooks cannot run in managed workers: remove plugins or run locally');
-    options={...options,pluginHooks:await pluginRunner(options)} as typeof options;
-  }
+  if(options.plugins?.length&&options.assignment)
+    throw Error('Plugin hooks cannot run in managed workers: remove plugins or run locally');
   const hooked=<T>(phase:'Load'|'Validate'|'Resolve'|'Compile',work:()=>T|Promise<T>)=>
     options.pluginHooks?options.pluginHooks.around(phase,options.signal,work):work();
   const revision=options.projectRevision;
@@ -618,7 +651,20 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
-  const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  // The journey names plugins, so it is read before they load. A read error still reaches the caller's hook plugins.
+  let read:Project|undefined,unreadable:{error:unknown}|undefined;
+  try {read=readProject(resolve(path),options.scenario,options.browsers,options.directives);}
+  catch(error){unreadable={error};}
+  if(read){
+    const {pluginHooks}=await loadParts(read,options);
+    // Hooks need a signal, also when an SDK caller of a journey with plugins gives none.
+    if(pluginHooks)options={...options,pluginHooks,signal:options.signal??new AbortController().signal};
+  }
+  else if(options.plugins?.length)options={...options,pluginHooks:await pluginRunner(options)};
+  const bundle=await hooked('Load',()=>{
+    if(unreadable)throw unreadable.error;
+    return read!;
+  });
   // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.
   let warned=false;
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning){warned=true;options.onWarning?.(warning);}}

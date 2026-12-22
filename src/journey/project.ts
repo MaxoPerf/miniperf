@@ -21,6 +21,7 @@ import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {localPredicate} from './predicate.js';
 import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
+import {checkDriverScheduler,checkPluginUse} from './engine-parts.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -185,7 +186,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
   checkGuidance(doc,file,lines,doc.contents,'project','project');
   checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
-  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting'],'project');
+  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs'],'project');
   const criteria=journeyCriteria(project.reporting);
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
@@ -201,9 +202,10 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const allocated=new Map<string,string[]>();
   const cache={files:new Map(),remaining:16*1024*1024};
   const execution=list(project.execution??Object.keys(scenarios).map(scenario=>({scenario})),'execution');
-  for(const entry of execution) {
+  for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
-    only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution');
+    only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler'],'execution');
+    checkDriverScheduler(row,index,text,file);
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
@@ -225,7 +227,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
     }
     checkSourceActions(doc,file,lines,name);
-    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi'],name);
+    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi','transport','requestHooks'],name);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
@@ -284,6 +286,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     // Playwright was already accepted as the default for legacy journeys.
     const browserDriver=isBrowserDriver(row.driver)&&(controls.length||row.driver!=='playwright')?row.driver:undefined;
     if(browserDriver){
+      // Say why plugins cannot run here before the driver rules call their keys unsupported.
+      checkPluginUse({project,file,plans:[{name,executor,scenario,steps,sources,flowPins:pins,browserDriver} as Journey]},text);
       if(!controls.length||executor!=='browser'||execution.length!==1||Object.keys(scenarios).length!==1||
          browsers.length!==1||!['chrome','chromium'].includes(String(browsers[0]))||pacing.iterations===null)
         throw new InvalidJourney('A native browser control driver requires a single Chromium browser scenario with fixed iterations');
@@ -311,6 +315,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(browsers)plan.scenario={...plan.scenario,browsers};
     }
   }
+  checkPluginUse({project,plans,file},text);
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   return {project,root,plans,file,dependencies,...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
 }
