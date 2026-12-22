@@ -6,6 +6,7 @@ import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
 import { sampleKinds, type ResultAggregator, type SampleKind } from '../results.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
 import type { InspectionVerdict } from '../schemas/run-verdict.js';
+import type { RunSummary } from '../journey/failures.js';
 import { Canvas, detectLook, fit, safe, wrap, type Look } from './chart.js';
 import { ended, exchangeScope, renderScreen, terminalFilters, windowScope,
   type RunMeta, type TerminalFilter, type TerminalState, type TerminalStatus, type TerminalWindow } from './views.js';
@@ -18,6 +19,7 @@ export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSn
 export interface TerminalOptions {
   /** Local project and results offered for the managed handoff sheet. */
   handoff?: {project?: string; results?: string};
+  run?: RunSummary; runNote?: string;
   runVerdict?:InspectionVerdict; initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[]; meta?: RunMeta;
   /** Active virtual users and early stops, measured by the runner. */
   users?: () => {active: number; stopped: number} | undefined }
@@ -138,7 +140,7 @@ export function attachTerminal(options: TerminalOptions) {
       if ((detail || explain || selectedLabel !== undefined) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
-      const rendered = renderScreen({hasControls:Boolean(options.controls),hasHandoff:Boolean(options.handoff),hasPanels:Boolean(options.panels?.length),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,selectedLabel,evidence,evidenceError,
+      const rendered = renderScreen({hasControls:Boolean(options.controls),hasHandoff:Boolean(options.handoff),hasPanels:Boolean(options.panels?.length),aggregator:options.aggregator,runVerdict:options.runVerdict,run:options.run,runNote:options.runNote,status,filter,tier,window,selectedId,selectedLabel,evidence,evidenceError,
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,explain,detailScroll,evidenceIndex,panelText,meta:options.meta,outcome,
         users:userHistory.length ? userHistory : undefined, stoppedUsers, elapsedMs:startedAt === undefined ? undefined : (endedAt ?? Date.now()) - startedAt},
         index,columns,rows,look);
@@ -208,6 +210,8 @@ export function attachTerminal(options: TerminalOptions) {
     }
     if (!request.signal.aborted) render();
   };
+  // The overview lists the failed steps, and that list scrolls too.
+  const listed=() => Boolean(options.run?.failures?.length) && selectedLabel===undefined;
   const handleKey=(value: string) => {
     // Ctrl+C also means: do not stay on the final screen.
     if(value==='\x03'){if(ended(status)||status==='stopping')leave('interrupt');else{leaving=true;stop();}return;}
@@ -275,8 +279,8 @@ export function attachTerminal(options: TerminalOptions) {
       detailScroll=0;closePanel();
     }
     else if(value==='r' && (detail||selectedLabel!==undefined)){evidenceIndex++;detailScroll=0;}
-    else if(value===']' && (detail||explain))detailScroll++;
-    else if(value==='[' && (detail||explain))detailScroll=Math.max(0,detailScroll-1);
+    else if(value===']' && (detail||explain||listed()))detailScroll++;
+    else if(value==='[' && (detail||explain||listed()))detailScroll=Math.max(0,detailScroll-1);
     else if(value==='\x1b'){
       if(detail||explain)detail=explain=false;
       else if(selectedLabel!==undefined){closeDrill();evidenceIndex=0;}

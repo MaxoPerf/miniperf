@@ -68,7 +68,8 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
     assert.equal(passing.summary.p95Ms,ms);
 
     const plain = inspect(dir,'--show-evidence','--tier',tier,'--plain');
-    assert.ok(plain.includes(`all ${tier}s ${total}, known failures ${failed}, p95 ${ms*3} ms`));
+    // Under 20 samples the summary has no percentiles.
+    assert.ok(plain.includes(`all ${tier}s ${total}, known failures ${failed}`+(total<20?'\n':`, p95 ${ms*3} ms`)));
     assert.ok(plain.includes(`checkout (browser): ${total} ${tier}s`));
     assert.equal(plain.split('\n').filter(line => line.startsWith('{')).length, tier==='transaction' ? 1 : 0);
   }

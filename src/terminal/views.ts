@@ -3,6 +3,7 @@ import {withErrorLink} from '../error-docs.js';
 import type {ErrorBodyItem} from '../schemas/index.js';
 import type {InspectionVerdict} from '../schemas/run-verdict.js';
 import {verdictLines} from '../saved-verdict.js';
+import type {RunSummary} from '../journey/failures.js';
 import {explainResultScope} from '../assistant/result-explanation.js';
 import {selectScopedEvidence} from '../selected-evidence.js';
 import {redactResultText} from '../ldjson.js';
@@ -17,7 +18,9 @@ export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
 /** What the project declares about the run. Every field is omitted when unknown. */
 export interface RunMeta { title?: string; durationMs?: number; users?: number; target?: string }
-export interface TerminalState { hasHandoff?: boolean; hasControls?: boolean; hasPanels?: boolean; runVerdict?: InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string;
+export interface TerminalState { hasHandoff?: boolean; hasControls?: boolean; hasPanels?: boolean; runVerdict?: InspectionVerdict;
+  /** The saved summary of a finished run, and why there is none when it is damaged. */
+  run?: RunSummary; runNote?: string; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string;
   /** A null label opens the first named row. Omit to show scenarios. */
   selectedLabel?: string|null;
   evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?: boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number;
@@ -65,7 +68,7 @@ export const exchangeScope = (window: TerminalWindow, filter: TerminalFilter) =>
 
 interface Row { id: string; label: string; stepLabel?: string }
 /** A step is shown by its own name, under its transaction when that is not the scenario. */
-function rowOf(scope: {label: string; stepLabel?: string; scenarioRef?: string; scenarioId: string}): Row {
+export function rowOf(scope: {label: string; stepLabel?: string; scenarioRef?: string; scenarioId: string}): Row {
   const {label, stepLabel} = scope;
   if (!stepLabel) return {id:label, label};
   return {id:label === (scope.scenarioRef ?? scope.scenarioId) ? stepLabel : label+' › '+stepLabel, label, stepLabel};
@@ -162,6 +165,12 @@ function header(c: Canvas, state: TerminalState, latest: number | undefined, fir
     }
     parts.push({text, rank:2});
   }
+  const failedSteps = state.run?.failures?.length, rules = state.run?.criteria;
+  const found = [
+    ...(failedSteps ? [`${num(failedSteps)} failed step${failedSteps === 1 ? '' : 's'}`] : []),
+    ...(rules?.length ? [`${rules.filter(rule => rule.status === 'failed').length} of ${rules.length} criteria failed`] : []),
+  ];
+  if (found.length) parts.push({text:found.join(' · '), rank:4});
   if (users !== null) parts.push({text:'VUs ' + num(users) + (state.meta?.users ? '/' + num(state.meta.users) : ''), rank:1});
   if (c.width >= 120 && state.meta?.target) parts.push({text:'target ' + state.meta.target, rank:0});
   // The window names what the numbers mean, so it goes last.
@@ -234,6 +243,7 @@ export function renderScreen(state: TerminalState, index: ReturnType<ResultAggre
   const verdict = state.status === 'saved' && state.runVerdict ? verdictLines(state.runVerdict) : [];
   const notices = [
     ...verdict,
+    ...(state.runNote ? [state.runNote] : []),
     ...(state.outcome?.notice ? [state.outcome.notice] : []),
     ...(state.stoppedUsers ? [`${num(state.stoppedUsers)} virtual user${state.stoppedUsers === 1 ? '' : 's'} stopped after a failed step and ${state.stoppedUsers === 1 ? 'is' : 'are'} not replaced.`] : []),
   ];
@@ -538,8 +548,10 @@ export function renderScreen(state: TerminalState, index: ReturnType<ResultAggre
   const stepErrors = tier === 'transaction' ? aggregate.failureGroups({...scoped, sampleKind:'step'}) : [];
   const groups = stepErrors.length ? stepErrors : aggregate.failureGroups(scoped);
   const total = groups.reduce((sum, group) => sum + group.count, 0);
-  canvas.box(0, y, columns, left, 'Errors', groups.length ? `${groups.length} group${groups.length === 1 ? '' : 's'} · ${num(total)} failed ${stepErrors.length ? 'steps' : unitNames[tier]}` : 'none', groups.length ? trouble : 'bd');
-  if (!groups.length) { canvas.put(2, y+1, whole.knownFailures ? 'Failures were recorded without error details.' : 'No failed samples.', whole.knownFailures ? 'ye' : 'gr'); return result(0); }
+  const steps = state.run?.failures ?? [];
+  const summary = groups.length ? `${groups.length} group${groups.length === 1 ? '' : 's'} · ${num(total)} failed ${stepErrors.length ? 'steps' : unitNames[tier]}` : 'none';
+  canvas.box(0, y, columns, left, 'Errors', steps.length ? `${num(steps.length)} failed step${steps.length === 1 ? '' : 's'} · [ ] scroll` : summary, groups.length || steps.length ? trouble : 'bd');
+  if (!groups.length && !steps.length) { canvas.put(2, y+1, whole.knownFailures ? 'Failures were recorded without error details.' : 'No failed samples.', whole.knownFailures ? 'ye' : 'gr'); return result(0); }
   const messageWidth = Math.max(12, columns - (wide ? 76 : 50));
   const errorColumns = fitColumns<Column & {value: (group: typeof groups[number]) => [string,string]|string}>([
     {head:'code', width:wide ? 13 : 10, left:true, priority:0, value:group => [field(group.code), 'rd']},
@@ -553,12 +565,32 @@ export function renderScreen(state: TerminalState, index: ReturnType<ResultAggre
     {head:'last seen', width:9, priority:4, value:group => index.firstMs === undefined ? '-' : clock((group.lastMs-index.firstMs)/1000)},
   ], columns - 4);
   const header2 = left >= 5 ? 1 : 0;
-  if (header2) tableRow(canvas, 2, y+1, errorColumns, column => [column.head, 'dim']);
+  // Failed steps come first: they name the place in the file. The error groups follow.
+  const stepColumns = fitColumns<Column & {value: (step: typeof steps[number]) => [string,string]|string}>([
+    {head:'step', width:wide ? 28 : 18, left:true, priority:0, value:step => [field(step.step), 'rd']},
+    {head:'file:line', width:wide ? 24 : 16, left:true, priority:0, value:step => field(step.file)+(step.line === undefined ? '' : ':'+step.line)},
+    {head:'reason', width:Math.max(12, columns - (wide ? 66 : 48)), left:true, priority:0,
+      value:step => field((step.subject === undefined ? '' : step.subject+'  ')+step.reason)},
+    {head:'count', width:7, priority:0, value:step => num(step.count)},
+  ], columns - 4);
+  const heading = (columnsOf: readonly Column[], at: number) => tableRow(canvas, 2, at, columnsOf, column => [column.head, 'dim']);
+  const rowsOf = [
+    ...steps.map(step => (at: number) => tableRow(canvas, 2, at, stepColumns, column => column.value(step))),
+    ...(steps.length && groups.length ? [(at: number) => heading(errorColumns, at)] : []),
+    ...groups.map(group => (at: number) => tableRow(canvas, 2, at, errorColumns, column => column.value(group))),
+  ];
+  if (header2) heading(steps.length ? stepColumns : errorColumns, y+1);
   const room = left - 2 - header2;
-  const more = groups.length > room ? 1 : 0;
-  groups.slice(0, room-more).forEach((group, i) => tableRow(canvas, 2, y+1+header2+i, errorColumns, column => column.value(group)));
-  if (more) canvas.put(2, y+left-2, `+ ${groups.length-room+1} more groups`, 'dim');
-  return result(0);
+  const more = rowsOf.length > room ? 1 : 0;
+  // Without a summary there is nothing to scroll, as before.
+  const offset = steps.length ? Math.min(Math.max(0, state.detailScroll ?? 0), Math.max(0, rowsOf.length - Math.max(1, room-more))) : 0;
+  const onScreen = rowsOf.slice(offset, offset + room-more);
+  onScreen.forEach((draw, i) => draw(y+1+header2+i));
+  if (more) {
+    const below = rowsOf.length - offset - onScreen.length;
+    canvas.put(2, y+left-2, steps.length ? `+ ${below} more rows · [ ] scroll` : `+ ${below} more groups`, 'dim');
+  }
+  return result(offset);
 }
 const scaleOf = (layers: readonly {values: readonly (number|null)[]}[]) =>
   Math.max(1, Math.ceil(peak(layers.length ? layers[0].values.map((v, i) => v === null ? null : layers.reduce((sum, layer) => sum + (layer.values[i] ?? 0), 0)) : [])));

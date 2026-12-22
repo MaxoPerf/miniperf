@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,readFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {XMLParser} from 'fast-xml-parser';
@@ -58,4 +58,36 @@ test('baseline comparison tolerates a missing baseline',()=>{
   const d=compareBaseline(fixture(),{results:[{id:'b.yml',outcome:'pass'}]});
   assert.equal(d.find(x=>x.testId==='b.yml').before,'pass');
   assert.deepEqual(compareBaseline(fixture(),'garbage').length,3);
+});
+
+// feature: cliFlags/format
+test('reports name step, line, reason and breached rules from the run summary, or why a file was refused',async t=>{
+  const out=tmp(t),results=tmp(t),breach=tmp(t);
+  const summary=extra=>JSON.stringify({schemaVersion:'1.0.0',project:'shop',startedAt:'2026-12-22T10:00:00.000Z',durationMs:1,criteria:[],...extra});
+  writeFileSync(join(results,'run-summary.json'),summary({failures:[{step:'Get order',path:'scenarios.s.steps.0',file:'shop.yaml',line:12,scenario:'s',
+    action:'GET http://x/orders',status:200,elapsedMs:3,subject:'$.state',reason:'JSON value differs',expected:'confirmed',count:1}]}));
+  writeFileSync(join(breach,'run-summary.json'),summary({criteria:[
+    {rule:'fail > 1%',position:{rule:1},status:'failed',actual:4.2,unit:'%'},
+    {rule:'p95 of Checkout > 1s',position:{rule:2},status:'failed',actual:null,unit:'s'},
+    {rule:'hits < 1',position:{rule:3},status:'ok',actual:4,unit:'count'}],failures:[]}));
+  const result={exitCode:3,selection:{selected:[],skipped:[],fullRun:true},perFile:[
+    {...file('my shop/shop.yaml',1),results},{...file('b.yml',3),results:breach},
+    {...file('sub/bad.yaml',1),results:join(out,'none'),refused:{message:'bad.yaml:4:7 Unknown key urll',file:'bad.yaml',line:4,column:7}},
+    {...file('driver.yml',1),results:join(out,'none')}]};
+  const reason='Get order: JSON value differs at $.state (expected "confirmed")';
+  const items=JSON.parse(readFileSync(await writeAnnotations(result,out),'utf8'));
+  const found=items.map(({file,line,message})=>[file,line,message]);
+  assert.deepEqual(found.slice(0,4),[['my shop/shop.yaml',12,reason],['b.yml',undefined,'fail > 1%: 4.2 %'],
+    ['b.yml',undefined,'p95 of Checkout > 1s: no data'],['sub/bad.yaml',4,'bad.yaml:4:7 Unknown key urll']]);
+  assert.equal(found[4][2],'The project could not run to completion (run error, exit 1)');
+  const sarif=JSON.parse(readFileSync(await writeSarif(result,out),'utf8')).runs[0].results;
+  assert.equal(sarif.length,5);
+  assert.deepEqual(sarif[0].locations,[{physicalLocation:{artifactLocation:{uri:'my%20shop/shop.yaml'},region:{startLine:12}}}]);
+  assert.equal(sarif[0].message.text,reason);
+  assert.deepEqual(sarif[3].locations[0].physicalLocation.region,{startLine:4,startColumn:7});
+  const [path]=await writeJunit(result,out);
+  const suites=parse(path).testsuites.testsuite;
+  assert.equal(suites[0].testcase.error['@_message'],reason);
+  assert.match(suites[0].testcase.error['#text'],/^my shop\/shop\.yaml:12 Get order: /);
+  assert.equal(suites[1].testcase.failure['@_message'],'fail > 1%: 4.2 %; p95 of Checkout > 1s: no data');
 });
