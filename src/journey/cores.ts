@@ -247,14 +247,18 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     timers.push(setTimeout(()=>{
       if(running().length)fail('A worker stopped responding.');
       for(const state of running())leave(state);
-    },(run.settings.drainGraceMs??30000)+graceMs));
+    },Math.min(2147483647,(run.settings.drainGraceMs??30000)+graceMs)));
   };
   try {
     for(let index=0;index<count;index++){
       const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings});
       const state:State={thread,gone:false,pools:[],throughMs:Date.now(),silent:0,active:0,failed:0,replies:new Map()};
       threads.push(state);
-      thread.on('message',message=>receive(state,message));
+      thread.on('message',message=>{
+        // A callback of the caller that throws must fail the run, not end this process.
+        try {receive(state,message);}
+        catch(error){writeError??=error;abort();}
+      });
       // The exit that follows reports it. Without a listener the error would end this process.
       thread.on('error',()=>{});
       thread.on('exit',code=>{

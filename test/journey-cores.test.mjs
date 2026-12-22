@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {deepEqual as looseEqual} from 'node:assert';
 import {createServer} from 'node:http';
-import {EventEmitter,once} from 'node:events';
+import {EventEmitter} from 'node:events';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {chooseCores,runOnCores} from '../dist/journey/cores.js';
@@ -537,4 +539,24 @@ test('a frozen journey with a compiled assertion runs on one core under auto and
   assert.deepEqual([auto.report.cores,auto.report.coresReason],[1,'AI steps']);
   assert.equal(auto.receipts.length,64);
   assert.deepEqual(auto.receipts,one.receipts);
+});
+
+test('a managed assignment runs on one core with no new output, and only an explicit --cores 2 is refused',async t=>{
+  target(t);
+  const root=folder(t,journey({row:'concurrency: 64\n    iterations: 1'}));
+  const scenarioId='scn-0000000000',manifest=join(root,'assignment.json');
+  writeFileSync(manifest,JSON.stringify({version:1,scenarios:[{executor:'journey',executionIndex:0,scenarioId,scenarioRef:'buy',artifactStem:'00-'+scenarioId}]}));
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','load.yaml','--frozen','--output','out',...args],
+    {cwd:root,timeout:30000,env:{...process.env,MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-1',MAXOPERF_SCENARIO_MANIFEST:manifest}});
+  await assert.rejects(cli('--cores','2'),error=>error.stderr.includes('Cannot use 2 cores: this is a managed run. Remove --cores.'));
+  assert.equal(seen.length,0);
+  const {stdout,stderr}=await cli('--json');
+  assert.ok(!('cores' in JSON.parse(stdout)));
+  assert.doesNotMatch(stdout+stderr,/"cores|^Cores:/m);
+  assert.equal(seen.length,64);
+});
+
+test('a sample callback that throws fails a run on several cores without ending the process',async t=>{
+  target(t);
+  await assert.rejects(run(t,journey(),{cores:2,sample(){throw Error('callback broke');}}),/callback broke/);
 });
