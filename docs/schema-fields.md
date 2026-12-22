@@ -626,15 +626,18 @@ Changes:
 
 ## `journey-run-result`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `completed` | integer | yes | none | minimum 0 |
+| `cores` | integer | no | none | minimum 1; maximum 64 |
+| `coresReason` | string | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the run --json output.
+- 1.1.0: Add the number of worker threads of a local run, and why it used one. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `library-add`
 

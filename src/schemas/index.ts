@@ -387,6 +387,14 @@ for(const {id,title,producers,consumers,changes,shape} of dataFormats){
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
 {
+  const prior=entries.find(e=>e.id==='journey-run-result')!;
+  const schema=structuredClone(prior.schema) as any;
+  schema.$id='urn:miniperf:journey-run-result:1.1.0';
+  Object.assign(schema.properties,{cores:{type:'integer',minimum:1,maximum:64,'x-since':'1.1.0'},coresReason:{type:'string','x-since':'1.1.0'}});
+  entries.push({...prior,version:'1.1.0',schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'Add the number of worker threads of a local run, and why it used one.'});
+}
+{
   const prior=entries.find(e=>e.id==='cloud-review-file')!;
   const schema=structuredClone(prior.schema) as any;
   schema.$id='urn:miniperf:cloud-review-file:1.1.0';
@@ -435,7 +443,8 @@ function entryFor(id: string, version: string) {
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
   const wire=JSON.parse(JSON.stringify(value));
-  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
+  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):
+    id==='journey-run-result'?runResultVersion(wire):'1.0.0';
   const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
@@ -733,7 +742,9 @@ function hasJourneyFeature(project:unknown,field:'release134'|'release133'|'rele
     inherited:aiMode(s)??inherited,guidance:guided(s)||guided(project)||guided(project.workspace),http:http.has(name)
   })));
 }
+const runResultVersion=(value:unknown):Version=>value&&typeof value==='object'&&Object.hasOwn(value,'cores')?'1.1.0':'1.0.0';
 export function inferVersion(id: string, value: unknown): Version {
+  if (id === 'journey-run-result') return runResultVersion(value);
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
   if (id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
@@ -756,6 +767,7 @@ function modeOutputVersion(id:string,value:unknown){
   }
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if(id==='journey-run-result')return runResultVersion(value);
   if(Object.hasOwn(journeyOutputs,id)){
     const modes=modeOutputVersion(id,value);
     if(modes)return modes;
