@@ -12,7 +12,7 @@ import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright-core';
 import {z} from 'zod';
 
-const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,[data-runtime-ai-redact],[aria-hidden=true]';
+export const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,[data-runtime-ai-redact],[aria-hidden=true]';
 // MaxoPerf refuses a decision whose serialized elements exceed this many UTF-8 bytes.
 const elementBytes = 10240;
 const envelope = {schemaVersion:z.literal(2),observationId:z.string().min(1).max(64)};
