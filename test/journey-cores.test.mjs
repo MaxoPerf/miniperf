@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {chooseCores,runOnCores} from '../dist/journey/cores.js';
-import {runJourney} from '../dist/journey/api.js';
+import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {parseProject} from '../dist/journey/project.js';
 import {createPacer,parsePacing} from '../dist/journey/pacing.js';
 import {LdjsonWriter} from '../dist/ldjson.js';
@@ -485,4 +485,56 @@ test('the run reports cores only when asked, and refuses before any request',asy
   seen=[];
   await assert.rejects(run(t,journey({top:'variables:\n  shared: {count: 0}'}),{cores:2}),/Cannot use 2 cores/);
   assert.equal(seen.length,0);
+});
+
+// Real threads standing in for the worker, to see how Node ends them.
+for(const [title,crash,message] of [
+  ['calls process.exit','process.exit(3)','(code 3)'],
+  ['throws in a timer','setTimeout(()=>{throw Error("boom");},5)','(code 1)'],
+])test('a real thread that '+title+' fails the run, and no thread is left',async t=>{
+  const source=`const {parentPort,workerData}=require('node:worker_threads');
+    parentPort.on('message',message=>{
+      if(message.type==='abort')parentPort.postMessage({type:'done',completed:0,failed:0,cancelled:0,users:0});
+      if(message.type!=='start')return;
+      parentPort.postMessage({type:'samples',batch:0,rows:workerData.rows,outcomes:[],throughMs:Date.now(),pools:[]});
+      if(workerData.index===1){${crash};}
+    });
+    parentPort.postMessage({type:'ready',controls:[[]]});`;
+  const root=folder(t,'');
+  const writer=await LdjsonWriter.create({directory:root,flushIntervalMs:0,kpiFormat:'saved'});
+  const threads=[];
+  await assert.rejects(runOnCores({bundle:{plans:bundle(journey()).plans},count:2,settings:{}},
+    {runId:'run-1',signal:signal(),writer,record:async()=>{}},{spawn:({partition})=>{
+      const thread=new Worker(source,{eval:true,stderr:true,workerData:{index:partition.index,rows:[sample(Date.now())]}});
+      threads.push(thread);
+      return thread;
+    }}),{message:'A worker stopped unexpectedly '+message+'. Results are incomplete.'});
+  assert.deepEqual(threads.map(thread=>thread.threadId),[-1,-1]);
+  await writer.finalize();
+  assert.equal(total(root),2);
+});
+
+test('a frozen journey with a compiled assertion runs on one core under auto and saves the same receipts',async t=>{
+  target(t,(_request,response)=>response.writeHead(200,{'content-type':'application/json'}).end('{"status":"confirmed"}'));
+  const root=folder(t,journey({top:'ai: {mode: compiled}',row:'executor: http\n    concurrency: 64\n    iterations: 1',
+    steps:`    - request: {url: ${url}order}
+    - ai: {action: assert, instruction: Is the order confirmed?}`}));
+  const file=join(root,'load.yaml');
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:'confirmed'},value:true}]};
+  await compileJourney(file,{signal:signal(),directory:join(root,'compile'),
+    compileProvider:{async compilePredicate(){return {kind:'compiled',predicate};}}});
+  const replay=async(cores,name)=>{
+    const directory=join(root,name);
+    const report=await runJourney(file,{directory,signal:signal(),frozen:true,strictReplay:true,cores});
+    const receipts=readdirSync(directory).filter(item=>item.endsWith('.ai.ldjson'))
+      .flatMap(item=>readFileSync(join(directory,item),'utf8').trim().split('\n')).map(line=>{
+        const {invocationId,aiMs,actionMs,...rest}=JSON.parse(line);
+        return rest;
+      }).sort((a,b)=>a.userId-b.userId);
+    return {report,receipts};
+  };
+  const one=await replay(1,'one'),auto=await replay('auto','auto');
+  assert.deepEqual([auto.report.cores,auto.report.coresReason],[1,'AI steps']);
+  assert.equal(auto.receipts.length,64);
+  assert.deepEqual(auto.receipts,one.receipts);
 });
