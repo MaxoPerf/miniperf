@@ -68,3 +68,12 @@ test('measured values, quoting and the report name',()=>{
   const lines=startedAt=>closingLines({directory:'/r/2026-12-22_10-00-00',startedAt,inspect:'miniperf inspect',end:'passed',samples:1,compare:false});
   assert.notEqual(lines('2026-12-22T10:00:00Z'),lines('2026-12-22T10:00:01Z'));
 });
+
+test('actual values are kept only for the groups that are printed',()=>{
+  const failures=collectFailures();
+  for(let n=0;n<12;n++)failures.add(event(failed('x'.repeat(1000)),{label:'Get '+n}));
+  const list=failures.list(where);
+  assert.equal(list.length,12);
+  assert.ok(list.slice(0,10).every(item=>item.actual));
+  assert.ok(list.slice(10).every(item=>item.actual===undefined&&item.failure.count===1));
+});

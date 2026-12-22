@@ -26,6 +26,8 @@ async function fixture(t,name='miniperf-failures-'){
       result:[{metric:{__name__:'lag'},value:[Date.now()/1000-0.01,'1001']}]}}));
     if(req.url==='/login')return res.end(JSON.stringify({orderId:seeded.order,session:seeded.session}));
     if(req.url==='/broken'){res.statusCode=500;return res.end('{}');}
+    if(req.url.startsWith('/moved')){res.statusCode=302;res.setHeader('location','/o'+req.url.slice(6));return res.end();}
+    if(req.url==='/password'){res.setHeader('content-type','text/html');return res.end('<input id="pw" type="PassWord" value="SHOWNPASSWORD">');}
     if(req.url==='/page'){res.setHeader('content-type','text/html');return res.end('<p id="total">'+seeded.state+'</p>');}
     res.end(JSON.stringify({state:seeded.state,id:'other-id',password:seeded.password,hostile,
       echo:[req.headers['x-key'],req.headers.authorization,req.headers['x-session']].join(' ')}));
@@ -368,4 +370,62 @@ test('browser text and a missing element explain themselves',{skip:!chrome,timeo
   assert.match(by.Button.reason,/waiting for the target \(not found\)/);
   assert.ok(result.stdout.includes('#total  expected "confirmed", got "'+seeded.state+'"'),result.stdout);
   absent(await files(join(root,'.miniperf')),['state'],'browser results');
+});
+
+test('URL query values and credentials are masked in every field of a failed step',{timeout:90000,skip:!chrome},async t=>{
+  const {root,base,write,run}=await fixture(t);
+  const closed=createServer();
+  await new Promise(done=>closed.listen(0,'127.0.0.1',done));
+  const port=closed.address().port;
+  await new Promise(done=>closed.close(done));
+  const query='?code=OAUTHSECRET2&sig=SIGSECRET3&api_key=APISECRET4&x=PLAINSECRET5';
+  const dead='http://bob:PWSECRET1@127.0.0.1:'+port+'/cb'+query;
+  await write('shop.yaml',{version:1,execution:['go','http','moved','lone'].map(scenario=>({scenario,iterations:1})),scenarios:{
+    go:{steps:[{go:dead}]},
+    lone:{steps:[{go:'http://TOKENSECRET6@127.0.0.1:'+port+'/t'}]},
+    http:{steps:[{label:'Http',request:{url:base+'/o'+query,assert:{contains:base+'/want'+query}}}]},
+    moved:{steps:[{label:'Moved',request:{url:base+'/moved'+query,status:201}}]},
+  }});
+  for(const env of [{CI:'true'},{}]){
+    await rm(join(root,'.miniperf'),{recursive:true,force:true});
+    const result=await run(['run','shop.yaml'],{...env,MINIPERF_TEST_CHROME:chrome});
+    assert.equal(result.status,1,result.stdout+result.stderr);
+    assert.match(result.stdout,/Results:/,result.stdout+result.stderr);
+    const {directory,summary}=await summaryOf(root);
+    const printed=result.stdout+result.stderr+await readFile(join(directory,'run-summary.json'),'utf8');
+    assert.deepEqual(printed.match(/\w*SECRET\d/g),null,printed);
+    const go=summary.failures.find(row=>row.scenario==='go');
+    assert.match(go.action,/^go http.*code=\*{8}/,JSON.stringify(summary.failures));
+    assert.equal(go.subject,undefined);
+  }
+  const report=await run(['ci','--format','junit','--output','reports'],{CI:'true'});
+  const saved=report.stdout+report.stderr+await files(join(root,'reports'));
+  assert.deepEqual(saved.match(/\w*SECRET\d/g),null,saved);
+});
+
+test('a failed predicate assert says the condition is false, with values only on a local terminal',{timeout:90000},async t=>{
+  const {root,base,write,run}=await fixture(t);
+  await write('shop.yaml',{version:1,execution:[{scenario:'a',iterations:1}],scenarios:{a:{steps:[
+    {request:{url:base+'/o','extract-jsonpath':{st:'$.state'}}},
+    {label:'check state',assert:"${st} == 'confirmed'"},
+  ]}}});
+  const local=await run(['run','shop.yaml']);
+  assert.match(local.stdout,/condition is false, expected "\$\{st\} == 'confirmed'", got \{"st":"SERVERSTATE-314"\}/,local.stdout);
+  absent(await files(join(root,'.miniperf')),['state'],'the results');
+  const {summary}=await summaryOf(root);
+  assert.equal(summary.failures[0].reason,'condition is false');
+  assert.equal(summary.failures[0].expected,"${st} == 'confirmed'");
+  const ci=await run(['run','shop.yaml'],{CI:'true'});
+  assert.match(ci.stdout,/condition is false, expected "\$\{st\} == 'confirmed'", value hidden in CI/,ci.stdout);
+  absent(ci.stdout+ci.stderr,['state'],'CI output');
+});
+
+test('a password field value stays hidden however its type is spelled',{timeout:90000,skip:!chrome},async t=>{
+  const {base,write,run}=await fixture(t);
+  await write('shop.yaml',{version:1,execution:[{scenario:'a',iterations:1}],scenarios:{a:{steps:[
+    {go:base+'/password'},{assertValue:{locators:'#pw',expected:'other',timeout:'1s'}},
+  ]}}});
+  const result=await run(['run','shop.yaml'],{MINIPERF_TEST_CHROME:chrome});
+  assert.match(result.stdout,/expected \[redacted\], got \[redacted\]/,result.stdout+result.stderr);
+  assert.doesNotMatch(result.stdout+result.stderr,/SHOWNPASSWORD/);
 });
