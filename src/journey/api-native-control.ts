@@ -160,6 +160,16 @@ function traversal(items:HostControlItem[],requests:Map<string,number>,checks:Ma
   return walk(items,[],Infinity);
 }
 
+// AbortSignal.timeout is held weakly; on Node 22.14 an AbortSignal.any dependent could lose its timer to GC,
+// so a deadline never fired. The timer callback holds this controller strongly.
+function within(parent:AbortSignal,ms:number):AbortSignal {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(new DOMException('The operation timed out.','TimeoutError')),ms).unref();
+  const signal=AbortSignal.any([parent,controller.signal]);
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  return signal;
+}
+
 export async function startNativeControlBridge(options:Options){
   const {signal,users,iterations,maxCalls,shard={index:0,count:1},provider,scope}=options;
   signal.throwIfAborted();
@@ -252,7 +262,7 @@ export async function startNativeControlBridge(options:Options){
     try{
       if(visit.finishHook){
         const timeout=Math.min(options.timeoutMs??18000,(expected?.deadline??Infinity)-performance.now());
-        const wait=settlement??AbortSignal.any([lifetime,AbortSignal.timeout(Math.max(0,Math.ceil(timeout)))]);
+        const wait=settlement??within(lifetime,Math.max(0,Math.ceil(timeout)));
         await visit.finishHook(frame.outcome,wait);
         if(frame.outcome==='passed'&&(wait.aborted||expected&&performance.now()>=expected.deadline))throw conflict();
       }
@@ -371,15 +381,14 @@ export async function startNativeControlBridge(options:Options){
       try{
         next.openedAt=performance.now();
         const deadline=Math.min(next.deadline,next.openedAt+(next.node.timeoutMs??Infinity));
-        const grantSignal=Number.isFinite(deadline)?AbortSignal.any([lifetime,
-          AbortSignal.timeout(Math.max(0,Math.ceil(deadline-next.openedAt)))]):lifetime;
+        const grantSignal=Number.isFinite(deadline)?within(lifetime,Math.max(0,Math.ceil(deadline-next.openedAt))):lifetime;
         const managed=compiledPredicates.has(next.node.path)?undefined:await options.openVisit?.(f,next.node,grantSignal);
         const visit:Visit={deadline,start:f,session,managed,progress:next.progress,attempt:0,
           parentDeadline:next.node.timeoutMs===undefined?undefined:next.deadline};
         visits.set(f.visitId,visit);
         if(options.openHook){
           const timeout=Math.min(options.timeoutMs??18000,next.node.timeoutMs??Infinity,next.deadline-next.openedAt);
-          const hookSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,Math.ceil(timeout)))]);
+          const hookSignal=within(active,Math.max(0,Math.ceil(timeout)));
           visit.finishHook=await options.openHook(f,hookSignal);
           hookSignal.throwIfAborted();
         }
@@ -418,7 +427,7 @@ export async function startNativeControlBridge(options:Options){
         if((!predicate&&!decideControl)||(predicate&&options.evidence==='page'&&!options.pageVerifier)||!!options.pageVerifier!==('kind' in f.evidence))throw conflict();
         const deadline=Math.min(next.deadline,performance.now()+(options.timeoutMs??18000));
         const remaining=()=>Math.ceil(deadline-performance.now());
-        const observationSignal=AbortSignal.any([active,AbortSignal.timeout(Math.max(0,remaining()))]);
+        const observationSignal=within(active,Math.max(0,remaining()));
         let evidence;
         if('kind' in f.evidence){
           if(options.evidence!=='page')throw conflict();
@@ -460,8 +469,8 @@ export async function startNativeControlBridge(options:Options){
       if(!receipt||receipt.value===undefined)throw conflict();
       session.busy=true;
       try{
-        const confirmSignal=AbortSignal.any([active,AbortSignal.timeout(Math.min(options.timeoutMs??18000,
-          Math.max(0,Math.ceil(next.deadline-performance.now()))))]);
+        const confirmSignal=within(active,Math.min(options.timeoutMs??18000,
+          Math.max(0,Math.ceil(next.deadline-performance.now()))));
         await visit.verifier?.confirm(f.observationId,confirmSignal);
         try{await visit.managed?.confirm(receipt.observationId,receipt.value,confirmSignal);}
         catch(error){
