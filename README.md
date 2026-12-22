@@ -50,6 +50,10 @@ One iteration completed and none failed. The ID check happens inside the test. T
 
 To see a failure, remove both `headers:` and `X-Reader: guest` from the YAML and run again. The server returns **401**. Restore both lines with their original indentation and rerun. Press **Ctrl+C** in terminal A and remove the disposable download and extracted folder when you have finished with the results.
 
+## When a run fails
+
+The terminal names the step, file, line and cause, then lists every failure criterion with its value. `miniperf inspect` opens the last run, `--compare` shows the change from the run before, and `--html report.html` writes a page that opens offline. [Why did my run fail?](docs/result-diagnosis.md#why-did-my-run-fail)
+
 ## Explore MiniPerf
 
 [Get started](https://github.com/MaxoPerf/miniperf/blob/main/examples/api/first-run/README.md) · [Guides](https://github.com/MaxoPerf/miniperf/blob/main/docs/journeys.md) · [Reference](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/cli.md) · [Examples](https://github.com/MaxoPerf/miniperf/blob/main/examples/README.md) · [Integrations](https://github.com/MaxoPerf/miniperf/blob/main/docs/maxoperf.md)

@@ -65,7 +65,7 @@ One user completed one iteration and zero iterations failed. The ID check ran in
 
 ## Reproduce a 401 and recover
 
-Remove the `headers:` line and the indented `X-Reader: guest` line. Save the file and run the same command in terminal B. MiniPerf exits with code 1 and prints `HTTP assertion failed: status 401` on standard error. With MiniPerf 0.1.0, standard output can be empty even with `--json`. The server rejected the request before returning the book list.
+Remove the `headers:` line and the indented `X-Reader: guest` line. Save the file and run the same command in terminal B. MiniPerf exits with code 1 and prints `HTTP assertion failed: status 401` on standard error. With MiniPerf 0.1.0, standard output can be empty even with `--json`. The server rejected the request before returning the book list. Without `--json`, the terminal also shows a block with the step, its file and line, and `status  expected 200, got 401`.
 
 To inspect the failure, leave the header out and run once more. Use a fresh output directory named `failed` in terminal B's current folder.
 
