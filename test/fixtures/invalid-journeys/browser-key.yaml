@@ -1,0 +1,6 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - click: Save
+        timout: 2s

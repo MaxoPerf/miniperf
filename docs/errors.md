@@ -107,6 +107,10 @@ Validation returns these before any traffic. Fix the file and validate again.
 | Code | Meaning |
 | --- | --- |
 | <a id="invalid_step_action"></a>`invalid_step_action` | A step needs exactly one supported action. |
+| <a id="unknown_key"></a>`unknown_key` | A key is not read. `check`, `plan` and `compile` fail. `run` and `ci` warn, and will fail from the next minor release. |
+| <a id="invalid_request"></a>`invalid_request` | A `request` has an unknown field or an unusable value. Nothing is sent. |
+| <a id="invalid_profile"></a>`invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Profiles set config values only. |
+| <a id="comment_cut"></a>`comment_cut` | Text after `#` in a step was read as a comment. Quote the step to keep it. |
 | <a id="invalid_action_sequence"></a>`invalid_action_sequence` | The action list of an instruction names an unknown or misplaced action. |
 | <a id="invalid_runtime_action"></a>`invalid_runtime_action` | A runtime AI step asks for something its mode does not allow. |
 | <a id="conflicting_yaml_keys"></a>`conflicting_yaml_keys` | One mapping uses both spellings of a key. |

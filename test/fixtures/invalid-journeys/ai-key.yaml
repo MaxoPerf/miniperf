@@ -1,0 +1,6 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - ai: {instruction: Open the cart, compiled: [{click: {locators: [{by: id, value: cart}]}}]}
+        lable: Cart

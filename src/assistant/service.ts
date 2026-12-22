@@ -9,6 +9,7 @@ import {compilationInputs,dependencyHashes} from '../journey/dependencies.js';
 import {isMap,isNode,isScalar,isSeq,parseDocument,visit} from 'yaml';
 import {privateField} from '../journey/api-native-payload.js';
 import {InvalidJourney,InvalidStepAction,explainProject,parseProject,summarizeProject} from '../journey/project.js';
+import {blocking,type Problem} from '../journey/validate.js';
 import {compileSteps} from '../journey/compile.js';
 import {comparisonOptions,resultFilter} from './result-filter.js';
 import {explainResultScope,p95Evidence} from './result-explanation.js';
@@ -138,6 +139,9 @@ const reviewable = (review: string | undefined) => {
 
 class WorkspaceSourceError extends Error {}
 type Validation = {valid: boolean; diagnostics: unknown[]; plan?: unknown};
+// A cut comment's own message quotes the step, which this surface never does.
+const diagnostic=({code,line,column,message,file}:Problem)=>({code,line,column,...(file&&{file}),
+  message:code==='comment_cut'?'Text after # is a comment. Quote the step to keep it.':message});
 type WorkspaceFile = {path: string; text: string};
 
 export class AssistantService {
@@ -210,9 +214,11 @@ export class AssistantService {
         const entries=doc.toJS({maxAliasCount:50})?.scenarios;
         if(isObject(entries)&&Object.values(entries).some(s=>isObject(s)&&Object.hasOwn(s,'steps'))){
           const bundle=parseProject(proposed,file.path);
+          // What check, plan and compile refuse is invalid here too. A cut comment alone is only a warning.
+          if(bundle.problems.some(blocking))return {validation:{valid:false,diagnostics:redact(bundle.problems.filter(blocking).map(diagnostic)) as unknown[]}};
           const baseDigest=digest(JSON.stringify([file.path,digest(file.text),digest(proposed),bundle.plans.map(plan=>dependencyHashes(bundle,plan))]));
           prepareDatasets(bundle.project,bundle.root,bundle.plans);
-          return {baseDigest,validation:{valid:true,diagnostics:[],plan:redact({format:'journey',scenarios:summarizeProject(bundle)})}};
+          return {baseDigest,validation:{valid:true,diagnostics:bundle.problems.map(diagnostic),plan:redact({format:'journey',scenarios:summarizeProject(bundle)})}};
         }
       }
       const {config} = await compileConfig([main], {cwd: this.root, readSource: async (input, dirs, kind) => {
@@ -245,6 +251,10 @@ export class AssistantService {
       if (error instanceof InvalidStepAction || error instanceof InvalidRuntimeAction || error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};
       }
+      // Positioned problems of a project that could not load. Unknown keys keep their InvalidJourney message below.
+      const {problems:positioned}=error as {problems?:Problem[]};
+      // A cut comment is the likely reason a step did not load, and its own message never quotes the step.
+      if(positioned&&(!(error instanceof InvalidJourney)||positioned.some(problem=>problem.code==='comment_cut')))return {validation:{valid:false,diagnostics:redact(positioned.map(diagnostic)) as unknown[]}};
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
       let message = 'Configuration could not be validated';
       if (error instanceof WorkspaceSourceError) message = error.message;

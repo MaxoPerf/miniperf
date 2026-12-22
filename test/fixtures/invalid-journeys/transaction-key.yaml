@@ -1,0 +1,8 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - transaction: checkout
+        lable: Checkout
+        steps:
+          - request: {url: http://127.0.0.1:9/}

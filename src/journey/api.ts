@@ -40,7 +40,8 @@ import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
-import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,type Fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
+import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 
 // A reviewed grant covers only controls that can call a provider. The full
 // control tree still bounds loops and drives evidence checks on every arm.
@@ -69,6 +70,8 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
+  lenient?:boolean;
   /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
@@ -81,12 +84,22 @@ function canEvaluateControl(evaluator:{decideControl?:unknown;supportsVision?:bo
   return typeof evaluator?.decideControl==='function'&&(domain==='http'||evaluator.supportsVision!==false);
 }
 
-type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean;onWarning?:(message:string)=>void};
+// `check`, `plan` and `compile` stop on any error and list every problem; comments only warn.
+function requireValid(bundle:Project,onWarning?:(message:string)=>void){
+  const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file));
+  if(bundle.problems.some(blocking))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
+  for(const line of lines)onWarning?.(line);
+}
+
+type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean;onWarning?:(message:string)=>void;
+  /** Internal: the run header and `inspect policy` only read the plan, so problems do not stop them. */
+  lenient?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
 export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'|'pageUses'|'config'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  if(!options.lenient)requireValid(bundle,options.onWarning);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   if(options.profile!==undefined)profileValues(bundle.project,options.profile);
   reviewOfflinePlan(bundle,options.explain);
@@ -544,6 +557,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
+  if(!options.lenient)requireValid(bundle,options.onWarning);
   checkAuthoredDrivers(bundle,options.trustTools);
   if(options.live)for(const plan of bundle.plans){
     if(!plan.controls?.some(node=>(node.mode??'runtime')==='runtime'))continue;
@@ -618,7 +632,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
-  const bundle=await hooked('Load',()=>readProject(resolve(path),options.scenario,options.browsers,options.directives));
+  const bundle=await hooked('Load',()=>{
+    try{return readProject(resolve(path),options.scenario,options.browsers,options.directives);}
+    catch(error){throw options.assignment?withoutAuthoredText(error):error;}
+  });
+  // A local run stops before traffic on errors. A saved cloud test must not break on a runner update.
+  if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
+  else{
+    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file)+
+      (problem.code==='unknown_key'?' This will be an error in the next minor release.':''));
+    if(bundle.problems.some(problem=>problem.severity==='error'))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
+    for(const line of lines)options.onWarning?.(line);
+  }
   // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.
   let warned=false;
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning){warned=true;options.onWarning?.(warning);}}
