@@ -1,15 +1,17 @@
 # HTTP engine: CPU per request with the new request path
 
-Revision `a4f48492` against base `93389c2a`, both built with `npm run build`. Measured on 2026-12-22 on a shared Linux 7.0 host with 16 AMD EPYC-Rome cores, Node 22.22.0. Other work ran on the host the whole time, so treat differences of 0.03 in a ratio as noise. `docs/journey-benchmark.md` describes the workloads.
+Revision `40e1a358` against base `93389c2a`, both built with `npm run build`. It includes the new request path and the cheaper sample writes. Measured on 2026-12-22 on a shared Linux 7.0 host with 16 AMD EPYC-Rome cores, Node 22.22.0. Treat differences of 0.03 in a ratio as noise. `docs/journey-benchmark.md` describes the workloads.
 
 | Workload | Ratio, head to base | Limit | Base median, µs | Head median, µs |
 | --- | ---: | ---: | ---: | ---: |
-| `get` | 0.48 | 0.50 | 841 | 403 |
-| `flow` | 0.47 | 0.70 | 1,179 | 549 |
+| `get` | 0.46 | 0.50 | 800 | 365 |
+| `flow` | 0.46 | 0.70 | 1,137 | 517 |
 
-The `get` margin is small. Repeated runs of the same source gave 0.49, and the revision just before the last change to fixed steps gave 0.50 and 0.52. The goal of 350 µs per `get` request was not reached. These figures include only the request path change.
+An earlier run of the same request path on a busier host gave 0.48 for `get` and 0.45 for `flow`. The goal of 350 µs per `get` request was not reached.
 
 ## Ratios after each step
+
+These runs cover the request path alone, before the sample writes were merged.
 
 | Step | `get` | `flow` |
 | --- | ---: | ---: |
@@ -24,29 +26,23 @@ Self time of the client process from `node --cpu-prof` on a 20 s run, before the
 
 ## Raw output
 
-Load averages are those of `uptime` before and after each run.
+Load averages are those of `uptime` before each run.
 
-`get`, load 27.90, 16.00, 13.91 and 33.81, 20.59, 15.66:
+`get`, load 4.58, 7.83, 11.55:
 
 ```json
-{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":5,"base":{"cpuUsPerRequest":[843,830,841,843,818],"median":841,"requestsPerSecond":1597},"head":{"cpuUsPerRequest":[386,398,416,412,403],"median":403,"requestsPerSecond":3046},"ratio":0.48,"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":5,"base":{"cpuUsPerRequest":[795,781,826,800,808],"median":800,"requestsPerSecond":1764},"head":{"cpuUsPerRequest":[365,360,369,373,357],"median":365,"requestsPerSecond":3580},"ratio":0.46,"failedRequests":0}
 ```
 
-`get` repeated, load 27.97, 21.41, 16.26 and 26.85, 22.39, 16.91:
+`flow`, load 4.08, 7.15, 11.10:
 
 ```json
-{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":5,"base":{"cpuUsPerRequest":[808,818,822,780,787],"median":808,"requestsPerSecond":1645},"head":{"cpuUsPerRequest":[400,403,386,417,388],"median":400,"requestsPerSecond":3012},"ratio":0.49,"failedRequests":0}
-```
-
-`flow`, load 33.81, 20.59, 15.66 and 28.84, 21.46, 16.25:
-
-```json
-{"schemaVersion":1,"node":"v22.22.0","workload":"flow","users":64,"rounds":5,"base":{"cpuUsPerRequest":[1187,1163,1194,1122,1179],"median":1179,"requestsPerSecond":1160},"head":{"cpuUsPerRequest":[564,520,527,550,549],"median":549,"requestsPerSecond":2310},"ratio":0.47,"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"flow","users":64,"rounds":5,"base":{"cpuUsPerRequest":[1137,1073,1105,1156,1139],"median":1137,"requestsPerSecond":1269},"head":{"cpuUsPerRequest":[517,492,512,530,539],"median":517,"requestsPerSecond":2640},"ratio":0.46,"failedRequests":0}
 ```
 
 ## Behavior
 
-`test/http-golden.test.mjs` (110 cases) and `test/engine-acceptance.test.mjs` compare requests, samples, saved totals and errors with the record of the base. The one intended difference: a 421 response now reaches the journey. `fetch` sent such a request again without saying so, including writes.
+`test/http-golden.test.mjs` (110 cases) and `test/engine-acceptance.test.mjs` compare requests, samples, saved totals and errors with the record of the base. The one intended difference in what is sent: a 421 response now reaches the journey. `fetch` sent such a request again without saying so, including writes. A multipart request that is cancelled before anything is sent now reports `AbortError`. It reported an uncertain delivery before.
 
 ## Feature parity
 
@@ -58,10 +54,10 @@ Load averages are those of `uptime` before and after each run.
 | CLI, JSON and exit codes | verified unchanged | Packed command cases in `test/engine-acceptance.test.mjs` |
 | TUI and plain output | verified unchanged | No output code changed |
 | Library and extension SDK | verified unchanged | Lifecycle plugin case through the installed package |
-| Local MCP and assistant | unverified | They call the same request function. `npm run test:mcp` was not run. |
+| Local MCP and assistant | verified unchanged | `test/qualify-mcp.mjs` with Chrome: 135 passed, 2 native driver cases skipped, the same as the base |
 | AI providers and installed agents | verified unchanged | Evidence capture test: default headers are never masked. No live provider run. |
 | Agent skill and examples | verified unchanged | Example journeys through the packed command |
-| Documentation, help and runnable examples | unverified | The 421 difference still needs a release note |
+| Documentation, help and runnable examples | changed | `docs/journey-benchmark.md` and `docs/journey-internals.md`. The release note names the 421 difference. |
 | Syntax, YAML and examples review | out of scope | No syntax change |
 | Regression and integration tests | changed | New tests above |
 | Managed workers | out of scope | They receive the change through a later version update |
