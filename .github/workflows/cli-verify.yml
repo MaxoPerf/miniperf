@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
   attestations: read
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
 jobs:
   # The registry archive installs and replays on the other advertised platforms. Linux runs the full check above.
   platforms:

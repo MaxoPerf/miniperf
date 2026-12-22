@@ -11,6 +11,11 @@ on:
 permissions:
   actions: read
   contents: read
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
 jobs:
   runner:
     # Playwright has no ffmpeg build for the newer image that ubuntu-latest moved to.
@@ -36,12 +41,21 @@ jobs:
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           dir="$RUNNER_TEMP/load-testing-plugins"
           git init -q "$dir"
-          git -C "$dir" fetch --depth 1 https://github.com/MaxoPerf/load-testing-plugins.git "$revision"
+          for i in 1 2 3; do
+            git -C "$dir" fetch --depth 1 https://github.com/MaxoPerf/load-testing-plugins.git "$revision" && break
+            [ "$i" -lt 3 ] || exit 1
+            sleep 10
+          done
           git -C "$dir" checkout --detach FETCH_HEAD
           node scripts/runtime-plugins.mjs "$dir"
       - run: npm ci
       - name: Install the video encoder and Firefox that the tests need
-        run: node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
+        run: |
+          set -euo pipefail
+          echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
+          # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
       - name: Point the dialog journey tests at the runner's Chrome
         run: echo "MINIPERF_TEST_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
       # Journey tests that compile for k6 start the pinned binary from PATH. Browser tests for k6 wait for the native job.
@@ -49,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
           printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
           tar -xzf k6.tar.gz
           echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
@@ -160,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
           printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
           tar -xzf k6.tar.gz
           echo "$RUNNER_TEMP/k6-v0.54.0-linux-amd64" >> "$GITHUB_PATH"
@@ -168,6 +182,8 @@ jobs:
         run: |
           set -euo pipefail
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
+          # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps ffmpeg firefox webkit
           chrome="$(command -v google-chrome)"
@@ -184,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz -o k6.tar.gz
           printf '%s  %s\n' c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589 k6.tar.gz | sha256sum --check
           tar -xzf k6.tar.gz
           cd "$GITHUB_WORKSPACE"
@@ -242,6 +258,8 @@ jobs:
         run: |
           set -euo pipefail
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
+          # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps firefox
       - name: Check that waits and fallback selection never dispatch a second click
