@@ -7,6 +7,20 @@ Estimate runtime usage offline before granting provider access. Each live decisi
 
 `miniperf compile` and `miniperf run` need an AI provider only when a step calls for one: a compiled instruction that is not a plain action, or a `mode: runtime` step. Frozen replay of a project with no runtime AI step never asks for or looks for a provider.
 
+### First run and changing it later
+
+On a terminal, one command finds what works and saves it for `compile` and `run`:
+
+```sh
+miniperf ai use
+```
+
+MiniPerf checks every installed agent (`codex`, `claude`, `cursor-agent`, `agy`) with one small real request each, at the same time, waiting at most 30 seconds. The request is a fixed test sentence and holds nothing from your project. It can count against your plan or bill. If exactly one agent answers and no key is set, it is saved at once. Otherwise MiniPerf asks. Enter takes the first row. A row for `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` asks for a model name, checks it with one request, and saves the name of the variable, never the key. Ctrl+C or end of input saves nothing. Run the same command again to change the choice.
+
+Outside a terminal, with `--json`, when `CI` is set and in managed runs, nothing is checked, asked or saved, and bare `ai use` prints its usage. `miniperf ci`, the assistant, MCP and the SDK never choose for you. In CI, name the provider with a flag or `MINIPERF_AI_PROVIDER`. A saved or detected provider that does not start or is not logged in during compilation is not replaced: the error names `miniperf ai use`.
+
+### Save settings under a name
+
 Save the settings once as an AI profile, then select it by name. A profile bundles a provider, model, endpoint and key variable name under a name you choose (lowercase letters, digits, `-` and `_`). It is not the project `--profile` option.
 
 ```sh

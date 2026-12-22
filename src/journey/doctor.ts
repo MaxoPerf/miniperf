@@ -47,6 +47,7 @@ function providerHelp(items:Awaited<ReturnType<typeof providers>>) {
     console.log('  --provider '+p.name+' ('+support+')  '+p.detail);
   }
   console.log('Save one for every compile and run: miniperf ai use NAME. Check it with: miniperf ai use --show');
+  console.log('Or let MiniPerf check which answer and choose, with one small request each: miniperf ai use');
 }
 
 export async function discoverCommand(args:string[]):Promise<number> {

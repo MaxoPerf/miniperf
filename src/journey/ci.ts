@@ -75,7 +75,7 @@ export async function runCi(options:{root:string;tests:string;since?:string;froz
     let exitCode:Code;
     // A chosen folder makes the run print `inspect` with its path: the last run may not be the failed one.
     const project=resolve(options.root,file),output=join(dirname(project),'.miniperf','results',randomUUID());
-    try{const code=await journeyCommand('run',[project,'--output',output,...flags]);exitCode=code===0?0:exitCodeOf({exitCode:code});}
+    try{const code=await journeyCommand('run',[project,'--output',output,...flags],{interactive:false});exitCode=code===0?0:exitCodeOf({exitCode:code});}
     catch(error){
       process.stderr.write(`miniperf: ${file}: ${error instanceof Error?error.message:String(error)}\n`);
       exitCode=exitCodeOf(error);

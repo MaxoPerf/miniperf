@@ -39,7 +39,7 @@ import {checkProject} from './engine.js';
 import {redactRecordings} from './api-autolink.js';
 import {createProvider} from './provider.js';
 import {resolveJudgeSettings} from './judge.js';
-import {applyAiDefaults,expandProfile,resolveAi} from './provider-defaults.js';
+import {applyAiDefaults,expandProfile,resolveAi,withChoiceHint} from './provider-defaults.js';
 import {deterministic} from './deterministic.js';
 
 // Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
@@ -149,7 +149,13 @@ function writeNativeFiles(directory:string,files:Record<string,string>){
     writeFileSync(join(directory,name),text,{mode:0o600,flag:'wx'});
 }
 
-export async function journeyCommand(command:string,args:string[]) {
+/** `interactive:false` is for a command run on the user's behalf (`ci`): it never probes, asks or saves a provider. */
+export async function journeyCommand(command:string,args:string[],call:{interactive?:boolean}={}) {
+  try{return await journey(command,args);}
+  catch(error){throw withChoiceHint(error,args);}
+}
+
+async function journey(command:string,args:string[]) {
   const secretFd=process.env.MAXOPERF_SECRET_FD;
   delete process.env.MAXOPERF_SECRET_FD;
   if(secretFd!==undefined&&secretFd!=='3')throw Error('Invalid managed secret descriptor');
