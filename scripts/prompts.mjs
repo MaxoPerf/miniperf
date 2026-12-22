@@ -146,10 +146,11 @@ function miniperf(args,{folder,env,isolated=true,timeout=100000}){
 }
 const siteEnv=(record,site)=>({SITE:site.base,...record.secrets});
 /** Runs the journey in folder against a new site, on the given port when the lock holds addresses. */
-async function play(dir,record,file,folder,{port,variant,frozen}={}){
+async function play(dir,record,file,folder,{port,variant,frozen,ai}={}){
   const site=await startSite(dir,record,{port,variant});
   try{
-    const run=await miniperf(['run',file,'--plain',...(frozen?['--frozen']:[]),...bindings(record)],{folder,env:siteEnv(record,site)});
+    const run=await miniperf(['run',file,'--plain',...(frozen?['--frozen']:[]),...(ai??[]),...bindings(record)],
+      {folder,env:siteEnv(record,site),isolated:!ai,timeout:ai?300000:undefined});
     return {...run,state:site.state()};
   }finally{await site.close();}
 }
@@ -222,9 +223,10 @@ async function compile(record,file,folder,site,text,options){
   finally{await save();}
 }
 
+const trouble=/\((unauthorized|unavailable|rate_limited|timeout|cancelled|invalid_request|unsupported_operation)\)|requires an explicit --provider/;
 async function attempt(dir,{record,text,lang},options){
   const began=Date.now(),seen={prompt:text};
-  let actions=[];
+  let actions=[],runtime=false;
   try{
     await workspace(record,[{ai:text}],async(file,folder)=>{
       const site=await startSite(dir,record,{});
@@ -233,20 +235,24 @@ async function attempt(dir,{record,text,lang},options){
       try{
         const made=await compile(record,file,folder,site,text,options);
         Object.assign(seen,{compiled:made.compiled,reason:made.reason,compileState:site.state(),
-          broken:made.late||/\((unauthorized|unavailable|timeout|cancelled|invalid_request|unsupported_operation)\)/.test(made.reason)});
+          broken:made.late||trouble.test(made.reason)});
       }finally{await site.close();}
       if(!seen.compiled)return;
       const lock=parse(await readFile(file.replace(/yaml$/,'lock.yaml'),'utf8').catch(()=>'{}'));
       actions=Object.values(lock.scenarios??{}).flatMap(s=>s.steps??[]).flatMap(s=>s.actions??[]);
-      const run=await play(dir,record,file,folder,{port,frozen:true});
-      Object.assign(seen,{replayed:run.passed,state:run.state,broken:run.late,reason:run.reason});
+      // A sentence that became a runtime check asks the provider again on every run.
+      runtime=actions.some(action=>Object.hasOwn(action,'runtime'));
+      if(runtime&&!options.provider)throw Error('A runtime check cannot run from stored replies');
+      const ai=runtime?['provider','model','endpoint'].flatMap(n=>options[n]?['--runtime-'+n,options[n]]:[]):undefined;
+      const run=await play(dir,record,file,folder,{port,frozen:true,ai});
+      Object.assign(seen,{replayed:run.passed,state:run.state,broken:run.late||(runtime&&trouble.test(run.reason)),reason:run.reason});
       if(run.passed&&record.kind==='check')
-        seen.variantPassed=(await play(dir,record,file,folder,{port,frozen:true,variant:record.expect.failsAt})).passed;
+        seen.variantPassed=(await play(dir,record,file,folder,{port,frozen:true,ai,variant:record.expect.failsAt})).passed;
     });
   }catch(error){Object.assign(seen,{broken:true,reason:String(error.message)});}
   const result=judge(record,seen);
   return {id:record.id,area:record.area,kind:record.kind,lang,...(record.held&&{held:true}),prompt:text,result,
-    reason:seen.reason??'',seconds:(Date.now()-began)/1000,actions,...(result==='wrong'&&{state:seen.state??seen.compileState})};
+    reason:seen.reason??'',seconds:(Date.now()-began)/1000,...(runtime&&{runtime}),actions,...(result==='wrong'&&{state:seen.state??seen.compileState})};
 }
 
 async function pool(items,jobs,work){
@@ -364,7 +370,7 @@ async function main(argv){
   const done=v.out?await written(resolve(v.out)):new Map();
   const left=items.filter(p=>{const row=done.get(p.record.id+'\0'+p.text);return !row||row.result==='error';});
   console.log(left.length+' prompts to run, '+(items.length-left.length)+' already done. '+
-    (v.replies?'Stored replies, no provider calls.':'Expected provider calls: about '+left.length+', more for sentences that change the page.'));
+    (v.replies?'Stored replies, no provider calls.':'Expected provider calls: about '+left.length+', more for sentences that change the page and for checks that ask again on every run.'));
   if(!v.replies&&!v.send){console.log('Nothing was sent. Add --send and --out DIR to run.');return 0;}
   if(!v.out)throw Error('run needs --out DIR');
   const out=resolve(v.out),options={...v,out,replies:v.replies&&resolve(v.replies)};
