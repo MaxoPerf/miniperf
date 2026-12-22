@@ -1,5 +1,5 @@
 import {longOption} from './cli-options.js';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readSavedVerdict,readSourceVerdict,sourceVerdictLines,verdictLines} from './saved-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
 import type {InspectionVerdict,StreamHashes} from './schemas/run-verdict.js';
@@ -9,15 +9,15 @@ import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
 import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstat, open, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { percentileOf, ResultAggregator, sampleKinds, type HistoricalErrorRow, type ResultSummary, type SampleKind } from './results.js';
-import type { RunSummary } from './journey/failures.js';
 import { criteriaTable, failureBlocks } from './journey/failures.js';
 import { num, pad, safe, width } from './terminal/chart.js';
 import { rowOf } from './terminal/views.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
+import type { RunSummary } from './journey/failures.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
 import { selectScopedEvidence } from './selected-evidence.js';
 import { plainActivity, plainScenarios, plainSummary } from './terminal/plain.js';
@@ -335,6 +335,22 @@ async function inspectPolicyHeal(kind:'policy'|'heal',args:string[]):Promise<num
 }
 export {confine as confineToWorkspace};
 
+/** The saved summary of a run, when the folder has one that can be read. */
+/** Writes the whole report or nothing, and replaces a file only when asked to. */
+async function writeReport(file:string,content:string,force:boolean) {
+  if(!force){
+    const {outputExists,publish}=await import('./journey/starter.js');
+    try{return await publish(file,content);}
+    catch(error){
+      if((error as Error).message===outputExists().message)throw new Error(file+' exists. Use --force to replace it.');
+      throw error;
+    }
+  }
+  const temporary=file+'.'+randomUUID()+'.tmp';
+  try{await writeFile(temporary,content,{flag:'wx',mode:0o600});await rename(temporary,file);}
+  finally{await rm(temporary,{force:true});}
+}
+
 export async function runInspect(args:string[]):Promise<number> {
   if(args[0]==='policy'||args[0]==='heal')return inspectPolicyHeal(args[0],args.slice(1));
   if(args[0]&&longOption(args[0])==='--formats'){
@@ -368,7 +384,7 @@ export async function runInspect(args:string[]):Promise<number> {
     ].join('\n\n'):JSON.stringify(formats));
     return 0;
   }
-  const usage='Usage: miniperf inspect [DIR] [--compare [DIR]]\n       miniperf inspect [DIR] [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]\n       miniperf inspect RUN.ai.ldjson [--plain|--json]';
+  const usage='Usage: miniperf inspect [DIR] [--compare [DIR]]\n       miniperf inspect [DIR] [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]\n       miniperf inspect [DIR] --html FILE [--force]\n       miniperf inspect RUN.ai.ldjson [--plain|--json]';
   if(args[0]&&['--help','-help','-h'].includes(args[0])){process.stdout.write(usage+'\n');return 0;}
   let path=args[0]&&!args[0].startsWith('-')?args[0]:undefined;
   if(path?.endsWith('.ai.ldjson')){
@@ -386,6 +402,7 @@ export async function runInspect(args:string[]):Promise<number> {
   let explicitTier: SampleKind | undefined;
   const names=args.map(arg=>longOption(arg).split('=',1)[0]);
   if(names.includes('--compare')&&names.includes('--html'))return refuse('Use --compare or --html, not both.',2);
+  let html:string|undefined,force=false;
   let comparing:{earlier?:string}|undefined;
   for (let i = path===undefined?0:1; i < args.length; i++) {
     const arg = longOption(args[i]);
@@ -397,12 +414,21 @@ export async function runInspect(args:string[]):Promise<number> {
       continue;
     }
     if(arg==='--compare'&&!comparing){comparing=args[i+1]&&!args[i+1]!.startsWith('-')?{earlier:args[++i]}:{};continue;}
+    if ((arg === '--html' || arg.startsWith('--html=')) && html === undefined) {
+      html = arg === '--html' ? args[++i] : arg.slice('--html='.length);
+      if (!html || html.startsWith('-')) throw new Error('--html needs a file name');
+      continue;
+    }
+    if(arg==='--force'&&!force){force=true;continue;}
     if(arg==='--plain'&&!plain){plain=true;continue;}
     if(arg==='--show-evidence'&&!showEvidence){showEvidence=true;continue;}
     if(arg==='--exclude-failed-transactions'&&!seenFilter){filter='passed';seenFilter=true;continue;}
     if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!terminalFilters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
     throw new Error(`Unknown inspect option: ${arg}`);
   }
+  if(force&&html===undefined)throw new Error('--force needs --html');
+  if(html!==undefined&&(plain||showEvidence||seenFilter||explicitTier))
+    throw new Error('--html writes the whole run. Use it with --force only.');
   if(comparing){
     if(explicitTier||seenFilter||showEvidence)throw new Error('--compare shows every label. Remove --tier, --filter and --show-evidence.');
     return compare(path,comparing.earlier);
@@ -412,6 +438,14 @@ export async function runInspect(args:string[]):Promise<number> {
     if(!await isFolder(path))return refuse(noRun,2);
   }
   const saved=await loadInspection(path!);
+  if(html!==undefined){
+    if(saved.runNote)process.stderr.write(saved.runNote+'\n');
+    const {renderReport}=await import('./inspect-html.js');
+    await writeReport(html,renderReport({folder:basename(resolve(path!)),aggregate:saved.aggregate,verdict:saved.runVerdict,
+      summary:saved.run}),force);
+    process.stdout.write('Report: '+html+'\n');
+    return 0;
+  }
   const tier = explicitTier ?? 'transaction';
   const selectedEvidence = () => selectScopedEvidence(saved.aggregate, saved.evidence, tier, filter);
   if(plain){

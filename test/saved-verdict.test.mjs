@@ -47,8 +47,8 @@ test('original exit and criterion survive read-only JSON, plain, wide and compac
   const saved=JSON.parse(invoke(root,['inspect',dir,'--filter=passed']));
   assert.deepEqual(saved.run_verdict,failed);
   assert.equal(saved.filter,'passed'); assert.equal(saved.summary.count,1); assert.equal(saved.summary.p95Ms,25);
-  assert.equal(inferVersion('inspect-summary',saved),'1.3.0');
-  for (const version of ['1.0.0','1.1.0','1.2.0','1.3.0']) assert.deepEqual(validate('inspect-summary',version,saved),[]);
+  assert.equal(inferVersion('inspect-summary',saved),'1.4.0');
+  for (const version of ['1.0.0','1.1.0','1.2.0','1.3.0','1.4.0']) assert.deepEqual(validate('inspect-summary',version,saved),[]);
   const {run_verdict,...legacy} = saved;
   assert.deepEqual(validate('inspect-summary','1.3.0',legacy),[]);
   for (const bad of [{...failed,exit_code:0},{...failed,reason:secret},{...failed,message:secret},
