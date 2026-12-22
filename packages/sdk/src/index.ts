@@ -1,6 +1,9 @@
 export type {JourneyTool, JourneyToolContext, JourneyHook, JourneyPhase} from './journey.js';
 import type {InferenceProvider} from './inference.js';
 export * from './inference.js';
+import type {EngineContributions} from './engine.js';
+export type * from './engine.js';
+export {filePlugin} from './file-plugin.js';
 import type { McpReadTool } from './mcp.js';
 export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.js';
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
@@ -153,7 +156,7 @@ export interface PluginHook {
   permissions?: readonly string[];
   run(context: PluginHookContext): Awaitable<void>;
 }
-export interface PluginContributions {
+export interface PluginContributions extends EngineContributions {
   hooks?: Record<string, PluginHook>;
   monitorSources?: Record<string, MonitorSourceFactory>;
   executors?: Record<string, LifecycleModule>;

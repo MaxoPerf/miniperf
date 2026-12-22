@@ -1,21 +1,10 @@
 import {addAbortListener} from 'node:events';
 import {pipeline,Transform} from 'node:stream';
 import zlib from 'node:zlib';
+import type {Transport,TransportRequest,TransportResponse} from '@maxoperf/miniperf-sdk';
 import {Dispatcher,FormData,getGlobalDispatcher,Response,type Headers} from 'undici';
 
-export interface TransportRequest {
-  readonly url:string; readonly method:string; readonly headers:Readonly<Record<string,string>>;
-  readonly body?:string|Uint8Array; readonly signal:AbortSignal;
-}
-export interface TransportResponse {
-  readonly status:number; readonly headers:Readonly<Record<string,string|readonly string[]>>;
-  /** Bytes as received. The host decodes content-encoding and enforces the size limit. */
-  readonly body:AsyncIterable<Uint8Array>;
-  /** Release the connection without reading the body. */
-  discard?():void|PromiseLike<void>;
-}
-/** Sends one request. The host owns redirects, cookies, retries, signing and timeouts. */
-export interface Transport { send(request:TransportRequest):Promise<TransportResponse>; close?():void|PromiseLike<void> }
+export type {TransportRequest,TransportResponse,Transport};
 
 export const defaultTransport:Transport={
   async send({url,method,headers,body,signal}) {
