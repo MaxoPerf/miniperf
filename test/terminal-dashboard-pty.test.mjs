@@ -40,7 +40,7 @@ for (const [columns, rows] of [[80, 24], [120, 36]]) {
     assert.match(plain(frame), /Latency · ms.*p50 \d+/);
     assert.match(plain(frame), /VUs 0\/2/);
     assert.match(frame, /\x1b\[/);
-    assert.match(result.after, /Completed 6 iterations\. Results: /);
+    assert.match(result.after, /Completed 6 iterations\.\s+Results: /);
   });
 
   test(`NO_COLOR and a plain terminal draw ASCII frames without escapes at ${columns} columns`, {skip, timeout:70000}, async t => {
@@ -64,7 +64,7 @@ test('a run stopped by the user shows its figures and leaves a result line', {sk
       {expect:['STOPPED', 'exit', 'Scenarios'], settle:1, key:'q'},
     ]});
   assert.equal(result.status, 1);
-  assert.match(result.after, /Run stopped before it finished\. Results: /);
+  assert.match(result.after, /Results: .+\s+Report: miniperf inspect /);
   assert.doesNotMatch(result.after, /aborted/);
 });
 
@@ -75,11 +75,11 @@ test('virtual users that stop after a failed step are reported while the run goe
       {expect:['RUNNING', 'VUs 1/2', 'stopped after a failed step'], key:'\x03'},
     ]});
   assert.equal(result.status, 1);
-  assert.match(result.after, /Run stopped before it finished/);
+  assert.match(result.after, /Results: /);
 });
 
 test('CI never waits for a key, so a finished run exits by itself', {skip, timeout:70000}, async t => {
   const result = await drive(t, ['run', 'shop.yaml'], {columns:80, rows:24, files:{'shop.yaml':project('/ok', {iterations:1})}, steps:[]}, {CI:'1'});
   assert.equal(result.status, 0);
-  assert.match(result.after, /Completed 1 iteration\. Results: /);
+  assert.match(result.after, /Completed 1 iteration\.\s+Results: /);
 });

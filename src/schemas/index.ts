@@ -17,6 +17,7 @@ import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
+import {runSummarySchema} from './run-summary.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
 import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
 import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
@@ -168,6 +169,9 @@ for (const [id,version,schema,changes] of [
   entries.push({id,version,owner:'miniperf',producers:[id === 'inspect-summary' ? 'inspect CLI' : 'runner CLI'],
     consumers:['local inspection'],schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,changes});
 }
+entries.push({id:'run-summary', version:'1.0.0', owner:'miniperf', producers:['run CLI'], consumers:['local inspection','local automation'],
+  schema:runSummarySchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(runSummarySchema)).digest('hex')}`,
+  changes:'Initial summary of a local run: criteria rows and failed steps without values from responses.'});
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {

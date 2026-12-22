@@ -1736,6 +1736,25 @@ Changes:
 
 - 1.0.0: Initial version of the failure object a --json run prints on stdout.
 
+## `run-summary`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `project` | string | yes | none |  |
+| `target` | string | no | none |  |
+| `users` | integer | no | none | minimum 0 |
+| `startedAt` | string | yes | none |  |
+| `durationMs` | integer | yes | none | minimum 0 |
+| `criteria` | array of object | yes | none |  |
+| `failures` | array of object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial summary of a local run: criteria rows and failed steps without values from responses.
+
 ## `sample-event`
 
 Version 1.0.0, owner miniperf-sdk. Extra fields are allowed.

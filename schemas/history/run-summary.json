@@ -1,0 +1,172 @@
+[
+  {
+    "id": "run-summary",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "run CLI"
+    ],
+    "consumers": [
+      "local inspection",
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:run-summary:1.0.0",
+      "title": "Local run summary",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "project": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "milliseconds"
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "position": {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "execution": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "rule"
+                ],
+                "additionalProperties": false
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "failed",
+                  "notice",
+                  "no data",
+                  "not checked"
+                ]
+              },
+              "actual": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unit": {
+                "enum": [
+                  "s",
+                  "%",
+                  "bytes",
+                  "count"
+                ]
+              }
+            },
+            "required": [
+              "rule",
+              "position",
+              "status",
+              "actual",
+              "unit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "scenario": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "elapsedMs": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "step",
+              "path",
+              "file",
+              "scenario",
+              "action",
+              "elapsedMs",
+              "reason",
+              "count"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "project",
+        "startedAt",
+        "durationMs",
+        "criteria"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:53ae59f13dc057f6a49417797a926c2cad9c98cd26d2f965ed8e64aa2d1ea37e",
+    "changes": "Initial summary of a local run: criteria rows and failed steps without values from responses."
+  }
+]

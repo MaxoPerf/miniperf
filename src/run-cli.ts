@@ -22,6 +22,7 @@ import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilte
 import { attachPlainTerminal } from './terminal/plain.js';
 import { detectLook } from './terminal/chart.js';
 import { runSummary, type ReportOutcome } from './terminal/report.js';
+import { closingLines, criteriaTable, criterionLines, shellQuote, writeLastRun, writeRunSummary, type CriterionLine } from './journey/failures.js';
 import {beginSavedVerdict} from './saved-verdict.js';
 import {importedSourceVerdict} from './source-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
@@ -130,8 +131,20 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
   let sourceVerdict:RunVerdict | undefined;
   let ipc: Awaited<ReturnType<typeof serveControlIpc>> | undefined;
   let terminal: ReturnType<typeof attachTerminal> | undefined;
+  let after = '';
   let report: string | undefined, closing: ((ending: {outcome: ReportOutcome; exitCode: number}) => string) | undefined;
   let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
+  // A managed runner's output is a saved log: it gets no table, summary file, pointer or closing lines.
+  let local:{startedAt:Date; project:string; users?:number; target?:string; criteria?:RunCriteria}|undefined;
+  const measured=()=>(['transaction','request','step'] as const).reduce((n,sampleKind)=>
+    n+(output?.aggregate.snapshot({outcome:'all',sampleKind}).count??0),0);
+  const criteriaRows=():CriterionLine[]=>criterionLines(local?.criteria?.reports()??[],{stopped:verdict.status==='interrupted'});
+  // The table goes before the Result section, which stays the only verdict.
+  const finishSummary=(ending:{outcome:ReportOutcome;exitCode:number})=>{
+    const table=local&&terminal&&verdict.status!=='interrupted'&&measured() ? criteriaTable(criteriaRows()) : '';
+    if(closing) report=table+closing(ending);
+    else if(table) process.stdout.write(table);
+  };
   try {
     logger.write('info', `miniperf ${version}`);
     logger.write('debug', 'Loading configuration');
@@ -192,6 +205,16 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     // The provider evaluates criteria in the uploaded workload.
     const remoteCriteria = plan.provisioning === 'cloud' && plan.executions.length > 0;
     const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config), line=>artifacts!.write('warning',line), Boolean(process.env.MAXOPERF_RUN_ID));
+    if(plan.provisioning==='local' && !process.env.MAXOPERF_RUN_ID) {
+      const scenario=plan.executions[0]?.scenario, first=Array.isArray(scenario?.requests) ? scenario.requests[0] : undefined;
+      const url=typeof first==='string' ? first : isObject(first) && typeof first.url==='string' ? first.url : undefined;
+      const address=[url,scenario?.['default-address']].find(value=>typeof value==='string' && /^https?:\/\/[^/?#$]+($|[/?#])/.test(value));
+      const target=typeof address==='string' ? URL.parse(address)?.origin : undefined;
+      const file=input.files[0];
+      const users=runMeta(plan,projectFile).users;
+      local={startedAt:new Date(), project:file ? basename(file).replace(/\.(ya?ml|json)$/,'') : 'workload', criteria,
+        ...(users!==undefined && {users}), ...(target && {target})};
+    }
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);
@@ -206,7 +229,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       const initialFilter = terminalSettings.filter === undefined ? 'all' : terminalSettings.filter as TerminalFilter;
       if (!terminalFilters.includes(initialFilter)) throw new Error(`modules.console.filter must be one of ${terminalFilters.join(', ')}`);
       const meta=runMeta(plan,projectFile);
-      const directory=artifacts && (relative(process.cwd(),artifacts.directory) || '.');
+      // A local run names its folder once, in the closing lines.
+      const directory=local ? undefined : artifacts && (relative(process.cwd(),artifacts.directory) || '.');
       const described={title:meta.title, meta, ...(directory && {directory:/^[./]/.test(directory) ? directory : './'+directory})};
       // Without a terminal on both ends there is no dashboard: print the rows and the summary instead.
       const dashboard=terminalSettings.mode !== 'plain' && Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -238,7 +262,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     if (termination.signal.aborted) return exitCode;
     const snapshot=k6Snapshot(config,plan);
     if(snapshot!==config)artifacts.capture('effective',snapshot);
-    report=closing?.({outcome:{}, exitCode:0});
+    finishSummary({outcome:{}, exitCode:0});
     terminal?.finish('completed',{exitCode:0});
     if (checkingTools) {
       artifacts.write('info', 'Tool checks completed');
@@ -264,7 +288,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       if (reportNativeExit && error instanceof K6Exit) await reportK6Exit(error);
       const ending=verdict.status === 'interrupted' ? {label:'STOPPED', notice:'Stopped before the run finished.'} :
         {...(exitCode && {label:'FAILED · exit '+exitCode}), notice:message, failed:exitCode !== 0};
-      report=closing?.({outcome:ending, exitCode});
+      finishSummary({outcome:ending, exitCode});
       terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode});
       logger.write(exitCode ? 'error' : 'info',message);
     }
@@ -285,6 +309,20 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
             if (termination.signal.aborted) await publishVerdict({status:'interrupted',exit_code:null,reason:'termination',signal:'SIGTERM'},streams);
           } catch { process.stderr.write('Could not retain the original run verdict.\n'); }
         }
+        if(local && output && artifacts) {
+          const samples=measured();
+          await writeRunSummary(artifacts.directory,{schemaVersion:'1.0.0', project:local.project,
+            ...(local.target && {target:local.target}), ...(local.users!==undefined && {users:local.users}),
+            startedAt:local.startedAt.toISOString(), durationMs:Date.now()-local.startedAt.getTime(),
+            criteria:criteriaRows().map(({monitor:_,unmeasured:__,...row})=>row),
+          }).catch(()=>process.stderr.write('Could not save the run summary.\n'));
+          const pointer=samples ? await writeLastRun(process.cwd(),artifacts.directory) : undefined;
+          const directory=artifacts.directory;
+          if(terminal && (samples || verdict.status==='interrupted'))
+            after=closingLines({directory, samples, startedAt:local.startedAt.toISOString(), compare:!!pointer?.previous,
+              inspect:pointer ? 'miniperf inspect' : 'miniperf inspect '+shellQuote(directory),
+              end:verdict.status==='interrupted' ? 'stopped' : exitCode ? 'failed' : 'passed'});
+        }
         // Results are saved: the final figures can now stay on screen.
         if (!termination.signal.aborted && !ipcOptions?.sessionId && !process.env.MAXOPERF_RUN_ID) await terminal?.hold();
       } finally {
@@ -292,6 +330,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
         for (const line of held ?? []) process.stdout.write(line);
         held = undefined;
         if (report) process.stdout.write(report);
+        if (after) process.stdout.write(after);
         logger.close(); await ipc?.close();
       }
     } finally {

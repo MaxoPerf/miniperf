@@ -1,7 +1,8 @@
 import {existsSync,globSync,realpathSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
-import {isAbsolute,relative,resolve,sep} from 'node:path';
+import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {randomUUID} from 'node:crypto';
 import {CliArgumentError} from '../arguments.js';
 
 export interface CiSelection { selected: string[]; skipped: {file:string; reason:string}[]; fullRun: boolean; reason?: string }
@@ -72,7 +73,9 @@ export async function runCi(options:{root:string;tests:string;since?:string;froz
   const perFile:CiFileResult[]=[];
   for(const file of selection.selected){
     let exitCode:Code;
-    try{const code=await journeyCommand('run',[resolve(options.root,file),...flags]);exitCode=code===0?0:exitCodeOf({exitCode:code});}
+    // A chosen folder makes the run print `inspect` with its path: the last run may not be the failed one.
+    const project=resolve(options.root,file),output=join(dirname(project),'.miniperf','results',randomUUID());
+    try{const code=await journeyCommand('run',[project,'--output',output,...flags]);exitCode=code===0?0:exitCodeOf({exitCode:code});}
     catch(error){
       process.stderr.write(`miniperf: ${file}: ${error instanceof Error?error.message:String(error)}\n`);
       exitCode=exitCodeOf(error);

@@ -18,7 +18,9 @@ function describe(stats: ReturnType<ResultAggregator['snapshot']>) {
 
 export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction', stats=aggregate.snapshot({outcome,sampleKind:tier})): string {
   const {count, failures, latency} = describe(stats);
-  return `${outcome} ${tier}s ${count}, ${failures}, ${latency}`;
+  // Too few samples for a percentile to mean anything.
+  const few = !stats.selectionUnavailable && stats.count !== null && stats.count < 20;
+  return `${outcome} ${tier}s ${count}, ${failures}` + (few ? '' : ', ' + latency);
 }
 
 export function plainActivity(aggregate:ResultAggregator,outcome:Population,whole=aggregate.snapshot({outcome})):string {

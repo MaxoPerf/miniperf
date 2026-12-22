@@ -104,6 +104,8 @@ interface RunOptions {
   /** Virtual users running now, and those that ended early after a failed step. */
   onUsers?:(active:number,stopped:number)=>void;
   sample?:(sample:SampleObservation)=>void;
+  /** A local run collects why its steps failed. */
+  onStepFailure?:(event:import('./failures.js').FailureEvent)=>void;
 }
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
@@ -374,6 +376,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       appendFile(join(options.directory,run.id+'.tools.ldjson'),JSON.stringify({...origin(),...receipt})+'\n',{mode:0o600}),currentSignal);
   }
   let failed=0,completed=0,cancelled=0,running=0;
+  // One error passes through its request, step and transaction samples. Report it once, where it began.
+  const reported=new WeakSet<object>();
   let local:SharedOperations|undefined;
   const participants=sharedSteps.size||assignment?.shared?new AbortController():undefined;
   let participantError:unknown;
@@ -418,6 +422,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     const resolve=(value:unknown)=>interpolate(value,scope);
     let iterationNumber=1;
     let opening=false;
+    let authoredStep:Fields|undefined;
     // AI inference, tool and driver time so far. Response times leave it out.
     let overheadMs=0;
     async function brokerTime<T>(work:()=>Promise<T>){
@@ -490,6 +495,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(preview)exchanges?.record(sample,preview);
         if(interrupted)await record(sample.sampleKind,position,interrupted,sample.timestampMs);
         options.sample?.(sample);
+        if(options.onStepFailure&&authoredStep&&kind!=='transaction'&&error&&typeof error==='object'&&
+          !userSignal.aborted&&!reported.has(error)){
+          reported.add(error);
+          options.onStepFailure({error,scenario:name,step:authoredStep,label:stepLabel??label,elapsedMs:Number(sample.elapsedMs),
+            ...(Number(code)>=100&&{status:Number(code)}),
+            secrets:()=>[...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]]});
+        }
       }
     }
 
@@ -837,6 +849,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(plan.mixed)mixed.sync(scope);
         scope.step={};
         const s=fields(raw,'step');
+        authoredStep=s;
         const kind=actions.get(s);
         if(!kind)throw Error('Missing checked journey action');
         const control=controlNodes.get(s);

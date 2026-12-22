@@ -113,6 +113,8 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
     `${num(Math.round(whole.count / (lasted/1000) * 10) / 10)} tx/s avg`, users ? `${num(users)} VUs` : '',
     `${num(whole.knownFailures)} failed (${percent(whole.knownFailures, whole.count)})`].filter(Boolean).join(' · '));
 
+  // Under 20 samples a percentile or a histogram says nothing.
+  const few = whole.count < 20;
   if (kept.length > 1) {
     const first = kept[0]![0], from = first - seconds[0]![0], charted = lasted - from;
     // Missing seconds are gaps, not zeros, except in counts.
@@ -125,6 +127,7 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
     text += '\n' + rule(options, 'Over the run');
     for (const [name, style, series] of [['tx/s', 'cy', values(s => s.count, 0)], ['p95 ms', 'ye', values(s => s.p95Ms, null)],
       ['failed/s', 'rd', values(s => s.knownFailures, 0)]] as const) {
+      if (few && name.startsWith('p')) continue;
       const top = Math.max(0, ...series.filter((v): v is number => v !== null));
       text += line(options, pad(name, 9), [spark(series, room, options.look, top || 1), style], '  peak ' + num(top));
     }
@@ -151,14 +154,14 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
     {head:'fail %', width:7, priority:1, value:row => [percent(row.stats.knownFailures, row.stats.count), row.stats.knownFailures ? 'rd' : '']},
     {head:'p95', width:14, priority:7, left:true, value:row => row.name === 'all' ? '' : [hbar(row.stats.p95Ms ?? 0, worst, 14, options.look), 'ye']},
   ];
-  const chosen = fitColumns(table, options.columns);
+  const chosen = fitColumns(few ? table.filter(column => !column.head.startsWith('p')) : table, options.columns);
   text += '\n' + rule(options, 'Transactions');
   text += span(rows.length + 1, options, canvas => {
     tableRow(canvas, 0, 0, chosen, column => [column.head, 'dim']);
     rows.forEach((row, i) => tableRow(canvas, 0, i + 1, chosen, column => column.value(row)));
   });
 
-  const buckets = distribution(whole, 8);
+  const buckets = few ? [] : distribution(whole, 8);
   if (buckets.length) {
     const most = Math.max(...buckets.map(item => item.n)), labels = Math.max(...buckets.map(item => width(item.label)));
     text += '\n' + rule(options, 'Latency distribution · ms · all transactions');

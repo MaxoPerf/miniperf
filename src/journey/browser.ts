@@ -1,3 +1,4 @@
+import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
 import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
 import type {TraceSession} from './trace.js';
@@ -229,16 +230,16 @@ function address(value:unknown, base?:string):string {
   return url.href;
 }
 
-function mismatch(): never {
+function mismatch(detail:Detail={reason:'assertion did not match'}): never {
   const error = new Error('browser assertion did not match');
   error.name = 'AssertionError';
-  throw error;
+  throw noteFailure(error,detail);
 }
 
-async function checkUntil(check:()=>Promise<boolean>, timeout:number, signal:AbortSignal) {
+async function checkUntil(check:()=>Promise<boolean>, timeout:number, signal:AbortSignal, failure?:()=>Detail) {
   const deadline = Date.now() + timeout;
   while (!await check()) {
-    if (Date.now() >= deadline) mismatch();
+    if (Date.now() >= deadline) mismatch(failure?.());
     await delay(Math.min(100, deadline - Date.now()), undefined, {signal});
   }
 }
@@ -873,7 +874,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'assertEval': if (!await evaluate(spec.expression ?? value)) mismatch(); return;
       case 'assertTitle': {
         const expected = string(spec.expected ?? value);
-        return checkUntil(async () => await page.title() === expected,limit,signal);
+        let found='';
+        return checkUntil(async () => (found=await page.title()) === expected,limit,signal,
+          ()=>({reason:'text differs',field:'browser',expected,actual:found}));
       }
       case 'assertPageContains': {
         const input = {text:string(spec.text ?? value),regex:spec.match === 'regex',ignoreCase:spec.ignoreCase === true};
@@ -881,7 +884,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           const content = document.body.innerText;
           return regex ? new RegExp(text,ignoreCase ? 'i':'').test(content) :
             ignoreCase ? content.toLowerCase().includes(text.toLowerCase()) : content.includes(text);
-        },input)) !== (spec.negate === true),limit,signal);
+        },input)) !== (spec.negate === true),limit,signal,
+          ()=>({reason:spec.negate===true?'unwanted text found':'expected text not found',field:'browser',expected:input.text}));
       }
       case 'drag': {
         const source = await pick(frame,spec.source,limit);
@@ -1048,7 +1052,17 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'assertText': case 'assertValue': {
         const normalize = (s:string) => s.replace(/\s+/g,' ').trim();
         const expected = normalize(string(spec.expected));
-        return checkUntil(async () => normalize(await (action === 'assertText' ? el.innerText(opts) : el.inputValue(opts))) === expected,limit,signal);
+        let found:string|undefined,hidden=false;
+        return checkUntil(async () => (found=normalize(await (action === 'assertText' ? el.innerText(opts) : el.inputValue(opts)))) === expected,limit,signal,
+          ()=>({reason:'text differs',field:'browser',expected,actual:found,sensitive:hidden}))
+          .catch(async error => {
+            // The value of a password field stays hidden.
+            if(action==='assertValue'&&await el.getAttribute('type',{timeout:250}).catch(()=>null)==='password') hidden=true;
+            if(hidden) noteFailure(error,{sensitive:true});
+            if(error instanceof errors.TimeoutError&&found===undefined&&await diagnose(el,false)==='not found')
+              noteFailure(error,{reason:'element not found'});
+            throw error;
+          });
       }
       case 'wait': case 'waitFor': {
         const condition = string(spec.condition ?? 'visible');
@@ -1159,8 +1173,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
-      if(expired||error instanceof errors.TimeoutError)throw new DOMException(detail,'TimeoutError');
-      throw new Error(detail);
+      const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
+        ?{reason:networkReason(error.message)}:undefined);
+      if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
+      throw noteFailure(new Error(detail),reason);
     } finally { clearTimeout(timer); }
   }
   // A locator can transparently retarget after a render. A live provider

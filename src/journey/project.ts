@@ -144,14 +144,12 @@ export function browserConfiguration(project:Fields,scenario:Fields) {
 
 // Resolve line numbers only on a failed check, from the exact source already read.
 // The expanded path distinguishes repeated calls of the same authored step.
-export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+export function stepSources(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string){
   const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
-  const result=[];
-  for(const path of paths){
+  return (path:string):{file:string;path:string;line?:number;column?:number}|undefined=>{
     const source=plan.sources?.[path];
-    if(!source)continue;
+    if(!source)return;
     const label=source.file||basename(file);
-    const location=plan.name+'.'+path+' ('+label+':'+source.path+')';
     if(!docs.has(source.file)){
       const lines=new LineCounter();
       const text=source.file?plan.flowPins[source.file].content:project;
@@ -160,10 +158,19 @@ export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,fil
     const {doc,lines}=docs.get(source.file)!;
     const keys=source.path.match(/[\w-]+/g)??[];
     const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
-    if(isNode(step)&&step.range){
-      const {line,col}=lines.linePos(step.range[0]);
-      result.push(location+' at '+label+':'+line+':'+col);
-    }else result.push(location);
+    if(!isNode(step)||!step.range)return {file:label,path:source.path};
+    const {line,col}=lines.linePos(step.range[0]);
+    return {file:label,path:source.path,line,column:col};
+  };
+}
+
+export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+  const locate=stepSources(plan,file,project),result=[];
+  for(const path of paths){
+    const found=locate(path);
+    if(!found)continue;
+    const location=plan.name+'.'+path+' ('+found.file+':'+found.path+')';
+    result.push(found.line===undefined?location:location+' at '+found.file+':'+found.line+':'+found.column);
     if(result.length===16)break;
   }
   return result;
