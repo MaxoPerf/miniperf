@@ -1518,7 +1518,7 @@ Changes:
 
 ## `monitor-recording`
 
-Version 1.1.0, owner miniperf. Unknown fields are rejected.
+Version 1.2.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -1531,6 +1531,7 @@ Changes:
 
 - 1.0.0: Initial version 1 recording of monitoring checks and samples.
 - 1.1.0: Add optional gap reason, which recordings already carried. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Add the clock-skew gap reason for readings stamped ahead of the polling worker. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `native-control-registration`
 

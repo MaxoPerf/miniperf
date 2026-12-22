@@ -189,6 +189,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-activate-review | 1.0.0 | miniperf | `sha256:5f9f84381ec93acff4a19afd2e8d9ffba77aea9736d658851f9c812e7d45019d` | Initial version of the project activate --json output. |
 | cloud-review-file | 1.1.0 | miniperf | `sha256:90305315876f606650a08530b21d47cb14b27cc4cb4cd18aeed84076571a2c58` | Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. |
 | monitor-recording | 1.1.0 | miniperf | `sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d` | Add optional gap reason, which recordings already carried. |
+| monitor-recording | 1.2.0 | miniperf | `sha256:e4f308c2477c284797f435aa864aebc0c495ebe562dab3ccc70f085a553a88be` | Add the clock-skew gap reason for readings stamped ahead of the polling worker. |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.
 

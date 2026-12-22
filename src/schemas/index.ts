@@ -410,6 +410,14 @@ for(const {id,title,producers,consumers,changes,shape} of dataFormats){
   schema.properties.events.items.oneOf[0].properties.gap.properties.reason = { enum: ['timeout','stale','partial','missing','malformed'], 'x-since': '1.1.0' };
   entries.push({ ...prior, version: '1.1.0', schema, digest: 'sha256:' + createHash('sha256').update(JSON.stringify(schema)).digest('hex'), changes: 'Add optional gap reason, which recordings already carried.' });
 }
+{
+  // A monitor reading stamped ahead of the polling worker's clock is recorded as its own gap reason.
+  const prior = entries.findLast(e => e.id === 'monitor-recording')!;
+  const schema = structuredClone(prior.schema) as any;
+  schema.$id = 'urn:miniperf:monitor-recording:1.2.0';
+  schema.properties.events.items.oneOf[0].properties.gap.properties.reason = { enum: ['timeout','stale','clock-skew','partial','missing','malformed'], 'x-since': '1.1.0' };
+  entries.push({ ...prior, version: '1.2.0', schema, digest: 'sha256:' + createHash('sha256').update(JSON.stringify(schema)).digest('hex'), changes: 'Add the clock-skew gap reason for readings stamped ahead of the polling worker.' });
+}
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 ajv.addFormat('uuid', (value:string)=>z.uuid().safeParse(value).success);
@@ -764,7 +772,9 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
   if (id === 'monitor-recording') {
     const events = (value as {events?: unknown} | null)?.events;
-    return Array.isArray(events) && events.some(item => !!item && typeof item === 'object' && 'gap' in item && !!item.gap && typeof item.gap === 'object' && 'reason' in item.gap) ? '1.1.0' : '1.0.0';
+    const gaps = Array.isArray(events) ? events.flatMap(item => item && typeof item === 'object' && 'gap' in item && item.gap && typeof item.gap === 'object' ? [item.gap as {reason?: unknown}] : []) : [];
+    if (gaps.some(gap => gap.reason === 'clock-skew')) return '1.2.0';
+    return gaps.some(gap => 'reason' in gap) ? '1.1.0' : '1.0.0';
   }
   if (id === 'inspect-summary') {
     if (value && typeof value === 'object' && Object.hasOwn(value,'run_verdict')) return '1.3.0';
