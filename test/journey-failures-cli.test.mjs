@@ -243,7 +243,8 @@ test('a breaching monitor and a missing label each show exactly the row that fai
   assert.deepEqual(summary.criteria.map(row=>[row.position.rule,row.status]),[[1,'ok'],[2,'failed']],monitor.stdout+monitor.stderr);
   assert.equal(monitor.status,3,monitor.stdout+monitor.stderr);
   assert.match(monitor.stdout,/FAILED +.*lag.* +—\n/);
-  assert.match(monitor.stdout,/Failure criterion 2|Monitor[^\n]*2/);
+  // The last measured row comes before the table, and nothing comes between the table and the verdict.
+  assert.match(monitor.stdout,/Failure criteria\n +Result[^\n]*\n +ok [^\n]*\n +FAILED [^\n]*lag[^\n]*\n\n── Result ─+\n✗ FAILED\n[^\n]*lag[^\n]*observed/);
 
   // Imported results need no load tool.
   const workloadFile=async(name,criteria)=>{

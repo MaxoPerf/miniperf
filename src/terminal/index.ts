@@ -326,7 +326,8 @@ export function attachTerminal(options: TerminalOptions) {
       // A long run costs more to summarize: redraw at most a fifth of the time.
       nextSampleFrame=now+Math.max(100,frameCost*5);
     },
-    finish(next: 'completed'|'failed'|'saved', result?: TerminalState['outcome']){
+    /** The dashboard has its own criteria view; `_before` is for the plain stream. */
+    finish(next: 'completed'|'failed'|'saved', result?: TerminalState['outcome'], _before?: string){
       observeUsers();
       if(next!=='saved')endedAt??=Date.now();
       outcome=result;status=next;render();
