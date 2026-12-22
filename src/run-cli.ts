@@ -142,8 +142,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
   // The table goes before the Result section, which stays the only verdict.
   const finishSummary=(ending:{outcome:ReportOutcome;exitCode:number})=>{
     const table=local&&terminal&&verdict.status!=='interrupted'&&measured() ? criteriaTable(criteriaRows()) : '';
-    if(closing) report=table+closing(ending);
-    else if(table) process.stdout.write(table);
+    if(!closing)return table;
+    report=table+closing(ending);
   };
   try {
     logger.write('info', `miniperf ${version}`);
@@ -262,8 +262,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     if (termination.signal.aborted) return exitCode;
     const snapshot=k6Snapshot(config,plan);
     if(snapshot!==config)artifacts.capture('effective',snapshot);
-    finishSummary({outcome:{}, exitCode:0});
-    terminal?.finish('completed',{exitCode:0});
+    const table=finishSummary({outcome:{}, exitCode:0});
+    terminal?.finish('completed',{exitCode:0},table);
     if (checkingTools) {
       artifacts.write('info', 'Tool checks completed');
     } else if (plan.provisioning === 'cloud') {
@@ -288,8 +288,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       if (reportNativeExit && error instanceof K6Exit) await reportK6Exit(error);
       const ending=verdict.status === 'interrupted' ? {label:'STOPPED', notice:'Stopped before the run finished.'} :
         {...(exitCode && {label:'FAILED · exit '+exitCode}), notice:message, failed:exitCode !== 0};
-      finishSummary({outcome:ending, exitCode});
-      terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode});
+      const table=finishSummary({outcome:ending, exitCode});
+      terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode}, table);
       logger.write(exitCode ? 'error' : 'info',message);
     }
     return exitCode;

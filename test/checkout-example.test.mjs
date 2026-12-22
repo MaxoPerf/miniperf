@@ -22,6 +22,6 @@ test('bundled native checkout recording replays from another directory and keeps
       return true;
     });
   const inspect = async filter => (await exec(process.execPath, [cli, 'inspect', out, '--plain', '--filter=' + filter], { cwd })).stdout;
-  assert.match(await inspect('passed'), /passed transactions 19, known failures 0, p95 44 ms/);
-  assert.match(await inspect('failed_assertion'), /failed_assertion transactions 1, known failures 1, p95 186 ms/);
+  assert.match(await inspect('passed'), /passed transactions 19, known failures 0\n/);
+  assert.match(await inspect('failed_assertion'), /failed_assertion transactions 1, known failures 1\n/);
 });

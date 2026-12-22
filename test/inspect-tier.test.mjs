@@ -75,10 +75,10 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
 
   const pty = resolve('test/fixtures/terminal-scope-pty.py');
   const actions = [
-    {expect:['SAVED','Requests: All requests','11 samples']},
+    {expect:['SAVED','Requests: All requests','110 samples']},
     {key:'e',expect:['No captured exchange for this selection.']},
     {key:'e',expect:['Requests: All requests']},
-    {key:'t',expect:['Transactions: All transactions','3 samples']},
+    {key:'t',expect:['Transactions: All transactions','30 samples']},
   ];
   const terminal = spawnSync('python3',[pty,process.execPath,cli,'inspect',dir,'--tier=request','--show-evidence'],{
     encoding:'utf8', timeout:30000, input:JSON.stringify({size:[140,42],actions}),

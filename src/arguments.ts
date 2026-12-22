@@ -64,7 +64,8 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf lsp                              Serve editor completion and diagnostics over stdio
   miniperf monitor replay FILE  Evaluate recorded monitor checks offline
   miniperf inspect --formats  List result file formats and import limits
-  miniperf inspect DIR   Inspect a saved run. Select samples with --tier=transaction|step|request
+  miniperf inspect [DIR] Inspect the last or a saved run. --compare [DIR] shows the change.
+                         Select samples with --tier=transaction|step|request
   miniperf assistant     Author tests and inspect results
   miniperf tool          Run a command from an installed plugin (see tool --help)
   miniperf mcp           Serve MCP tools over stdio (see mcp --help for workspace and plugin options)

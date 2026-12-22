@@ -169,6 +169,15 @@ for (const [id,version,schema,changes] of [
   entries.push({id,version,owner:'miniperf',producers:[id === 'inspect-summary' ? 'inspect CLI' : 'runner CLI'],
     consumers:['local inspection'],schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,changes});
 }
+const {$schema:_dialect,$id:_id,...runContent}=runSummarySchema;
+const inspectRunSchema = {
+  ...inspectVerdictSchema, $id:'urn:miniperf:inspect-summary:1.4.0',
+  properties:{...inspectVerdictSchema.properties,run:{...runContent,
+    description:'The saved run summary of a local run: criteria rows and failed steps.', 'x-since':'1.4.0'}},
+};
+entries.push({id:'inspect-summary', version:'1.4.0', owner:'miniperf', producers:['inspect CLI'], consumers:['local inspection'],
+  schema:inspectRunSchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(inspectRunSchema)).digest('hex')}`,
+  changes:'Add an optional run summary. The wire discriminator remains 1.0.0.'});
 entries.push({id:'run-summary', version:'1.0.0', owner:'miniperf', producers:['run CLI'], consumers:['local inspection','local automation'],
   schema:runSummarySchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(runSummarySchema)).digest('hex')}`,
   changes:'Initial summary of a local run: criteria rows and failed steps without values from responses.'});
@@ -783,6 +792,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     return gaps.some(gap => 'reason' in gap) ? '1.1.0' : '1.0.0';
   }
   if (id === 'inspect-summary') {
+    if (value && typeof value === 'object' && Object.hasOwn(value,'run')) return '1.4.0';
     if (value && typeof value === 'object' && Object.hasOwn(value,'run_verdict')) return '1.3.0';
     if (value && typeof value === 'object' && Object.hasOwn(value, 'tier')) return '1.2.0';
     const summary = value as { evidence?: unknown } | null;

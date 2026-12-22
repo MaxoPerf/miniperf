@@ -273,3 +273,25 @@ test('sample refreshes are bounded: at most one frame per 100 ms, and a slow fra
   clock += 199; assert.equal(repaints(), 0);
   clock += 1; assert.equal(repaints(), 1);
 });
+
+test('a saved run with failed steps counts them in the header and lists them first, all reachable by scrolling',()=>{
+  const failures=Array.from({length:12},(_,i)=>({step:'Step '+i,path:'p'+i,file:'shop.yaml',line:i+1,scenario:'cart',action:'GET /',elapsedMs:1,reason:'JSON value differs',count:i+1}));
+  const criteria=['failed','ok','no data'].map((status,i)=>({rule:'r'+i,position:{rule:i+1},status,actual:1,unit:'count'}));
+  const run={schemaVersion:'1.0.0',project:'shop',startedAt:'',durationMs:1,criteria,failures};
+  const view=(extra={})=>renderTerminal({aggregator:aggregate(),status:'saved',filter:'all',run,...extra},120,30);
+  const frame=view();
+  assert.match(frame,/12 failed steps · 1 of 3 criteria failed/);
+  assert.match(frame,/Step 0 +shop\.yaml:1 +JSON value differs +1/);
+  assert.ok(frame.indexOf('Step 0')<(frame.indexOf('503')+1||Infinity));
+  const input=Object.assign(new EventEmitter(),{isTTY:true,setRawMode(){},resume(){},pause(){}});
+  let written='';
+  const output=Object.assign(new EventEmitter(),{isTTY:true,columns:120,rows:30,write(chunk){written=chunk;}});
+  const terminal=attachTerminal({aggregator:aggregate(),run,input,output});
+  terminal.finish('saved');
+  for(let i=0;i<30;i++)input.emit('data',']');
+  assert.match(written,/Step 11/);assert.match(written,/503/);
+  terminal.dispose();
+  const {failures:_,...workload}=run;
+  const plain=view({run:workload});
+  assert.match(plain,/1 of 3 criteria failed/);assert.doesNotMatch(plain,/failed steps? ·|Step 0/);
+});
