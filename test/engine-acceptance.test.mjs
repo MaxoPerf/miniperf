@@ -89,3 +89,21 @@ for(const [name,options] of Object.entries(examples))test('S12 packed command: e
 // The command cannot load a plugin from a journey, so the lifecycle plugin runs through the installed library.
 test('S12 the lifecycle plugin sees the same events',{skip},()=>
   assert.deepStrictEqual(captured['feature: lifecycle plugin'],cases['feature: lifecycle plugin']));
+
+// In a browser scenario only the request steps use this request path. Page traffic is the browser's own.
+const chrome=process.env.MINIPERF_TEST_CHROME;
+test('a Playwright scenario sends its request steps itself and leaves page traffic to the browser',
+  {skip:skip||(!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable'),timeout:60000},async t=>{
+    const server=await startLoggingServer(()=>({headers:{'content-type':'text/html'},body:'<link rel="icon" href="data:,"><h1>Library</h1>'}));
+    t.after(()=>server.close());
+    const directory=await mkdtemp(join(cli.root,'browser-')),file=join(directory,'journey.yaml');
+    await writeFile(file,JSON.stringify({version:1,browser:{executablePath:chrome},
+      execution:[{scenario:'golden',executor:'journey',concurrency:1,iterations:1}],
+      scenarios:{golden:{steps:[{go:server.url+'/page'},{request:{url:server.url+'/items',status:200}}]}}}));
+    // A browser path in a project needs consent.
+    await cli.run(['run',file,'--trust-tools','--output',join(directory,'results')],{cwd:directory});
+    const sent=path=>server.log().find(lines=>lines[1].startsWith('GET '+path+' '));
+    assert.ok(sent('/page').some(line=>/^user-agent: Mozilla/i.test(line)),sent('/page').join('\n'));
+    assert.deepStrictEqual(sent('/items'),['A','GET /items HTTP/1.1','host: 127.0.0.1:{A}','connection: keep-alive','accept: */*',
+      'accept-language: *','sec-fetch-mode: cors','user-agent: undici','accept-encoding: gzip, deflate','','']);
+  });
