@@ -166,6 +166,15 @@ test('the first failed add rejects every later operation with the same error', a
   }
 });
 
+test('a caller may ignore failed adds and read the error from finalize', async t => {
+  const writer = await setup(t);
+  // An unhandled rejection here would fail the test, and would end a process that uses the library.
+  writer.add(sample({label:''}));
+  writer.add(sample());
+  await new Promise(setImmediate);
+  await assert.rejects(writer.finalize(), /nonempty sample label/);
+});
+
 test('a failed disk write rejects the pending and all later samples', async t => {
   const writer = await setup(t);
   await writer.add(sample());

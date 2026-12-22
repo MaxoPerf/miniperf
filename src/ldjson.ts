@@ -27,6 +27,12 @@ export interface LdjsonOptions {
 type ErrorBucket = { sample_kind?:SampleKind; step_label?:string; timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
 /** Buffered and held replay seconds share this key. The number comes first, so it cannot run into the partition. */
 const secondKey = (partition: string, second: number) => `${second} ${partition}`;
+/** Callers may ignore a failed add, because finalize reports the same error. */
+const rejected = (error: unknown): Promise<never> => {
+  const result = Promise.reject(error);
+  result.catch(() => {});
+  return result;
+};
 const part = (value: string | undefined) => typeof value === 'string' ? `${value.length}:${value}` : '-';
 interface Bucket { combinedSources:Map<string,boolean>; aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
@@ -199,12 +205,12 @@ export class LdjsonWriter {
     if (this.closing) return Promise.reject(new Error('Writer is closed'));
     // With nothing queued or running, save the sample now. A spill has to wait for the disk.
     if (!this.queued) {
-      if (this.failure) return Promise.reject(this.failure);
+      if (this.failure) return rejected(this.failure);
       try {
         if (!this.mustSpill(observation)) return Promise.resolve(this.record(observation, detail));
       } catch (error) {
         this.failure ??= error;
-        return Promise.reject(error);
+        return rejected(error);
       }
     }
     return this.enqueue(async () => {
