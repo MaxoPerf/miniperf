@@ -5,6 +5,7 @@ import {parseArgs} from 'node:util';
 import {createInterface} from 'node:readline/promises';
 import {providerEndpoint} from '../assistant/provider.js';
 import {freeOrigin} from './free-runtime.js';
+import {keyUse} from './gate.js';
 import {probeJourneyProvider} from './probe.js';
 import {agentCommands,pluginProvider} from './provider.js';
 
@@ -209,7 +210,6 @@ export function withChoiceHint(error:unknown,args:string[],env:NodeJS.ProcessEnv
 }
 
 const keyProviders=[['openai','OPENAI_API_KEY'],['anthropic','ANTHROPIC_API_KEY']] as const;
-const keyUse='miniperf ai use openai --model NAME --api-key-env OPENAI_API_KEY (or anthropic).';
 const noChoice='No AI provider was saved.';
 
 function probeReason(status:string,timeoutMs:number){

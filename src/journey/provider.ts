@@ -1,4 +1,4 @@
-import {predicateSchema,validatePredicate,validatePredicateRequest,localPredicate,type PredicateRequest} from './predicate.js';
+import {predicateSchema,validatePredicate,validatePredicateRequest,type PredicateRequest} from './predicate.js';
 import {validControlLabels} from './control.js';
 import {locationKey} from './api-location.js';
 import {parseStrictJson} from './strict-json.js';
@@ -745,8 +745,6 @@ export function createProvider(settings:JourneyProviderOptions) {
     },
     async compilePredicate(request:PredicateRequest) {
       try {validatePredicateRequest(request); request.signal.throwIfAborted();} catch {throw new InferenceFailure('invalid_request');}
-      const local=localPredicate(request);
-      if(local)return {kind:'compiled' as const,predicate:local};
       let data:string;
       try {data=aiJson({domain:request.domain,question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels})},providerSecrets(),65536);}
       catch {throw new InferenceFailure('invalid_request');}

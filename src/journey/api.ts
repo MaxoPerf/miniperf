@@ -11,6 +11,7 @@ import {nativeProjection} from './native-projection.js';
 import {apiIntentRequest} from './api-intent.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
+import {gateMessage,needsPageMessage,NeedsPage,ProviderRequired,type GateRow,type OpenLine} from './gate.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
 import {compiledTwin,runtimeAction} from './twin.js';
 import {deterministic} from './deterministic.js';
@@ -27,10 +28,11 @@ import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
 import {createTools} from './tools.js';
 import {compilationInputs,coordinationDigest} from './dependencies.js';
-import {basename,dirname,join,resolve} from 'node:path';
+import {basename,dirname,join,relative,resolve} from 'node:path';
+import {shellQuote} from './failures.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
+import {beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine} from './compile.js';
 import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
@@ -71,6 +73,15 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
+  confirmActions?:(lines:CompiledLine[])=>Promise<void>;
+  /** Lines that need the page. Return to open a browser for them, or throw to write nothing. */
+  confirmPage?:(open:(OpenLine&GateRow)[],compiled:CompiledLine[])=>Promise<void>;
+  /** Every English line of the written compilation. */
+  onCompiledLines?:(lines:CompiledLine[])=>void;
+  onPageShare?:()=>void;
+  /** Internal: provider replies of the pass before the page question. */
+  kept?:CompileOptions['kept'];
   /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
   lenient?:boolean;
   /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
@@ -211,7 +222,36 @@ async function pluginRunner({plugins,pluginDir,pluginTimeoutMs}:Pick<CompileSett
 }
 
 const browserPass=(options:CompileSettings)=>options.live===true||options.live===undefined&&!options.preview&&!options.frozen&&
-  !!options.allowGenerated&&!!options.sharePage&&!Object.keys(options.tunnels??{}).length;
+  !!options.allowGenerated&&options.sharePage!==false&&!Object.keys(options.tunnels??{}).length;
+
+/** File and line of each open line, for a message a person can act on. */
+function gateRows(bundle:Project,lines:OpenLine[]):(OpenLine&GateRow)[]{
+  const source=readFileSync(bundle.file,'utf8');
+  return lines.map(line=>{
+    const plan=bundle.plans.find(item=>item.name===line.scenario)!;
+    const at=stepSources(plan,bundle.file,source)(line.path);
+    return {...line,file:basename(at?.file||bundle.file),line:at?.line,text:line.instruction};
+  });
+}
+const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
+
+async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
+  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'>){
+  const open:OpenLine[]=[];
+  for(const {plans:[plan],inputs} of targets.values()){
+    const {signal,step,until,changed,trustTools}=options;
+    open.push(...await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,trustTools,signal,step,until,changed,
+      api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,resolution:plan.resolution},batch) as OpenLine[]);
+  }
+  return gateRows(bundle,open);
+}
+
+/** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
+export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean}){
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  const {targets,batch}=compilationSession(bundle);
+  return openInTargets(bundle,targets,batch,options);
+}
 
 async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
   {targets,batch,explicit}=compilationSession(bundle)) {
@@ -222,14 +262,16 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if((step!==undefined||until!==undefined)&&targets.size!==1) throw Error('Select one scenario with --scenario');
   const forced=options.live===true,pass=browserPass(options);
   if(options.onQuestion&&!pass) throw Error('Compiler questions require live compilation');
-  if(options.sharePage&&!forced){
-    if(preview||frozen) throw Error('--share-page requires --live');
-    if(!options.allowGenerated) throw Error('--share-page requires --allow-generated or --live');
-  }
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   if(frozen&&requiresFreshCompilation(bundle))
     throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use miniperf project freeze to save a separate copy.');
-  const generated:string[]=[];
+  const generated:string[]=[],lines:CompiledLine[]=[],pageLines:OpenLine[]=[];
+  const kept:NonNullable<CompileOptions['kept']>=options.kept??new Map();
+  // Nothing may send traffic while a line cannot be compiled at all.
+  if(!frozen&&!(!preview&&(compiler?.compile||compiler?.compilePredicate))){
+    const open=await openInTargets(bundle,targets,batch,options);
+    if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
+  }
   // One driver per scenario. Auto uses the first browser of a scenario.
   const drivers=new Map<string,ReturnType<typeof liveDriver>>();
   const driver=(plan:Project['plans'][number])=>liveDriver(
@@ -249,6 +291,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
+      askClicks:!!options.onQuestion,kept,onLine:line=>lines.push(line),
+      needsPage:pass||precheck?undefined:()=>{},
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),
       compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),includeOwner:options.compileProvider?.includeOwner,providerId,
@@ -285,12 +329,21 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       if(unsupported) options.onWarning?.('Compiling offline: '+unsupported);
     }
     browsed=drivers.size>0;
+    if(drivers.size&&options.allowGenerated&&options.sharePage!==false)options.onPageShare?.();
+    const compiled:Array<{target:NonNullable<ReturnType<typeof targets.get>>;steps:unknown[];nodes:Map<object,ReturnType<typeof runtimeNode>>}>=[];
     for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
-      const steps=await compile(target,false,nodes);
-      await drivers.get(name)?.finish();
+      try{
+        compiled.push({target,steps:await compile(target,false,nodes),nodes});
+        await drivers.get(name)?.finish();
+      }catch(error){
+        if(!(error instanceof NeedsPage))throw error;
+        pageLines.push(...error.lines);
+      }
       await drivers.get(name)?.close();
       drivers.delete(name);
+    }
+    for(const {target,steps,nodes} of pageLines.length?[]:compiled){
       for(const row of target.plans){
         row.steps=steps;
         row.runtimeNodes=nodes;
@@ -300,6 +353,16 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       }
     }
   } finally {await Promise.all([...Array.from(drivers.values(),live=>live.close()),tools?.close()]);}
+  if(pageLines.length){
+    const rows=gateRows(bundle,pageLines);
+    if(options.confirmPage&&options.sharePage!==false){
+      // A missing browser stops here, before the question.
+      for(const name of new Set(pageLines.map(line=>line.scenario)))await driver(targets.get(name)!.plans[0]).close();
+      await options.confirmPage(rows,lines);
+      return prepare(bundle,{...options,allowGenerated:true,confirmPage:undefined,kept},compilationSession(bundle,explicit));
+    }
+    throw new NeedsPage(rows,needsPageMessage(rows,options.sharePage===false?undefined:compileCommand(bundle.file)+' --allow-generated'));
+  }
   // Live compilation can already have side effects. Check again before publishing the lock.
   if((compiler||browsed)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
@@ -312,7 +375,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   checkControlBudget(bundle.plans,bundle.file,batch.sourceText());
   if(!preview&&nativeProjection(bundle))nativeDemand(bundle.plans[0]);
   for(const plan of bundle.plans)if(plan.browserDriver)browserControlProgram(plan,options.trustTools);
+  // Asked before the lock is written, so it never holds actions nobody accepted.
+  const fresh=lines.filter(line=>line.result==='compiled');
+  if(fresh.length&&!preview)await options.confirmActions?.(fresh);
   batch.commit();
+  options.onCompiledLines?.(lines);
   return generated;
 }
 
@@ -635,7 +702,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   /** Local runs only, after the results are written. */
   onSummary?:(run:JourneyRunSummary)=>void;
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
-  plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}) {
+  plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}
+  & {/** After compilation, before anything runs. */ onPrepared?:()=>void}
+  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'>) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
   if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
@@ -788,8 +857,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(!options.frozen||!sourceTools.size)validateTunnels(bundle,tunnels,options.profile,!!assignment);
     if(runtime&&!hasControls)checkEvaluator();
   });
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
-  if(generated.length&&!frozen&&!options.allowGenerated) {
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource:options.secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
+  options.onPrepared?.();
+  if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
       throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use miniperf project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');

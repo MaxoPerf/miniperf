@@ -33,7 +33,7 @@ export function validatePredicate(raw:unknown,request:PredicateRequest):Predicat
   return result;
 }
 
-/** A narrow, explicit instruction can be translated without a provider. */
+/** The old sentence reader. It only verifies, carries and prepares `provider: native` lock entries. */
 export function localPredicate(request:PredicateRequest):Predicate|undefined {
   if(request.domain!=='http'||request.labels||request.guidance.length!==1)return;
   const match=/^Compare the JSON field (\$[\w.\[\]]+) to the string ([\w -]+)\.?$/i.exec(request.guidance[0].trim());

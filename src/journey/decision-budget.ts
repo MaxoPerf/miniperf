@@ -1,7 +1,6 @@
 import {csvWindow} from './data-loop.js';
 import type {Project} from './project.js';
 import {childSlots,controlNode,preparedControl,projectedControl,type ControlNode} from './control.js';
-import {localPredicate} from './predicate.js';
 
 /** One observation can lead to another after a wait or scroll. */
 export const decisionsPerStep=3;
@@ -32,8 +31,7 @@ export function billableControl(row:Record<string,unknown>,control:ControlNode,e
   if(binding)return binding.mode==='runtime';
   if(control.mode==='compiled'||control.mode==='compile-on-run')return false;
   if(control.mode!=='auto')return true;
-  return !localPredicate({domain:executor==='http'?'http':'browser',mode:'auto',
-    question:control.question,guidance:control.guidance??[],labels:control.labels,signal:new AbortController().signal});
+  return true;
 }
 
 type Weight=(row:Record<string,unknown>,cost:number,control?:ControlNode)=>number;

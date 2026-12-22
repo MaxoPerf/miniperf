@@ -531,8 +531,8 @@ export function liveDriver(bundle:Project,options:Settings){
       return {actions:[{click:target}],answer};
     },
     async evidence(done?:object[]):Promise<LiveEvidence>{
-      if(!options.sharePage||!options.allowGenerated)
-        throw Error('Review page sharing and generated actions before enabling --share-page and --allow-generated.');
+      if(options.sharePage===false||!options.allowGenerated)
+        throw Error('Review page sharing and generated actions before enabling --allow-generated, without --no-share-page.');
       await forget();
       const seen=await look();
       for(const {role,name} of seen.targets){

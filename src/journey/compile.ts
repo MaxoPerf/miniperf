@@ -1,4 +1,5 @@
 import {runtimeRequestGrant} from './api-request-intent.js';
+import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
@@ -43,7 +44,17 @@ export interface CompileProgress {
 }
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
+/** One English line as this compilation resolved it. */
+export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
+  provider:string;actions?:Entry['actions'];predicate?:Predicate};
 export interface CompileOptions {
+  onLine?:(line:CompiledLine)=>void;
+  /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
+  askClicks?:boolean;
+  /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
+  needsPage?:(line:OpenLine)=>void;
+  /** Provider replies of an earlier pass of this command, so a line is asked for once. */
+  kept?:Map<string,{actions:Entry['actions'];provider:string}>;
   localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
@@ -65,7 +76,7 @@ export interface CompileOptions {
   sharePage?: boolean;
   allowGenerated?: boolean;
   evaluateRuntime?: boolean;
-  /** Run the prime pass and the consent check only, and return the unresolved lines. */
+  /** Run the prime pass and the consent check only, and return the English lines that are not compiled yet. */
   precheck?: boolean;
   onWarning?: (message:string)=>void;
   /** Tells a line's own directives apart from inherited guidance. */
@@ -286,6 +297,9 @@ const sensitiveSentence=new RegExp('(?:'+[
   String.raw`(?:assert|verify) (?:that )?(?:the )?text "[^"]*"(?: is (?:visible|present|shown))?`,
   `wait for ${selector}`+String.raw`(?: to (?:appear|disappear|be (?:visible|clickable|present|removed)))?(?: within [1-9]\d{0,4}(?:ms|s))?`,
   String.raw`(?:open|visit|go to|navigate to) https?://\S+?`,
+  `(?:log in|sign in) (?:as|with) ${secretValue} (?:and|with password) ${secretValue}`,
+  `(?:use|enter|type) ${secretValue} as (?:the )?(?:${word} ){0,3}${word}`,
+  `fill in the (?:${word} ){1,4}field with ${secretValue}`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
 
 function unsafeInstruction(text:string){
@@ -299,12 +313,33 @@ function unsafeInstruction(text:string){
   return false;
 }
 
+const typingForm=/\b(?:log in|sign in|use|enter|type|fill)\b/i;
+/** A new browser result must type each named secret as a whole value and put it nowhere else. Never applied to replay. */
+function checkSecretTyping(guidance:string,actions:object[],where:string,complete=true){
+  const refs=[...new Set(guidance.match(new RegExp(secretReference,'g')))];
+  if(!refs.length||!typingForm.test(guidance)&&!sensitiveField.test(guidance.replace(new RegExp(secretReference,'g'),secretMarker)))return;
+  const refuse=()=>Error(where+': the compiled actions must type '+refs.join(' and ')+' as the whole value of a type action and use it nowhere else');
+  for(const ref of refs){
+    let typed=false;
+    for(const action of actions){
+      const {type}=action as {type?:{value?:unknown}};
+      if(type?.value===ref){
+        typed=true;
+        const {value:_,...rest}=type;
+        if(JSON.stringify(rest).includes(ref))throw refuse();
+      }else if(JSON.stringify(action).includes(ref))throw refuse();
+    }
+    if(complete&&!typed)throw refuse();
+  }
+}
+
 export function assertSafePrompt(input:string, where:string) {
   // Analyze a whitespace-normalized copy of the exact joined guidance.
   const text=input.trim().replace(/\s+/g,' ');
   if (/https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(text) || keyFormat.test(text) || unsafeInstruction(text)) {
     throw Error(where+': use a secret reference for sensitive instructions. Guidance that mentions a sensitive field accepts only '+
-      'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. Click #id. '+
+      'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. '+
+      'Log in as ${secret.USER} with password ${secret.PASS}. Use ${secret.PIN} as the PIN. Click #id. '+
       'Click button "Label", Click link "Label", Click "Label", Click the "Label" button. Assert text "Saved". Wait for #id. Open https://example.test/page. '+
       'Rewrite the step and its directives in these forms. See "Instructions that mention sensitive fields" in docs/journeys.md.');
   }
@@ -727,7 +762,7 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
         }else{
           const predicate=validatePredicate(item.predicate,request);
           const local=localPredicate(request);
-          if((item.provider==='native'||local)&&(!local||item.provider!=='native'||!isDeepStrictEqual(local,predicate)))return false;
+          if(item.provider==='native'&&(!local||!isDeepStrictEqual(local,predicate)))return false;
           projectControl(row,{mode:'compiled',predicate});
         }
         append(item.outputHash);
@@ -832,7 +867,9 @@ export async function compileReviewedSnapshot(steps:unknown[],options:Parameters
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
-  if(options.precheck)options={...options,onProgress:undefined,onProviderActions:undefined,onRuntimeStep:undefined,onWarning:undefined};
+  // The open pass only asks what is not compiled yet: it never calls a provider.
+  if(options.precheck)options={...options,onProgress:undefined,onProviderActions:undefined,onRuntimeStep:undefined,onWarning:undefined,
+    onLine:undefined,provider:undefined,compilePredicate:undefined};
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
@@ -876,6 +913,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const inactive:Entry[]=[];
   const earlierSteps=(path:string)=>trail.filter(e=>precedes(e.path,path));
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
+  // Old entries of the sentence reader that a changed line elsewhere made stale. Each one is carried once.
+  const spare=new Set([...(previous?.steps??[]),...(previous?.inactive??[])].filter(item=>item.provider==='native'));
+  const spareControls=new Set([...(previous?.controls??[]),...(previous?.inactiveControls??[])].filter(item=>item.provider==='native'&&item.mode==='compiled'));
+  function carry<T>(pool:Set<T>,own:T|undefined,match:(item:T)=>boolean,take=true){
+    const found=own&&pool.has(own)&&match(own)?own:[...pool].find(match);
+    if(found&&take)pool.delete(found);
+    return found;
+  }
+  const open:OpenLine[]=[];
+  const pageLines:OpenLine[]=[];
+  // Why a line was compiled again, as far as a lock without its text can tell.
+  const why=(path:string,before:boolean)=>!before?{reason:'new' as const}:
+    drift.message&&(affected.has('')||affected.has(path))?{reason:'dependency' as const,dependency:drift.paths.join(', ')}:{reason:'changed' as const};
+  async function probe(line:OpenLine,work:()=>Promise<unknown>){
+    try{if(await work())return true;}
+    catch(error){if(!options.precheck||!(error instanceof ProviderRequired))throw error;}
+    if(options.precheck)open.push(line);
+    return false;
+  }
   const ids = new Set<string>();
   let prefix = base;
   // Replay the old fingerprint in parallel only up to the first changed
@@ -919,21 +975,24 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
+    const line={scenario:name,path,instruction:request.question};
     if(candidate){
       provenance=candidate.provider;
       if(candidate.mode==='runtime'){
-        if(mode!=='auto'||(!pins&&await options.authorizeRuntimeControl?.(request,action)!==true))
+        if(mode!=='auto'||(!pins&&!options.precheck&&await options.authorizeRuntimeControl?.(request,action)!==true))
           throw Error(where+': runtime resolution requires explicit authorization');
         binding={mode:'runtime'};
       }else binding={mode:'compiled',predicate:validatePredicate(candidate.predicate,request)};
-      if((provenance==='native'||local)&&(!local||provenance!=='native'||!isDeepStrictEqual(local,binding.predicate)))
+      if(provenance==='native'&&(!local||!isDeepStrictEqual(local,binding.predicate)))
         throw Error(where+': modified native predicate lock');
     }else{
       if(frozen)throw stale(where);
       if(options.step&&!selected)throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-      if(local)binding={mode:'compiled',predicate:local};
-      else {
-        if(options.preview||!options.compilePredicate)throw Error(where+': predicate requires a compile provider');
+      {
+        if(options.preview||!options.compilePredicate){
+          if(!options.preview&&options.provider)throw Error(where+': predicate requires a compile provider');
+          throw new ProviderRequired([line]);
+        }
         provenance=options.providerId??'provider';
         if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
         const compiler=options.compilePredicate;
@@ -982,7 +1041,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
             assertSafePrompt([...request.guidance,request.question].join('\n'),where);
-            const rule=localPredicate(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
+            const rule=localPredicate(request),old=oldControls.get(pathId);
+            if(rule&&old?.provider==='native'&&old.mode==='compiled'&&isDeepStrictEqual(old.predicate,rule))options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
           }
           const position=chain.length;
           let record:ControlEntry|undefined;
@@ -993,10 +1053,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(mode!=='runtime')extend(record.outputHash);
             return true;
           });
+          const local=mode==='runtime'?undefined:localPredicate({domain:options.api?'http':'browser',question:control.question,
+            guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
+          const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
+          const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
           const prepareControl=async()=>{
             if(record)return;
             advance();
-            if(cursor!==position)throw Error(where+': unresolved action before control in compilation prefix');
+            if(cursor!==position&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before control in compilation prefix');
             session.checkSource();
             const domain=options.api?'http':'browser';
             const identity=hash([prefix,pathId,control,mode,domain]);
@@ -1013,7 +1077,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }
             const selected=options.step!==undefined&&target?.path===pathId;
             const reusable=cached?.sourceHash===identity&&cached.id===control.id&&(!selected&&(mode!=='compile-on-run'||frozen));
-            const candidate=seed?.entry??(reusable?cached:undefined);
+            let candidate=seed?.entry??(reusable?cached:undefined);
+            if(candidate&&candidate===cached)spareControls.delete(cached!);
+            if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
+              candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
             let provenance='native';
             if(mode==='runtime'){
@@ -1030,16 +1097,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const output={id:control.id,path:pathId,sourceHash:identity,provider:provenance,...binding};
             record={...output,outputHash:controlDigest(output)};
             if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(record)});
+            if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
+              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
             advance();
           };
           jobs.set(pathId,prepareControl);
-          if(options.live){
-            known.push(async()=>{
-              advance();
-              if(cursor===position)await prepareControl();
-              return record!==undefined;
-            });
-            if(mode==='auto'||mode==='compile-on-run')liveAdmission.push(()=>{
+          if(options.live||options.precheck){
+            known.push(async()=>mode==='runtime'&&options.precheck?true:
+              probe({scenario:name,path:pathId,instruction:control.question},async()=>{
+                advance();
+                if(cursor===position||options.precheck&&carriable())await prepareControl();
+                return record!==undefined;
+              }));
+            if(options.live&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
             });
           }
@@ -1100,8 +1171,6 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const script=sequence?.[0]==='scriptEval';
       if(lookups.length&&script)throw Error(where+': required compile lookups cannot be used with scripts');
       if(script&&Array.isArray(ai.tools)&&ai.tools.length)throw Error(where+': a page script cannot use AI tools');
-      if(allow&&options.live&&options.sharePage)
-        throw Error(where+': HTTP compilation does not share response data. Remove --share-page.');
       if(options.api && mode==='runtime' && ai.action==='request'){
         const active={...step,ai:{...ai,mode}};
         runtimeRequestGrant(active,pathId);
@@ -1195,7 +1264,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw Error(where+': a deterministic HTTP assertion must be read-only');
         if(guidance.includes('${')||guidance.length>2000)throw Error(where+': HTTP assertions require static public guidance of at most 2000 characters');
         const request:PredicateRequest={domain:'http',question:ai.instruction,guidance:directives,mode:mode as PredicateRequest['mode'],signal};
-        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);const rule=localHttpAssertion(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
+        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);const rule=localHttpAssertion(request);if(rule&&cached?.provider==='native'&&isDeepStrictEqual(cached.actions,[{httpAssert:rule}]))options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
         const semantics=hash(['http','assert',request.question,directives]);
         const selected=options.step!==undefined&&target?.path===pathId;
         let record:Entry|undefined,active:Action|undefined;
@@ -1205,10 +1274,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           extend(record.outputHash);
           return true;
         });
+        const local=localHttpAssertion(request);
+        const matches=(item:Entry)=>isDeepStrictEqual(item.actions,[{httpAssert:local}]);
+        const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spare,cached,matches,false);
         const prepareAssertion=async(execute:boolean)=>{
           if(!record){
             advance();
-            if(!inputHash)throw Error(where+': unresolved action before HTTP assertion in compilation prefix');
+            if(!inputHash&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before HTTP assertion in compilation prefix');
             const seed=seeds?.[seedIndex++];
             if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!=='compiled'))
               throw Error(where+': frozen snapshot assertion differs from reviewed source');
@@ -1219,12 +1291,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(cached.answer||cached.provider==='live'||!('httpAssert' in action||'runtime' in action))throw invalidLock();
               candidate='httpAssert' in action?{mode:'compiled',predicate:action.httpAssert,provider:cached.provider}:
                 {mode:'runtime',provider:cached.provider};
+              spare.delete(cached);
             }
-            if(!candidate&&!localHttpAssertion(request)&&options.compilePredicate)progress('inferring');
+            if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local&&carry(spare,cached,matches))
+              candidate={mode:'compiled',predicate:local,provider:'native'};
+            if(!candidate&&options.compilePredicate)progress('inferring');
             const {binding,provenance}=await resolveRule(request,id,pathId,where,selected,candidate,'assert');
             const actions=binding.mode==='compiled'?httpAssertionActions.parse([{httpAssert:binding.predicate}]):deferredAssertion.parse([{runtime:'assert'}]);
-            const output={id,sourceHash:inputHash,provider:provenance,actions};
+            const output={id,sourceHash:inputHash??'',provider:provenance,actions};
             record={...output,outputHash:actionDigest(output)};
+            options.onLine?.({scenario:name,path:pathId,instruction:request.question,provider:provenance,
+              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
             active={...(binding.mode==='runtime'?step:metadata),ai:{...ai,mode:binding.mode,action:'assert'}};
             if(binding.mode==='compiled'){
               bindHttpAssertion(active,{path:pathId,predicate:binding.predicate});
@@ -1238,12 +1316,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             pins?.set(step,actions);
             advance();
           }
-          if(execute)await options.live!.execute(active!,pathId,record.provider!=='native');
+          if(execute)await options.live!.execute(active!,pathId,record!.provider!=='native');
         };
         jobs.set(pathId,prepareAssertion);
-        if(options.live){
-          known.push(async()=>{advance();if(inputHash)await prepareAssertion(false);return !!record;});
-          liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
+        if(options.live||options.precheck){
+          known.push(async()=>probe({scenario:name,path:pathId,instruction:request.question},
+            async()=>{advance();if(inputHash||options.precheck&&carriable())await prepareAssertion(false);return !!record;}));
+          if(options.live)liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
         }
         materialize.push(()=>result.push(active!));
         continue;
@@ -1259,8 +1338,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const native=readOp?(readSelector?[{[readOp]:{css:readSelector[1]}}]:undefined):
         typeSelector?[{type:{css:typeSelector[1],value:localInput}}]:allow?literal&&validateRequests(literal,instruction,where,allow):
         scheduledActions?[...scheduledActions]:script||sequence&&sequence.length>1?undefined:deterministic(instruction);
-      if(options.preparation&&native)options.localReview?.(pathId,native.map(step=>actionFields(step,where)));
-      if(options.preparation&&!native)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
+      const reviewedNative=!!native&&cached?.provider==='native'&&isDeepStrictEqual(cached.actions,native);
+      if(options.preparation&&reviewedNative)options.localReview?.(pathId,native!.map(step=>actionFields(step,where)));
+      if(options.preparation&&!reviewedNative)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
       const selected=stopped;
       const activeSteps:Action[]=[];
       let resolvedEntry:Entry|undefined;
@@ -1277,11 +1357,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
         if(assertOnly||Array.isArray(ai.tools)&&ai.tools.length){
           if(!options.allowGenerated)throw Error(where+': Review generated checks before enabling --allow-generated.');
-        }else if(!(exactClick&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
-            !(options.sharePage&&options.allowGenerated))
+        }else if(!(exactClick&&options.askClicks&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
+            !(options.sharePage!==false&&options.allowGenerated))
           throw Error(where+': Review page sharing and generated actions before enabling --share-page and --allow-generated.');
       };
-      if(!native)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
+      if(!scheduledActions)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
       const validateResult=(output:unknown)=>{
         if(readOp){
           const parsed=readActions.safeParse(output);
@@ -1307,6 +1387,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
+      const sameActions=(item:Entry)=>!item.answer&&isDeepStrictEqual(item.actions,native);
+      const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!native&&!lookups.length&&!(options.step&&selected)&&
+        !!carry(spare,cached,sameActions,false);
       // True when this visit already executed the line's actions, round by round.
       const prepare=async(execute:boolean)=>{
         let executed=false;
@@ -1328,26 +1411,29 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if (reuse) checkIntent(cached.actions);
         if (reuse && !(options.step && selected)) {
           compiled = cached;
+          spare.delete(cached);
           progress('cached');
         } else {
           if (frozen) throw stale(where);
           if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-          let output:unknown = lookups.length?undefined:native;
-          let provenance = 'native';
+          const carried=carriable()?carry(spare,cached,sameActions):undefined;
+          const key=name+'.'+pathId,kept=carried?undefined:options.kept?.get(key);
+          let output:unknown = carried?.actions??kept?.actions??scheduledActions;
+          let provenance = kept?.provider??'native';
           let answer:SelectionAnswer|undefined;
           let resolved:Entry['actions']|undefined;
           // Auto compiles a line it never visited offline. Only --live requires the visit.
           const pass=options.live&&(execute||options.live.forced)?options.live:undefined;
           if(!output&&options.live?.forced&&!execute)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&pass&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
+          if(!output&&pass&&options.askClicks&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
             const clicked=await pass.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
             if(output) provenance='live';
           }
           if (!output) {
-            if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
+            if (!provider || options.preview) throw new ProviderRequired([{scenario:name,path:pathId,instruction}]);
             // Browser steps only: an HTTP or script step has no page to continue from. Newest first until 4096 bytes. A native or live step's text never went to a provider, so only its id and brief actions are shown.
             const visible=allow||script?[]:earlierSteps(pathId).filter(e=>!('runtime' in e.actions[0])&&!('request' in e.actions[0]));
             const seen:string[]=[];
@@ -1400,7 +1486,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               return reply;
             };
             const empty=()=>Error(where+': compile provider returned no actions'+(withPage?'':
-              '. Add explicit selectors to the line, or use --allow-generated --share-page so compile can read them from the page.'));
+              '. Add explicit selectors to the line, or use --allow-generated so compile can read them from the page.'));
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
             const entryFor=options.resolution?.find(item=>item.path===pathId);
@@ -1408,7 +1494,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               .map(item=>item.text!):directives as string[];
             const verify=(list:Entry['actions'])=>checkVerification(list,[instruction,...ownDirectives],
               (directives as string[]).filter(text=>!ownDirectives.includes(text)),clickLine,where,options.onWarning);
-            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
+            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage!==false&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
             progress('inferring');
             if(withPage&&!sequence&&!clickLine){
               const done:Entry['actions'][number][]=[];
@@ -1428,12 +1514,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(more&&round===10)throw Error(where+': the line is not finished after 10 rounds');
                 if(done.length+fresh.length>maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                 if(round===1&&!more&&deferredAssertion.safeParse(fresh).success){
-                  done.push(...validateResult(fresh) as typeof done);
+                  const deferred=validateResult(fresh) as typeof done;
+                  checkSecretTyping(guidance,deferred,where);
+                  done.push(...deferred);
                   break;
                 }
                 // The whole list so far is validated before any of this reply runs.
                 const next=validate([...done,...fresh],instruction,where,form,undefined,true).slice(done.length);
                 checkReply(next,page,guidance,checkLine,where);
+                checkSecretTyping(guidance,[...done,...next],where,false);
                 for(const action of next){
                   signal.throwIfAborted();
                   session.checkSource();
@@ -1445,13 +1534,21 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
               await withPage.forget?.();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form);
+              checkSecretTyping(guidance,resolved,where);
               checkIntent(resolved);
               verify(resolved);
             }else{
               const page=await withPage?.evidence();
               output=await ask(page);
-              if(!allow&&!script&&Array.isArray(output)&&!output.length)throw empty();
+              if(!allow&&!script&&Array.isArray(output)&&!output.length){
+                if(!options.needsPage||browser||names.length||lookups.length)throw empty();
+                // Listed with the other such lines, then asked for once.
+                options.needsPage({scenario:name,path:pathId,instruction});
+                pageLines.push({scenario:name,path:pathId,instruction});
+                return false;
+              }
               resolved=validateResult(output);
+              if(!options.api&&!allow&&!script)checkSecretTyping(guidance,resolved,where);
               checkIntent(resolved);
               if(browser){
                 if('runtime' in resolved[0])await withPage?.forget?.();
@@ -1468,6 +1565,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           checkIntent(resolved);
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           compiled = {id,sourceHash:inputHash??'',outputHash:outputDigest(resolved,answer),provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          if(!carried&&!scheduledActions&&!options.live)options.kept?.set(key,{actions:resolved,provider:provenance});
         }
         const generated=compiled.provider!=='native'&&compiled.provider!=='live';
         if(compiled.provider==='live'){
@@ -1479,6 +1577,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
+        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
+          ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
           runtimeSteps.set(active,{path:pathId,mode:'assert'});
@@ -1531,11 +1631,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
       };
       jobs.set(pathId,dispatch);
-      if(options.live||options.precheck)known.push(async()=>{
+      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction},async()=>{
         advance();
-        if(inputHash!==undefined&&((reusable()&&!(options.step&&selected))||native))await dispatch(false);
+        if(inputHash!==undefined&&reusable()&&!(options.step&&selected)||scheduledActions||carriable())await dispatch(false);
         return resolvedEntry!==undefined;
-      });
+      }));
       // Requests stay in the step list so a following runtime step can read the last response.
       materialize.push(()=>allow?result.push(...activeSteps):result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]));
     }
@@ -1555,7 +1655,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   async function primeAvailable(){
     while(next<known.length){
       signal.throwIfAborted();
-      if(!await known[next]())break;
+      if(!await known[next]()&&!options.precheck)break;
       next++;
     }
   }
@@ -1567,11 +1667,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     await primeAvailable();
     if(live)for(const admit of liveAdmission)admit();
   }
-  const open=unresolved.filter(line=>!line.done());
-  if(live)for(const line of open)line.consent();
-  if(options.precheck)return open.map(line=>line.where);
+  const unmet=unresolved.filter(line=>!line.done());
+  if(live)for(const line of unmet)line.consent();
+  if(options.precheck)return open;
   // Without --live the browser runs only for a line that still needs it.
-  if(live&&(live.forced||open.length)){
+  if(live&&(live.forced||unmet.length)){
     await live.traverse(async(path,step)=>{
       if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
       session.checkSource();
@@ -1586,8 +1686,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   for(const [path,job] of jobs){
     signal.throwIfAborted();
-    await line(path,()=>job(false));
+    // After a line that needs the page, later controls have no prefix. The next pass reports their errors.
+    try{await line(path,()=>job(false));}
+    catch(error){if(!pageLines.length)throw error;}
   }
+  if(pageLines.length)throw new NeedsPage(pageLines);
   advance();
   if(cursor!==chain.length)throw Error('Incomplete compilation prefix');
   for(const emit of materialize)emit();

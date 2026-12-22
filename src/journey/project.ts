@@ -20,7 +20,6 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
-import {localPredicate} from './predicate.js';
 import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
@@ -396,12 +395,9 @@ export function summarizeControls(plan:Journey,showGuidance=false){
   return plan.controls.map(({question,refresh,guidance,mode,...control})=>{
     const row=rows.get(control.path)!;
     const prepared=preparedControl(row),binding=prepared??projectedControl(row);
-    const predicate=binding?.predicate??(!binding&&mode&&mode!=='runtime'?localPredicate({
-      domain:control.evidence==='http'?'http':'browser',question,mode,guidance:guidance??[],
-      labels:control.labels,signal:new AbortController().signal
-    }):undefined);
+    const predicate=binding?.predicate;
     const resolution=mode==='runtime'||binding?.mode==='runtime'?'runtime':
-      prepared?'prepared':binding?'locked':predicate?'local':'unresolved';
+      prepared?'prepared':binding?'locked':'unresolved';
     return {...control,mode:'decide' as const,...(mode&&{executionMode:mode,resolution}),
       ...(showGuidance&&{question,...(guidance&&{guidance}),...(predicate&&{predicate})})};
   });

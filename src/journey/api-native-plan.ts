@@ -1,6 +1,6 @@
 import {runtimeRequestGrant,type RequestGrant} from './api-request-intent.js';
 import {runtimeNode} from './runtime-step.js';
-import {localHttpAssertion,validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
+import {validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
 import {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
 import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
 import {nativePayload,privateField,validateApiLiteral,validateNativePayload} from './api-native-payload.js';
@@ -486,8 +486,9 @@ function runtimeCheck(step:Fields,where:string,reviewed:Predicate|undefined,...d
     if(action!=='assert'||step.save!==undefined||ai.tools!==undefined||ai.allow!==undefined||ai.input!==undefined)
       throw Error(where+': a deterministic native assertion must be read-only');
     const request:PredicateRequest={domain:'http',question:instruction,guidance,mode:mode as PredicateRequest['mode'],signal:new AbortController().signal};
-    const predicate=reviewed?validatePredicate(reviewed,request):localHttpAssertion(request);
-    if(!predicate)throw Error(where+': no reviewed deterministic assertion; supply explicit comparison guidance, compile a predicate or authorize runtime evaluation');
+    // Only a reviewed journey with a driver brings a predicate. Nothing else can compile one for --executor.
+    const predicate=reviewed?validatePredicate(reviewed,request):undefined;
+    if(!predicate)throw Error(where+' "'+instruction+'" cannot be compiled for --executor. Write it as an explicit check: https://miniperf.io/library/docs-journey-syntax.html');
     return {instruction,predicate,predicatePath:where};
   }
   if(guidance.length)throw Error(where+': expand runtime assertion guidance before execution');
