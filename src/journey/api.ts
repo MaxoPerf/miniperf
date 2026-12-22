@@ -38,6 +38,7 @@ import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
+import {chooseCores,runOnCores,type Cores} from './cores.js';
 import {beginSavedVerdict} from '../saved-verdict.js';
 import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
@@ -624,7 +625,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{}),...(linked.probes||linked.summary.length||linked.warnings.length?{linked}:{})};
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'|'core'|'spread'> & {
+  /** Worker threads for the virtual users of a local HTTP journey. Without it, the run uses one and reports nothing. */
+  cores?:Cores;
   /** Require frozen execution without live inference, including dormant arms. */
   strictReplay?:boolean;
   /** Require the loaded journey to declare this exact native driver. */
@@ -815,6 +818,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
+  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment,
+    plugins:!!options.plugins?.length,pluginHooks:!!options.pluginHooks,debug:!!options.debug,
+    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'});
   const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition));
   if(revision!==undefined){
     if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
@@ -860,7 +866,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample},
+      const spread=cores&&cores.count>1?{count:cores.count,run:(host:Parameters<NonNullable<Runtime['spread']>['run']>[0])=>
+        runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
+          settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
+            maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs},
+          controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,sample},host)}:undefined;
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample,spread},
         assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
@@ -893,7 +904,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         throw new CriteriaExit(3,`Failure criterion ${index+1}${label} ${problem} (${description})${detail}`,{rule:index+1});
       }
     }
-    return report;
+    return cores?{...report,cores:cores.count,...(cores.reason&&{coresReason:cores.reason})}:report;
   };
   return assignment?run():withJourneyVerdict(signal,run);
 }

@@ -30,7 +30,7 @@ import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {MixedState} from './mixed-load.js';
-import {createPacer,parseThinkTime} from './pacing.js';
+import {createPacer,journeyActor,pacerControls,parseThinkTime} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
@@ -61,7 +61,24 @@ function healFromStep(value:unknown){
     reviewDiff:typeof h.review_diff==='boolean'?h.review_diff:healDefaults.reviewDiff};
 }
 
+/** One thread of a run on several cores. It runs its share of the users and writes no files. */
+export interface Core {
+  partition:{index:number;count:number};
+  add:(sample:SampleObservation)=>Promise<number>;
+  outcome:ReturnType<typeof outcomeWriter>['record'];
+  failed:(execution:number,slot:number,error:{name:string;message:string})=>void;
+  /** Resolves with the common start time of all threads. */
+  ready:(controls:import('@maxoperf/miniperf-sdk').NativeControlRegistration['capabilities'][])=>Promise<number>;
+  /** Set while the parent is behind. Users wait for it before their next step. */
+  held:()=>Promise<void>|undefined;
+}
+
 interface RunOptions {
+  /** Internal: this process is one thread of a run on several cores. */
+  core?:Core;
+  /** Internal: `run` runs the users on `count` threads, and this process only writes. */
+  spread?:{count:number;run:(host:{runId:string;signal:AbortSignal;writer:LdjsonWriter;record:Core['outcome']})=>
+    Promise<{users:number;completed:number;failed:number;cancelled:number}>};
   /** Run-level frozen replay: browser steps never enter the AI fallback rungs. */
   frozen?:boolean;
   onWarning?:(message:string)=>void;
@@ -323,7 +340,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{}),...formMasks(plans)];
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
-  const partition=assignment?.partition??{index:0,count:1};
+  const partition=assignment?.partition??options.core?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
@@ -353,20 +370,23 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       remaining<=0||remaining>2147483647)throw Error('Invalid or expired managed MCP resource grant');
     signal=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
   }
-  await mkdir(options.directory,{recursive:true});
+  const core=options.core;
+  if(!core)await mkdir(options.directory,{recursive:true});
   const native=nativeProjection(bundle);
   // Native workers can deliver earlier seconds until every process has drained its output.
   const nativeResults=native!==undefined||plans[0].browserDriver!==undefined;
-  const writer=await LdjsonWriter.create({directory:options.directory,
+  const writer=core?{add:core.add,finalize:async()=>{},kpiPath:''} as unknown as LdjsonWriter:await LdjsonWriter.create({directory:options.directory,
     ...(nativeResults&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
+    // Threads bound what can be written, so the parent flushes by their progress.
+    ...(options.spread&&{flushIntervalMs:0,maxBufferedSamples:options.spread.count*1_000_000}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   // Journey capture is off by default. A local run asks with the same variable a managed worker uses.
-  const asked=!assignment&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
+  const asked=!assignment&&!core&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
   if(asked&&!journeyEvidenceEligible)
     process.emitWarning('Failed-exchange capture is off: it requires HTTP request steps with stable labels and no privileged actions');
   const exchanges=(assignment?assignment.captureErrorBodies:asked&&journeyEvidenceEligible)
     ?journeyEvidence(options.directory,assignment?.runnerId??run.id):undefined;
-  const outcomes=outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
+  const outcomes=core?{path:'',record:core.outcome,close:async()=>{}}:outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
   const receipts:string[]=[];
   const operations=assignment?managedOperations():undefined;
   // Appended as calls finish, so a long load run holds none of them in memory.
@@ -837,6 +857,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       }
       for(const [index,raw] of steps.entries()) try {
         currentSignal().throwIfAborted();
+        const held=options.core?.held();
+        // Waiting for the parent is not part of a response time.
+        if(held)await brokerTime(()=>held);
         if(coordinator)await refresh();
         if(plan.mixed)mixed.sync(scope);
         scope.step={};
@@ -1197,7 +1220,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     if(participants)signal=AbortSignal.any([signal,participants.signal]);
     const report=await hooks.phase('Run',async()=>{
-      const release=assignment?.releasedAtUnixMs;
+      const release=core?await core.ready(plans.map(()=>pacerControls)):assignment?.releasedAtUnixMs;
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
         throw Error('Managed release window already ended');
@@ -1205,7 +1228,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       options.onExecutionStart?.();
       // With plugins, results are written inside the run so their events precede afterRun and teardown.
       try {return await hooks.phase('Worker',async()=>{
-        const jobs=plans.map(async (plan,planIndex)=>{
+        const jobs=options.spread?[options.spread.run({runId:run.id,signal,writer,record:outcomes.record})
+          .then(total=>{({users:localUsers,completed,failed,cancelled}=total);})]:plans.map(async (plan,planIndex)=>{
           // Stripe the globally numbered user slots across workers, including browser matrices.
           const first=(partition.index-id%partition.count+partition.count)%partition.count;
           const size=plan.concurrency*plan.browsers.length;
@@ -1214,10 +1238,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           id+=size;
 
           const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
-            start===undefined?undefined:{start,first,stride:partition.count,total:size});
+            start===undefined?undefined:{start,first,stride:partition.count,total:size,catchUp:!!core});
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
-          const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
+          const actorId=journeyActor(plan,planIndex);
           const initial=plan.pacing.initialConcurrency;
           const pool=initial===undefined?undefined:journeyPool(pacer,
             Array.from({length:slots},(_,i)=>i).sort((a,b)=>
@@ -1244,7 +1268,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             });
             const results=await Promise.allSettled(users);
             const failure=results.find(r=>r.status==='rejected');
-            if(failure) throw failure.reason;
+            if(failure){
+              const {reason}=failure;
+              core?.failed(planIndex,first+results.indexOf(failure)*partition.count,
+                {name:reason instanceof Error?reason.name:'Error',message:vars.redact(reason instanceof Error?reason.message:'Journey failed')});
+              throw reason;
+            }
           } finally {
             options.controls?.unregister(actorId);
             pacer.dispose();

@@ -121,6 +121,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --allow-generated      Authorize native programs or model-generated actions
   --trust-tools         Allow the project's tools, hooks and plugin files to execute
   --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
+  --cores N|auto        Run the users of a local HTTP journey on N worker threads, 1 to 64 (default: auto)
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
   --output DIR          Save run samples or write a new native export directory
@@ -168,7 +169,7 @@ export async function journeyCommand(command:string,args:string[]) {
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true}
+    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -195,6 +196,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated --share-page');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if(v.plugin&&(command!=='run'||v.executor!==undefined)) throw Error('Use --plugin with a journey run');
+  if(v.cores!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --cores with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
@@ -729,7 +731,9 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin,pluginDir:dirname(file)}),expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,
+          // A managed worker keeps one core and its output unchanged.
+          cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin,pluginDir:dirname(file)}),expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
@@ -786,6 +790,7 @@ export async function journeyCommand(command:string,args:string[]) {
         return 3;
       }
     }
+    if(!v.json&&'cores' in result)console.log('Cores: '+result.cores+('coresReason' in result?' ('+result.coresReason+')':''));
     console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}

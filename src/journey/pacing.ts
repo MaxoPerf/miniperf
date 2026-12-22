@@ -43,9 +43,14 @@ export function parsePacing(input: Record<string,unknown>) {
     ...(initial===undefined?{}:{initialConcurrency:initial}),rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
 }
 
+export const pacerControls:NativeControlRegistration['capabilities']=[{kind:'pause'},{kind:'resume'},{kind:'stop'}];
+/** The live control actor of one execution. Execution rows can repeat a scenario, so it is unique and filesystem-safe. */
+export const journeyActor=(plan:{scenarioId?:string},index:number)=>'journey-'+(plan.scenarioId??'local-'+(index+1));
+
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
 export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
-  group?:{start:number;first:number;stride:number;total:number}) {
+  group?:{start:number;first:number;stride:number;total:number;
+    /** Threads of one local run: apply the local catch-up rule to their own slots. */ catchUp?:boolean}) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
   const start=group?.start??performance.now();
   const deadline=start+(settings.durationMs??Infinity);
@@ -77,7 +82,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   }
   const snapshot=()=>({paused,stopped:stopped.aborted,admitted,waiting:pending.size,users});
   const control:NativeControlRegistration={
-    capabilities:[{kind:'pause'},{kind:'resume'},{kind:'stop'}],
+    capabilities:pacerControls,
     snapshot,
     apply(command,request){
       if(request.aborted||signal.aborted||performance.now()>=deadline)
@@ -123,18 +128,19 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     // Catch-up rule: slots that fell due while a user was already asking (a stalled loop) are admitted
     // back to back (another user was already waiting). Slots that fell due before anyone asked, or while
     // paused, are idle time and are skipped.
-    if(!group&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/interval)*interval;}
+    const local=!group||group.catchUp;
+    if(local&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
     for(;;){
       // Keep each worker on the shared grid after a late start or pause. Allow
       // timer jitter at the boundary without replaying a backlog of missed slots.
       const late=performance.now()-next-Math.min(100,interval/4);
-      if(group&&late>0)next+=Math.ceil(late/period)*period;
+      if(!local&&late>0)next+=Math.ceil(late/period)*period;
       await waitUntil(Math.min(next,deadline),signal);
       signal.throwIfAborted();
       if(!gate)break;
       while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
       signal.throwIfAborted();
-      if(!group){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/interval)*interval;}
+      if(local){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
       if(!group||performance.now()>=deadline)break;
     }
     const now=performance.now();
