@@ -250,7 +250,7 @@ function describeFailure(error: Error): string {
 }
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
-export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'>): Promise<string> {
+export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
   checkAbort(opts.signal);
   if (!validDigest(opts.sha256)) throw new PrerequisiteError('Invalid package SHA-256');
   const pin = opts.sha256.toLowerCase();
@@ -274,9 +274,12 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
-    for (const url of opts.urls) {
+    for (const [index, url] of opts.urls.entries()) {
+      // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
+      const last = index === opts.urls.length - 1;
+      const signal = last ? opts.signal : AbortSignal.any([AbortSignal.timeout(opts.hostBudgetMs ?? 60_000), ...(opts.signal ? [opts.signal] : [])]);
       try {
-        await download(url, pending, opts);
+        await download(url, pending, {...opts, signal});
         checkAbort(opts.signal);
         await rename(pending, file);
         return file;
