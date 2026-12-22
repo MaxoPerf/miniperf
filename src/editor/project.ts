@@ -54,6 +54,7 @@ export function diagnoseProject(text:string,file:string):Diagnostic[]{
     // A flow position belongs to another document, so keep its file in the message.
     const start=problem.file?{line:0,character:0}:{line:problem.line-1,character:problem.column-1};
     return {range:{start,end:{...start,character:start.character+1}},
+      ...(problem.file&&{at:{file:problem.file,line:problem.line,column:problem.column,message:problem.message}}),
       message:(problem.file?problem.file+':'+problem.line+':'+problem.column+' ':'')+problem.message,
       ...(!blocking(problem)&&{severity:2 as const})};
   });
@@ -72,6 +73,8 @@ function schemaAndPlan(text:string,file:string):Diagnostic[]{
       const position={line:Number(at[2])-1,character:Number(at[3])-1};
       return [{range:{start:position,end:{...position,character:position.character+1}},message:at[4]}];
     }
+    if(at&&/\.ya?ml$/.test(at[1]))return [{range:{start:{line:0,character:0},end:{line:0,character:1}},message,
+      at:{file:at[1],line:Number(at[2]),column:Number(at[3]),message:at[4]}}];
     const location=/ at ([^()\n]+):(\d+):(\d+)\)?(?:$|: )/.exec(message);
     if(location?.[1]===basename(file)){
       const position={line:Number(location[2])-1,character:Number(location[3])-1};

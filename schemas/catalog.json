@@ -221350,6 +221350,10 @@
                   "warning"
                 ],
                 "x-since": "1.1.0"
+              },
+              "file": {
+                "type": "string",
+                "x-since": "1.1.0"
               }
             },
             "required": [
@@ -221369,8 +221373,8 @@
       ],
       "additionalProperties": false
     },
-    "digest": "sha256:840c16fb51258ecc61d0b0587d905de13f2c3413eec8d1e3bf0123cebd3d516a",
-    "changes": "Add optional severity to tell warnings from errors. Printed when a report holds a warning."
+    "digest": "sha256:c21d32aa535c981103ff3fa65b0538f2cd70f5ad83f3b3b8ec0c621ce49c81e1",
+    "changes": "Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either."
   },
   {
     "id": "editor-flow-extract",

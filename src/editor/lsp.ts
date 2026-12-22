@@ -30,7 +30,7 @@ export async function serveLanguage(input:Readable=process.stdin,output:Writable
   function publish(uri:string){
     const text=documents.get(uri);
     send({method:'textDocument/publishDiagnostics',params:{uri,diagnostics:text!==undefined&&journey(text)
-      ?diagnoseProject(text,path(uri)).map(item=>({severity:1,...item,source:'miniperf'})):[]}});
+      ?diagnoseProject(text,path(uri)).map(({at:_,...item})=>({severity:1,...item,source:'miniperf'})):[]}});
   }
   const kinds={key:10,value:12,variable:6};
   function answer(method:string,params:any):unknown{
