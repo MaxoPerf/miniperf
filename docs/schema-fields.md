@@ -169,7 +169,7 @@ Version 1.1.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the project diagnostics report.
-- 1.1.0: Add optional severity to tell warnings from errors. Printed when a report holds a warning. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.1.0: Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `editor-flow-extract`
 

@@ -124,3 +124,22 @@ test('only a missing label that fails the run is marked on its row',async()=>{
   for(const action of ['stop as failed','stop as non-failed'])
     assert.deepEqual(rows(['hits>0 for 1s, '+action,'hits of Nope>0'])[1],['Nope',undefined,undefined],action);
 });
+
+test('labels in the missing-label message carry no control text, line break or query value, and are cut',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'criteria-hostile-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const label='"A\u001b]0;pwn\u0007\n::error::injected http://h/x?a=1&sig=SIGSECRET5 '+'y'.repeat(600)+'"';
+  await writeFile(join(dir,'input.jtl'),`timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,5,${label},200,OK,true\n`);
+  await writeFile(join(dir,'plan.json'),JSON.stringify({settings:{'artifacts-dir':'out','check-updates':false},
+    execution:[{executor:'external-results-loader','data-file':'input.jtl',scenario:'x'}],scenarios:{x:{}},
+    reporting:[{module:'passfail',criteria:[{subject:'hits',label:'Nope\n::warning::q',condition:'>',threshold:0}]}]}));
+  const run=spawnSync(process.execPath,[resolve('dist/cli.js'),'plan.json'],{cwd:dir,encoding:'utf8',timeout:30000,env:{HOME:dir,PATH:process.env.PATH}});
+  assert.equal(run.status,3,run.stdout+run.stderr);
+  const log=await readFile(join(dir,'out','miniperf.log'),'utf8').catch(()=>'');
+  const lines=(run.stdout+run.stderr+log).split('\n').filter(line=>line.includes('has no data'));
+  assert.ok(lines.length,run.stdout+run.stderr);
+  assert.ok(lines.some(line=>/Seen: A .*::error::injected http:\/\/h\/\S+ y+…\. .*optional: true\./.test(line)),lines.join('\n'));
+  for(const line of lines){
+    assert.doesNotMatch(line,/[\u001b\u0007]|SIGSECRET5|y{300}/);
+  }
+});

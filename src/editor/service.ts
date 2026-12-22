@@ -8,7 +8,9 @@ import {isMap,isScalar,isSeq,LineCounter,parseDocument} from 'yaml';
 /** Lines and columns are zero based, as in the Language Server Protocol. */
 export interface Position {line:number;character:number}
 export interface Range {start:Position;end:Position}
-export interface Diagnostic {range:Range;message:string;severity?:1|2}
+export interface Diagnostic {range:Range;message:string;severity?:1|2;
+  /** Set for a problem in a flow file. `range` and `message` then point there from the project. */
+  at?:{file:string;line:number;column:number;message:string}}
 export interface Completion {label:string;kind:'key'|'value'|'variable';detail?:string}
 export type SymbolKind='scenario'|'variable'|'flow';
 export interface SymbolUse {kind:SymbolKind;name:string;range:Range;definition:boolean}
