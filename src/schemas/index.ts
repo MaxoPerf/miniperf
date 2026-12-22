@@ -387,6 +387,14 @@ for(const {id,title,producers,consumers,changes,shape} of dataFormats){
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
 {
+  const prior=entries.find(e=>e.id==='journey-run-result')!;
+  const schema=structuredClone(prior.schema) as any;
+  schema.$id='urn:miniperf:journey-run-result:1.1.0';
+  schema.properties.plugins={type:'array',items:{type:'string'},'x-since':'1.1.0'};
+  entries.push({...prior,version:'1.1.0',schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'List the plugins a run loaded in the optional plugins field.'});
+}
+{
   const prior=entries.find(e=>e.id==='cloud-review-file')!;
   const schema=structuredClone(prior.schema) as any;
   schema.$id='urn:miniperf:cloud-review-file:1.1.0';
@@ -435,7 +443,7 @@ function entryFor(id: string, version: string) {
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
   const wire=JSON.parse(JSON.stringify(value));
-  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
+  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)||id==='journey-run-result'?minimumVersion(id,wire):'1.0.0';
   const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
@@ -735,7 +743,7 @@ function hasJourneyFeature(project:unknown,field:'release134'|'release133'|'rele
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
-  if (id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (id === 'journey-run-result' || id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request') return minimumVersion(id,value);
   if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
@@ -789,6 +797,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if ((id === 'scenario-kpi' || id === 'scenario-error') && value && typeof value === 'object' &&
       'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
+  if (id === 'journey-run-result') return value && typeof value === 'object' && Object.hasOwn(value,'plugins') ? '1.1.0' : '1.0.0';
   if (id === 'monitor-recording') {
     const events = (value as {events?: unknown} | null)?.events;
     const gaps = Array.isArray(events) ? events.flatMap(item => item && typeof item === 'object' && 'gap' in item && item.gap && typeof item.gap === 'object' ? [item.gap as {reason?: unknown}] : []) : [];

@@ -15,6 +15,7 @@ import {prepareDatasets} from '../dist/journey/variables.js';
 import {ActiveControlRegistry} from '../dist/controls/registry.js';
 import {serveControlIpc} from '../dist/controls/ipc.js';
 import {reviewJourney} from '../dist/assistant/journey-run.js';
+import {minimumVersion,validate} from '../dist/schemas/index.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 let hits=[],serverDelay=0;
@@ -426,7 +427,11 @@ test('the command closes a process that a plugin keeps open, and lists the plugi
   assert.match(text.stderr,/A plugin left work running\. Closing\./);
   const json=await node([cli,'run','buy.yaml','--trust-tools','--json','--output','json'],root);
   assert.equal(json.code,0,json.stderr);
-  assert.deepEqual(JSON.parse(json.stdout.trim().split('\n').at(-1)).plugins,['burst']);
+  const result=JSON.parse(json.stdout.trim().split('\n').at(-1));
+  assert.deepEqual(result.plugins,['burst']);
+  assert.equal(minimumVersion('journey-run-result',result),'1.1.0');
+  assert.deepEqual(validate('journey-run-result','1.1.0',result),[]);
+  assert.notDeepEqual(validate('journey-run-result','1.1.0',{...result,plugins:[1]}),[]);
 });
 
 test('miniperf ci never cuts a later file',{timeout:60000},async t=>{

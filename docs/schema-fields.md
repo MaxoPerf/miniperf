@@ -626,15 +626,17 @@ Changes:
 
 ## `journey-run-result`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `completed` | integer | yes | none | minimum 0 |
+| `plugins` | array of string | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the run --json output.
+- 1.1.0: List the plugins a run loaded in the optional plugins field. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `library-add`
 
