@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {planJourney,runJourney} from '../dist/journey/api.js';
+import {compileJourney,planJourney,runJourney} from '../dist/journey/api.js';
 import {executeProject} from '../dist/journey/engine.js';
 import {readProject} from '../dist/journey/project.js';
 import {prepareDatasets} from '../dist/journey/variables.js';
@@ -469,6 +469,7 @@ test('check, plan and doctor handle a plugin dataset without loading it',{timeou
   const root=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
     `(()=>{throw Error('imported')})()`);
   planJourney(join(root,'buy.yaml'));
+  await compileJourney(join(root,'buy.yaml'),{signal:new AbortController().signal});
   const bundle=readProject(join(root,'buy.yaml'));
   const {datasets:[users]}=prepareDatasets(bundle.project,bundle.root,bundle.plans);
   assert.throws(()=>users.next(),{message:'Dataset users comes from a plugin and is available only during a run.'});
