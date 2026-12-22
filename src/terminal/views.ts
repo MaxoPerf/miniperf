@@ -65,7 +65,7 @@ export const exchangeScope = (window: TerminalWindow, filter: TerminalFilter) =>
 
 interface Row { id: string; label: string; stepLabel?: string }
 /** A step is shown by its own name, under its transaction when that is not the scenario. */
-function rowOf(scope: {label: string; stepLabel?: string; scenarioRef?: string; scenarioId: string}): Row {
+export function rowOf(scope: {label: string; stepLabel?: string; scenarioRef?: string; scenarioId: string}): Row {
   const {label, stepLabel} = scope;
   if (!stepLabel) return {id:label, label};
   return {id:label === (scope.scenarioRef ?? scope.scenarioId) ? stepLabel : label+' › '+stepLabel, label, stepLabel};
