@@ -189,6 +189,9 @@ test('a project file stays inside the journey folder and needs a usable name',as
   await assert.rejects(run(named),/^Error: Rename \.\/plugins\/My Plugin\.mjs\. Plugin names use lowercase/);
   const empty=project(t,{'buy.yaml':journey(),'plugins/burst.mjs':'export default {};'});
   await assert.rejects(run(empty),/Plugin file \.\/plugins\/burst\.mjs: Expected an exported contributions object|Expected an exported contributions object/);
+  const twice=project(t,{'buy.yaml':journey({top:'plugins: [./plugins/burst.mjs, ./other/burst.mjs]'}),
+    'plugins/burst.mjs':plugin(burst),'other/burst.mjs':plugin(burst)});
+  await assert.rejects(run(twice),/Duplicate plugin ID burst from \.\/other\/burst\.mjs/);
   for(const body of ["{schedulers:{waves:{}}}","{extractors:{e:{}}}","{checks:{c:{}}}","{steps:{s:{}}}","{steps:{s:{run(){},close:1}}}",
     "{transports:{t:{create(){},schema:{type:'nope'}}}}","{unknown:{}}"]){
     const root=project(t,files(journey(),body));
