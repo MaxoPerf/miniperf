@@ -5,6 +5,7 @@ import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSele
 import {parseStrictJson} from './strict-json.js';
 import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
 import {setTimeout as delay} from 'node:timers/promises';
+import {addAbortListener} from 'node:events';
 import {createHmac} from 'node:crypto';
 import {AssertionError} from 'node:assert';
 import {isDeepStrictEqual} from 'node:util';
@@ -454,6 +455,16 @@ async function fetchHop(url:URL,request:TransportRequest){
   }
 }
 
+// One deadline for the whole exchange: redirects, retry waits and the body. One timer and one listener on the
+// user signal, both released when the request ends.
+function requestDeadline(user:AbortSignal,ms:number) {
+  const deadline = new AbortController();
+  const cancel = () => deadline.abort(user.reason);
+  const listener = user.aborted ? (cancel(),undefined) : addAbortListener(user,cancel);
+  const timer = setTimeout(()=>deadline.abort(new DOMException('The operation was aborted due to timeout','TimeoutError')),ms);
+  return {signal:deadline.signal,[Symbol.dispose]() {clearTimeout(timer); listener?.[Symbol.dispose]();}};
+}
+
 async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
   ctx.signal.throwIfAborted();
   validateRetry(input);
@@ -485,7 +496,8 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     throw Error('Location extraction requires a redirect status and cannot follow redirects');
   const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
   if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
-  const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
+  using deadline = requestDeadline(ctx.signal,Math.ceil(timeout));
+  const {signal} = deadline;
   let url = httpUrl(spec.url);
   for (const [key,v] of parameters) url.searchParams.append(key,String(v));
   let method = spec.method.toUpperCase();
