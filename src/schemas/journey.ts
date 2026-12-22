@@ -149,7 +149,7 @@ const protocolActions = ['websocket', 'grpc'];
 const step = {
   type: 'object',
   properties: fields,
-  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while'].includes(key)), 'action', ...baseActions]),
+  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while', 'plugin'].includes(key)), 'action', ...baseActions]),
   allOf: [
     { if: { required: ['transaction'] }, then: { required: ['steps'] } },
     { if: { required: ['if'] }, then: { required: ['then'] } },
