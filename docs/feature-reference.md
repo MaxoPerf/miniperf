@@ -822,6 +822,7 @@ Failure recovery: `docs/errors.md`.
 | `name` | `site/guides/exchange.md` | `test/journey-cloud-sources.test.mjs` | source history rejects name selectors and write options before sending credentials |
 | `no-correlate` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
 | `no-quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | ci writes reports, history and baseline; quarantine keeps exit 0; a failing run leaves the baseline alone |
+| `no-share-page` | `site/guides/compile-review.md` | `test/journey-ai-gate.test.mjs` | a line that needs the page: without a terminal it stops with the command that compiles it |
 | `offline` | `site/guides/services.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `only` | `site/guides/pinned-flows.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `origin` | `site/guides/launch.md` | `test/mcp-free-allowance.test.mjs` | free check has its own startup grant and requires one fixed HTTPS or loopback origin |

@@ -163,6 +163,7 @@ const shop='<html><body><button onclick="fetch(\'/bought\')">Sign in</button></b
 const browser={executor:null,page:shop,steps:url=>[{go:url+'/'},{ai:'Click Sign in'}],
   reply:body=>({steps:body.includes('Sign in\\\\"')||body.includes('"page"')||body.includes('\\"page\\"')?[{click:{role:'button',name:'Sign in'}}]:[]})};
 
+// feature: cliFlags/no-share-page
 test('a line that needs the page: without a terminal it stops with the command that compiles it',async t=>{
   const s=await setup(t,browser);
   const stopped=await s.run(['run','shop.yaml','--allow-generated']);

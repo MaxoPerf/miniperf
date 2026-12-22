@@ -2753,6 +2753,10 @@
      "doc": "site/guides/correlation.md",
      "test": "test/api-autolink.test.mjs"
     },
+    "no-share-page": {
+     "doc": "site/guides/compile-review.md",
+     "test": "test/journey-ai-gate.test.mjs"
+    },
     "save-recordings": {
      "doc": "site/guides/correlation.md",
      "test": "test/api-autolink.test.mjs"

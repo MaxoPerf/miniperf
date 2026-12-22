@@ -15,7 +15,6 @@ function copy(t,name){
   return {file:join(dir,'shop.yaml'),lock:join(dir,'shop.lock.yaml')};
 }
 
-// feature: compile/replay
 test('old native locks replay without a provider, frozen or not, and stay byte for byte',async t=>{
   for(const name of readdirSync(fixtures))for(const frozen of [true,false]){
     const {file,lock}=copy(t,name),before=readFileSync(lock,'utf8');
