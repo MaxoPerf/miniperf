@@ -12556,5 +12556,42 @@
     },
     "digest": "sha256:4bb6c2f59d5edf64ed1f05b94fa05dc7acadc103f834dc45edbc34a64a2436ec",
     "changes": "Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs."
+  },
+  {
+    "id": "journey-run-result",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-run-result:1.1.0",
+      "title": "Finished journey run",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        }
+      },
+      "required": [
+        "completed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:0249dfd288ce4dc3cd3506e6fc2902708adea7cdb7c009855e5aa3626d67b4b9",
+    "changes": "List the plugins a run loaded in the optional plugins field."
   }
 ]

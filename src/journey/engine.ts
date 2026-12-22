@@ -52,6 +52,10 @@ import {healDefaults} from './flows.js';
 import type {Rung} from './heal.js';
 import {runtimeNode,runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 import {afterStep} from './deterministic-replay.js';
+import type {Awaitable,Scheduler,SchedulerFactory} from '@maxoperf/miniperf-sdk';
+import {pluginRefs,whereIs,type EngineParts} from './engine-parts.js';
+import {journeyOutputs} from './journey-outputs.js';
+import {bounded,defaultPartLimitMs} from './part-limits.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
 function healFromStep(value:unknown){
@@ -105,6 +109,12 @@ interface RunOptions {
   /** Virtual users running now, and those that ended early after a failed step. */
   onUsers?:(active:number,stopped:number)=>void;
   sample?:(sample:SampleObservation)=>void;
+  /** Loaded engine plugins. Required when the project names any. */
+  parts?:EngineParts;
+  /** The run id, when the caller already gave it to a plugin. */
+  runId?:string;
+  /** Time limit of one plugin call. */
+  pluginTimeoutMs?:number;
 }
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
@@ -293,10 +303,97 @@ export type BrowserControlExecutor=(plan:Journey,options:RunOptions,assignment:A
   runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:VerifiedFiles,formSecrets?:string[])=>
   Promise<{users:number;completed:number;failed:number;directory:string;drained?:boolean}>;
 
+/** The engine parts of one run: created before its first request and closed at its end. */
+function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;runId:string;
+  partition:{index:number;count:number};warn:(message:string)=>void;fail:(error:Error)=>void}) {
+  const parts=options.parts!,limit=options.pluginTimeoutMs??defaultPartLimitMs,{signal}=run;
+  const refs=pluginRefs(bundle),stop=new AbortController();
+  const schedulers=new Map<Journey,{part:Scheduler;fail:(call:string,error:unknown)=>Error}>();
+  const closers:{name:string;close:()=>Awaitable<void>}[]=[];
+  let broken:Error|undefined,closing:Promise<unknown>|undefined;
+  const outputs=journeyOutputs(refs.filter(found=>found.kind==='listeners'),parts,bundle,
+    {signal,limit,warn:run.warn,fail:error=>{broken??=error;run.fail(error);}});
+  const message=(error:unknown)=>parts.mask(error instanceof Error?error.message:String(error));
+  const failed=(plugin:string,call:string,path:string,error:unknown)=>
+    Error('Plugin '+plugin+' '+call+'() failed at '+path+' ('+whereIs(bundle,path)+'): '+message(error));
+  // Error texts of a scheduler also reach live control receipts.
+  const masked=(own:NonNullable<Scheduler['control']>):NonNullable<Scheduler['control']>=>({
+    capabilities:own.capabilities,
+    ...(own.snapshot&&{async snapshot(signal:AbortSignal){
+      try {return await own.snapshot!(signal);}catch(error){throw Error(message(error));}
+    }}),
+    async apply(command,request){
+      try {
+        const receipt=await own.apply(command,request);
+        return receipt.reason?{...receipt,reason:parts.mask(receipt.reason)}:receipt;
+      }catch(error){throw Error(message(error));}
+    }
+  });
+  async function create(plan:Journey,path:string){
+    const found=refs.find(row=>row.kind==='schedulers'&&row.path===path);
+    if(!found)return;
+    const {plugin}=found.ref;
+    const factory=parts.get('schedulers',found.ref,path) as SchedulerFactory;
+    const settings=parts.options('schedulers',found.ref,path);
+    let part:Scheduler;
+    try {
+      part=await bounded(()=>factory.create(settings,{signal,runId:run.runId,scenario:plan.name,partition:run.partition,
+        users:plan.concurrency*plan.browsers.length,durationMs:plan.pacing.durationMs!}),limit,signal,plugin+' create()');
+      if(part?.close)closers.push({name:plugin,close:()=>part.close!()});
+      if(typeof part?.admit!=='function')throw Error('the scheduler has no admit()');
+      const other=part.control?.capabilities.find(({kind})=>!['throughput','properties','config-file'].includes(kind));
+      if(other)throw Error('a scheduler cannot add the control '+other.kind);
+    }catch(error){
+      if(signal.aborted)throw signal.reason;
+      if(error instanceof Error&&error.name==='PluginTimeoutError')throw error;
+      throw failed(plugin,'create',path,error);
+    }
+    schedulers.set(plan,{
+      part:{admit:(user,iteration,admission)=>part.admit(user,iteration,admission),...(part.control&&{control:masked(part.control)})},
+      fail(call,error){
+        broken??=failed(plugin,call,path,error);
+        stop.abort();
+        return broken;
+      }
+    });
+  }
+  return {
+    schedulers,
+    outputs:refs.some(found=>found.kind==='listeners')?outputs:undefined,
+    /** A failed scheduler stops new iterations. Users finish the one they are in. */
+    drain:AbortSignal.any([stop.signal,...(options.drainSignal?[options.drainSignal]:[])]),
+    get broken(){return broken;},
+    get failure(){return broken??outputs.failure;},
+    async start(){
+      // The rows of the selected plans. The two pools of a mixed scenario share one row.
+      const names=new Set(bundle.plans.map(plan=>plan.name));
+      const rows=((bundle.project.execution??[]) as Fields[]).flatMap((row,i)=>names.has(row.scenario as string)?[i]:[]);
+      let row=-1;
+      for(const [index,plan] of bundle.plans.entries()){
+        const before=bundle.plans[index-1];
+        if(!(plan.mixed==='browser'&&before?.mixed==='protocol'&&before.name===plan.name))row++;
+        await create(plan,'execution['+rows[row]+'].scheduler');
+      }
+      await outputs.start();
+    },
+    /** All parts close at the same time and once. A problem is reported and replaces no other error. */
+    close(){
+      return closing??=Promise.all([outputs.close(),...closers.map(async ({name,close})=>{
+        try {await bounded(close,limit,undefined,name+' close()');}
+        catch(error){run.warn('Plugin '+name+' close() failed: '+message(error));}
+      })]);
+    },
+  };
+}
+
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
   datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
   verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
   const {project,plans,root}=bundle;
+  // A plugin with only hooks has no reference, so the list counts by itself.
+  const refs=pluginRefs(bundle);
+  if(((project.plugins as unknown[]|undefined)?.length||refs.length)&&!options.parts)
+    throw Error('This entry point cannot run engine plugins. Use miniperf run.');
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control journey');
   const {provider,drainGraceMs=30000}=options;
@@ -322,7 +419,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const count=(kind:'protocol'|'browser')=>plans.filter(plan=>plan.mixed===kind).reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0);
   const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{}),...formMasks(plans)];
-  const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
+  const run={id:assignment?.runId??options.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
@@ -488,6 +585,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         };
         const add=()=>writer.add(sample);
         await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
+        if(used?.outputs)await used.outputs.add(sample);
         if(preview)exchanges?.record(sample,preview);
         if(interrupted)await record(sample.sampleKind,position,interrupted,sample.timestampMs);
         options.sample?.(sample);
@@ -1163,6 +1261,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const plugins=options.pluginHooks;
   const hooked=<T>(phase:'Aggregate'|'Report'|'Export',work:()=>T|Promise<T>)=>
     plugins?plugins.around(phase,signal,work,{run},true):work();
+  let used:Awaited<ReturnType<typeof usedParts>>|undefined;
   let aggregated=false,exported=false;
   async function aggregate(){
     if(aggregated)return;
@@ -1176,6 +1275,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   }
   try {
     await options.onOutput?.(writer);
+    // Every part exists before the first request. Managed and native runs have none.
+    if(refs.length)used=usedParts(bundle,options,{signal,runId:run.id,partition,warn,fail:error=>halt.abort(error)});
+    await used?.start();
     if(plans[0].browserDriver){
       if(!executeBrowserControls)throw Error('Missing native browser control executor');
       options.onExecutionStart?.();
@@ -1213,8 +1315,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const offset=id;
           id+=size;
 
-          const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
-            start===undefined?undefined:{start,first,stride:partition.count,total:size});
+          const scheduler=used?.schedulers.get(plan);
+          const pacer=createPacer(plan.pacing,slots,signal,used?used.drain:options.drainSignal,
+            start===undefined?undefined:{start,first,stride:partition.count,total:size},scheduler);
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
           const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
@@ -1261,8 +1364,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       }
     });
     await coordinator?.finish();
+    // Outputs get every sample and close before the verdict, so their failure reaches it.
+    await used?.close();
+    if(used?.failure)throw used.failure;
     return report;
-  } catch(error) {
+  } catch(thrown) {
+    // The failure of a plugin ended the run, whatever the users threw while stopping.
+    const error=used?.broken??thrown;
     // A server can echo transformed credentials in arbitrary fields, including
     // object keys and queue names. Never forward dynamic diagnostics to a worker log.
     const captured=assignment?exchanges:undefined;
@@ -1276,6 +1384,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
     coordinator?.disconnect();
+    await used?.close();
     try {await runTools?.close();} finally {
       try {await aggregate();} finally {await exportEvidence();}
     }
