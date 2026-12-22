@@ -1,14 +1,20 @@
 // Request plugins on the request path: transports, request hooks, extractors, checks and plugin steps.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {createHmac} from 'node:crypto';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {once} from 'node:events';
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 import {gzipSync} from 'node:zlib';
-import {compileJourney,loadParts} from '../dist/journey/api.js';
+import * as grpc from '@grpc/grpc-js';
+import protobuf from 'protobufjs';
+import {compileJourney,loadParts,runJourney} from '../dist/journey/api.js';
+import {checkProject} from '../dist/journey/engine.js';
 import {apiNativePlan} from '../dist/journey/api-native-plan.js';
 import {checkedRequest,request} from '../dist/journey/http.js';
 import {inspectors} from '../dist/journey/http-transport.js';
@@ -374,10 +380,10 @@ test('a failing or stuck create names the plugin, masks secrets and closes what 
   const {parts,log}=await loaded(t,{KEY:'hunter2-secret'});
   const make=(scenario,signal)=>createRequestParts(parts,scenario,{...rowContext,...(signal&&{signal})},100);
   const hook={plugin:'burst:h',with:{mode:'throw',key:'${secret.KEY}'}};
-  await assert.rejects(make({transport:{plugin:'burst:t'},requestHooks:[hook]}),message('burst:h create failed: bad key [REDACTED]'));
+  await assert.rejects(make({transport:{plugin:'burst:t'},requestHooks:[hook]}),message('burst:h create failed at scenarios.buy.requestHooks[0] (scenarios.buy.requestHooks[0]): bad key [REDACTED]'));
   assert.deepEqual(log.at(-1),['close t']);
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'throw',key:'${secret.KEY}'}}}),
-    message('burst:t create failed: bad key [REDACTED]'));
+    message('burst:t create failed at scenarios.buy.transport (scenarios.buy.transport): bad key [REDACTED]'));
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'nothing'}}}),/it returned no usable transport/);
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'hang'}}}),message('Plugin burst:t create() did not finish within 100 ms'));
   const cancel=new AbortController();
@@ -472,4 +478,225 @@ test('a plugin step comes from a flow file, compiles offline and is refused wher
     assert.throws(()=>parsed(journey('    - {plugin: "burst:publish"}').replace('executor: http',`executor: http\n  driver: ${driver}`)),
       /Engine plugins need the built-in engine/);
   assert.throws(()=>apiNativePlan(journey()),message('Cannot export a journey that uses engine plugins.'));
+});
+
+// Whole journeys through the engine.
+
+const wired=`import {request} from 'node:http';
+import {appendFileSync} from 'node:fs';
+const note=(...row)=>{globalThis.pluginLog?.push(row);if(process.env.PLUGIN_LOG)appendFileSync(process.env.PLUGIN_LOG,row.join(' ')+'\\n');};
+export const contributions={
+  transports:{wire:{create({key='plain'},context){
+    note('create wire',context.scenario);
+    return {
+      send:({url,method,headers,body,signal})=>new Promise((resolve,reject)=>{
+        const out=request(url,{method,headers:{...headers,'x-transport':key},signal},
+          res=>resolve({status:res.statusCode,headers:res.headers,body:res,discard(){res.destroy();}}));
+        out.on('error',reject);
+        out.end(body);
+      }),
+      close(){note('close wire');},
+    };
+  }}},
+  requestHooks:{stamp:{create({fail}){
+    if(fail)throw Error('cannot sign with '+fail);
+    note('create stamp');
+    const timer=setInterval(()=>{},1000);
+    return {
+      beforeRequest(req,{user,iteration,label}){req.headers['x-stamp']=user+':'+iteration+':'+label;},
+      close(){clearInterval(timer);note('close stamp');},
+    };
+  }}},
+  extractors:{id:{extract:(response,{field='id'})=>response.body.match('"'+field+'":"([^"]+)"')?.[1]}},
+  checks:{has:{check:(response,{want})=>response.body.includes(want)||'no '+want}},
+  steps:(()=>{
+    let socket;
+    return {publish:{
+      async run({message,fail}){
+        const {createServer}=await import('node:net');
+        socket??=createServer().listen(0,'127.0.0.1');
+        note('run publish',message);
+        if(fail)throw Error('broker refused '+message);
+        return 'r-'+message;
+      },
+      close(){socket?.close();note('close publish');},
+    }};
+  })(),
+};
+`;
+async function echo(t){
+  const hits=[];
+  const server=createServer(async(req,res)=>{
+    for await(const _ of req);
+    hits.push({path:req.url,headers:req.headers});
+    if(req.url==='/never')return;
+    res.statusCode=req.url==='/fail'?500:200;
+    res.end(JSON.stringify({id:req.url.split('/').at(-1),token:'tok-private-9'}));
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  return {hits,url:'http://127.0.0.1:'+server.address().port,server};
+}
+const every=(url,extra='')=>`plugins: [./plugins/all.mjs]
+execution:
+- {scenario: buy, executor: http, concurrency: 2, iterations: 3}
+scenarios:
+  buy:
+    transport: {plugin: "all:wire", with: {key: "\${secret.KEY}"}}
+    requestHooks: [{plugin: "all:stamp"}]
+    steps:
+    - label: Order
+      request:
+        url: ${url}/order/\${user.id}-\${iteration.id}
+        extract:
+          order: {plugin: "all:id"}
+          token: {plugin: "all:id", with: {field: token}}
+        assert: [{status: 200}, {plugin: "all:has", with: {want: "\${user.id}-\${iteration.id}"}}]
+    - {plugin: "all:publish", label: Publish, with: {message: "\${order}"}, save: receipt}
+    - {label: Receipt, request: {url: "${url}/receipt/\${receipt}", headers: {authorization: "\${token}"}}}
+${extra}`;
+const files=directory=>readdirSync(directory,{recursive:true,withFileTypes:true})
+  .filter(entry=>entry.isFile()).map(entry=>readFileSync(join(entry.parentPath,entry.name),'utf8')).join('\n');
+const closed=(log,name)=>log.filter(row=>row[0]===name).length;
+
+test('a journey uses every request part for 2 users and 3 iterations, and samples agree with the server',async t=>{
+  const site=await echo(t);
+  const root=folder(t,{'buy.yaml':every(site.url),'plugins/all.mjs':wired});
+  const log=globalThis.pluginLog=[],samples=[];
+  const report=await runJourney(join(root,'buy.yaml'),{directory:join(root,'out'),trustTools:true,
+    secrets:{KEY:'hunter2-secret'},sample:sample=>samples.push(sample)});
+  assert.deepEqual([report.completed,report.failed],[6,0]);
+  const expected=[1,2].flatMap(user=>[1,2,3].flatMap(i=>['/order/'+user+'-'+i,'/receipt/r-'+user+'-'+i]));
+  assert.deepEqual(site.hits.map(hit=>hit.path).sort(),expected.sort());
+  for(const hit of site.hits){
+    const [,user,i]=hit.path.match(/(\d)-(\d)$/);
+    assert.equal(hit.headers['x-transport'],'hunter2-secret');
+    assert.equal(hit.headers['x-stamp'],user+':'+i+':'+(hit.path.startsWith('/order')?'Order':'Receipt'));
+  }
+  const passed=kind=>samples.filter(row=>row.sampleKind===kind&&row.outcome==='passed').length;
+  assert.deepEqual([passed('request'),passed('step'),passed('transaction'),samples.length],[12,18,6,36]);
+  for(const name of ['create wire','create stamp','close wire','close stamp','close publish'])assert.equal(closed(log,name),1,name);
+  assert.equal(closed(log,'run publish'),6);
+  assert.doesNotMatch(files(join(root,'out')),/hunter2-secret|tok-private-9/);
+});
+
+test('failures of parts keep secrets out of errors and result files',async t=>{
+  const site=await echo(t);
+  const root=folder(t,{'buy.yaml':every(site.url).replace('"all:stamp"}','"all:stamp", with: {fail: "${secret.KEY}"}}'),'plugins/all.mjs':wired});
+  const log=globalThis.pluginLog=[];
+  const run=()=>runJourney(join(root,'buy.yaml'),{directory:join(root,'out'),trustTools:true,secrets:{KEY:'hunter2-secret'}});
+  await assert.rejects(run(),message('all:stamp create failed at scenarios.buy.requestHooks[0] (buy.yaml:7): cannot sign with [REDACTED]'));
+  assert.equal(site.hits.length,0);
+  assert.equal(closed(log,'close wire'),1);
+  writeFileSync(join(root,'buy.yaml'),every(site.url).replace('message: "${order}"','message: "${token}", fail: true'));
+  rmSync(join(root,'out'),{recursive:true,force:true});
+  log.length=0;
+  await assert.rejects(run(),error=>/all:publish failed: broker refused \[REDACTED\]/.test(error.message));
+  assert.doesNotMatch(files(join(root,'out')),/tok-private-9|hunter2-secret/);
+  for(const name of ['close wire','close stamp','close publish'])assert.equal(closed(log,name),1,name);
+});
+
+test('each part is closed once and the process exits by itself after a passing, failing and cancelled run',{timeout:60000},async t=>{
+  const site=await echo(t);
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const journeyFor=path=>every(site.url,path?'    - request: {url: "'+site.url+path+'"}\n':'')
+    .replace('with: {key: "${secret.KEY}"}','with: {key: k}').replace('concurrency: 2, iterations: 3','concurrency: 1, iterations: 1');
+  for(const [mode,path,code] of [['pass','',0],['fail','/fail',1],['cancel','/never']]){
+    const root=folder(t,{'buy.yaml':journeyFor(path),'plugins/all.mjs':wired}),log=join(root,'log');
+    let child;
+    const done=new Promise(resolve=>{
+      const started=Date.now();
+      child=execFile(process.execPath,[cli,'run',join(root,'buy.yaml'),'--trust-tools','--output',join(root,'out')],
+        {env:{...process.env,PLUGIN_LOG:log},timeout:20000},(_,stdout,stderr)=>resolve({text:stdout+stderr,ms:Date.now()-started}));
+    });
+    if(mode==='cancel'){
+      while(!site.hits.some(hit=>hit.path==='/never'))await sleep(20);
+      child.kill('SIGINT');
+    }
+    const {text,ms}=await done;
+    t.diagnostic(mode+' exit '+child.exitCode+' after '+ms+' ms');
+    assert.equal(child.signalCode,null,mode+' '+text);
+    if(code===undefined)assert.notEqual(child.exitCode,0,text);
+    else assert.equal(child.exitCode,code,mode+' '+text);
+    assert.doesNotMatch(text,/left work running|tok-private-9/,mode);
+    assert.ok(existsSync(log),mode+' '+text);
+    const rows=readFileSync(log,'utf8').split('\n');
+    for(const name of ['close wire','close stamp','close publish'])
+      assert.equal(rows.filter(row=>row===name).length,1,mode+' '+name+'\n'+text);
+  }
+});
+
+test('an HTTP runtime follow-up goes through the transport and hooks',async t=>{
+  const site=await echo(t);
+  const root=folder(t,{'plugins/all.mjs':wired,'buy.yaml':`plugins: [./plugins/all.mjs]
+execution:
+- {scenario: buy, executor: http}
+scenarios:
+  buy:
+    transport: {plugin: "all:wire"}
+    requestHooks: [{plugin: "all:stamp"}]
+    steps:
+    - request: {url: "${site.url}/first"}
+    - label: Open
+      ai: {mode: runtime, action: act, instruction: Open the next item, allow: {origins: ["${site.url}"], calls: 1}}
+`});
+  await runJourney(join(root,'buy.yaml'),{directory:join(root,'out'),trustTools:true,runtimeProvider:{supportsVision:false,
+    async decideApi(_,{observationId}){return {schemaVersion:2,kind:'request',observationId,method:'GET',url:site.url+'/next'};}}});
+  assert.deepEqual(site.hits.map(hit=>[hit.path,hit.headers['x-transport'],hit.headers['x-stamp']]),
+    [['/first','plain','1:1:Step 1'],['/next','plain','1:1:Open']]);
+});
+
+test('extractors and checks work on WebSocket and gRPC steps of a journey',async t=>{
+  const site=await echo(t);
+  const sockets=createServer();
+  const clients=websocketPeers(sockets,socket=>socket.on('message',()=>socket.send('{"id":"w-1"}')));
+  await new Promise(done=>sockets.listen(0,'127.0.0.1',done));
+  t.after(()=>{for(const socket of clients)socket.terminate();sockets.close();});
+  const proto='syntax = "proto3"; package shop; message Id { string id = 1; } service Orders { rpc Get (Id) returns (Id); }';
+  const Id=protobuf.parse(proto).root.lookupType('shop.Id');
+  const rpc=new grpc.Server();
+  const codec=value=>Buffer.from(Id.encode(value).finish());
+  rpc.addService({Get:{path:'/shop.Orders/Get',requestStream:false,responseStream:false,requestSerialize:codec,
+    responseSerialize:codec,requestDeserialize:data=>Id.toObject(Id.decode(data)),responseDeserialize:x=>x}},
+  {Get:(call,done)=>done(null,{id:'g-'+call.request.id})});
+  const port=await new Promise((done,fail)=>rpc.bindAsync('127.0.0.1:0',grpc.ServerCredentials.createInsecure(),
+    (error,value)=>error?fail(error):done(value)));
+  t.after(()=>rpc.forceShutdown());
+  const yaml=want=>`plugins: [./plugins/all.mjs]
+execution:
+- {scenario: buy, executor: http}
+scenarios:
+  buy:
+    steps:
+    - websocket:
+        url: ws://127.0.0.1:${sockets.address().port}
+        send: x
+        extract: {socket: {plugin: "all:id"}}
+        assert: {plugin: "all:has", with: {want: w-1}}
+    - grpc:
+        url: grpc://127.0.0.1:${port}
+        proto: orders.proto
+        method: shop.Orders/Get
+        message: {id: "\${socket}"}
+        extract: {call: {plugin: "all:id"}}
+        assert: {plugin: "all:has", with: {want: ${want}}}
+    - request: {url: "${site.url}/saved/\${call}"}
+`;
+  const root=folder(t,{'buy.yaml':yaml('g-w-1'),'orders.proto':proto,'plugins/all.mjs':wired});
+  const run=()=>runJourney(join(root,'buy.yaml'),{directory:join(root,'out'),trustTools:true});
+  await run();
+  assert.deepEqual(site.hits.map(hit=>hit.path),['/saved/g-w-1']);
+  writeFileSync(join(root,'buy.yaml'),yaml('absent'));
+  rmSync(join(root,'out'),{recursive:true,force:true});
+  await assert.rejects(run(),/gRPC assertion failed: all:has: no absent/);
+});
+
+test('a journey with request plugins records no failed exchanges',()=>{
+  const eligible=yaml=>checkProject(parsed(yaml),{workers:1,trustTools:true,evaluator:false}).journeyEvidenceEligible;
+  const plain='    - request: {url: "http://a.test/"}';
+  assert.equal(eligible(journey(plain).replace(/plugins:.*\n/,'')),true);
+  for(const yaml of [journey(plain,'\n    transport: {plugin: "burst:t"}'),journey(plain,'\n    requestHooks: [{plugin: "burst:h"}]'),
+    journey(plain+'\n    - {plugin: "burst:publish"}'),
+    journey('    - request: {url: "http://a.test/", assert: {plugin: "burst:c"}}')])
+    assert.equal(eligible(yaml),false,yaml);
 });

@@ -76,9 +76,8 @@ export class InvalidStepAction extends Error {
 }
 
 type ControlHandler=typeof controlHandlers[keyof typeof controlHandlers];
-// `plugin` is a step kind too. It joins ActionKind together with its engine handler, so the handler table stays complete.
-export type ActionKind=Exclude<ControlHandler,'flow'|'plugin'>|'browser'|'shared';
-const handlers=new Map<string,ActionKind|'flow'>(Object.entries(controlHandlers) as [string,ActionKind][]);
+export type ActionKind=Exclude<ControlHandler,'flow'>|'browser'|'shared';
+const handlers=new Map<string,ActionKind|'flow'>(Object.entries(controlHandlers));
 for(const key of browserActions) handlers.set(key,'browser');
 for(const key of Object.keys(sharedFields)) handlers.set(key,'shared');
 

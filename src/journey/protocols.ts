@@ -7,6 +7,7 @@ import protobuf from 'protobufjs';
 import {Agent,buildConnector,Headers,WebSocket} from 'undici';
 import {z} from 'zod';
 import {localFile,protoFiles} from './dependencies.js';
+import {bounded} from './part-limits.js';
 import {cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value} from './http.js';
 import {pluginError,until,type RequestParts,type RunInspector} from './http-transport.js';
 import type {EngineContext,PluginRef,RequestHook,RequestHookFactory,StepType,Transport,TransportFactory} from '@maxoperf/miniperf-sdk';
@@ -344,18 +345,10 @@ export async function protocolRequest(kind:ProtocolKind,input:Record<string,unkn
 
 // The lifecycle of request parts and plugin steps. The engine calls these.
 
-/** Bounds one `create` or `close`, which have no timeout of their own. */
-async function limited<T>(name:string,ms:number,call:()=>T|PromiseLike<T>,signal?:AbortSignal):Promise<T> {
-  const timer=new AbortController();
-  const timeout=setTimeout(()=>timer.abort(Error('Plugin '+name+' did not finish within '+ms+' ms')),ms);
-  try {return await until(call,signal?AbortSignal.any([signal,timer.signal]):timer.signal);}
-  finally {clearTimeout(timeout);}
-}
-
 type Closable={close?():unknown};
 // All at the same time, so one stuck part costs one limit.
 async function closeAll(made:[string,Closable][],ms:number,mask:(text:string)=>string) {
-  const results=await Promise.allSettled(made.map(([name,part])=>limited(name+' close()',ms,()=>part.close?.())));
+  const results=await Promise.allSettled(made.map(([name,part])=>bounded(()=>part.close?.(),ms,undefined,name+' close()')));
   const failed=results.flatMap((result,i)=>result.status==='rejected'
     ?[mask(made[i][0]+' close failed: '+(result.reason as Error)?.message)]:[]);
   if(failed.length)throw Error(failed.join('; '));
@@ -363,7 +356,7 @@ async function closeAll(made:[string,Closable][],ms:number,mask:(text:string)=>s
 
 /** The transport and request hooks of one execution row. Users of the row share them. */
 export async function createRequestParts(parts:EngineParts,scenario:{transport?:unknown;requestHooks?:unknown},
-  context:EngineContext,ms:number):Promise<Pick<RequestParts,'transport'|'hooks'>&{close():Promise<void>}> {
+  context:EngineContext,ms:number,where:(path:string)=>string=path=>path):Promise<Pick<RequestParts,'transport'|'hooks'>&{close():Promise<void>}> {
   const made:[string,Closable][]=[];
   let closing:Promise<void>|undefined;
   const close=()=>closing??=closeAll(made,ms,parts.mask);
@@ -376,10 +369,12 @@ export async function createRequestParts(parts:EngineParts,scenario:{transport?:
         const part=await factory.create(options,context) as T;
         if(!part||typeof part!=='object'||!valid(part))throw Error('it returned no usable '+(kind==='transports'?'transport':'request hook'));
         return part;
-      } catch(error) {throw Error(parts.mask(ref.plugin+' create failed: '+(error as Error)?.message));}
+      } catch(error) {
+        throw Error(parts.mask(ref.plugin+' create failed at '+path+' ('+where(path)+'): '+(error as Error)?.message));
+      }
     })();
     try {
-      const part=await limited(ref.plugin+' create()',ms,()=>creating,context.signal);
+      const part=await bounded(()=>creating,ms,context.signal,ref.plugin+' create()');
       made.push([ref.plugin,part]);
       return part;
     } catch(error) {
