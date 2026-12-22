@@ -49,7 +49,10 @@ test('rejects incompatible versions, unavailable capabilities and duplicate IDs'
 
 test('does not resolve unconfigured or path package inputs', async t => {
   const project = await fixture(t, manifest);
-  assert.equal((await loadPlugins({projectDir:project, packages:[]})).registry.executors.size, 0);
+  // Only the built-in plugin is there; the installed package is not loaded because nothing names it.
+  const unconfigured = await loadPlugins({projectDir:project, packages:[]});
+  assert.deepEqual([...unconfigured.registry.executors.keys()].filter(key => !key.startsWith('miniperf:')), []);
+  assert.deepEqual(unconfigured.resolved, []);
   await assert.rejects(loadPlugins({projectDir:project, packages:['../plugin']}), /package name/i);
 });
 

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {basename} from 'node:path';
-import {builtinClass} from './builtin-modules.js';
+import {builtinClass,canonicalNames} from './builtin-modules.js';
 
 type ObjectConfig = Record<string, unknown>;
 export function isObject(value: unknown): value is ObjectConfig {
@@ -67,6 +67,7 @@ function inlineLabel(scenario:ObjectConfig, scenarios:ObjectConfig):string {
 
 /** A trusted local CLI can supply file discovery and persist extracted scenario definitions in effective config. */
 export function compilePlan(config: ObjectConfig, findScript?:FindScript): RunPlan {
+  canonicalNames(config);
   const settings = mapping(config.settings, 'settings');
   const modules = mapping(config.modules, 'modules');
   const local = mapping(modules.local, 'modules.local');
