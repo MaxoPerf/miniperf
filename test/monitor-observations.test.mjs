@@ -37,7 +37,7 @@ test('a single observation object keeps the configured unit',async()=>{
 for(const [name,result,reason] of [
   ['stale quality',{value:1,quality:'stale'},'stale'],
   ['partial quality',{value:1,quality:'partial'},'partial'],
-  ['timestamp in the future',{value:1,ts:now()+600},'stale'],
+  ['timestamp in the future',{value:1,ts:now()+600},'clock-skew'],
   ['timestamp older than two intervals',{value:1,ts:now()-3*3600},'stale'],
   ['unknown quality',{value:1,quality:'great'},'malformed'],
   ['unknown unit',{value:1,unit:'furlongs'},'malformed'],

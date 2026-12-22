@@ -97,7 +97,8 @@ function observations(raw:unknown,intervalMs:number,timeoutMs:number):number|Row
 function gapReason(error:unknown,timedOut:boolean):GapReason|undefined {
   const message=error instanceof Error ? error.message : '';
   if(timedOut||/timed out/i.test(message))return 'timeout';
-  if(/stale|in the future/i.test(message))return 'stale';
+  if(/in the future/i.test(message))return 'clock-skew';
+  if(/stale/i.test(message))return 'stale';
   if(/partial/i.test(message))return 'partial';
   if(/empty result|Expected 1 to/i.test(message))return 'missing';
   if(/invalid (monitoring (response|sample|series)|measurement)|malformed|numeric/i.test(message))return 'malformed';
@@ -166,6 +167,7 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
         resumeAt=Date.now()+retryAfterMs;
       }
       const reason=gapReason(error,limit.aborted);
+      if(reason==='clock-skew')health.clockSkew=(health.clockSkew??0)+1;
       options.onMonitoringGap?.(source,name,reason);
       options.warning?.('Monitor '+source+'.'+name+(limit.aborted?' timed out':' returned no valid measurement'+(reason?' ('+reason+')':'')));
       health.failed++;

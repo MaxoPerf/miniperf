@@ -131,6 +131,61 @@ miniperf inspect k6-results --tier=transaction --plain
 
 Expect one transaction, zero failures and p95 of 35 ms. The reader counts each `http_req_duration` point once. The accompanying `http_reqs` counter adds no second sample. Native checks cannot reliably identify the request they checked. The file also lacks response bodies and the original k6 process exit code. Use your own criteria when you need an import verdict.
 
+## Replay a saved JUnit XML report
+
+`junit-xml` requires an explicit `dataFormat`; it is not auto-detected like the JMeter JTL above. Case name and classname join with `::` into the transaction label. A case needs a `time` in seconds and relies on the enclosing `<testsuite>` (or `<testsuites>`) `timestamp` unless the case itself has one.
+
+Create a passing two-case suite.
+
+```bash
+cat > suite.xml <<'DATA'
+<testsuites timestamp="2026-01-01T10:00:00Z"><testsuite><testcase classname="checkout" name="reserve" time="0.04"/><testcase classname="checkout" name="pay" time="0.06"/></testsuite></testsuites>
+DATA
+```
+
+Save this as `junit.yaml` in the same directory.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    scenario: suite
+scenarios:
+  suite:
+    dataFile: suite.xml  # JUnit XML rooted at testsuite or testsuites
+    dataFormat: junit-xml
+reporting:
+  - module: passfail
+    criteria:
+      - 'fail>0, continue as failed'
+```
+
+```bash
+miniperf -n -q -o settings.artifactsDir=junit-passed junit.yaml
+miniperf inspect junit-passed --plain
+```
+
+Expect two transactions, zero known failures and p95 of 60 ms, the slower of the two recorded cases.
+
+Now add a `<failure>` to the second case. A message containing `assert` makes the loader classify it as `failed_assertion` instead of an unclassified broken case.
+
+```bash
+cat > broken.xml <<'DATA'
+<testsuites timestamp="2026-01-01T10:00:00Z"><testsuite><testcase classname="checkout" name="reserve" time="0.04"/><testcase classname="checkout" name="pay" time="0.06"><failure message="assert confirmation == true"/></testcase></testsuite></testsuites>
+DATA
+
+miniperf -n -q -o scenarios.suite.dataFile=broken.xml \
+  -o settings.artifactsDir=junit-failed junit.yaml
+miniperf inspect junit-failed --filter=failed_assertion --plain
+```
+
+Expect exit 3, one failed transaction and `known failures 1`. Redirect to JSON for the message.
+
+```bash
+miniperf inspect junit-failed --filter=failed_assertion > assertion.json
+```
+
+`summary.errors[0].message` is `assert confirmation == true`. A `<error>` element instead of `<failure>` reports the same case as unclassified rather than a known assertion failure.
+
 ## Choose a supported input
 
 Detection uses file contents. Omit `dataFormat` for detected inputs. The explicit selectors below can be set on the execution or scenario. Both `dataFormat` and `data-format` work. Keep native field names exactly as recorded.

@@ -165,6 +165,22 @@ test('exchange scrolling stops at the last full page and clamps on resize',t=>{
   assert.match(frame,/payload line 23/);
 });
 
+test('exchange drawer marks a truncated binary body distinctly from a whole text body',()=>{
+ const binaryText=Buffer.from([0xff,0xd8,0xff,0xe0]).toString('base64');
+ const evidence=[{scenario_id:'cart',scenario_ref:'cart',label_id:'checkout',executor:'jmeter',sample_label:'checkout',
+   response_code:'503',response_message:'unavailable',role:'first',
+   request:{method:'GET',url:'/checkout',body_text:null,body_bytes:0,body_availability:'known_empty'},
+   response:{status:503,body_text:binaryText,body_bytes:9999,body_availability:'captured',body_truncated:true,body_encoding:'base64'}}];
+ const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence,evidenceEnabled:true};
+ const shown=renderTerminal(state,120,30);
+ assert.match(shown,/Response body: captured · truncated · base64/);
+ assert.match(shown,new RegExp(binaryText));
+ const whole=renderTerminal({...state,evidence:[{...evidence[0],response:{...evidence[0].response,body_truncated:false,body_encoding:'utf-8',body_text:'try later'}}]},120,30);
+ assert.match(whole,/Response body: captured$/m);
+ assert.doesNotMatch(whole,/truncated/);
+ assert.doesNotMatch(whole,/base64/);
+});
+
 test('detail wraps redacted labels and errors without splitting wide or combining graphemes',()=>{
   const aggregator=new ResultAggregator();
   const cluster='👩🏽‍💻界e\u0301🇯🇵';

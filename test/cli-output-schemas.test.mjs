@@ -107,3 +107,39 @@ test('flow and journey run --json outputs match their cataloged schemas', async 
   await run('journey-run-result', ['run', 'run.yaml']);
   if (process.env.DUMP_FLOW_FIXTURES) await writeFile(process.env.DUMP_FLOW_FIXTURES, JSON.stringify(seen));
 });
+
+test('project freeze and project activate --json outputs match their cataloged schemas', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-freeze-activate-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const env = {...process.env, HOME:dir};
+  const run = async (id, args) => {
+    const result = spawnSync(process.execPath, [cli, ...args, '--json'], {cwd:dir, encoding:'utf8', env, timeout:60000});
+    assert.equal(result.status, 0, args.join(' ') + ': ' + result.stderr);
+    const value = JSON.parse(result.stdout.trim().split('\n').at(-1));
+    assert.deepEqual(validate(id, '1.0.0', value), [], args.join(' ') + ': ' + result.stdout);
+    return value;
+  };
+
+  // project freeze: AC06.1-06.3 closes the schema-only version of the compiled
+  // reviewed actions that the dashboard's confirmation sheet also reads.
+  await writeFile(join(dir, 'miniperf.yaml'),
+    'scenarios:\n  browse:\n    steps:\n      - id: select\n        ai:\n          mode: compile-on-run\n          action: [click]\n          instruction: "Click CSS #private-item"\n');
+  assert.equal(spawnSync(process.execPath, [cli, 'compile', '--json'], {cwd:dir, encoding:'utf8', env, timeout:60000}).status, 0);
+  const preview = await run('journey-freeze-receipt', ['project', 'freeze']);
+  await run('journey-freeze-receipt', ['project', 'freeze', 'miniperf.yaml', '--output', 'copy', '--revision', preview.revision]);
+
+  // project activate: the scenario-target control confirmation review and apply receipt.
+  const sdk = await import('../dist/index.js');
+  const file = join(dir, 'activate.yaml');
+  await writeFile(file, '# keep\nscenarios:\n  cart:\n    steps:\n      - {id: add, ai: Add my book}\n');
+  await sdk.compileJourney(file, {signal:AbortSignal.timeout(10000), providerId:'original',
+    compileProvider:{compile:async () => [{click:{css:'#x1'}}]}});
+  const first = sdk.previewJourneyBundle(file);
+  await sdk.packJourney(file, join(dir, 'bundle.json'), first.revision);
+  await rm(join(dir, 'activate.lock.yaml'));
+  await sdk.compileJourney(file, {signal:AbortSignal.timeout(10000), providerId:'revised',
+    compileProvider:{compile:async () => [{click:{css:'#x2'}}]}});
+  const review = await run('journey-activate-review', ['project', 'activate', 'bundle.json', 'activate.yaml']);
+  await run('journey-activate-review',
+    ['project', 'activate', 'bundle.json', 'activate.yaml', '--apply', '--revision', review.revision, '--backup', 'backup.json']);
+});
