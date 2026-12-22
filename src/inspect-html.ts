@@ -194,7 +194,7 @@ dl{display:flex;flex-wrap:wrap;gap:.75rem 2rem;margin:1.1rem 0 0}dl div{min-widt
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;vertical-align:top;padding:.5rem .75rem .5rem 0;border-bottom:1px solid var(--line);font-weight:400;overflow-wrap:anywhere}
 thead th{color:var(--muted);font-size:.85rem;white-space:nowrap}tbody th{font-weight:600}
-.name{min-width:8rem}.wide{min-width:11rem}.problem{min-width:14rem}.where{min-width:6rem}
+.name{min-width:8rem}.wide{min-width:11rem}.problem{min-width:14rem}.where{min-width:9rem}
 .n{text-align:right;white-space:nowrap;padding-right:0;padding-left:1rem}td.word{white-space:nowrap}td.good,td.bad{font-weight:600}
 figure{margin:0 0 1rem}figcaption{color:var(--muted);font-size:.9rem;margin-bottom:.25rem}
 .plot{display:grid;grid-template-columns:3rem 1fr auto;grid-template-rows:1fr 1fr auto;column-gap:.4rem;font-size:.8rem;color:var(--muted);line-height:1;font-variant-numeric:tabular-nums}

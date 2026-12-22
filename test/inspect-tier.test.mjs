@@ -25,9 +25,9 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
   const dir = await directory(t);
   const identity = {schema_version:1, source_kind:'kpi', scenario_id:'cart', scenario_ref:'checkout', executor:'browser', label:'checkout', step_label:''};
   const populations = [
-    {tier:'transaction', passed:2, failed:1, ms:50},
-    {tier:'step', passed:3, failed:2, ms:70},
-    {tier:'request', passed:7, failed:4, ms:10},
+    {tier:'transaction', passed:20, failed:10, ms:50},
+    {tier:'step', passed:30, failed:20, ms:70},
+    {tier:'request', passed:70, failed:40, ms:10},
   ];
   const rows = [];
   for (const {tier,passed,failed,ms} of populations) {
@@ -43,7 +43,7 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
   await writeFile(join(dir,'maxoperf-error-bodies.browser.json'), JSON.stringify([exchange]));
 
   const legacy = JSON.parse(inspect(dir,'--show-evidence'));
-  assert.equal(legacy.summary.count,3);
+  assert.equal(legacy.summary.count,30);
   assert.equal(legacy.evidence.length,1);
   assert.equal('tier' in legacy,false);
 
