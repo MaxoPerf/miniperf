@@ -11071,6 +11071,16 @@
                             "required": [
                               "hover"
                             ]
+                          },
+                          {
+                            "required": [
+                              "switchFrame"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "dialog"
+                            ]
                           }
                         ]
                       }
@@ -12599,7 +12609,7 @@
         }
       ]
     },
-    "digest": "sha256:5a45515cfb367eaa45d500df91446443b25063cd306a14f9a4526072ae29b39d",
-    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select and hover in ai.compiled."
+    "digest": "sha256:31b01291bf2ac5ca98b576389b5b653755af503af8ed3928c307e1d63055e087",
+    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, switchFrame and dialog in ai.compiled."
   }
 ]

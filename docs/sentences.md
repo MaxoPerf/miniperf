@@ -70,7 +70,7 @@ For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASS
 - `Set the start time to 18:30 and the end time to 21:00`
 - `Set the setup window from 10 March 2027 to 11 March 2027`
 
-A full date is the safest. The lock keeps the date that compile typed.
+A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed.
 
 ## Uploads
 
@@ -80,6 +80,14 @@ A sentence cannot upload a file yet. Write an [`upload`](https://miniperf.io/lib
 # part of a file
 - upload: {css: "#floorPlan", file: floorplan.txt}
 ```
+
+## Dialogs and frames
+
+- `Cancel the booking and confirm`
+- `Try to clear the board but say no when it asks`
+- `Pay with card 4242424242424242 and code 123`
+
+A sentence can answer a question that the browser itself asks. It can also fill a form inside a frame when the frame comes from the same site.
 
 ## Several actions
 
@@ -100,6 +108,8 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Check that the "Send request" button is disabled`
 - `Verify the candle is sold out`
 
+When no fixed check can prove a sentence, compile says so and AI checks it on every run.
+
 ## HTTP requests
 
 In a scenario with `executor: http` a sentence can ask your API. See [HTTP sentences](../site/guides/compilation.md#http-sentences).
@@ -108,7 +118,6 @@ In a scenario with `executor: http` a sentence can ask your API. See [HTTP sente
 - `List only the kitchen products`
 - `Delete order 9`
 - `Add the note "Leave at the door" to order 7`
-- `Start a sales report and wait until it is done`
 
 ## Unclear sentences
 
@@ -134,3 +143,10 @@ Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 `Add the coffee grinder to the cart` fails when the shop has no grinder. The message gives the reason and often says what to write instead.
 
 `Run the shop journey with 50 users` is not a step. Put users and duration in the [`execution` block](journey-syntax.md#execution-keys). Write a speed limit as a [failure criterion](failure-criteria.md).
+
+Other limits:
+
+- A drawing on a canvas has no elements that a sentence can name.
+- A sentence cannot repeat an HTTP request until the answer changes.
+- MiniPerf does not check headers of an HTTP answer yet.
+- One line cannot send a request and let AI judge the answer. Write two lines.

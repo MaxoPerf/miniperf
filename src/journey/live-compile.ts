@@ -1,5 +1,6 @@
 import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
+import {localFile,uploadFiles} from './dependencies.js';
 import {inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
@@ -162,7 +163,8 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!scriptAccess(step)) throw unsupported();
         if(!options.trustTools) throw Error('Review live browser scripts before enabling --trust-tools');
       }
-      if(['upload','download','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
+      if(uploadFiles(step)&&!options.trustTools)throw Error('Review browser files before enabling --trust-tools');
+      if(['download','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);
     }
   }
@@ -816,7 +818,10 @@ export function liveDriver(bundle:Project,options:Settings){
         checkDispatch();
         const access=scriptAccess(action);
         if(access&&(!options.trustTools||generated)) throw unsupported();
-        const result=await active.execute(access?action:fields(resolve(action),'live browser action'),scope);
+        const resolved=access?action:fields(resolve(action),'live browser action');
+        const files=uploadFiles(action);
+        if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
+        const result=await active.execute(resolved,scope);
         keep(marked,result);
         if(typeof save==='string') assign(scope,save,result);
       };

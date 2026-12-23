@@ -503,6 +503,9 @@ const statedDate=(instruction:string,value:string)=>{
   return !!year&&numbers.includes(year)&&numbers.some(number=>Number(number)===Number(day));
 };
 
+const withYears=(instruction:string,years:Iterable<string>)=>
+  /(?<!\d)(?:19|20)\d\d(?!\d)/.test(instruction)?instruction:[instruction,...years].join(' ');
+
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
@@ -1586,7 +1589,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw new NeedsPage([{scenario:name,path:pathId,instruction}]);
       };
       if(!scheduledActions)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
-      const validateResult=(output:unknown)=>{
+      const validateResult=(output:unknown,locked=false)=>{
         if(readOp){
           const parsed=readActions.safeParse(output);
           if(!parsed.success||!Object.hasOwn(parsed.data[0],readOp))throw Error(where+': expected one '+readOp+' action');
@@ -1614,7 +1617,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const deferred=deferredAssertion.safeParse(output);
           if(deferred.success)return deferred.data;
         }
-        return validate(output,instruction,where,form,typeof localInput==='string'?localInput:undefined);
+        // The page named the year of a day without one when this was compiled.
+        const years=!locked||!Array.isArray(output)?[]:output.flatMap(row=>/^(20\d\d)-\d\d-\d\d$/.exec(String((row as {type?:{value?:unknown}}).type?.value))?.[1]??[]);
+        return validate(output,withYears(instruction,years),where,form,typeof localInput==='string'?localInput:undefined);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
@@ -1632,7 +1637,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(cached.provider!=='native'||!isDeepStrictEqual(cached.actions,scheduledActions))
               throw Error(where+': modified scheduled tool call');
           }else{
-            const checked=validateResult(cached.actions);
+            const checked=validateResult(cached.actions,true);
             // Replay runs the lock, so it must carry everything the check adds, such as followRedirects: false.
             if(allow&&!isDeepStrictEqual(checked,cached.actions))throw Error(where+': modified HTTP compilation lock');
           }
@@ -1783,7 +1788,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let failures=0,looks=0,malformed=0,insisted=false,judged=false;
               // The years a page showed: "19 March" on such a page needs no year of its own.
               const years=new Set<string>();
-              const dated=()=>/(?<!\d)(?:19|20)\d\d(?!\d)/.test(instruction)?instruction:[instruction,...years].join(' ');
+              const dated=()=>withYears(instruction,years);
               const framed=(action:object)=>'switchFrame' in action||'dialog' in action;
               // The name of the element that the last action chose.
               let chosen='';

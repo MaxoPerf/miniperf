@@ -737,6 +737,7 @@ live('a day needs no year when the page shows the year',async t=>{
   const reply=data=>steps({type:{ref:ref(data,/New date/),value:'2027-03-19'}});
   const s=await setup(t,{html:html.replace('YEAR','Thursday 18 March 2027'),steps:()=>[{ai:'move it to march 19'}],replies:[reply]});
   await s.compile();
+  await s.replay();
   for(const [page,line] of [['Thursday 18 March','move it to march 19'],['18 March 2027','move it to march 20'],['18 March 2027','move it to 19 March 2028']]){
     const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[reply]});
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
@@ -749,4 +750,16 @@ live('a check that no fixed step proves after several tries is judged by AI on e
   await s.compile();
   assert.deepEqual((await s.actions())[0],[{runtime:'assert'}]);
   assert.equal(s.asked.length,4);
+});
+
+live('a sentence after an upload step sees the page with the file, and the file needs --trust-tools',async t=>{
+  const html='<!doctype html><input type="file" id="f" onchange="document.getElementById(\'n\').textContent=this.files[0].name"><p id="n">none</p><button onclick="fetch(\'/sent\')">Upload</button>';
+  const click=data=>{assert.match(data.view.elements.join(),/avatar\.png/);return steps({click:{ref:ref(data,/button "Upload"/)}});};
+  const s=await setup(t,{html,steps:()=>[{upload:{css:'#f',file:'avatar.png'}},{ai:'send the picture'}],replies:[click]});
+  await writeFile(join(s.dir,'avatar.png'),'x');
+  await assert.rejects(s.compile({trustTools:false}),/--trust-tools/);
+  await s.compile({trustTools:true});
+  assert.deepEqual(s.hits.filter(path=>path==='/sent'),['/sent']);
+  const out=await setup(t,{html,steps:()=>[{upload:{css:'#f',file:'../outside.png'}},{ai:'send the picture'}],replies:[click]});
+  await assert.rejects(out.compile({trustTools:true}),/project-local|ENOENT/);
 });

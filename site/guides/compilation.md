@@ -91,7 +91,7 @@ It has no upload or drag action. Write an [`upload`](https://miniperf.io/library
 
 It never sees the value of a field. MiniPerf compares it on your machine. A password field cannot be checked.
 
-An older MiniPerf refuses a lock that holds `select`, `hover` or `assertValue`.
+An older MiniPerf refuses a lock that holds `select`, `hover`, `assertValue`, `switchFrame` or `dialog`.
 
 ### When it asks, or says it cannot
 

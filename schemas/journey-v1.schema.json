@@ -11057,6 +11057,16 @@
                         "required": [
                           "hover"
                         ]
+                      },
+                      {
+                        "required": [
+                          "switchFrame"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "dialog"
+                        ]
                       }
                     ]
                   }

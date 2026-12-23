@@ -593,7 +593,7 @@ function pausedScriptLockSchema(includeReads=false){
   visit(schema);
   return schema;
 }
-// 1.5.0: select, hover and assertValue.
+// 1.5.0: select, hover, assertValue, switchFrame and dialog.
 function pointerLockSchema(){
   const schema=predicateLockSchema();
   const added=[currentActions,answeredActions].map(item=>{
@@ -973,9 +973,9 @@ function shortFormSchema(){
   let step=schema.$defs.step;
   while(!step.anyOf)step=step.else as Shape;
   (step.anyOf as Shape[]).push({type:'string',maxLength:2000,pattern:'\\S',description:'Any sentence is a step in the author\'s words.'});
-  // freeze pins a choice in a list and a hover too. The reader checks each pin of such a list.
+  // freeze pins a choice in a list, a hover, a frame and the answer to a dialog too. The reader checks each pin of such a list.
   const pointers={type:'array',minItems:1,maxItems:maxCompiledActions,items:{type:'object'},
-    contains:{anyOf:[{required:['select']},{required:['hover']}]}};
+    contains:{anyOf:['select','hover','switchFrame','dialog'].map(kind=>({required:[kind]}))}};
   // Only the newer of the two ai forms grows. The other stays as published.
   (schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:unknown[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf.push(pointers);
   const mapping=(step.anyOf as Shape[])[1].properties as Record<string,Shape>;
@@ -1003,7 +1003,7 @@ function shortFormSchema(){
 export const journeyContracts = [
   {
     kind:'project', version:'1.34.0' as const,
-    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select and hover in ai.compiled.',
+    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, switchFrame and dialog in ai.compiled.',
     schema:shortFormSchema(),
   },
   {
@@ -1190,7 +1190,7 @@ export const journeyContracts = [
   {
     kind:'lock',version:'1.5.0' as const,
     schema:pointerLockSchema(),
-    changes:'Lock a choice in a list (select), a hover and a check of what a field holds (assertValue), which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer.',
+    changes:'Lock a choice in a list (select), a hover, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer.',
   },
   {
     kind:'lock',version:'1.4.0' as const,

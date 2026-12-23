@@ -1994,6 +1994,62 @@
                           "assertValue"
                         ],
                         "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "switchFrame": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "css": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "css"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "string",
+                                "const": "default"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "switchFrame"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "dialog": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "accept",
+                                  "dismiss"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "mode"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "dialog"
+                        ],
+                        "additionalProperties": false
                       }
                     ]
                   }
@@ -2615,7 +2671,7 @@
       "$id": "urn:miniperf:journey-lock:1.5.0",
       "title": "MiniPerf compilation lock"
     },
-    "digest": "sha256:360ab6dcdf2532819754eed4a74d1aa6ad89a313843ff4cc645082c4dfd2c4f4",
-    "changes": "Lock a choice in a list (select), a hover and a check of what a field holds (assertValue), which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer."
+    "digest": "sha256:f898a368089365118f798a6d183958f4642430dbe3dc99105c50d39bfc1c2913",
+    "changes": "Lock a choice in a list (select), a hover, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer."
   }
 ]
