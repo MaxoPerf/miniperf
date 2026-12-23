@@ -17,7 +17,7 @@ import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {z} from 'zod';
 import {agentCredentialName,providerEndpoint,validProviderKey} from '../assistant/provider.js';
 import {credentialHeaders,runInference} from '../assistant/inference-plugin.js';
-import {resolvePluginPackage} from '../plugins.js';
+import {resolvePluginPackage} from '../plugin-package.js';
 import {decision,controlDecision,RuntimeFailure} from './runtime.js';
 import {aiJson} from './ai-json.js';
 import {publicText as publicCorrelationText,type ApiCorrelationCandidate} from './api-correlation.js';

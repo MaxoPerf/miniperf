@@ -1,33 +1,14 @@
-import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SDK_VERSION, validateInferenceProvider, type PluginContributions } from '@maxoperf/miniperf-sdk';
 import { Ajv2020 } from 'ajv/dist/2020.js';
+import { object, ownOptions, resolvePluginPackage } from './plugin-package.js';
 import { builtinPlugin } from './builtin-plugin.js';
 import { validatePluginHook } from './plugin-hooks.js';
 import { resolvePluginTrust, verifyPluginSignature, type PluginTrust } from './plugin-trust.js';
-import { satisfies, valid, validRange } from 'semver';
+import { satisfies, validRange } from 'semver';
+export { ownOptions, resolvePluginPackage };
 export const runtimePluginCapabilities = ['lifecycle','samples','reporter:lifecycle','capture:error-bodies'] as const;
-// The host adds its own keys to what a contribution receives; the manifest schema describes only the plugin's options.
-const hostKeys: Partial<Record<string, readonly string[]>> = {
-  executors: ['executor', 'scenario', 'scenario-ref', 'scenarioId', 'scenarioName', 'moduleSettings', 'projectDir', 'artifactsDir', 'captureErrorBodies', 'runId', 'sessionId', 'runnerId',
-    // The execution's own load shape and placement belong to the scheduler, not to the plugin's options.
-    'concurrency', 'iterations', 'hold-for', 'ramp-up', 'steps', 'throughput', 'start-at', 'delay', 'files', 'scenario-id', 'scenarioRef',
-    'load-source', 'load-segment', 'live-control', 'cohort-control'],
-  reporters: ['module'], services: ['module', 'run-at', 'criteria'], aggregators: ['class'], listeners: ['class'], readers: ['data-file'],
-};
-export function ownOptions(kind: string, key: string, config: unknown): unknown {
-  if (!object(config)) return config;
-  if (kind === 'provisioners') {
-    // A provisioner receives {plan, config}; its options are the whole configuration's modules entry.
-    const modules = object(config.config) && object(config.config.modules) ? config.config.modules : {};
-    return modules[key] ?? {};
-  }
-  const drop = hostKeys[kind];
-  if (!drop) return config;
-  const own = Object.fromEntries(Object.entries(config).filter(([name]) => !drop.includes(name)));
-  return kind === 'executors' && object(config.moduleSettings) ? { ...config.moduleSettings, ...own } : own;
-}
 const kinds = ['hooks', 'executors', 'readers', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'panels', 'tools', 'mcpTools', 'monitorSources', 'inferenceProviders',
   'schedulers', 'transports', 'requestHooks', 'extractors', 'checks', 'steps', 'dataSources'] as const;
 /** The function each engine part needs. These kinds describe their options with their own `schema`. */
@@ -51,13 +32,6 @@ export interface LoadPluginsOptions { projectDir: string; packages: readonly str
   /** Project files the caller has granted. Each passes the same checks as a package, without a signature. */
   files?: readonly {name: string; load: () => Promise<unknown>}[] }
 
-function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
-function entryPoint(exports: unknown): string | undefined {
-  if (typeof exports === 'string') return exports;
-  if (!object(exports)) return undefined;
-  if ('.' in exports) return entryPoint(exports['.']);
-  return entryPoint(exports.import ?? exports.default);
-}
 class PluginTimeoutError extends Error { override name='PluginTimeoutError'; }
 /** A plugin that never settles must not hold the run or skip other modules' teardown.
  * prepare and startup stay unbounded: installs and warm-ups can legitimately be long.
@@ -89,28 +63,6 @@ export function boundPlugin<T extends object>(module: T, id: string, timeoutMs: 
     };
   }
   return bounded as T;
-}
-export async function resolvePluginPackage(projectDir: string, name: string): Promise<{ entry: string; version: string; dir: string }> {
-  if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid plugin package name: ${name}`);
-  let dir = resolve(projectDir);
-  while (true) {
-    const base = join(dir, 'node_modules', name);
-    let raw: string;
-    try { raw = await readFile(join(base, 'package.json'), 'utf8'); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      const parent = dirname(dir);
-      if (parent === dir) throw new Error(`Plugin package ${name} is not installed from ${projectDir}`);
-      dir = parent; continue;
-    }
-    const pkg: unknown = JSON.parse(raw);
-    if (!object(pkg) || pkg.name !== name || typeof pkg.version !== 'string' || !valid(pkg.version)) throw new Error(`Invalid package identity for plugin ${name}`);
-    const relative = pkg.exports === undefined ? (typeof pkg.main === 'string' ? pkg.main : './index.js') : entryPoint(pkg.exports);
-    if (!relative || (pkg.exports !== undefined && !relative.startsWith('./'))) throw new Error(`Plugin ${name} has no import entry point`);
-    const entry = resolve(base, relative);
-    if (!entry.startsWith(resolve(base) + sep)) throw new Error(`Plugin ${name} entry point escapes its package`);
-    return {entry, version: pkg.version, dir: base};
-  }
 }
 /** `jmeter` and `miniperf:jmeter` name the same entry. Any other name must be given in full. */
 export function lookup<T>(map: ReadonlyMap<string, T>, name: string): T | undefined {

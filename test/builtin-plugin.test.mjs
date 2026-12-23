@@ -14,7 +14,7 @@ import {compilePlan} from '../dist/plan.js';
 import {builtinExecutors, resolveBuiltinPlan, runSession} from '../dist/session.js';
 import {signalKinds} from '../dist/services/monitor-signals.js';
 import {monitorSourceRegistry} from '../dist/monitor-registry.js';
-import {cloudPreflight} from '../dist/services/maxoperf-provider.js';
+import {assertNoPluginContributions, cloudPreflight} from '../dist/services/maxoperf-provider.js';
 import {defaults} from '../dist/defaults.js';
 import {AssistantService} from '../dist/assistant/service.js';
 import {LocalRunSessions} from '../dist/assistant/local-run.js';
@@ -83,6 +83,33 @@ test('importing the session loads no executor module', async t => {
   const {stderr} = await promisify(execFile)(process.execPath, [main], {timeout: 60000});
   assert.match(stderr, /\/dist\/session\.js/);
   assert.doesNotMatch(stderr, /\/dist\/executors\/((load|functional|classic|replay|remote)\.js|classic\/)/);
+});
+
+test('a run imports only the executors it uses, and needs no plugin entry, consent or network', async t => {
+  const dir = await temporary(t), hook = join(dir, 'hook.mjs'), main = join(dir, 'main.mjs');
+  await writeFile(join(dir, 'result.jtl'), 'timeStamp,elapsed,label,responseCode,success\n1700000000000,5,home,200,true\n');
+  await writeFile(hook, `export async function load(url, context, next) { if (url.includes('/dist/')) process.stderr.write(url + '\\n'); return next(url, context); }`);
+  await writeFile(main, `import {register} from 'node:module'; import {Socket} from 'node:net'; register('./hook.mjs', import.meta.url);
+    Socket.prototype.connect = () => { throw Error('A run opened a connection'); };
+    const {runSession} = await import(${JSON.stringify('file://' + resolve('dist/session.js'))});
+    const {compilePlan} = await import(${JSON.stringify('file://' + resolve('dist/plan.js'))});
+    const config = {execution: [{executor: 'miniperf:external-results-loader', 'data-file': 'result.jtl'}]};
+    const result = await runSession(compilePlan(config), config, {projectDir: ${JSON.stringify(dir)}, artifactsDir: ${JSON.stringify(join(dir, 'out'))}, explicitUserConfig: true});
+    process.stdout.write(JSON.stringify({samples: result.samples, plugins: result.plugins}));`);
+  const {stdout, stderr} = await promisify(execFile)(process.execPath, [main], {timeout: 60000, env: {PATH: process.env.PATH, HOME: dir}});
+  assert.deepEqual(JSON.parse(stdout), {samples: 1, plugins: []});
+  assert.match(stderr, /\/dist\/executors\/replay\.js/);
+  // The replay executor reads other tools' result files, so it shares their parsers but not their executors.
+  assert.doesNotMatch(stderr, /\/dist\/executors\/(load|functional|classic|remote)\.js/);
+});
+
+test('a hosted run accepts built-in parts under their full names and refuses other plugins', () => {
+  const workload = executor => {
+    const config = {execution: [{executor, scenario: 's'}], scenarios: {s: {script: 'x'}}, settings: {aggregator: 'miniperf:consolidator'}, services: ['miniperf:shellexec'], reporting: ['miniperf:final-stats']};
+    return {plan: compilePlan(config), config};
+  };
+  assert.doesNotThrow(() => assertNoPluginContributions(workload('miniperf:jmeter')));
+  assert.throws(() => assertNoPluginContributions(workload('acme:jmeter')), /acme:jmeter/);
 });
 
 test('a bare name, its full name and the legacy class name run the same executor', async () => {

@@ -3,7 +3,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createExtensionWorker} from '../extension-worker.js';
 import {InferenceFailure,type InferenceFailureCode,type InferenceRequest} from '@maxoperf/miniperf-sdk';
 import {redactResultText} from '../ldjson.js';
-import {resolvePluginPackage} from '../plugins.js';
+import {resolvePluginPackage} from '../plugin-package.js';
 import {providerEndpoint,redactProviderText,validProviderKey,type ProviderApproval} from './provider.js';
 
 const codes:readonly InferenceFailureCode[]=['incompatible_version','invalid_request','unsupported_operation','unauthorized','refused','rate_limited',
