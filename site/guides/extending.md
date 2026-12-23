@@ -17,7 +17,7 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 
 ## Measure a file read
 
-Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) requires MiniPerf 0.1.1 or later. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports. If the registry still offers 0.1.0, use the [project tool examples](project-tools.md) until the bundled SDK is available.
+Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports. If the registry still offers 0.1.0, use the [project tool examples](project-tools.md) until the bundled SDK is available.
 
 Start in an empty directory. Scaffolding writes `package.json`, `src/index.ts` and `tsconfig.json` under `my-probe/`. Read the generated code before continuing. Installation can download dependencies. The checker executes the package with your operating system permissions.
 
@@ -124,7 +124,7 @@ Declare `tools: {auth: libraries/auth/login.mjs}` in the project. Calling `auth.
 
 ## Import a CSV and report failed samples
 
-Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) beside `books.yaml`. Keep the `examples` directory intact. If you start here, run `npm init -y` and `npm install @maxoperf/miniperf` in the directory containing `examples` so your project has a local MiniPerf 0.1.1 or later. Review each package before installing. The following replay reads a local file and writes results without sending any requests.
+Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) beside `books.yaml`. Keep the `examples` directory intact. If you start here, run `npm init -y` and `npm install @maxoperf/miniperf` in the directory containing `examples` so your project has a local MiniPerf. Review each package before installing. The following replay reads a local file and writes results without sending any requests.
 
 The [reader](../../examples/extensions/reader-plugin/index.js) parses one observation per row. The [pipeline plugin](../../examples/extensions/pipeline-plugin/index.mjs) has an aggregator for the slowest sample and a listener for failed labels. The [reporter](../../examples/extensions/reporter-panel-hook/index.mjs) prints counts by outcome.
 

@@ -12,7 +12,7 @@ For scripts, use `miniperf inspect --formats --json`. The `detected` list names 
 
 ## Prepare two JMeter files
 
-Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell and MiniPerf 0.1.1. After installation everything below runs offline.
+Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell. After installation everything below runs offline.
 
 ```bash
 npm install -g @maxoperf/miniperf

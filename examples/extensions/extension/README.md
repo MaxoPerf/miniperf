@@ -1,6 +1,6 @@
 # Measure local stock lookups with a plugin
 
-From the directory containing examples, review the [unsigned plugin](plugin/index.mjs) and its [data](plugin/stock.json). Use MiniPerf 0.1.1 or later and npm in a disposable copy. The installation fetches dependencies. Only allow unsigned code you have reviewed.
+From the directory containing examples, review the [unsigned plugin](plugin/index.mjs) and its [data](plugin/stock.json). Use a current MiniPerf and npm in a disposable copy. The installation fetches dependencies. Only allow unsigned code you have reviewed.
 
 The file [`run.yaml`](run.yaml):
 

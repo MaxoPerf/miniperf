@@ -1,6 +1,6 @@
 # Choose a branch from an order response
 
-Use [branch.yaml](branch.yaml) for one read-only question and two possible actions. A MiniPerf development build with AI flow control is required. Check for `--strict-replay` in `miniperf run --help`. These examples describe local execution. No public release or managed availability is implied.
+Use [branch.yaml](branch.yaml) for one read-only question and two possible actions. MiniPerf with AI flow control is required. Check for `--strict-replay` in `miniperf run --help`. These examples describe local execution. No public release or managed availability is implied.
 
 From the directory containing `examples`, start the synthetic shop in one terminal. It also serves a deterministic evaluator for the order questions used in the HTTP examples. Everything stays on loopback. Use only these synthetic inputs with this fixture.
 

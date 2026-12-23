@@ -62,7 +62,7 @@ Review compiler data sharing and charges before using a provider. Runtime decisi
 
 ## Choose a branch with AI
 
-This example requires a development build with AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
+This example requires AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
 
 ```yaml
 # The evaluator answers one question. Only one POST runs.
@@ -225,7 +225,7 @@ miniperf run orders.yaml --frozen
 - Every URL needs an allowed origin and method, on compile and on replay. User information, fragments, variables and recognized secrets are rejected. Add `calls` to runtime steps only.
 - `action` is optional. Use a list of `request` entries to require that count.
 - `formInputs` binds each value locally to a urlencoded field. The compiler sees a marker rather than the value; the eventual request sends it once. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
-- A literal instruction such as `GET http://127.0.0.1:8787/orders and expect 200` compiles without a provider.
+- An explicit `request:` step needs no AI. A sentence such as `GET http://127.0.0.1:8787/orders and expect 200` needs a provider to compile.
 - `--step`, `--until` and `--changed` compile part of the scenario, as for browser steps.
 - `--live --allow-generated` sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. It does not share response data, so `--share-page` is rejected. An HTTP scenario never gets an automatic browser pass.
 - Requests use project headers, header rules and cookies like authored `request` steps. Redirects are not followed. A lock request without `followRedirects: false` is rejected as modified.

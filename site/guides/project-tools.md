@@ -318,7 +318,7 @@ Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, un
 
 To expose a local MCP server or app to another session with per-capability consent and credentials, use [`miniperf connect`](../../docs/connect.md).
 
-Keep the session token out of tool descriptions, arguments and results. Development builds reject empty or malformed SDK tunnel tokens before contacting the MCP server. If you see `Invalid tunnel credential`, check for whitespace or a trailing newline in the supplied token. The [AI tool filter](../../docs/journey-internals.md#resolve-an-mcp-tunnel-locally) rejects arguments and results containing the exact bound token during compilation and runtime. If you see `Unsafe AI tool data`, check the MCP response for echoed credentials before starting another run. A rejected result can follow a completed action.
+Keep the session token out of tool descriptions, arguments and results. MiniPerf rejects empty or malformed SDK tunnel tokens before contacting the MCP server. If you see `Invalid tunnel credential`, check for whitespace or a trailing newline in the supplied token. The [AI tool filter](../../docs/journey-internals.md#resolve-an-mcp-tunnel-locally) rejects arguments and results containing the exact bound token during compilation and runtime. If you see `Unsafe AI tool data`, check the MCP response for echoed credentials before starting another run. A rejected result can follow a completed action.
 
 ## Read an MCP resource
 
@@ -428,7 +428,7 @@ Tools cannot call other tools, and a hook's own call runs no `Tool` hooks, so to
 
 ## Compile a tool call for replay
 
-The [inventory example](../../examples/api/journey/inventory.yaml) calls the warehouse twice per user iteration. The first step calls the function directly. The second lookup uses an explicit AI instruction that the compiler can resolve locally.
+The [inventory example](../../examples/api/journey/inventory.yaml) calls the warehouse twice per user iteration. The first step calls the function directly. The second lookup uses an AI instruction. Compiling it needs a provider.
 
 ```yaml
 - ai:
@@ -488,7 +488,7 @@ scenarios:
           tools: [inventory.lookup]
 ```
 
-The model receives each granted tool's `description` and argument names. For a method with `parameters`, it receives those. For an MCP method without them, it receives the input names, types and required flags that the server advertises. Server descriptions are not forwarded. A declaration that contains a configured credential reaches the model as a name only. For HTTP tools and MCP servers, development builds also check private header values after trimming whitespace and check the token alone for Basic and Bearer authentication.
+The model receives each granted tool's `description` and argument names. For a method with `parameters`, it receives those. For an MCP method without them, it receives the input names, types and required flags that the server advertises. Server descriptions are not forwarded. A declaration that contains a configured credential reaches the model as a name only. For HTTP tools and MCP servers, MiniPerf also checks private header values after trimming whitespace and checks the token alone for Basic and Bearer authentication.
 
 MiniPerf rejects unsafe arguments before calling the tool. Once it sends the call, a lost or unreadable reply leaves the effect uncertain. This includes non-text MCP results, responses over the HTTP tool limit of 1 MiB and results rejected by the AI credential check or its 16 KiB limit. MiniPerf withholds the result from the model and reports `RUNTIME_AI_ACTION_UNCERTAIN` on the runtime step. Redirects, gateway failures and internal JSON-RPC errors also leave the effect uncertain. Check the effect at the destination before repeating the step.
 

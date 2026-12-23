@@ -3,6 +3,8 @@
 
 Review a flow update, control which child files change and restore a known version if the new behavior is wrong.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Trace shared instructions and AI mode
 
 From the checkout root, inspect the [guidance example](../../examples/api/journey/guidance.yaml). Planning expands the [reservation flow](../../examples/api/journey/reserve.yaml) and reads the [workspace instructions](../../examples/api/journey/style.md) without opening a browser, executing tools or contacting a model.

@@ -124,7 +124,7 @@ A zero count under the assertion filter can still hide an operational error. Che
 These examples use plain sentences and the [store pages guide](../../examples/api/journey/maxomart-shop.md). Compile and replay them the same way.
 
 - [Browse a category](../../examples/api/journey/browse.yaml)
-- [Sign in and out](../../examples/api/journey/sign-in.yaml). Use MiniPerf 0.1.1 or later and a dedicated demo account. From the directory containing `examples/`, check `miniperf secret list` first. Setting an existing name replaces its value and project permissions.
+- [Sign in and out](../../examples/api/journey/sign-in.yaml). Use a dedicated demo account. From the directory containing `examples/`, check `miniperf secret list` first. Setting an existing name replaces its value and project permissions.
 
 Run these commands one at a time. Enter the demo credentials at the hidden prompts. Check that the list shows only the sign-in file beside both names.
 

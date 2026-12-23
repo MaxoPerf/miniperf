@@ -68,7 +68,7 @@ A supervisor can also spawn CLI processes. Give each child its own `MAXOPERF_RUN
 
 The coordinator waits up to 30 seconds for the roster. A worker failure interrupts active peers, including blocked readers. Each step reads the latest shared values at its start. Use `await` or a barrier to order dependent operations.
 
-When you [resize a journey](../../docs/journey-internals.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching development builds, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
+When you [resize a journey](../../docs/journey-internals.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching versions, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
 
 ## Share state across hosts with mutual TLS
 

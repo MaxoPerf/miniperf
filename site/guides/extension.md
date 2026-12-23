@@ -8,7 +8,7 @@ This example reads [two book quantities](../../examples/extensions/extension/plu
 
 Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and inspect the [package metadata](../../examples/extensions/extension/plugin/package.json) and [plugin code](../../examples/extensions/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
 
-This exercise requires the bundled SDK in MiniPerf 0.1.1 or later. If npm still offers 0.1.0, use a reviewed package built from a 0.1.1 checkout in place of the package name below, or wait for the release. Check the version before continuing.
+This exercise uses the SDK that is bundled with the current MiniPerf.
 
 In a POSIX shell, copy the example to a new directory. The `--install-links` flag installs a copy of the plugin so the lockfile records its version.
 

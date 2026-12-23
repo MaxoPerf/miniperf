@@ -12,7 +12,7 @@ Start with the [extension setup](extension.md). Run the commands below from `sto
 
 ## Review the installed input
 
-Use MiniPerf 0.1.1 or later. Each `--allow-unsigned-plugin` grants permission for that invocation. Only use it with the reviewed example in this directory. The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
+Each `--allow-unsigned-plugin` grants permission for that invocation. Only use it with the reviewed example in this directory. The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
 
 ```sh
 cat node_modules/local-stock-probe/stock.json

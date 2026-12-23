@@ -59,7 +59,7 @@ One completed iteration includes two visits. Stop the fixture with Ctrl+C. Keep 
 Use a regular UTF-8 file up to 1 MiB. Keep credentials outside the file. The draft preserves authored text, including any sensitive values you enter.
 
 - Start a transaction with `# Name`. Line numbers such as `1.`, `2)` and `Step 3:` are optional. Indent with two spaces or one tab per level, up to four levels.
-- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression for plain `If`. In a development build with AI controls, explicitly prefix a free-form question with `@runtime`. The importer preserves both paths offline. A misplaced child fails with a source line number.
+- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression for plain `If`. With AI controls, explicitly prefix a free-form question with `@runtime`. The importer preserves both paths offline. A misplaced child fails with a source line number.
 - Prefix a `Use` line with `@onrun` to compile the flow on every run. Other lines do not accept it.
 - Prefix an action with `@compiled` or `@runtime`. Runtime instructions beginning with Assert, Check or Verify become assertions. Click, Select, Tap and Scroll become runtime actions. Write runtime reads and typed input directly in YAML. Check provider permissions before executing a runtime draft.
 - A line ending in a colon with indented lines below it opens a JavaScript block, unless it is an `If`, `Otherwise`, `Else` or `Repeat N times` header. This includes `JavaScript:`, `For each row:`, `While the Next button is enabled:` and `Add every product to the cart:`, as in the MaxoPerf console. The header and its indented lines become one instruction with `action: [scriptEval]`. Body lines take no modes or pins. See [compile a JavaScript block](#compile-a-javascript-block).
@@ -92,7 +92,7 @@ The compiler writes one `scriptEval` with literal source and a `vars` mapping, u
 
 ### Fixed pauses
 
-Instructions such as `Wait 5 seconds`, `Pause 1.5 seconds`, `Please wait for two seconds.` or `Sleep 1 minute` compile to `pauseFor` without a provider. Other wording that says wait, pause or sleep and states the time goes to the compile provider, which may return one pause of that length. A provider cannot add a pause nobody asked for or change a stated timeout. To wait for an element, describe its state, for example `Wait up to 45 seconds for the results`.
+Instructions such as `Wait 5 seconds`, `Pause 1.5 seconds`, `Please wait for two seconds.` or `Sleep 1 minute` compile to `pauseFor`. Like every sentence, they need an AI provider to compile. Write `pauseFor: 5s` as a step to skip the provider. For other wording that says wait, pause or sleep and states the time, the provider may return one pause of that length. A provider cannot add a pause nobody asked for or change a stated timeout. To wait for an element, describe its state, for example `Wait up to 45 seconds for the results`.
 
 ### Map source lines in an editor
 

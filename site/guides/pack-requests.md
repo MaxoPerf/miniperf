@@ -5,7 +5,7 @@ Build a portable request list and check the CSV files each worker receives. Insp
 
 ## Package generated k6 requests
 
-Use [requests.yaml](../../examples/performance/mixed-load/requests.yaml) to send two GETs per iteration without writing JavaScript. The following example requires a development build with generated k6 load plans. For an existing script, use the [mixed project](plan-workers.md#package-jmeter-requests-and-k6-together).
+Use [requests.yaml](../../examples/performance/mixed-load/requests.yaml) to send two GETs per iteration without writing JavaScript. The following example uses generated k6 load plans. For an existing script, use the [mixed project](plan-workers.md#package-jmeter-requests-and-k6-together).
 
 ```yaml
 execution:

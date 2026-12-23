@@ -3,13 +3,15 @@
 
 Choose which instructions to resolve at launch. Check the approved actions and dependencies before freezing the project.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Understand a frozen run
 
 Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared datasets, browser uploads, referenced tools and their static local JS or TypeScript imports. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
-In a development build with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a compiled decision evaluates its reviewed rule on fresh evidence. A runtime decision still requires an explicitly authorized evaluator on each visit. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference; a runtime question in any path, even one you expect to skip, prevents the run from starting.
+With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a compiled decision evaluates its reviewed rule on fresh evidence. A runtime decision still requires an explicitly authorized evaluator on each visit. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference; a runtime question in any path, even one you expect to skip, prevents the run from starting.
 
 ## Keep a reviewed action when switching to Runtime AI
 

@@ -2,6 +2,8 @@
 
 A shared reservation can use the same click and status check in several scenarios. Each caller can add context, choose a mode and pin a reviewed version. Start with one call, then follow a value through two nested API flows.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 Use Node.js 22.12 or later, Chrome and the MiniPerf CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/api/journey/server.mjs) in one terminal and run the other commands in a second terminal.
 
 ```sh
@@ -30,7 +32,7 @@ scenarios:
         directives: [Reserve one copy]
 ```
 
-Open [reserve.yaml](../../examples/api/journey/reserve.yaml). Its `submit` step clicks the reserve button. An ordinary text assertion then requires **Reserved**. An AI directive can guide a model, but the explicit assertion enforces the result even when MiniPerf resolves the click locally.
+Open [reserve.yaml](../../examples/api/journey/reserve.yaml). Its `submit` step clicks the reserve button. An ordinary text assertion then requires **Reserved**. An AI directive can guide a model, but the explicit assertion enforces the result when the click comes from the saved lock.
 
 The file [`guidance.yaml`](../../examples/api/journey/guidance.yaml):
 

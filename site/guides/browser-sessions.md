@@ -34,7 +34,7 @@ The plan lists two rows. A row selects one browser name and inherits the project
 
 For a Playwright journey, choose `chrome`, `chromium`, `firefox`, `webkit`, or `msedge`. The name `edge` selects `msedge`. Duplicate channels, Firefox mobile emulation, and CDP on non-Chromium engines fail during planning, before any steps run. For a remote Playwright session, use a `ws://` or `wss://` endpoint and omit local launch options. The plan checks compatibility offline. The runner verifies the browser version after connecting. A `--browser-endpoint` or `--browser-cdp` connection is one browser, so a scenario with several browsers fails during planning, before any connection opens.
 
-Choosing `webkit` runs Playwright’s WebKit build. The Journey planner rejects `safari` with “Safari requires a WebDriver session”. To test Safari on macOS, development builds accept `browser: safari` in a [generated Selenium scenario](https://miniperf.io/library/ref-executor-selenium.html#inputs-and-prerequisites). Enable Remote Automation and run one visible user with the system `safaridriver`. macOS qualification is pending.
+Choosing `webkit` runs Playwright’s WebKit build. The Journey planner rejects `safari` with “Safari requires a WebDriver session”. To test Safari on macOS, MiniPerf accepts `browser: safari` in a [generated Selenium scenario](https://miniperf.io/library/ref-executor-selenium.html#inputs-and-prerequisites). Enable Remote Automation and run one visible user with the system `safaridriver`. macOS qualification is pending.
 
 When a browser times out during startup, check whether the message names a local launch or a remote connection. Verify the installed browser or the remote endpoint first. Set `browser.timeout` to a duration such as `30s` for a slow environment. This also changes the default action timeout.
 
@@ -85,7 +85,7 @@ An MCP server started with `--allow-browser-debug` offers the same through `brow
 
 ## Control an existing remote session
 
-These commands require a development build with `browser sessions` in `miniperf browser --help` and a compatible provider. Use the existing [local Node provider](#manage-browser-sessions-from-node) for local browsers.
+These commands require a MiniPerf with `browser sessions` in `miniperf browser --help` and a compatible provider. Use the existing [local Node provider](#manage-browser-sessions-from-node) for local browsers.
 
 For MaxoPerf, open a saved test's private browser preview as an editor. Set these environment variables for the same account and run. Supply the bearer token through a trusted secret manager. Keep it out of YAML, command arguments, output and version control.
 

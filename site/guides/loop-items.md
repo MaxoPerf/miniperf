@@ -3,6 +3,8 @@
 
 Check the loop counter before trying a CSV file or a live collection of browser elements.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Loop over values and page elements
 
 ### Keep a counter after a loop
@@ -219,7 +221,7 @@ miniperf run examples/api/journey/mixed.yaml --frozen \
 **Both commands perform real browser actions.** Each pass needs two visual choices and can consume provider quota. Look for two successful `runtimeReceipt` events on compiler stderr and one `reserve` action in `mixed.lock.yaml`. The lock stores the compiled selector. The runtime choice stays in the source, so a frozen run still needs an evaluator.
 
 - `--evaluate-runtime` authorizes the compile browser pass to send masked screenshots, element metadata and instructions to the evaluator. Review the page for sensitive content outside masked fields. This option is separate from `--share-page`, which shares page evidence (URL path, button and link names, form labels, heading selectors) with a compiler.
-- Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or save one for both with `miniperf ai use`. The example uses native compilation and sends no compiler prompts. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
+- Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or save one for both with `miniperf ai use`. The example's click is a sentence, so compiling it needs a provider. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
 - A missed branch consumes no runtime decisions. Repeated visits use fresh observations and share a 30-decision limit per pass. Review the page before retrying a failed pass. The previous lock remains intact, and external actions may already have taken effect.
 
 ### Match runtime decisions to YAML
