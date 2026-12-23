@@ -330,6 +330,7 @@ If any Playwright test allows retries, the worker disables journal writes for th
 For a Playwright run with a journal, keep the original reporting settings in the scenario. For example, use the following scenario for a run that recorded leaf steps and excluded setup work.
 
 ```yaml
+# part of a file
 scenarios:
   shop:
     dataFormat: remote-playwright

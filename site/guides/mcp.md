@@ -72,6 +72,7 @@ Give your agent this prompt. The missing endpoint is deliberate.
 > Create smoke.yaml with project_create using exactly the YAML below. Validate the saved file, then call journey_compile for an offline preview. Ask me before using journey_debug. Stop after the first failed request and report the step and HTTP status.
 
 ```yaml
+# part of a file
 # Use a missing route to practice failure diagnosis before approving a repair.
 scenarios:
   smoke:

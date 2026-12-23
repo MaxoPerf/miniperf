@@ -76,6 +76,7 @@ A browser cookie can apply across ports on the same host. Check the cookie's hos
 Use `headerRules` to send a header only where it belongs, such as a token for your API. Each key is an HTTP(S) origin with an optional path, and each value is a header mapping.
 
 ```yaml
+# part of a file
 config: {shop: "http://127.0.0.1:4000"}
 headers: {X-Run: nightly}
 headerRules:

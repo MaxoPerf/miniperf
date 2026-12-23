@@ -53,6 +53,7 @@ For a provider-generated text check in a browser pass (`compile --live` or `--al
 Run `miniperf plan project.yaml --explain` before compiling. A short AI step in a flow that inherits runtime mode can only check the page. Choose `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
 
 ```yaml
+# part of a file
 scenarios:
   cart:
     ai: {mode: runtime}
@@ -266,6 +267,7 @@ The SDK equivalents are `fetchFlowSources`, `previewFlowRewrite`, `compareFlowRe
 Put `Read with identity.yaml` in the project's `flows` directory as shown in the example and reference its name in [the scenario](../../examples/api/journey/named.yaml).
 
 ```yaml
+# part of a file
 scenarios:
   browse:
     steps:
