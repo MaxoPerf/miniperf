@@ -611,6 +611,19 @@ test('a run on two cores explains its failed steps like a run on one',async t=>{
   assert.equal(two.saved.failures[0].count,6);
 });
 
+test('two cores keep failing steps apart that differ only in their body',async t=>{
+  let count=0;
+  // The first user fails in the first step, the second user in the second step.
+  target(t,(_request,response)=>{const at=++count;setTimeout(()=>{response.statusCode=at===2?201:200;response.end('{}');},at===1?0:300);});
+  const step=text=>`    - label: same
+      request: {url: "${url}x", method: POST, body: ${text}, status: 201}`;
+  const root=folder(t,journey({row:'concurrency: 2\n    iterations: 1',steps:step('one')+'\n'+step('two')}));
+  let found;
+  await assert.rejects(runJourney(join(root,'load.yaml'),{directory:join(root,'out'),signal:signal(),cores:2,onSummary:run=>{found=run;}}));
+  assert.deepEqual(found.failures.map(({failure})=>[failure.path,failure.count]).sort(),
+    [['scenarios.buy.steps[0]',1],['scenarios.buy.steps[1]',1]]);
+});
+
 test('one verdict: a failure criterion on two cores fails like on one, with the same totals',async t=>{
   const yaml=journey({top:'reporting: [{module: passfail, criteria: [{subject: hits, condition: "!=", threshold: 5, stop: false}]}]',row:'concurrency: 4\n    iterations: 2'});
   for(const cores of [1,2]){

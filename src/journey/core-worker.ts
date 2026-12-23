@@ -171,6 +171,6 @@ clearInterval(timer);
 flush();
 const paths=new Map<unknown,string>();
 for(const plan of bundle.plans)countSteps(plan.steps,(row,_,path)=>paths.set(row,path));
-const listed=failures.list((_,step)=>({path:paths.get(step)??'steps',file:''}));
+const listed=failures.keyed((_,step)=>({path:paths.get(step)??'steps',file:''}));
 if(listed.length)post({type:'failures',rows:listed});
 post({type:'done',...totals});
