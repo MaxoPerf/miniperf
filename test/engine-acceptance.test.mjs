@@ -387,7 +387,7 @@ for(const [name,end] of [['stop',run=>run.command('stop')],['Ctrl-C',run=>run.ch
     assert.ok(Date.now()-started<10000);
     // Ctrl-C ends a run without plugins with exit code 1 too.
     assert.equal(code,name==='stop'?0:1,output);
-    if(name==='Ctrl-C')assert.match(output,/aborted/);
+    if(name==='Ctrl-C')assert.match(output,/Run stopped before it finished/);
     assert.equal(server.requests().length,0);
   });
 
