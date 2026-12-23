@@ -2111,7 +2111,7 @@
   "run-cores": {
     "build": "26edca714f3a0b0e84b220458d0d5c1d5633bb56",
     "caption": "Three readers make six visits on two cores, with one set of results.",
-    "command": "miniperf run examples/api/journey/datasets.yaml --cores 2 --json | jq '{users, completed, failed, cores}'",
+    "command": "miniperf run examples/api/journey/datasets.yaml --cores 2",
     "exit": 0,
     "gif": "a59a4f57ac4a81ddcbf6890c66449408d50f2a5fc191d6adb68747f1b5425542",
     "output": "{\n  \"users\": 3,\n  \"completed\": 6,\n  \"failed\": 0,\n  \"cores\": 2\n}",
@@ -2119,7 +2119,8 @@
     "size": [
       1146,
       438
-    ]
+    ],
+    "view": "dashboard"
   },
   "run-datasets": {
     "build": "7c41551a0eecde27f03b909da179fea0354168f7",
