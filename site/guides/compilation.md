@@ -85,11 +85,13 @@ Other text on the page is sent as it is shown, and it may hold personal data. Ad
 
 ### What the AI does
 
-It can click, type, choose from a list, press a key, hover, wait, check a text and open a URL that your sentence names. It may open a menu or a tab to find a target. Each action is checked first and stays on the addresses your file names. What it used is saved in the lock and repeated on each run. A line may take at most 40 actions.
+It can click, type, choose from a list, press a key, hover, wait, check a text or the value of a field, and open a URL that your sentence names. It may open a menu or a tab to find a target. Each action is checked first and stays on the addresses your file names. What it used is saved in the lock and repeated on each run. A line may take at most 40 actions.
 
 It has no upload or drag action. Write an [`upload`](https://miniperf.io/library/ref-browser.html) step for a file.
 
-An older MiniPerf refuses a lock that holds `select` or `hover`.
+It never sees the value of a field. MiniPerf compares it on your machine. A password field cannot be checked.
+
+An older MiniPerf refuses a lock that holds `select`, `hover` or `assertValue`.
 
 ### When it asks, or says it cannot
 
@@ -108,6 +110,12 @@ MiniPerf then prints the clearer sentence to write in the file, such as `Delete 
 ### HTTP sentences
 
 In an `executor: http` scenario a sentence becomes a request or a check of the answer. When it names no URL, the AI may read your project's own addresses with GET or HEAD to find the path: at most 4 reads for a line, without credentials, cookies or secret headers, with no redirects followed, and with each body redacted and cut at 32 KB. On a terminal MiniPerf asks before the first read. Without one it reads only with `--allow-generated` and prints a line. With `--no-share-page` it never reads.
+
+Name the path, or serve an API description at `/openapi.json`. The AI reads it first and never guesses a path. A path that nothing shows is refused.
+
+A header is sent when the sentence writes its value, as in `Get the stats with X-Shop-Region: north`. A sentence cannot set `Cookie`, `Host` or a sign-in header. A saved token is added by name.
+
+A sentence that checks something needs a check of the answer. One that sends a value or a method you did not write asks first on a terminal and needs `--allow-generated` without one.
 
 ### Replay
 
