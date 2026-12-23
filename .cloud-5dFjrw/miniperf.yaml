@@ -1,0 +1,6 @@
+# keep comments
+scenarios:
+  cart:
+    steps:
+      - use: ./shop.yaml
+# later

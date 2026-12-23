@@ -1,0 +1,8 @@
+scenarios:
+  shop:
+    steps:
+      - ai: Find the purchase button on the catalog page
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check confirmation

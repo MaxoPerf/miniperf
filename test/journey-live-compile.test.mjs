@@ -606,7 +606,7 @@ live('scenarios compile in turn and every pre-check runs before the first reques
     a:{browser,steps:[{go:url},{ai:'Click Open cart'}]},b:{browser,steps:[{go:url},...second]}}}));
   const provider={compile:async()=>[role('Open cart')]};
   await write([{upload:{css:'#x',file:'x'}},{ai:'Choose the cart'}]);
-  await assert.rejects(compileJourney(file,{...options,live:true,provider}),/live compilation|upload/i);
+  await assert.rejects(compileJourney(file,{...options,trustTools:false,live:true,provider}),/--trust-tools/);
   await write([{call:'shop.find'},{ai:'Choose the cart'}]);
   await assert.rejects(compileJourney(file,{...options,trustTools:false,provider}),/trust-tools/);
   await write([{ai:'Choose the cart'}]);

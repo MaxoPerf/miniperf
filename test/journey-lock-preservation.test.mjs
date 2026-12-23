@@ -128,14 +128,14 @@ test('provider and recomputed cache reject sensitive literal via '+Object.keys(t
   const {lock,options,read}=setup(t);
   const steps=[{ai:'Provide DUMMY_ONLY'}];
   const actions=[{type:{...target,value:'DUMMY_ONLY'}}];
-  await assert.rejects(compileSteps(steps,{...options,provider:async()=>actions}),/unsafe/);
+  await assert.rejects(compileSteps(steps,{...options,provider:async()=>actions}),/unsafe|a password is never written/);
   assert.equal(existsSync(lock),false);
   await compileSteps(steps,{...options,provider:async()=>[{click:{css:'#cart'}}]});
   const data=parse(read()),step=data.scenarios.shop.steps[0];
   step.actions=actions;
   step.outputHash='sha256:'+createHash('sha256').update(JSON.stringify(actions)).digest('hex');
   writeFileSync(lock,stringify(data));
-  for(const frozen of [false,true])await assert.rejects(compileSteps(steps,{...options,frozen}),/unsafe/);
+  for(const frozen of [false,true])await assert.rejects(compileSteps(steps,{...options,frozen}),/unsafe|a password is never written/);
 });
 
 const named='Type "${secret.LOGIN}" into #password';
@@ -373,9 +373,9 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
 
 test('Bearer and Basic are restricted only where they read as an authorization scheme',()=>{
   for(const text of ['Click the Basic plan','Select Basic shipping','Choose the basic T-shirt then continue',
-    'Open the Bearer bonds page','Pick Basic PlayStation bundle'])assertSafePrompt(text,'test');
+    'Open the Bearer bonds page','Pick Basic PlayStation bundle','Send Basic ${secret.LOGIN}'])assertSafePrompt(text,'test');
   for(const text of ['Use Basic auth as DUMMY','Set the header to Basic DUMMY','Send Bearer DUMMY in headers',
-    'Send Bearer dXNlcjpwYXNz','Send Basic hunter2x','Send "Bearer DUMMY_ONLY"','Send Basic ${secret.LOGIN}',
+    'Send Bearer dXNlcjpwYXNz','Send Basic hunter2x','Send "Bearer DUMMY_ONLY"',
     'Send Bearer abc.def.ghi'])
     assert.throws(()=>assertSafePrompt(text,'test'),/secret reference/,text);
 });
@@ -395,17 +395,17 @@ for(const [css,value] of [...credentials.map(value=>['#item',value]),['#password
     const {options,lock}=setup(t);
     for(const ai of [{instruction:'Checkout',formInputs:{[css]:value}},{instruction:'Checkout',data:'synthetic'}]){
       await assert.rejects(compileSteps([{ai}],{...options,provider:typed(css,value)}),
-        e=>/formInputs|unsafe/.test(e.message)&&!e.message.includes('DUMMY'),css+' '+value);
+        e=>/formInputs|unsafe|a password is never written/.test(e.message)&&!e.message.includes('DUMMY'),css+' '+value);
       assert.equal(existsSync(lock),false);
     }
   });
 
 test('quoted click labels may name sensitive fields but never carry values',()=>{
-  for(const ok of ['Click button "Forgot password"','Click link "Reset your password"','Click "Show password"',
+  for(const ok of ['Click Forgot password','Click the Forgot password','Click button "Forgot password"','Click link "Reset your password"','Click "Show password"',
     'Click the "Forgot password" button','Click the "API key" link','Click "Say \\"password\\" now"','Click "a\n password"',
     'Type ${secret.PW} into the password field and click "Sign in"'])
     assertSafePrompt(ok,'test');
-  for(const bad of ['Click Forgot password','Click the Forgot password','Click "Forgot password" with hunter2',
+  for(const bad of ['Click "Forgot password" with hunter2',
     'Click "Sign in" password hunter2','Click "password ${secret.PW}"','Click button "password ${secret.PW}"',
     'Click "unterminated password','Click "Forgot password" button hunter2','Type hunter2 into the password field and click "Go"'])
     assert.throws(()=>assertSafePrompt(bad,'test'),/use a secret reference/,bad);

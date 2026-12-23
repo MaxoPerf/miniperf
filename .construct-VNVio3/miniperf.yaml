@@ -1,0 +1,15 @@
+tools:
+  log: ./log.mjs
+execution:
+  - scenario: s
+    concurrency: 1
+    iterations: 1
+scenarios:
+  s:
+    hooks:
+      before:
+        - call: log.note
+      teardown:
+        - call: log.note
+    steps:
+      - assert: "true"
