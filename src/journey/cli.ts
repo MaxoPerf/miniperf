@@ -169,11 +169,15 @@ export async function journeyCommand(command:string,args:string[],call:{interact
 /** The user answered no. Nothing ran and no lock was written. */
 class Declined extends Error{}
 
+const localLoadOnly='--users and --duration work only with a local journey that uses the built-in engine. Change the file instead.';
+
 /** --users and --duration change one execution row. Say what to do when a file has more. */
 function requireOneRow(file:string,selected:string|undefined){
   const {project,criteria}=readProject(file,selected);
-  const rows=(project.execution??Object.keys(project.scenarios as object).map(scenario=>({scenario}))) as {scenario:string}[];
+  const rows=(project.execution??Object.keys(project.scenarios as object).map(scenario=>({scenario}))) as {scenario:string;driver?:unknown}[];
   const chosen=rows.filter(row=>selected===undefined||row.scenario===selected);
+  // Native API drivers are refused where the file is read.
+  if(chosen.some(row=>isBrowserDriver(row.driver)))throw Error(localLoadOnly);
   if(chosen.length<2)return;
   const choose=!criteria&&new Set(chosen.map(row=>row.scenario)).size===chosen.length;
   throw Error(basename(file)+' has '+chosen.length+' execution rows'+(criteria?' and failure criteria':'')+'. '+
@@ -296,7 +300,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
   if((flags||urls)&&(assignment||v['project-revision']!==undefined||v.executor!==undefined))throw Error(flags
-    ?'--users and --duration work only with a local journey that uses the built-in engine. Change the file instead.'
+    ?localLoadOnly
     :'A URL runs on your machine with the built-in engine. Remove --executor and --project-revision.');
   // Users and duration of a URL go into its file. For a file they replace the load while it is read.
   if(urls){

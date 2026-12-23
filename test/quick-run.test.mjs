@@ -209,6 +209,14 @@ scenarios:
       - request: ${url}/
 execution:
   - {scenario: shop, executor: http, driver: k6}`,
+    'browser-driver.yaml':`version: 1
+baseURL: ${url}
+scenarios:
+  shop:
+    steps:
+      - go: /
+execution:
+  - {scenario: shop, driver: playwright}`,
     'load.yaml':`version: 1
 baseURL: ${url}
 scenarios:
@@ -225,6 +233,7 @@ scenarios:
     [['same.yaml','--scenario','shop'],'same.yaml has 2 execution rows. Change concurrency and duration in the file.'],
     [['strict.yaml'],'strict.yaml has 2 execution rows and failure criteria. Change concurrency and duration in the file.'],
     [['driver.yaml','--allow-generated'],local],
+    [['browser-driver.yaml','--allow-generated'],local],
     [['load.yaml'],local],
     [['one.yaml','--executor','k6','--allow-generated'],local],
     [['one.yaml','--frozen','--project-revision','a'.repeat(64)],local],
