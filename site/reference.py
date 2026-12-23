@@ -69,13 +69,20 @@ def journey_descriptions(usage):
     return result
 
 
+def shown_files(example):
+    """The YAML files an example command reads, shown above it."""
+    root=Path(__file__).resolve().parent.parent
+    return ''.join(f'`{name}`\n\n```yaml\n{(root/name).read_text().rstrip()}\n```\n\n'
+                   for name in dict.fromkeys(re.findall(r'[\w./-]+\.ya?ml',example)) if (root/name).is_file())
+
+
 def flags(command,options,glossary,items):
     scope,example=launch[command]
     invocation='run' if command=='plan compile run' else command
     usage=subprocess.check_output(['node','../dist/cli.js',*invocation.split(),'--help'],text=True,timeout=30).strip()
     title='miniperf '+command.replace('plan compile run','plan, compile and run')
     body=[f'# {title}',scope+'. Long options accept one or two dashes unless noted.',
-          '## Usage','```sh\n'+example+'\n```']
+          '## Usage',shown_files(example)+'```sh\n'+example+'\n```']
     if command=='ai probe':
         choices=re.search(r'--check ([a-z|-]+)',usage)[1].split('|')
         glossary=glossary|{'check':'Required. Choose '+', '.join('`'+value+'`' for value in choices)+'.'}
@@ -91,11 +98,14 @@ def flags(command,options,glossary,items):
         journey['secret']+=' In MiniPerf 0.1.1 or later, scope stored values with `miniperf secret set NAME --for PROJECT.yaml`. If `miniperf.yaml` is missing from the current directory, omitting `--for` grants access to every project.'
         saving=' To save new probes, use bare `--correlate` with `--save-recordings FILE`. Saving is incompatible with `--correlate FILE` and `--no-correlate`.'
         journey['correlate']+=(' On compile, the bare form takes no value and requires two dashes. It forces linking even for an existing lock. '
-                               'Probes send real GET and POST requests. Review the target, provider data sharing and costs first.'+saving)
+                               'Probes are off by default and send real GET and POST requests. Review the target, provider data sharing and costs first.'+saving)
         journey['save-recordings']+=saving+' Choose a new path. URLs and response data can remain in the file. [Review recording privacy](guide-correlation.html#review-traffic-and-data-sharing-before-compiling).'
         journey['no-correlate']=glossary['no-correlate']+' Omit both `--correlate` forms and `--save-recordings`. Compilation may still use a provider.'
         glossary=glossary|journey
-        usage=usage.splitlines()[0]
+        # Help rows that name no option are shown as printed.
+        notes=[block for block in re.split(r'\n(?!   )',usage) if re.match(r'  [^ -]',block)]
+        body.append('## Run notes\n\n```text\n'+'\n'.join(notes)+'\n```')
+        usage='\n'.join(usage.splitlines()[:2])
         body.append(
             '## Native HTTP export\n\nFor a driverless API project, omit `driver` from the YAML. '
             'Use `miniperf plan api.yaml --executor k6` to count requests and runtime decisions. '
@@ -159,7 +169,7 @@ def option_table(command,options,glossary,items,prefix=''):
         'flow extract':{'scenario':'Required scenario name.','steps':'Required inclusive step range, for example 2-4.','name':'Required name for the extracted flow.','write':'Apply the changes. Omit for a preview.'},
         'watch plan':{'executor':'Select an engine to plan. Watching never starts a run.'},
         'init':{
-            'url':'Use an HTTP or HTTPS starting URL without credentials or sensitive parameters. Defaults to `https://example.com/`.',
+            'url':'Use an HTTP or HTTPS starting URL without credentials or sensitive parameters. Defaults to `http://localhost:3000/`. On a terminal, `init` asks first.',
             'output':'Choose a new .yaml or .yml file. Lock filenames are reserved.'},
         'record':{
             'output':'Required. Choose a new file. An existing path stops recording before the browser opens.',

@@ -163,7 +163,7 @@ test('check reports position and exit status for CI',async t=>{
   await writeFile(file,project.replace('executor:','executr:'));
   const bad=run(['check',file],directory);
   assert.equal(bad.status,1);
-  assert.match(bad.stdout,/miniperf\.yaml:\d+:\d+ Unknown key executr/);
+  assert.match(bad.stdout,/miniperf\.yaml:\d+:\d+\s+Unknown key executr/);
 });
 
 test('language server publishes diagnostics and answers editor requests',async t=>{

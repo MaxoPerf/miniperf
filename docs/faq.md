@@ -2,7 +2,7 @@
 
 ## Can I use my own AI for compilation and runtime evaluation?
 
-Yes. Use `codex`, `claude`, `cursor`, `agy`, a local model server or your own plugin, one per phase. Run `miniperf ai use codex` once (or save a named AI profile with `miniperf ai use NAME --provider KIND` and select it with `--provider NAME`), or set nothing and MiniPerf uses the first agent it finds on your `PATH` when a step needs AI.
+Yes. Use `codex`, `claude`, `cursor`, `agy`, a local model server or your own plugin, one per phase. Run `miniperf ai use codex` once (named AI profiles are listed in [inference providers](inference-providers.md)), or set nothing and MiniPerf uses the first agent it finds on your `PATH` when a step needs AI.
 
 ## Why did my run fail?
 
@@ -10,7 +10,7 @@ The terminal prints each failed step with its file, line and cause, then every f
 
 ## Can a test that passed before fail after this upgrade?
 
-Yes, when a rule used `>=` or `<=` with a label, named a percentile such as `p97`, or names a label that never appears. A wrong `request` field, or `execution`, `scenarios` or `reporting` inside a profile, now stops `run` and `ci` before traffic. Unknown keys only warn until the next minor release, so run `miniperf check` now.
+Yes, when a rule used `>=` or `<=` with a label, named a percentile such as `p97`, or names a label that never appears. A wrong `request` field, or `execution`, `scenarios` or `reporting` inside a profile, now stops `run` and `ci` before traffic. An unknown key stops them too, so run `miniperf check` after an update.
 
 ## Can I use my agent to author tests?
 

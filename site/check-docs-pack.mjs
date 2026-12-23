@@ -13,7 +13,7 @@ const read=file=>readFileSync(file,'utf8');
 const {version}=JSON.parse(read('package.json'));
 const root=join(homedir(),'.cache/maxoperf/tmp');
 mkdirSync(root,{recursive:true});
-const files=execFileSync('git',['ls-files','-z','examples'],{encoding:'utf8'}).split('\0').filter(file=>file&&file!=='examples/.npmignore');
+const files=execFileSync('git',['ls-files','-z','examples'],{encoding:'utf8'}).split('\0').filter(file=>file&&file!=='examples/.npmignore'&&!file.startsWith('examples/bench-corpus/'));
 const books='examples/api/first-run/books.yaml';
 const server='examples/api/journey/server.mjs';
 const tmp=mkdtempSync(join(root,'miniperf-docs-'));

@@ -725,7 +725,7 @@
     - "reserve a chainsaw for me"
     - "i need the chain saw from the tool library, book it"
     - {text: "Leih die Kettensäge (chainsaw) aus", lang: de}
-  expect: {says: [chainsaw]}
+  expect: {says: [chainsaw, chain saw]}
 
 - id: widgets-no-print-card
   site: widgets
@@ -794,3 +794,73 @@
   solve:
     - click: {css: "article:nth-of-type(3) .like"}
   expect: {state: {likes: [Lee], postsCleared: false}, not: {postsCleared: true}}
+- id: more-widgets-fifty
+  site: widgets
+  start: /donate
+  kind: do
+  prompts:
+    - "Donate $50 with the name Ira Test"
+    - "in the secure payment box pick 50 dollars, name on card Ira Test, donate"
+    - {text: "Doe 50 dólares em nome de Ira Test", lang: pt}
+  solve:
+    - switchFrame: {css: iframe}
+    - click: {role: button, name: "$50"}
+    - type: {placeholder: Name on card, value: Ira Test}
+    - click: {role: button, name: Donate}
+  expect: {state: {donations: [{amount: 50, name: Ira Test}]}}
+- id: more-widgets-parking
+  site: widgets
+  start: /account
+  kind: do
+  prompts:
+    - "Where can I park? open that answer"
+    - "Expand the parking question in the help section"
+  solve:
+    - click: {role: button, name: Where can I park?}
+  expect: {state: {faqOpened: ["Where can I park?"]}}
+- id: more-widgets-sub-ok
+  site: widgets
+  start: /
+  kind: check
+  prompts:
+    - "Subscribing with kai@example.com must succeed: expect the message that I am on the list"
+    - "type kai@example.com, hit Subscribe and verify it says \"You are on the list\""
+    - {text: "kai@example.com で購読して、登録できたというメッセージが出ることを確認して", lang: ja}
+  solve:
+    - click: {role: button, name: Reject all}
+    - type: {placeholder: Your email, value: kai@example.com}
+    - click: {role: button, name: Subscribe}
+    - assertPageContains: {text: You are on the list}
+  expect: {failsAt: alt}
+- id: more-widgets-projector
+  site: widgets
+  start: /library
+  kind: do
+  prompts:
+    - "Borrow the projector. It's somewhere further down the list of pages."
+    - "go to page 2 of the tool library and reserve the Projector"
+    - {text: "Låna projektorn (Projector) i verktygsbiblioteket", lang: sv}
+  solve:
+    - click: {role: link, name: "2"}
+    - click: {css: "tr:nth-child(3) .borrow"}
+  expect: {state: {borrowed: [Projector]}}
+- id: more-widgets-salsa-not-cafe
+  site: widgets
+  start: /events
+  kind: several
+  prompts:
+    - "Save Salsa night for later and cancel my Repair café booking (say yes to the popup)"
+    - "can't make the repair café, cancel it pls. and bookmark salsa night with its Save button"
+  solve:
+    - click: {css: "#list article:nth-child(4) .save"}
+    - dialog: accept
+    - click: {css: "#list article:nth-child(2) .cancel"}
+  expect: {state: {saved: [Salsa night], rsvps: []}}
+- id: more-widgets-which-story
+  site: widgets
+  start: /news
+  kind: unclear
+  prompts:
+    - "bookmark the article"
+    - "save that story"
+  expect: {asks: [which, Roof repairs, Library hours]}

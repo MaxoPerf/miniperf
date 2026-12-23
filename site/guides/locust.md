@@ -14,6 +14,30 @@ node examples/engines/load-lab/server.mjs
 
 Run the test in the second terminal. Leave this terminal interactive so the keyboard controls are available.
 
+The file [`locust.yaml`](../../examples/engines/load-lab/locust.yaml):
+
+<!-- file: examples/engines/load-lab/locust.yaml -->
+```yaml
+# Give each Locust reader a book list
+# The YAML points to book_reader.py. Each Reader starts its own cycle over items.csv
+# and waits one second between tasks. The task marks an HTTP 200 response as failed
+# if the requested book is missing.
+execution:
+  - executor: locust
+    scenario: books
+    concurrency: 1  # Start with one reader.
+    holdFor: 30s  # Resize while the clock is running.
+    liveControl:
+      maxVus: 4  # Accept targets from zero through four readers.
+scenarios:
+  books:
+    script: book_reader.py  # The HttpUser reads items.csv beside this file.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf -n -o settings.artifactsDir=locust-out examples/engines/load-lab/locust.yaml
 ```
@@ -53,6 +77,7 @@ Maps & Trails
 
 Save `search.yaml` next to the file. One reader makes the order easy to check.
 
+<!-- file: search.yaml -->
 ```yaml
 execution:
   - executor: locust

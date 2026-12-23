@@ -21,6 +21,7 @@ Choose a **policy** for each check. The default `fail` finishes the workload and
 
 Try this on Linux with MiniPerf and `/usr/bin/printf`. Save the following as `run.yaml` in a fresh directory. It replays one recorded checkout and takes fresh readings from a command that prints a fixed delay in milliseconds. It sends no traffic to a checkout service.
 
+<!-- file: run.yaml -->
 ```yaml
 execution:
   - executor: external-results-loader

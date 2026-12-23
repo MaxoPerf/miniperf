@@ -10,7 +10,7 @@ miniperf bench compare --base baseline.json --head DIR/summary.json [--max-regre
 
 `--repeats` defaults to 5 (each case is compiled and replayed that many times; p95 is taken over the repeats).
 `--suite` defaults to all four suites. A provider is discovered like `miniperf compile` does (environment, then `miniperf ai use`);
-without one the corpus's scripted answers are used and `aiDecisions` is `null`.
+without one, scripted answers that ship with the corpus stand in, no model is called and `aiDecisions` is `null`.
 
 ## Corpus
 

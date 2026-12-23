@@ -22,6 +22,25 @@ reporting:
       - fail>0, continue as failed
 ```
 
+The file [`run.yml`](../../examples/performance/checkout/run.yml):
+
+<!-- file: examples/performance/checkout/run.yml -->
+```yaml
+# Catch a checkout failure hidden behind HTTP 200
+# The external results loader reads checkout.jtl. The passfail rule marks the run
+# failed if any sample fails and lets processing continue.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: checkout.jtl
+scenarios:
+  checkout: {}
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
 ```sh
 miniperf -n examples/performance/checkout/run.yml
 ```

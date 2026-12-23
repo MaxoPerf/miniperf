@@ -8,8 +8,10 @@ import {resolve,join} from 'node:path';
 import {mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compileJourney,runJourney,planJourney} from '@maxoperf/miniperf';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 async function setup(t,respond){
+  const {env}=await readerEnv(t);
   const dir=await mkdtemp(resolve('.tunnels-'));
   const traffic=[];
   const server=createServer((req,res)=>{
@@ -26,7 +28,7 @@ async function setup(t,respond){
   await put({scenarios:{test:{steps:[{request:{url:'${tunnel.shop}/item',method:'POST'}}]}}});
   const options={directory:join(dir,'results'),signal:t.signal};
   const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{
-    cwd:dir,env:{...process.env,SHOP:base},timeout:30000
+    cwd:dir,env:{...env,SHOP:base},timeout:30000
   });
   return {cli,base,dir,file,put,traffic,options};
 }
@@ -112,7 +114,7 @@ test('Chrome live compile and frozen replay share a named tunnel and release sep
   ]}}});
   const one=handle(),two=handle();
   one.url.resolve(base);two.url.resolve(base);
-  await compileJourney(file,{signal:t.signal,trustTools:true,live:true,tunnels:{shop:one.open}});
+  await compileJourney(file,{signal:t.signal,trustTools:true,live:true,compileProvider:reader,allowGenerated:true,tunnels:{shop:one.open}});
   assert.equal(one.closed,1);
   assert.ok(!(await readFile(file.replace('.yaml','.lock.yaml'),'utf8')).includes(base));
   await runJourney(file,{...options,trustTools:true,frozen:true,tunnels:{shop:two.open}});

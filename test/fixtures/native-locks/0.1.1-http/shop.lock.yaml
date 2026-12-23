@@ -1,0 +1,16 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:bcb45eeb5781b4d6135163be73fae073b9efbf3b5bcd3e3ca47ae40f594a9043
+    steps:
+      - id: steps[0]
+        sourceHash: sha256:e2fe3f8ca21a6c57d417b86ca1dbbe5e74830b2575aefe5ef34d3af8b403795c
+        outputHash: sha256:7bb45c9d9398504f36b1798679bc362fea4d964a778cf3a43a6001d6a38a4f6d
+        provider: native
+        actions:
+          - request:
+              method: GET
+              url: http://127.0.0.1:8765/items
+              status: 200
+              followRedirects: false

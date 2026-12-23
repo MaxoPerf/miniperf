@@ -1,0 +1,56 @@
+{
+ "execution": [
+  {
+   "scenario": "shop",
+   "iterations": 1
+  }
+ ],
+ "tools": {
+  "stock": {
+   "module": "stock.mjs",
+   "functions": {
+    "lookup": {
+     "parameters": [
+      "sku"
+     ],
+     "ai": true
+    }
+   }
+  }
+ },
+ "scenarios": {
+  "shop": {
+   "steps": [
+    {
+     "ai": "Go to http://127.0.0.1:8765/"
+    },
+    {
+     "ai": "Wait 2 seconds"
+    },
+    {
+     "ai": "Wait for #ready to be visible within 5s"
+    },
+    {
+     "ai": "Click #buy"
+    },
+    {
+     "ai": "Click button \"Sign in\""
+    },
+    {
+     "ai": "Type \"book\" into #search"
+    },
+    {
+     "ai": "Type \"${secret.PASS}\" into #password"
+    },
+    {
+     "ai": {
+      "instruction": "call stock.lookup with {\"sku\":\"book\"}",
+      "tools": [
+       "stock.lookup"
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

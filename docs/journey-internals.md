@@ -32,7 +32,7 @@ CLI or SDK
 1. [CLI dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/cli.ts) parses options. [The SDK](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/api.ts) calls the same planner, compiler and execution functions. Use `planJourney` to inspect the requested workload. A plan summary alone cannot establish that selectors will match a page.
 2. [Project loading](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/project.ts) selects scenarios and browser matrices. [Flow expansion](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/flows.ts) resolves nested calls, binds parameters and carries directives into AI instructions. Planning and assistant validation resolve each expanded step through the same handler registry as execution. The planner visits transactions, loops and both branch arms but counts only their leaf steps. AI steps can still await compilation. Give repeated flow calls distinct IDs so a developer can address the same expanded leaf after inserting a step.
 3. [Dependency discovery](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/dependencies.ts) includes flow pins, datasets, literal uploads and [local tool imports](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tool-pins.ts). A file containing a tool is executable code. A hash can detect changes but cannot establish whether the author is trustworthy. Review external packages and dynamic dependencies separately.
-4. [Compilation](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/compile.ts) resolves deterministic actions, reuses matching entries or asks an explicitly configured provider. In the example, `Click CSS #reserve` produces a click without inference. A runtime instruction stays in the plan until the browser has a live observation.
+4. [Compilation](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/compile.ts) keeps explicit actions, reuses matching lock entries and asks the configured AI provider for every other English step. In the example, `Click CSS #reserve` needs the provider once. A runtime instruction stays in the plan until the browser has a live observation.
 5. [Execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/engine.ts) checks the compiled actions again before scheduling. Each step retains its handler by object identity. Only registered browser actions reach the browser handler. An instruction can produce several actions, each measured at execution. Compare the expanded plan with the lock before interpreting a change in sample counts.
 
 The [local recorder](../site/guides/record-browser.md#start-from-a-browser) captures each frame owner in its parent document before the page handles the event. Same-origin documents send selectors and actions through the top document’s binding, so the final save marker follows them on the same channel. The recorder resets to the main document when leaving a frame and enters nested owners in order. A temporary document identifier keeps edits in different documents separate even when their selectors match. Neither this identifier nor frame URLs become steps. Frame changes count toward the recording limits of 10,000 steps and 8 MiB.
@@ -49,7 +49,7 @@ Only inspect keys owned by the journey grammar. Request bodies and tool argument
 
 The adjacent lock has one entry per compiled scenario. It records the scenario source digest, dependency hashes and ordered AI entries. Each AI entry includes its identifier, input digest, provider, generated actions and output digest. The input digest incorporates previous actions. Changing a navigation step can invalidate later instructions even when their wording stays the same.
 
-An explicit compile records every selected scenario, including deterministic steps with no AI entries. A self-contained deterministic project can run frozen without a lock. Once a lock exists, frozen replay checks every selected scenario before sending traffic. If an older lock omits a scenario, or you renamed one, recompile the project and review the updated lock before replay.
+An explicit compile records every selected scenario, including explicit steps with no AI entries. A self-contained project of explicit steps can run frozen without a lock. Once a lock exists, frozen replay checks every selected scenario before sending traffic. If an older lock omits a scenario, or you renamed one, recompile the project and review the updated lock before replay.
 
 A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again, updates only changed scenarios and validates the full replacement before renaming a temporary file. Untouched scenarios retain their original bytes, including comments and line endings. This protects the previous document if a later scenario fails. Before dispatch, a changed lock file triggers a comparison of the compiler and selected scenario entries. Changes to other entries can merge at publication. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
 
@@ -119,7 +119,7 @@ On the request path the host applies headers and cookies, calls `beforeRequest`,
 
 ### Trace a control visit
 
-Development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
+Journeys with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
 
 [Native control exports](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) carry a source map with the reviewed revision, plugin revision and `aiControlV1` capability. The local host checks the exported files and negotiates the capability before target traffic. Provider credentials stay outside the program. Control messages and inference time stay outside application measurements. A missing terminal cannot stand in for skipped work.
 
@@ -186,6 +186,16 @@ For a local contract check, save this as `assignment.json` next to a reviewed pr
     "artifactStem": "00-scn-0000000001"
   }]
 }
+```
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: http://127.0.0.1:8787/?item=atlas
 ```
 
 ```sh
@@ -458,7 +468,7 @@ Expect one lookup, one compiled click and visits to `/` and `/done`. The script 
 
 ### Inspect the tool dependencies of a frozen copy
 
-The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The native compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
+The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
 
 `resourceReview` observes `checkProject` after compilation. The static traversal counts direct and scheduled reads under `worker` and required runtime lookups under `evidence`. A complete review needs only the tools permission, at most 32 distinct read methods, fixed resources with no arguments, a named tunnel and an expected server version. Additional servers, unreferenced methods and model-selected calls prevent a summary. No registry is instantiated.
 
@@ -601,9 +611,11 @@ Provider-generated clicks, input and text checks can carry ordered `locators`. T
 
 ### The browser pass
 
-A browser pass compiles a line against the page itself. `--live` forces it for every selected scenario, one after another with its own browser. Without `--live`, it needs `--allow-generated --share-page`, no tunnel bindings and a line that still needs page evidence. `api.ts` first runs the compiler with `precheck` on every scenario. That pass only validates the reusable prefix, asks no provider and drives no browser. It returns the lines that remain open. A scenario with open lines gets a driver. If the driver reports `LiveUnsupported` (hooks, browser scripts, file actions or frame switches), the scenario compiles offline with a warning, unless `--live` forced it, which fails instead.
+A browser pass compiles a line against the page itself. `--live` forces it for every selected scenario, one after another with its own browser. Without `--live`, it needs `--allow-generated` (or a yes on a terminal), no `--no-share-page`, no tunnel bindings and a line that still needs the page. `api.ts` first runs the compiler with `precheck` on every scenario. That pass only validates the reusable prefix, asks no provider and drives no browser. It returns the lines that remain open. A scenario with open lines gets a driver. If the driver reports `LiveUnsupported` (hooks, browser scripts, file actions or frame switches), the scenario compiles offline with a warning, unless `--live` forced it, which fails instead.
 
-Each driver may visit only origins its scenario names in a `go` step, instruction or directive. The host enforces this and validates every action; the provider only proposes. A line with page evidence compiles in rounds. Each round sends the provider the current page (`url`, `targets`, `forms`, `headings` and the actions `done` so far). The provider replies with the next actions and one `{continue: true}` or `{done: true}` marker. The host validates and runs them, then observes again. A line stops after 10 rounds or 40 actions in total. An empty first round is an error.
+Each driver may visit only origins its scenario names in a `go` step, instruction or directive. The host enforces this and validates every action. The provider only proposes.
+
+A built-in provider gets a view of the page, then asks for a DOM part or a screenshot, returns actions, asks a question or says why it cannot (`page-look.ts`, the loop in `compile.ts`). A plugin or SDK compiler gets the page fields `url`, `targets`, `forms`, `headings` and `done` in rounds. Both stop after 10 rounds or 40 actions. The user side is in [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts).
 
 ### Verify selector and provider behavior
 

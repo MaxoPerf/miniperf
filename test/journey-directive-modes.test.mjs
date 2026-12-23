@@ -48,6 +48,8 @@ for(const mode of ['auto','compiled','compile-on-run']){
       calls++;
       assert.doesNotMatch(prompt,/Local fixture 314/);
       assert.equal(page,undefined);
+      if(prompt.endsWith('Wait for #ready to be visible within 2s'))return [{wait:{css:'#ready',condition:'visible',timeout:'2s'}}];
+      if(sequence?.[0]==='storeText')return [{storeText:{css:'#ready'}}];
       if(sequence[0]==='scriptEval')return [{scriptEval:{vars:{},code:"document.querySelector('#ready').textContent='Ready'"}}];
       if(prompt.includes('synthetic public test data'))return [{type:{css:'#product',value:'Mock product'}}];
       if(sequence[0]==='type')return [{type:{css:'#city',value:'__MINIPERF_LOCAL_INPUT__'}}];
@@ -56,7 +58,7 @@ for(const mode of ['auto','compiled','compile-on-run']){
     }};
     await compile(compiler);
     await compile(compiler);
-    assert.equal(calls,mode==='compile-on-run'?8:4);
+    assert.equal(calls,mode==='compile-on-run'?12:6);
     assert.equal(visits,0);
     const reviewed=parse(await readFile(lock,'utf8'));
     assert.equal(minimumVersion('journey-lock',reviewed),'1.4.0');
@@ -115,7 +117,7 @@ test('the compiler transport sends selector guidance and keeps input bindings lo
     requests.push(JSON.parse(raw));
     const action=requests.length===1?{type:{css:'#password',value:'__MINIPERF_LOCAL_INPUT__'}}:{storeText:{css:'output'}};
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{
-      finish_reason:'stop',message:{content:JSON.stringify({steps:[action]})}
+      finish_reason:'stop',message:{content:JSON.stringify({steps:[action],...(requests.length===1&&{left:[]})})}
     }]}));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

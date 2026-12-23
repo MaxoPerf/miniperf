@@ -17,6 +17,39 @@ Run [state.yaml](../../examples/api/journey/state.yaml) with the library fixture
 
 Start the [library server](../../examples/api/journey/server.mjs) with `node examples/api/journey/server.mjs`. In another terminal, try the [dataset example](../../examples/api/journey/datasets.yaml).
 
+The file [`datasets.yaml`](../../examples/api/journey/datasets.yaml):
+
+<!-- file: examples/api/journey/datasets.yaml -->
+```yaml
+# Give each visit a distinct ticket
+# Three reader rows supply Ada, Sam and Lee. The visits generator builds a ticket
+# from row.id with unique-per-iteration allocation. The request sends both values
+# in separate headers.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+datasets:
+  readers:
+    rows: [{name: Ada}, {name: Sam}, {name: Lee}]
+  visits:
+    allocation: unique-per-iteration
+    generate:
+      ticket: "visit-${row.id}"
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: ${config.origin}/api/books
+          headers:
+            X-Reader: ${data.readers.name}
+            X-Ticket: ${data.visits.ticket}
+          status: 200
+```
+
 ```sh
 miniperf doctor examples/api/journey/datasets.yaml
 miniperf run examples/api/journey/datasets.yaml --json
@@ -41,6 +74,36 @@ If any execution has a time limit, the total demand depends on runtime. Each wor
 ## Read response keys containing dots or spaces
 
 Start the [library server](../../examples/api/journey/server.mjs) with `node examples/api/journey/server.mjs`. In another terminal run the [catalog example](../../examples/api/journey/quoted-fields.yaml).
+
+The file [`quoted-fields.yaml`](../../examples/api/journey/quoted-fields.yaml):
+
+<!-- file: examples/api/journey/quoted-fields.yaml -->
+```yaml
+# Read JSON fields containing dots and spaces
+# The first request checks the boolean field in stock under the first entry of
+# book.list. Collect the catalog numbers and open the first matching book.
+version: 1
+name: Find a book by catalog number
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader
+scenarios:
+  find:
+    steps:
+      - request:
+          url: ${config.origin}/api/catalog
+          status: 200
+          assertJsonpath:
+            - jsonpath: '$["book.list"][0]["in stock"]'
+              expectedValue: true
+          extract:
+            bookIds: "$['book.list'][*]['catalog number']"
+      - request:
+          url: ${config.origin}/books/${bookIds.0}
+          status: 200
+          assert: {contains: 'Reserve book'}
+```
 
 ```sh
 miniperf run examples/api/journey/quoted-fields.yaml --output catalog-results --json

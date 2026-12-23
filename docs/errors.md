@@ -60,7 +60,7 @@ Every producer is listed with its proving test in `test/journey-uncertain-regist
 | <a id="runtime_ai_evidence_unavailable"></a>`RUNTIME_AI_EVIDENCE_UNAVAILABLE` | There was no usable page or response to decide on. | No action ran. Check the step before this one. |
 | <a id="runtime_ai_invalid_step"></a>`RUNTIME_AI_INVALID_STEP` | The step cannot run as written. | Fix the YAML. Retrying unchanged fails again. |
 | <a id="runtime_ai_source_changed"></a>`RUNTIME_AI_SOURCE_CHANGED` | Project files changed during the run. | Review the change, then start a new run. |
-| <a id="runtime_ai_target_changed"></a>`RUNTIME_AI_TARGET_CHANGED` | The chosen element or page changed before the action. | No action ran. Wait for the page to settle. |
+| <a id="runtime_ai_target_changed"></a>`RUNTIME_AI_TARGET_CHANGED` | The chosen element or page changed before the action. A check looks again first, up to three times. | No action ran. Wait for the page to settle. |
 | <a id="runtime_ai_target_uncertain"></a>`RUNTIME_AI_TARGET_UNCERTAIN` | The model could not pick a target. | No action ran. Name the control more precisely. |
 | <a id="runtime_ai_assertion_false"></a>`RUNTIME_AI_ASSERTION_FALSE` | The assertion is false. | A test result, not a fault. Check the application. |
 | <a id="runtime_ai_assertion_uncertain"></a>`RUNTIME_AI_ASSERTION_UNCERTAIN` | The model could not judge the assertion. | Ask a question the visible evidence can answer. |
@@ -107,7 +107,9 @@ Validation returns these before any traffic. Fix the file and validate again.
 | Code | Meaning |
 | --- | --- |
 | <a id="invalid_step_action"></a>`invalid_step_action` | A step needs exactly one supported action. |
-| <a id="unknown_key"></a>`unknown_key` | A key is not read. `check`, `plan` and `compile` fail. `run` and `ci` warn, and will fail from the next minor release. A browser step stops the run already. |
+| <a id="criterion_target"></a>`criterion_target` | A journey rule names a label nothing in the file can carry, or an `rc` rule has no request to read. `check`, `plan`, `compile`, `run` and `ci` fail. A managed run of a stored project warns. |
+| <a id="invalid_criterion"></a>`invalid_criterion` | A journey rule cannot be read or uses something journeys do not support, such as a time window, `stop` or `optional`. Every such rule is listed at its line. Nothing is sent. |
+| <a id="unknown_key"></a>`unknown_key` | A key is not read. `check`, `plan`, `compile`, `run` and `ci` fail. A managed run of a stored project warns. |
 | <a id="invalid_request"></a>`invalid_request` | A `request` has an unknown field or an unusable value. Nothing is sent. |
 | <a id="invalid_profile"></a>`invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Profiles set config values only. |
 | <a id="comment_cut"></a>`comment_cut` | Text after `#` in a step was read as a comment. Quote the step to keep it. |

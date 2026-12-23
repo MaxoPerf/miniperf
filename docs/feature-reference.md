@@ -117,6 +117,7 @@ Failure recovery: `docs/errors.md`.
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/journey-import-ai.test.mjs` | numbered instructions keep grouping, source positions and distinct stable identities |
+| `baseURL` | `site/ref/journey.md` | `test/journey-base-url.test.mjs` | baseURL goes in front of addresses that start with one slash |
 | `browser` | `site/ref/browser.md` | `test/journey-browser-allocation.test.mjs` | one AI lock binds every authored browser choice while changes to user counts preserve it |
 | `config` | `packages/sdk/README.md` | `test/config.test.mjs` | base files precede user files and do not appear in the merged user config |
 | `datasets` | `site/guides/performance.md` | `test/api-native-datasets.test.mjs` | dataset columns bind into query parameters of the native plan |
@@ -788,6 +789,7 @@ Failure recovery: `docs/errors.md`.
 | `digest` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | report preview and upload pin approved project and content, excluding private local evidence |
 | `direction` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | historical reads bind the selected revision and never silently use the latest project |
 | `directive` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | workspace defaults and explicit step overrides are explained and invalid inputs fail before inference |
+| `duration` | `docs/journeys.md` | `test/quick-run.test.mjs` | --users and --duration replace the load of a file |
 | `element` | `site/guides/page-map.md` | `test/journey-flow-snapshots.test.mjs` | repair one referenced element inside a nested flow without adopting unrelated locator or page changes |
 | `endpoint` | `site/guides/compile-review.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `env` | `site/guides/bind-project.md` | `test/journey-public-env.test.mjs` | managed frozen CLI binds only assigned values and refuses conflicting runtime sources before traffic |
@@ -829,6 +831,7 @@ Failure recovery: `docs/errors.md`.
 | `name` | `site/guides/exchange.md` | `test/journey-cloud-sources.test.mjs` | source history rejects name selectors and write options before sending credentials |
 | `no-correlate` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
 | `no-quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | ci writes reports, history and baseline; quarantine keeps exit 0; a failing run leaves the baseline alone |
+| `no-share-page` | `site/guides/compile-review.md` | `test/journey-ai-gate.test.mjs` | a line that needs the page: without a terminal it stops with the command that compiles it |
 | `offline` | `site/guides/services.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `only` | `site/guides/pinned-flows.md` | `test/journey-freeze-cli.test.mjs` | project freeze rejects unrelated, incomplete or ambiguous options before reading the project |
 | `origin` | `site/guides/launch.md` | `test/mcp-free-allowance.test.mjs` | free check has its own startup grant and requires one fixed HTTPS or loopback origin |
@@ -901,6 +904,7 @@ Failure recovery: `docs/errors.md`.
 | `until` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
 | `update-baseline` | `README.md` | `test/journey-deterministic-network.test.mjs` | --deterministic needs a browser scenario and its companions need --deterministic |
 | `url` | `docs/journeys.md` | `test/journey-cli.test.mjs` | a positional v1 step project uses the native run path and accepts run flags |
+| `users` | `docs/journeys.md` | `test/quick-run.test.mjs` | --users and --duration replace the load of a file |
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
 | `webdriver` | `site/guides/browser-sessions.md` | `test/journey-session-local.test.mjs` | a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it |
 | `worker-groups` | `site/guides/k6.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
@@ -957,10 +961,12 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_VALUE_UNAVAILABLE` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
 | `comment_cut` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/error-docs.test.mjs` | both spellings of one YAML key are refused as conflicting_yaml_keys |
+| `criterion_target` | `docs/errors.md` | `test/journey-criteria.test.mjs` | every subject passes and fails a run |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
 | `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a failed deterministic key returns deterministic_precheck_failed |
 | `free_exhausted` | `docs/errors.md` | `test/free-api-runtime.test.mjs` | cancel insufficient admissions before returning a provider and offer reset and alternate provider |
 | `invalid_action_sequence` | `docs/errors.md` | `test/error-docs.test.mjs` | an action sequence in runtime mode is refused as invalid_action_sequence |
+| `invalid_criterion` | `docs/errors.md` | `test/journey-criteria.test.mjs` | every refused rule is reported at its own line, in text and mapping form |
 | `invalid_profile` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | agent rejects an invalid action in inherited runtime mode before granting a preview |

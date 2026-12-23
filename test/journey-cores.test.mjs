@@ -649,6 +649,23 @@ test('one verdict: a failure criterion on two cores fails like on one, with the 
   }
 });
 
+test('a fail rule tolerates failed iterations on two cores like on one, and a failure outside it ends the run',async t=>{
+  const steps=`    - label: covered
+      request: /covered
+    - label: other
+      request: /other`;
+  const top='baseURL: '+url.slice(0,-1)+'\nreporting: [{module: passfail, criteria: ["fail of covered > 60%"]}]';
+  for(const cores of [1,2]){
+    let covered=0;
+    target(t,(request,response)=>{response.statusCode=request.url==='/covered'&&++covered%2?500:200;response.end('{}');});
+    const {report,saved}=await run(t,journey({top,row:'concurrency: 4\n    iterations: 10',steps}),{cores});
+    assert.deepEqual([report.completed,report.failedIterations,report.failed,covered],[20,20,0,40],cores+' cores');
+    assert.equal(saved,60);
+    target(t,(request,response)=>{response.statusCode=request.url==='/other'?500:200;response.end('{}');});
+    await assert.rejects(run(t,journey({top,row:'concurrency: 4\n    iterations: 10',steps}),{cores}),/HTTP 500/);
+  }
+});
+
 test('the run reports cores only when asked, and refuses before any request',async t=>{
   target(t);
   assert.ok(!('cores' in (await run(t,journey())).report));

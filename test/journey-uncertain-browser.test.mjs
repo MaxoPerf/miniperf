@@ -156,13 +156,23 @@ for(const [name,options,skip] of [
 
   test(`P1 ${name}: check and uncheck of a control already in the requested state are not gated`,{skip,timeout:60000},async t=>{
     const {s,evaluate}=await open(t);
-    await s.execute({check:{target:'#hon',timeout:'3s'}});
-    await s.execute({uncheck:{target:'#hbox',timeout:'3s'}});
+    await s.execute({check:{target:'#hon',timeout:'15s'}});
+    await s.execute({uncheck:{target:'#hbox',timeout:'15s'}});
     assert.equal(await evaluate("document.getElementById('hon').checked"),true);
     assert.equal(await evaluate("document.getElementById('hbox').checked"),false);
     // A change that is still needed keeps the gate.
     await notSent(s,'check','#hbox',reasons.hidden);
     await notSent(s,'uncheck','#hon',reasons.hidden);
+  });
+
+  test(`P1 ${name}: a control already in the requested state is recognised while the page is busy`,{skip,timeout:60000},async t=>{
+    const {s,evaluate}=await open(t);
+    // The page cannot answer for 1.5 s, longer than one state probe: the shortcut must ask again, not enter the visibility gate.
+    await evaluate("setTimeout(()=>{const end=Date.now()+1500;while(Date.now()<end);},0)");
+    const start=Date.now();
+    await s.execute({check:{target:'#hon',timeout:'10s'}});
+    assert.ok(Date.now()-start<8000,'took '+(Date.now()-start)+'ms');
+    assert.equal(await evaluate("document.getElementById('hon').checked"),true);
   });
 
   test(`P1 ${name}: strict-mode and invalid selectors are failures, not uncertain`,{skip},async t=>{

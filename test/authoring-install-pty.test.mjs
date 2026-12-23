@@ -10,6 +10,7 @@ import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
 import {parse,stringify} from 'yaml';
+import {readerEnv} from './helpers-reader.mjs';
 
 const skip=process.platform!=='linux'&&'Needs script(1) for a controlling terminal';
 
@@ -33,10 +34,11 @@ test('a clean install authors, checks, extracts, watches and serves a project in
   t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true});});
   const url='http://127.0.0.1:'+server.address().port+'/health';
   const bin=await cleanInstall(dir);
+  const base=(await readerEnv(t)).env;
   for(const [cols,rows] of [[80,24],[160,48]]) {
     const work=join(dir,`w${cols}`);
     await mkdir(work);
-    const env={...process.env,HOME:work,CI:'1',NO_COLOR:'1'};
+    const env={...base,CI:'1',NO_COLOR:'1'};
     const tty=(args,{signal}={})=>spawn('script',['-qec',`stty cols ${cols} rows ${rows}; "${bin}" ${args}`,'/dev/null'],{cwd:work,env,signal});
     const run=async args=>{
       const child=tty(args);let out='';
@@ -106,10 +108,11 @@ test('a clean install records, inspects a live browser, replays a failure, repai
   t.after(async()=>{for(const child of children)child.kill();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
   const url='http://127.0.0.1:'+server.address().port+'/';
   const bin=await cleanInstall(dir);
+  const base=(await readerEnv(t)).env;
   for(const [cols,rows] of [[80,24],[160,48]]) {
     const work=join(dir,`w${cols}`);
     await mkdir(work);
-    const env={...process.env,HOME:work,NO_COLOR:'1',TERM:'xterm-256color'};
+    const env={...base,NO_COLOR:'1',TERM:'xterm-256color'};
     delete env.CI;
     const tty=(args,display='')=>{
       const child=spawn('script',['-qec',`stty cols ${cols} rows ${rows}; ${display}"${bin}" ${args}`,'/dev/null'],{cwd:work,env});
@@ -249,10 +252,11 @@ test('a clean install previews cost, diffs a compile, tries and adds a tool, str
   t.after(async()=>{for(const child of children)child.kill();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
   const url='http://127.0.0.1:'+server.address().port;
   const bin=await cleanInstall(dir);
+  const base=(await readerEnv(t)).env;
   for(const [cols,rows] of [[80,24],[160,48]]) {
     const work=join(dir,`w${cols}`);
     await mkdir(work);
-    const env={...process.env,HOME:work,NO_COLOR:'1',TERM:'xterm-256color'};
+    const env={...base,NO_COLOR:'1',TERM:'xterm-256color'};
     delete env.CI;
     const tty=args=>{
       const child=spawn('script',['-qec',`stty cols ${cols} rows ${rows}; "${bin}" ${args}`,'/dev/null'],{cwd:work,env});
@@ -282,7 +286,7 @@ test('a clean install previews cost, diffs a compile, tries and adds a tool, str
       /preview[\s\S]*at most USD 0\.01[\s\S]*Repeat with --send/);
 
     // JSON progress, then the compile diff against a saved bundle.
-    assert.match(await run('compile --progress --json'),/^\{"scenario":"shop","path":"steps\[0\]".*"decision":"native"\}$/m);
+    assert.match(await run('compile --progress --json'),/^\{"scenario":"shop","path":"steps\[0\]".*"decision":"generated"\}$/m);
     const revision=JSON.parse((await run('project pack miniperf.yaml --json')).trim().split('\n').at(-1)).revision;
     await run(`project pack miniperf.yaml --output before.json --revision ${revision}`);
     await writeFile(file,project('/b'));

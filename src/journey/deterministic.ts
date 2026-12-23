@@ -15,6 +15,7 @@ export function spokenDurations(text:string){
 }
 export const durationMs=(value:string)=>parseInt(value,10)*(value.endsWith('ms')?1:1000);
 
+/** Only checks, carries and prepares locks that already say `provider: native`. It never writes a new entry. */
 export function deterministic(line:string): unknown[] | undefined {
   const pause=new RegExp('^(?:please,? )?(?:wait|pause|sleep)(?: for)? ('+amount+' ?[a-z]+)[.!]*$','i').exec(line);
   if(pause){

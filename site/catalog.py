@@ -178,7 +178,7 @@ def reference_terms(source,entries):
         words.extend([entry['title'],*entry.get('aliases',[])])
     return ' '.join(dict.fromkeys(words))
 
-def render(out,mp,tracked,pages,revision):
+def render(out,mp,tracked,pages,revision,latest):
     version=json.loads((mp/'package.json').read_text())['version']
     owners={}
     for area in json.loads((mp/'docs/feature-matrix.json').read_text())['areas'].values():
@@ -336,6 +336,10 @@ def render(out,mp,tracked,pages,revision):
                 readme=links['examples/ai/flow-control/README.md']
                 prerequisites=(f'Read [the browser project setup]({readme}#review-a-larger-project) before running. '
                                'Live browser questions require a vision model. Review [the browser evidence sent to the model](ref-intent.html#runtime-actions-and-evidence).')
+            # The command may run a parent file: show every other tracked YAML it names.
+            other=''.join(f'\n`{path}`\n\n```yaml\n{(mp/path).read_text().rstrip()}\n```\n'
+                          for path in dict.fromkeys(re.findall(r'[\w./-]+\.ya?ml',item['command']))
+                          if path in links and path!=name and not path.endswith('.lock.yaml'))
             md=f"""# {title}
 
 {item['why']}
@@ -351,7 +355,7 @@ def render(out,mp,tracked,pages,revision):
 ```yaml
 {text.rstrip()}
 ```
-
+{other}
 ## Check the result
 
 {item['verify']}
@@ -470,11 +474,14 @@ def render(out,mp,tracked,pages,revision):
         body=body.replace('<table>', '<div class="table-wrap"><table>').replace('</table>', '</table></div>')
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
-            versions=version_targets(version,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
+            versions=version_targets(latest,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
             reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
             title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
             markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
+    for article in content.values():
+        for field in ('body','plain','lead'):
+            article[field]=article[field].replace('{{miniperf-version}}',version)
     for row in catalog:
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
@@ -519,7 +526,7 @@ def render(out,mp,tracked,pages,revision):
     first='library/guide-first-api.html' if 'first-api' in short else 'library/guide-install.html'
     paths=tiles([
         (first,'API','Install MiniPerf and check a local response.'),
-        ('library/guide-performance.html','Load','Add virtual users and check thresholds.'),
+        ('library/guide-performance.html','Load','Add virtual users and failure criteria.'),
         ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
         ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
         ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),

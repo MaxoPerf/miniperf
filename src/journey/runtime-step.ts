@@ -1,3 +1,4 @@
+import {decisionsPerStep} from './decision-budget.js';
 import {runtimeTools} from './runtime-tools.js';
 import {runtimeAction} from './twin.js';
 import {createHash} from 'node:crypto';
@@ -6,7 +7,7 @@ import {evaluateRuntime,RuntimeFailure,validateRuntimeOperation,type RuntimeOpti
 import type {createProvider,JourneyToolAccess} from './provider.js';
 import type {launchBrowser} from './browser.js';
 
-export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
+export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean;remember?:boolean};
 export interface RuntimeOperationBinding {operation:string;argumentsSha256?:string}
 export function runtimeOperationBinding(operation:unknown,args?:unknown):RuntimeOperationBinding|undefined{
   if(operation===undefined)return;
@@ -110,6 +111,8 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
   provider:Evaluator,signal:AbortSignal,access:JourneyToolAccess|undefined,options:RuntimeOptions){
   const instruction=runtimeInstruction(ai);
   const deadline=performance.now()+20000;
+  const screens:string[][]=[];
+  let asked=0;
   const tools=stepTools(ai.tools,access);
   let settleMs=0;
   let receipt:Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0]|undefined;
@@ -117,7 +120,16 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
     const result=await evaluateRuntime({...ai,instruction,input},active.page,async(prompt,evidence,stepSignal)=>{
     const lookups=await tools.lookups(stepSignal,options.checkSource);
     if(lookups)evidence={...evidence as object,lookups};
-    return provider.decide(prompt,evidence,stepSignal,tools.model);
+    // Each question is a new conversation. What the screens before a scroll showed goes along. A managed broker does not take it.
+    const {elements=[]}=evidence as {elements?:{name:string}[]};
+    if(provider.remember&&screens.length)evidence={...evidence as object,earlier:screens.slice(-2)};
+    if(provider.remember&&ai.action==='assert')evidence={...evidence as object,repliesLeft:Math.max(1,decisionsPerStep-asked)};
+    asked++;
+    const reply=await provider.decide(prompt,evidence,stepSignal,tools.model);
+    // Only a scroll makes another screen of the same page. After a change of the page the old one says nothing.
+    if((reply as {op?:unknown}|undefined)?.op==='scroll')screens.push([...new Set(elements.map(item=>item.name).filter(Boolean))]);
+    else screens.length=0;
+    return reply;
   },signal,{...options,onReceipt:value=>{receipt=value}});
     if((ai.action==='act'&&ai.runtimeOperation!=='wait')||ai.action==='type'){
       const start=performance.now();

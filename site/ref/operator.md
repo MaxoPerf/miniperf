@@ -160,7 +160,7 @@ Supply the built plugin entry file, or a one-file [engine plugin](../guides/engi
 
 ## Create an extension
 
-Starting with 0.1.1, the [extension SDK](../../packages/sdk/README.md) is available through the same command and the `@maxoperf/miniperf/sdk` import. Install the package locally for JavaScript and TypeScript imports.
+The [extension SDK](../../packages/sdk/README.md) is available through the same command and the `@maxoperf/miniperf/sdk` import. Install the package locally for JavaScript and TypeScript imports.
 
 ```sh
 miniperf sdk scaffold measured-plugin --typescript

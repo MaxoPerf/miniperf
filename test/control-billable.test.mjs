@@ -17,6 +17,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {compileJourney,inspectFrozenPlan,planJourney,runJourney} from '../dist/journey/api.js';
+import {reader} from './helpers-reader.mjs';
 
 async function shop(t,mode='auto',options={}){
   const dir=await mkdtemp(join(tmpdir(),'resolved-controls-'));
@@ -43,9 +44,10 @@ async function shop(t,mode='auto',options={}){
 
 test('live compile and managed frozen replay of locally resolved auto require zero broker grants',async t=>{
   const {file,visits,settings,assignment}=await shop(t);
-  assert.equal(planJourney(file)[0].runtimeAI.perIteration,0);
+  // An auto question counts as billable until it is compiled.
+  assert.equal(planJourney(file)[0].runtimeAI.perIteration,1);
   const receipts=[];
-  await compileJourney(file,{...settings,live:true,onRuntimeReceipt:r=>receipts.push(r)});
+  await compileJourney(file,{...settings,compileProvider:reader,live:true,onRuntimeReceipt:r=>receipts.push(r)});
   assert.deepEqual(visits,['/status','/receipt']);
   const nodes=[];
   const review=await inspectFrozenPlan(file,t.signal,nodes);
@@ -59,7 +61,7 @@ test('live compile and managed frozen replay of locally resolved auto require ze
 
 test('mixed review grants only the live nested decision and counts each reachable iteration',async t=>{
   const {file,settings,assignment,visits}=await shop(t,'compiled',{mixed:true,iterations:2});
-  await compileJourney(file,settings);
+  await compileJourney(file,{...settings,compileProvider:reader});
   const nodes=[];
   const review=await inspectFrozenPlan(file,t.signal,nodes);
   assert.deepEqual(nodes.map(node=>node.id),['send']);
@@ -139,9 +141,9 @@ test('frozen HTTP classification, saved decisions, waits and loop bodies use eac
     {while:check,...bounds('/while'),steps:[req('/while-body')]},
     {repeat:2,until:check,timeout:'5s',interval:'1ms',refresh:{url:origin+'/until'},steps:[req('/until-body')]}];
   await writeFile(file,JSON.stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps}}}));
-  const compileProvider={compilePredicate:async request=>({kind:'compiled',predicate:{
+  const compileProvider={compilePredicate:async request=>request.labels?{kind:'compiled',predicate:{
     version:1,domain:'http',cases:request.labels.map(value=>({test:{kind:'json',path:'$.status',equals:value},value}))
-  }})};
+  }}:reader.compilePredicate(request)};
   await compileJourney(file,{signal:t.signal,compileProvider});
   const receipts=[];
   const replay=n=>runJourney(file,{...settings,directory:join(dir,'out'+n),onRuntimeReceipt:r=>receipts.push(r),
@@ -215,7 +217,7 @@ test('auto cannot publish a browser runtime fallback with an HTTP-only evaluator
 
 test('explicit runtime evaluates the current response even with an inactive deterministic rule',async t=>{
   const {file,settings,visits}=await shop(t,'compiled');
-  await compileJourney(file,settings);
+  await compileJourney(file,{...settings,compileProvider:reader});
   const {readFile}=await import('node:fs/promises');
   const project=JSON.parse(await readFile(file,'utf8'));
   project.scenarios.shop.steps[1].if.mode='runtime';

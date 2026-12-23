@@ -15,7 +15,7 @@ async function fixture(t){
   const server=createServer((req,res)=>{
     req.resume();
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:
-      JSON.stringify({steps:[{click:{role:'button',name:'Buy'}}]})}}]}));
+      JSON.stringify({steps:[{click:{role:'button',name:'Buy'}}],left:[]})}}]}));
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
   t.after(async()=>{server.closeAllConnections();server.close();await rm(cwd,{recursive:true,force:true});});

@@ -10,6 +10,7 @@ Launch `miniperf mcp --workspace /absolute/path/to/project` as a stdio server. S
 For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. For a local HTTP fixture, start the server with `--workspace /absolute/path/to/project --allow-local-run http://127.0.0.1:41417`. Try this project with the library server.
 
 ```yaml
+# part of a file
 scenarios:
   check:
     steps:
@@ -69,7 +70,7 @@ version: 1
 scenarios:
   stock:
     steps:
-      - request: { url: 'http://127.0.0.1:8080/stock' }
+      - request: 'http://127.0.0.1:8080/stock'
 ```
 
 For a local npm installation you can point the comment directly at `./node_modules/@maxoperf/miniperf/schemas/journey-v1.schema.json`. If you copied the schema, regenerate it and review the diff when upgrading MiniPerf.

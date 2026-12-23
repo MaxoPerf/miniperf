@@ -7,8 +7,10 @@ import {mkdtemp,readFile,writeFile,readdir,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {stringify} from 'yaml';
 import {runJourney} from '@maxoperf/miniperf';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 async function fixture(t){
+  const {env:base}=await readerEnv(t);
   const root=await mkdtemp(join(process.cwd(),'.assignment-'));
   const traffic=[];
   const server=createServer((req,res)=>{traffic.push(req.url);res.setHeader('X-Result','ok');res.end('ok');});
@@ -26,9 +28,9 @@ async function fixture(t){
     scenarios:{shop:{steps:[{request:{url:'http://127.0.0.1:'+server.address().port+'/${run.id}'}}]}}};
   await writeFile(file,stringify(project));
   const cli=(env,...flags)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--json','--output',directory,...flags],
-    {cwd:root,env:{...process.env,MAXOPERF_RUN_ID:assignment.runId,MAXOPERF_RUNNER_ID:assignment.runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath,...env}});
+    {cwd:root,env:{...base,MAXOPERF_RUN_ID:assignment.runId,MAXOPERF_RUNNER_ID:assignment.runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath,...env}});
   const rows=async lane=>(await readFile(join(directory,'maxoperf-'+lane+'.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
-  return {root,project,file,entries,traffic,put,cli,rows,options:{assignment,directory,signal:new AbortController().signal}};
+  return {root,env:base,project,file,entries,traffic,put,cli,rows,options:{assignment,directory,signal:new AbortController().signal}};
 }
 
 test('managed CLI binds reordered assignments to repeated references and preserves run scope',async t=>{
@@ -93,7 +95,7 @@ test('two managed workers stripe global IDs and unique rows over odd plans witho
 });
 
 test('fixed iterations use the same CSV and generated rows locally and across uneven workers',async t=>{
-  const {root,project,file,traffic,options,cli}=await fixture(t);
+  const {root,env,project,file,traffic,options,cli}=await fixture(t);
   Object.assign(project.execution[0],{concurrency:3,iterations:2});
   Object.assign(project.execution[1],{concurrency:2,iterations:3});
   await writeFile(join(root,'orders.csv'),'order\n'+Array.from({length:12},(_,i)=>'order'+(i+1)).join('\n'));
@@ -104,7 +106,7 @@ test('fixed iterations use the same CSV and generated rows locally and across un
   };
   project.scenarios.shop.steps[0].request.url+='/${user.id}/${iteration.id}/${data.accounts.id}/${data.orders.order}/${data.serial.id}';
   await writeFile(file,stringify(project));
-  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file],{cwd:root});
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file],{cwd:root,env});
   const expected=[];
   for(const [offset,size,rounds,start] of [[0,3,2,0],[3,2,3,6]]){
     for(let i=0;i<rounds;i++)for(let j=1;j<=size;j++){
@@ -168,7 +170,7 @@ test('changing variable lifetime invalidates reviewed actions before traffic',as
   project.scenarios.shop.steps.push({ai:'Click CSS #continue'});
   await writeFile(file,stringify(project));
   const {compileJourney}=await import('@maxoperf/miniperf');
-  await compileJourney(file,{signal:options.signal});
+  await compileJourney(file,{signal:options.signal,provider:reader});
   project.variablesLifetime='virtualUser';
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,{...options,frozen:true}),/stale/);

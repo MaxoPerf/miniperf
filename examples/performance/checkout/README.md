@@ -2,6 +2,25 @@
 
 From the folder containing `examples/`, use the installed MiniPerf CLI. Keep [checkout.jtl](checkout.jtl) beside the YAML. Use a fresh results directory.
 
+The file [`run.yml`](run.yml):
+
+<!-- file: examples/performance/checkout/run.yml -->
+```yaml
+# Catch a checkout failure hidden behind HTTP 200
+# The external results loader reads checkout.jtl. The passfail rule marks the run
+# failed if any sample fails and lets processing continue.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: checkout.jtl
+scenarios:
+  checkout: {}
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
 ```sh
 miniperf -n -o settings.artifacts-dir=./checkout-results examples/performance/checkout/run.yml
 ```

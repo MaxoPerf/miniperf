@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {stringify} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 import {pluginHookEvents} from '../dist/plugin-hooks.js';
+import {reader} from './helpers-reader.mjs';
 
 // The fixture plugins are unsigned and these tests are not about signing. Each test file runs in its own process.
 process.env.MINIPERF_ALLOW_UNSIGNED_PLUGINS='1';
@@ -119,7 +120,7 @@ test('a plugin fault in a before phase fails the run, closes the opened phases a
 // feature: hookEvents/beforeLine hookEvents/afterLine
 test('compiling sees the project load, the compile and each AI line once',async t=>{
   const {compile,events}=await fixture(t,[{ai:'Go to https://example.com'}]);
-  await compile();
+  await compile({compileProvider:reader});
   assert.deepEqual(await events(),['beforeLoad','afterLoad','beforeCompile','beforeLine','afterLine','afterCompile']);
 });
 
@@ -184,7 +185,7 @@ test('a packed plugin sees the compile question, the browser session, navigation
   t.after(()=>{server.closeAllConnections();server.close();});
   const url='http://127.0.0.1:'+server.address().port;
   const {run,compile,events}=await fixture(t,[{go:url},{ai:'Click Duplicate'},{openWindow:url}],{browser:{executablePath:chrome}});
-  await compile({live:true,trustTools:true,onQuestion:async q=>({questionId:q.id,optionId:'second'})});
+  await compile({compileProvider:reader,live:true,trustTools:true,onQuestion:async q=>({questionId:q.id,optionId:'second'})});
   const compiled=await events();
   assert.ok(compiled.indexOf('beforeQuestion')>compiled.indexOf('beforeLine'),compiled.join(' '));
   assert.ok(compiled.indexOf('afterQuestion')<compiled.indexOf('afterLine'),compiled.join(' '));

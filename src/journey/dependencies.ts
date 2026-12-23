@@ -5,6 +5,7 @@ import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
 import {toolPins,isPluginFile} from './tool-pins.js';
+import {projectBaseURL} from './yaml-keys.js';
 
 export function localFile(root:string,name:string) {
   const base=realpathSync(root);
@@ -46,6 +47,15 @@ export function uploadFiles(step:Record<string,unknown>) {
   return files as string[];
 }
 
+/** File names in a sentence, such as "upload avatar.png as my picture". */
+export const namedFiles=(line:string)=>[...new Set([...line.match(/(?<![\p{L}\p{N}_./:@-])[\p{L}\p{N}_-][\p{L}\p{N}_./-]*\.[a-z]\w{0,11}(?![\p{L}\p{N}_/@-]|\.[\p{L}\p{N}_])/giu)??[],
+  ...[...line.matchAll(/(["'`])((?:(?!\1)[^\n\\]){1,200})\1|[\u201c\u201e]([^\n\u201c\u201d\\]{1,200})[\u201c\u201d]/gu)].map(row=>(row[2]??row[3]).trim()).filter(name=>/^[\p{L}\p{N}_][^:]*\.\w{1,12}$/u.test(name))])];
+export const unnamedFile='The line has to name the file with its ending. A name with spaces needs quotes, such as "my photo.png"';
+function sentenceFiles(step:Record<string,unknown>) {
+  const line=typeof step.ai==='string'?step.ai:(step.ai as {instruction?:unknown}|null|undefined)?.instruction;
+  return typeof line==='string'&&line.length<=2000?namedFiles(line):[];
+}
+
 export function protoFiles(step:Record<string,unknown>):string[]|undefined {
   if(!Object.hasOwn(step,'grpc'))return;
   const proto=(step.grpc as {proto?:unknown}|null)?.proto;
@@ -76,7 +86,7 @@ export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,pa
     for(const [index,entry] of steps.entries()) {
       const path=parent+'['+index+']';
       const row=fields(entry,'step');
-      for(const file of [...uploadFiles(row)??[],...protoFiles(row)??[]]){
+      for(const file of [...uploadFiles(row)??[],...protoFiles(row)??[],...sentenceFiles(row).filter(file=>{try{localFile(root,file);return true;}catch{return false;}})]){
         const pair=filePin(root,file);
         pin(...pair);
         use?.(pair[0],path);
@@ -128,7 +138,44 @@ export function compilationInputs(bundle:Project,plan:Journey){
     const result=stepLocations(plan,bundle.file,project,paths);
     return result.length?' Stale steps: '+result.join(', ')+(paths.size>result.length?' …':'')+'.':'';
   };
-  return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate}};
+  return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate},written:writtenAddresses(bundle.project,plan)};
+}
+
+/** The origins of baseURL and of the URLs the project writes. */
+function writtenOrigins(project:Project['project'],steps:unknown[],env:Record<string,string>){
+  const found=new Set<string>();
+  const add=(value:unknown)=>{
+    if(typeof value!=='string')return;
+    const url=URL.parse(value.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all));
+    if(url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.host.includes('$'))found.add(url.origin);
+  };
+  const walk=(node:unknown)=>{
+    if(!node||typeof node!=='object')return;
+    for(const [key,value] of Object.entries(node)){if(key==='url')add(value);walk(value);}
+  };
+  add(projectBaseURL(project.baseURL));
+  walk(steps);
+  return [...found].slice(0,16);
+}
+/** The written requests before a step. The AI may name their addresses and saved values, never a value. */
+function writtenRequests(steps:unknown[],line:unknown,env:Record<string,string>){
+  const found:{method:string;url:string;saves:string[]}[]=[];
+  const walk=(node:unknown):boolean=>{
+    if(node===line)return true;
+    if(!node||typeof node!=='object')return false;
+    const request=(node as {request?:Record<string,unknown>}).request;
+    if(typeof request?.url==='string')found.push({method:String(request.method??'GET'),
+      url:request.url.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all),
+      saves:Object.keys({...request.extract as object,...request['extract-jsonpath'] as object})});
+    return Object.values(node).some(walk);
+  };
+  walk(steps);
+  return found;
+}
+/** What the project itself says about addresses: a plain HTTP sentence may use these and no others. */
+export function writtenAddresses(project:Project['project'],plan:Journey,env:Record<string,string>={}){
+  return plan.executor!=='http'?undefined:{origins:writtenOrigins(project,plan.steps,env),home:writtenOrigins({baseURL:project.baseURL} as Project['project'],[],env)[0],
+    earlier:(step:unknown)=>writtenRequests(plan.steps,step,env)};
 }
 
 /** Identical bytes for independent supervisor inspection and worker admission. */

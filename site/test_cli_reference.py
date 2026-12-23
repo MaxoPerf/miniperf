@@ -93,10 +93,18 @@ class CliReference(unittest.TestCase):
     def test_journey_help(self):
         source = self.docs['cli-plan-compile-run']
         rows = TableRows(markdown.markdown(source, extensions=['tables','fenced_code'])).rows
+        flag = None
         for line in help_text('compile').splitlines():
             if line.startswith('  --'):
                 flag = line.split()[0][2:]
             elif not line.startswith('   '):
+                # A row without an option, and its continuations, belong to the run notes.
+                flag = None
+                if line.startswith('  '):
+                    self.assertIn(line.strip(), source)
+                continue
+            if flag is None:
+                self.assertIn(line.strip(), source)
                 continue
             with self.subTest(line=line):
                 name, _, purpose = rows[flag]
@@ -125,7 +133,7 @@ class CliReference(unittest.TestCase):
                 self.assertIn('Required', line)
         self.assertRegex(self.docs['cli-record'], r'id="output".*Required')
         self.assertRegex(self.docs['cli-record'], r'id="browser".*Defaults to `chrome`')
-        self.assertRegex(self.docs['cli-init'], r'id="url".*https://example.com/')
+        self.assertRegex(self.docs['cli-init'], r'id="url".*http://localhost:3000/')
 
 
 if __name__ == '__main__':

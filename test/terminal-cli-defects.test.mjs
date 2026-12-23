@@ -47,7 +47,7 @@ test('a piped run prints measured rows and a sectioned summary without escapes',
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.stdout, /\x1b/);
   for (const part of [/time +VUs +tx\/s/, /── Result /, /2 transactions in 00:02 .*1 failed \(50%\)/, /── Over the run /, /── Transactions /,
-    /── Errors /, /503 +checkout/, /Report: miniperf inspect \S+\/out --html report-[0-9a-f]{8}\.html/]) assert.match(result.stdout, part);
+    /── Errors /, /503 +checkout/, /Report: miniperf inspect out --html report-[0-9a-f]{8}\.html/]) assert.match(result.stdout, part);
 });
 
 test('defect map: a piped run lists each request once and one bad step stays short', async t => {

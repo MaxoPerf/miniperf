@@ -12,7 +12,7 @@ import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright-core';
 import {z} from 'zod';
 
-const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,[data-runtime-ai-redact],[aria-hidden=true]';
+export const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,[data-runtime-ai-redact],[aria-hidden=true]';
 // MaxoPerf refuses a decision whose serialized elements exceed this many UTF-8 bytes.
 const elementBytes = 10240;
 const envelope = {schemaVersion:z.literal(2),observationId:z.string().min(1).max(64)};
@@ -409,9 +409,18 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
       signal.throwIfAborted();
     }
+    // A page can change in the middle of a picture. A check sent nothing, so it takes another one.
+    const still=async()=>{
+      for(let left=mode==='assert'?3:0;;left--)
+        try{return await capture(page,url,deadline(),signal,options.secrets??[]);}
+        catch(error){
+          if(!left||page.url()!==url||!(error instanceof RuntimeFailure)||error.message!=='RUNTIME_AI_TARGET_CHANGED')throw error;
+          await delay(200,undefined,{signal});
+        }
+    };
     while(decisions<decisionsPerStep) {
       signal.throwIfAborted();
-      const before=await capture(page,url,deadline(),signal,options.secrets??[]);
+      const before=await still();
       try {
         signal.throwIfAborted();
         const sample=mode==='assert'?options.sample:undefined;
@@ -484,18 +493,25 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         if(operation!==undefined && result.kind==='action' && result.op==='scroll')throw new RuntimeFailure('NOT_AUTHORIZED');
         if(result.kind==='wait'){
           const waiting=performance.now();
-          await delay(result.ms,undefined,{signal}).finally(()=>{appMs+=performance.now()-waiting});
+          // Loading takes as long as it takes. Ask again when the page changed, or after two seconds.
+          do await delay(Math.max(100,result.ms),undefined,{signal});
+          while(performance.now()-waiting<2000&&page.url()===url&&await page.evaluate(snapshot,{maskSelector:mask,maxBytes:elementBytes,secrets:options.secrets??[]})
+            .then(now=>isDeepStrictEqual(now.metadata,before.metadata),()=>false));
+          appMs+=performance.now()-waiting;
           continue;
         }
         // A check may scroll to find its evidence. It may do nothing else to the page.
         if((result.kind==='assertion') !== (mode==='assert') && !(result.kind==='action' && result.op==='scroll'))throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
         if(result.kind==='assertion' && result.outcome==='uncertain')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
         if(result.kind==='action' && result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
-        const fresh=await capture(page,url,deadline(),signal,options.secrets??[]);
+        const fresh=await still();
         try {
           if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
-            !await before.handle.evaluate(sameTargets,fresh.handle))
+            !await before.handle.evaluate(sameTargets,fresh.handle)){
+            // A check did nothing to the page, so it can look again. The old verdict is never used.
+            if(mode==='assert'&&decisions<decisionsPerStep)continue;
             throw new RuntimeFailure('TARGET_CHANGED');
+          }
           signal.throwIfAborted();
           checkSource();
           // A stale assertion is an operational failure, regardless of verdict.
@@ -512,10 +528,9 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             return;
           }
           if(result.op==='scroll'){
-            if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
             const release=options.acquire?.();
             try{
-              await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+              await page.evaluate(top=>scrollBy({top,behavior:'instant'}),Math.min(result.distancePx,viewport.height)*(result.direction==='down'?1:-1));
             }finally{release?.()}
             continue;
           }

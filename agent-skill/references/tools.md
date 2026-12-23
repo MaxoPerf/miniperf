@@ -65,10 +65,10 @@ Inputs · `project*`
 
 ### `journey_compile`
 
-Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with k6, jmeter, locust or gatling to check a standalone load project. Use correlate to compare recorded JSON, public ID headers, Location query fields, URL-encoded forms and key=value text locally. Returns candidate metadata without captured values.
+Preview native compilation offline without writing, running tools or making provider calls. A preview cannot compile English: a step that is not compiled yet returns a message that it needs an AI provider. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with k6, jmeter, locust or gatling to check a standalone load project. Use correlate to compare recorded JSON, public ID headers, Location query fields, URL-encoded forms and key=value text locally. Returns candidate metadata without captured values.
 
 Inputs · `path*`, `scenario`, `frozen`, `executor`, `correlate`, `portable`
-<!-- contract 4c98ae9bf0940a6d4a47b2da983058be33ab552a43940d63aa586d6b85ab6bcf -->
+<!-- contract 8e69ca47f31a151c96af26ac7dfc16d9553be4bf26bda2a057645cba327bdd18 -->
 
 ### `monitor_replay`
 

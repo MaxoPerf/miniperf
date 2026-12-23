@@ -28,7 +28,7 @@ execution:
 scenarios:
   browse:
     steps:
-      - request: {url: http://127.0.0.1:4173/}
+      - request: http://127.0.0.1:4173/
 ```
 
 A scheduler needs a `duration`, because waiting is its job and only the end of the run can stop one that waits too long. Save a local server to send the requests to.
@@ -367,7 +367,7 @@ execution:
 scenarios:
   browse:
     steps:
-      - request: {url: http://127.0.0.1:4173/}
+      - request: http://127.0.0.1:4173/
 ```
 
 <!-- run exit=1 -->
@@ -391,7 +391,7 @@ execution:
 scenarios:
   browse:
     steps:
-      - request: {url: http://127.0.0.1:4173/}
+      - request: http://127.0.0.1:4173/
 ```
 
 <!-- run exit=1 -->
@@ -455,7 +455,7 @@ execution:
 scenarios:
   browse:
     steps:
-      - request: {url: http://127.0.0.1:4173/}
+      - request: http://127.0.0.1:4173/
 ```
 
 <!-- run -->

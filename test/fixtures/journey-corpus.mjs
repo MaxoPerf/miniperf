@@ -1,7 +1,7 @@
-// Replays one hosted AI-steps eval case through the MiniPerf importer and compiler, without any inference.
+// Replays one hosted AI-steps eval case through the MiniPerf importer and compiler, without a model.
 import {parse} from 'yaml';
 import {importAIInstructions,importAIEditorLines} from '../../dist/index.js';
-import {compileSteps} from '../../dist/journey/compile.js';
+import {compileSteps,deterministic} from '../../dist/journey/compile.js';
 
 // Hosted draft actions that the MiniPerf compiler can write, by their MiniPerf name. `if` and `repeat`
 // are native blocks, and `scriptEval` counts only for a step that explicitly asks for a script.
@@ -30,7 +30,13 @@ export async function outcome(item,file,calls){
       else if(step.ai.mode==='runtime')result.push('runtime');
       else {
         let asked;
-        const provider=async(prompt,_,__,sequence)=>{asked={prompt,sequence};throw Error('no inference');};
+        // A provider that gives only the answers a wording leaves no doubt about. The rest is recorded as asked.
+        const provider=async(prompt,_,__,sequence)=>{
+          const plain=!sequence&&deterministic(prompt.split('\n').at(-1));
+          if(plain)return plain;
+          asked={prompt,sequence};
+          throw Error('no inference');
+        };
         try {
           // Project loading moves step guidance into `ai` before compilation.
           const {directives,...own}=step;

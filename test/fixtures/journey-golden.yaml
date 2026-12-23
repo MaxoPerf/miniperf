@@ -1,5 +1,5 @@
 # Golden compilation corpus, adapted from the hosted AI-steps eval corpus to MiniPerf browser actions.
-# `reply` is the reference provider answer. Cases without it must compile locally with no inference.
+# `reply` is the reference provider answer. Without it the answer is `expect`.
 - {id: NAV-001, line: "Go to https://shop.example.com", expect: [{go: "https://shop.example.com"}]}
 - {id: NAV-002, line: "Open https://shop.example.com/products", expect: [{go: "https://shop.example.com/products"}]}
 - {id: NAV-009, line: "Navigate to https://app.example.com/dashboard", expect: [{go: "https://app.example.com/dashboard"}]}

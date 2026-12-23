@@ -16,6 +16,7 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 | `--since REF` | Run only files affected by `git diff REF...HEAD`; without it every file runs. |
 | `--frozen` | Exit 4 (`ci` only) when a selected project's lock is stale or missing. |
 | `--env NAME` | Bind an environment variable into journeys (repeatable). A bare process variable is not visible to a journey without it. |
+| `--secret NAME` | Fill `${secret.NAME}` from the environment variable `NAME` (repeatable). The value is hidden in results. |
 | `--format junit,sarif` | Reports to write. `annotations.json` is always written. |
 | `--output DIR` | Directory for `ci.junit.xml`, `sarif.json` and `annotations.json`. |
 | `--baseline REF\|FILE` | Compare with an earlier run. Informational: it never changes the exit code. |
@@ -28,8 +29,8 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 | Code | Meaning |
 | --- | --- |
 | 0 | Every selected test passed (quarantined failures do not block). |
-| 1 | A step or a check (assertion) failed, or an unexpected error. |
-| 2 | Usage or configuration error. |
+| 1 | A step or a check (assertion) failed, or a test could not start: a secret is missing, no AI provider works, or a sentence has no compiled steps. |
+| 2 | Usage error, such as an unknown option or an environment variable that is not set. |
 | 3 | A failure criterion was breached. |
 | 4 | `--frozen` drift: a selected project's lock is stale or missing. Only `ci` uses 4; `miniperf run --frozen` still exits 1. |
 
@@ -41,6 +42,20 @@ When several files fail, the worst code wins (4 beats 3).
 
 A YAML file matched by `--tests` that has a top-level `execution` list and no journey is a workload file. `ci` does not run it and lists it as `skipped`, with `workload file` as the reason.
 
+## A report for each results folder
+
+Each test that runs saves a results folder in `.miniperf/results/` next to its file. `inspect DIR --html FILE` writes one of them as a page that opens offline. Run this after `miniperf ci`, also when it failed:
+
+```sh
+mkdir -p reports
+find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do
+  folder=$(dirname "$summary")
+  npx @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"
+done
+```
+
+A test refused before any traffic has no results folder, so it has no page. The JUnit file names it.
+
 ## GitHub Actions
 
 ```yaml
@@ -48,6 +63,26 @@ A YAML file matched by `--tests` that has a top-level `execution` list and no jo
   with: {fetch-depth: 0}
 - uses: MaxoPerf/miniperf/.github/actions/miniperf-ci@main
   with: {tests: 'tests/*.yaml', frozen: 'true', env: 'SHOP_URL'}
+- name: Write the reports
+  if: always()
+  run: |
+    mkdir -p reports
+    find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do
+      folder=$(dirname "$summary")
+      npx --yes @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"
+    done
+- uses: actions/upload-artifact@v4
+  if: always()
+  with: {name: miniperf-reports, path: reports/}
+```
+
+For a test that signs in, name its secrets in `secrets` and give their values in `env`:
+
+```yaml
+- uses: MaxoPerf/miniperf/.github/actions/miniperf-ci@main
+  with: {tests: 'tests/*.yaml', frozen: 'true', secrets: 'PASSWORD'}
+  env:
+    PASSWORD: ${{ secrets.PASSWORD }}
 ```
 
 The action runs the pinned CLI, uploads `sarif.json` with `github/codeql-action/upload-sarif@v3` (give the job `security-events: write`), prints one `::error` or `::warning` workflow command per entry of `annotations.json` (none are dropped), then exits with the CLI's code. It needs only the default `GITHUB_TOKEN`.
@@ -59,7 +94,25 @@ include:
   - remote: https://raw.githubusercontent.com/MaxoPerf/miniperf/main/ci/gitlab-miniperf.yml
 ```
 
-The `miniperf-ci` job publishes `ci.junit.xml` as a JUnit report.
+The `miniperf-ci` job publishes `ci.junit.xml` as a JUnit report. To keep the pages too, add this to your `.gitlab-ci.yml`:
+
+```yaml
+miniperf-ci:
+  after_script:
+    - mkdir -p reports
+    - find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do folder=$(dirname "$summary"); npx --yes @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"; done
+  artifacts:
+    when: always
+    paths: ["$CI_PROJECT_DIR/miniperf-ci/", "reports/"]
+```
+
+To fill secrets, add `PASSWORD` as a masked CI/CD variable and run `ci` with `--secret PASSWORD` in your own `script`:
+
+```yaml
+miniperf-ci:
+  script:
+    - npx --yes @maxoperf/miniperf ci --frozen --secret PASSWORD --format junit --output "$CI_PROJECT_DIR/miniperf-ci"
+```
 
 ## Demo
 

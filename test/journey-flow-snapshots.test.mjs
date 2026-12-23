@@ -6,6 +6,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {parse} from 'yaml';
 import * as sdk from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 async function fixture(t){
   const root=await mkdtemp(join(process.cwd(),'.snapshot-'));
@@ -48,7 +49,7 @@ test('pin two scenario consumers, upgrade just one, remove upstream and replay t
   assert.match(pinned,/old: # mobile/);
   assert.match(pinned,/# desktop/);
   assert.equal(parse(pinned).scenarios.old.flowSnapshot,old.snapshot);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   await write('page.yaml','elements: {buy: {css: "#second"}}');
   await sdk.compileJourney(file,{signal,frozen:true});
   const update=await cli('--scenario','next');
@@ -61,7 +62,7 @@ test('pin two scenario consumers, upgrade just one, remove upstream and replay t
   await cli('--scenario','next','--apply','--revision',update.revision);
   await sdk.compileJourney(file,{signal,frozen:true,scenario:'old'});
   await assert.rejects(sdk.compileJourney(file,{signal,frozen:true,scenario:'next'}),/drift|stale/);
-  await sdk.compileJourney(file,{signal,scenario:'next'});
+  await sdk.compileJourney(file,{signal,scenario:'next',provider:reader});
   await rm(join(root,'flows'),{recursive:true});
   await rm(join(root,'page.yaml'));
   await sdk.compileJourney(file,{signal,frozen:true});
@@ -91,12 +92,12 @@ test('replay unchanged pins for EUX and Vario consumers after a page map change,
     pins[name]=(await sdk.pinJourneyFlows(file,name,preview.revision),preview.snapshot);
   }
   assert.equal(pins.eux,pins.vario);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   await write('page.yaml','elements: {buy: {css: "#second"}}');
   const update=await sdk.previewFlowSnapshot(file,'eux');
   assert.notEqual(update.snapshot,pins.eux);
   await sdk.pinJourneyFlows(file,'eux',update.revision);
-  await sdk.compileJourney(file,{signal,scenario:'eux'});
+  await sdk.compileJourney(file,{signal,scenario:'eux',provider:reader});
   await rm(join(root,'flows'),{recursive:true});
   await rm(join(root,'page.yaml'));
   const config=parse(await readFile(file,'utf8'));
@@ -157,7 +158,7 @@ test('Chrome clicks the reviewed page-map target for each consumer in a clean re
   const repair=sdk.previewPageElement(file,'next','shop.buy');
   await sdk.pinPageElement(file,'next','shop.buy',repair.revision);
   const signal=AbortSignal.timeout(45000);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   await rm(join(root,'page.yaml'));
   const archive=join(root,'bundle.json'),copy=join(root,'restored');
   const {revision}=sdk.previewJourneyBundle(file);
@@ -199,7 +200,7 @@ test('review a single page repair with deleted flow sources and reject revision 
   await rm(join(root,'page.yaml'));
   assert.equal(pinned.snapshot,fresh.snapshot);
   assert.deepEqual(pinned.files.filter(f=>f.path!=='page.yaml'),original.files.filter(f=>f.path!=='page.yaml'));
-  await sdk.compileJourney(file,{scenario:'old',signal:new AbortController().signal});
+  await sdk.compileJourney(file,{scenario:'old',signal:new AbortController().signal,provider:reader});
 });
 
 test('one-file pin cannot expand the reviewed dependency graph',async t=>{
@@ -315,7 +316,7 @@ test('restore nested workspace sources, repair a local page for one consumer and
   await sdk.pinPageElement(file,'next','shop.buy',review.revision);
   await rm(join(root,'page.yaml'));
   const signal=AbortSignal.timeout(30000);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   const archive=join(root,'bundle.json'),copy=join(root,'restored');
   const {revision}=sdk.previewJourneyBundle(file);
   await sdk.packJourney(file,archive,revision);
@@ -380,7 +381,7 @@ test('review an older external snapshot offline and accept only verified path ch
   assert.equal(await readFile(file,'utf8'),original.replace(old,fixed));
   assert.equal(await readFile(join(root,'original.yaml'),'utf8'),original);
   const signal=AbortSignal.timeout(30000);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   const archive=join(root,'new.json'),copy=join(root,'restored');
   const {revision}=sdk.previewJourneyBundle(file);
   await sdk.packJourney(file,archive,revision);
@@ -458,7 +459,7 @@ test('Vario load members and an EUX consumer execute their own pins after one up
   await sdk.pinJourneyFlows(file,'eux',revision);
   await rm(join(root,'flows'),{recursive:true});
   const signal=AbortSignal.timeout(20000);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   for(const scenario of ['vario','eux']){
     const report=await sdk.runJourney(file,{signal,scenario,frozen:true,directory:join(root,'out-'+scenario)});
     assert.equal(report.completed,1);

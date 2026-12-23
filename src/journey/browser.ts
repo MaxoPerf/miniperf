@@ -1,6 +1,8 @@
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
 import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
+import {rememberTexts,shownTexts} from './page-look.js';
+import {saysMessage} from './check-lines.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {randomUUID} from 'node:crypto';
@@ -483,9 +485,15 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const dialogs:{mode:string,prompt?:string,claimed?:boolean}[]=[];
   const promptingActions=new Set(['click','doubleClick','contextClick','submit','mouseDown','mouseUp','press','keys','go','back',
     'forward','reload','scriptEval','drag','select','check','uncheck','upload','openWindow','editContent']);
+  const unanswered:string[]=[];
+  const raised=new Set<string>();
+  let known=false;
   function answerDialogs(tab:Page){
     tab.on('dialog',dialog => {
-      const next=dialogs.shift();
+      // While a line is compiled, an answer is only for a question that was shown to the provider.
+      const text=dialog.message().slice(0,300),next=known&&!raised.has(text)?undefined:dialogs.shift();
+      raised.add(text);
+      if(!next&&['confirm','prompt'].includes(dialog.type()))unanswered.push(text);
       (next?.mode==='accept'?dialog.accept(next.prompt):dialog.dismiss()).catch(() => { /* already handled or page closed */ });
     });
   }
@@ -748,7 +756,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       try {
         if(trial) {
           // Playwright skips actionability when the control is already in the requested state.
-          if((action==='check'||action==='uncheck')&&await el.isChecked(probe()).catch(()=>undefined)===(action==='check')) return;
+          if(action==='check'||action==='uncheck') {
+            // A page too busy to answer one probe is not a control in the wrong state: ask again instead of waiting in the visibility gate.
+            const checked=await el.isChecked(probe()).catch(error=>error instanceof errors.TimeoutError?'busy':undefined);
+            if(checked===(action==='check')) return;
+            if(checked==='busy') throw new errors.TimeoutError('state not readable');
+          }
           if(enabled&&!await el.isEnabled(probe())) throw new errors.TimeoutError('disabled');
           // The stability check needs a few animation frames, which a busy page delivers slowly.
           await el.hover({timeout:Math.max(250,remaining(deadline)),trial:true});
@@ -939,6 +952,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
 
     const waiting = action === 'waitFor' || action === 'wait';
+    if(waiting && spec.message !== undefined){
+      const words=string(spec.message);
+      return checkUntil(async()=>(await shownTexts(page)).some(text=>saysMessage(text,words)),limit,signal);
+    }
     const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
     let el:Locator|ElementHandle;
     let checked=false; // array targets were already probed by readyAlternative
@@ -1124,6 +1141,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new Error('Journey headers cannot follow a browser redirect in '+browser.browserType().name()+
       '. The redirected request was blocked. Use a Chromium browser or open the destination directly.');
   }
+  // The page keeps the messages that an action brings up, also on the page it opens. Only a test that checks one pays for it.
+  let remembering=false;
+  async function rememberMessages(){remembering=true;await session.addInitScript(rememberTexts,false);}
+  const remember=async()=>{if(remembering)await page.evaluate(rememberTexts,true).catch(()=>{});};
   // Names the unbounded call that is running, so an expired deadline says which one hung.
   let stage='';
   async function execute(step:Spec,scope?:Spec,heal?:HealOptions):Promise<unknown> {
@@ -1152,6 +1173,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           }
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
+          if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
             requireInput(scope!==undefined,'script variables require a journey');
             changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
@@ -1191,7 +1213,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
         ?{reason:networkReason(error.message)}:undefined);
       if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
-      throw noteFailure(new Error(detail),reason);
+      // An action on a connected browser is a failed step. A lost browser or a closed session is not.
+      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'}),reason);
     } finally { clearTimeout(timer); }
   }
   // A locator can transparently retarget after a render. A live provider
@@ -1199,9 +1222,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function clickObserved(element:ElementHandle) {
     signal.throwIfAborted();
     needsSettle=true;
+    await remember();
     try {await element.click({timeout});await waitForEffects(frame,'click');}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
   if (stubbing) await setHeaders([]);
-  return {get page() { return page; }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>{known=false;return dialogs.splice(0).length;},onlyKnown:(only:boolean)=>{known=only;}, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, rememberMessages, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

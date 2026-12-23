@@ -28,7 +28,7 @@ scenarios:
           status: 200
 ```
 
-Save your adapted example as `login.yaml`, then store `PASSWORD` on MiniPerf 0.1.1 or later with `miniperf secret set PASSWORD --for login.yaml`. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers. Move those with explicit steps. To call the API with a token the page stored, save it and send it on the request. To open a page with a token the API returned, extract it and set it on the `go` step:
+Save your adapted example as `login.yaml`, then store `PASSWORD` with `miniperf secret set PASSWORD --for login.yaml`. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers. Move those with explicit steps. To call the API with a token the page stored, save it and send it on the request. To open a page with a token the API returned, extract it and set it on the `go` step:
 
 ```yaml
 version: 1
@@ -76,6 +76,7 @@ A browser cookie can apply across ports on the same host. Check the cookie's hos
 Use `headerRules` to send a header only where it belongs, such as a token for your API. Each key is an HTTP(S) origin with an optional path, and each value is a header mapping.
 
 ```yaml
+# part of a file
 config: {shop: "http://127.0.0.1:4000"}
 headers: {X-Run: nightly}
 headerRules:

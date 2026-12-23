@@ -173,6 +173,31 @@ Compare generated scenario names and request counts with the source. Check every
 
 For an approved loopback target, start the Books fixture in a separate terminal with `node examples/engines/load-lab/server.mjs`. The following command **starts traffic** using the reviewed JMX conversion from above. Here `-o` belongs to the MiniPerf runner and sets a configuration override.
 
+<!-- file: books-converted.yaml -->
+```yaml
+# What jmx2yaml wrote from books.jmx.
+scenarios:
+  Reader:
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}
+        method: GET
+        label: Find book
+        follow-redirects: true
+    store-cookie: false
+    store-cache: false
+    use-dns-cache-mgr: false
+    data-sources:
+      - path: items.csv
+        delimiter: ","
+        quoted: false
+        loop: false
+execution:
+  - scenario: Reader
+    concurrency: 1
+    iterations: 2
+    ramp-up: 0s
+```
+
 ```sh
 miniperf -n examples/engines/load-lab/books-converted.yaml -o settings.default-executor=jmeter
 ```

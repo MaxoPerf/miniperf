@@ -1,10 +1,10 @@
 import {decisionsPerRun,runtimeAiMessage} from './decision-budget.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {fields,list} from './project.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys} from './yaml-keys.js';
 import {apiNativeBounds,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
 import {runNativeApi,type NativeApiRunOptions} from './api-native-run.js';
-import {previewApiIntent,prepareNativeRunIntents} from './api-intent.js';
+import {previewApiIntent,prepareNativeRunIntents,type IntentLock} from './api-intent.js';
 
 /** Most named groups in one project, and the most users across all of them. */
 export const maxApiGroups=16;
@@ -48,7 +48,10 @@ function parse(yaml:string){
   visit(doc,{Pair(_,pair){
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
-  return fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  // baseURL stays in each group: its flows are not expanded yet, so the reader of the group applies it.
+  expandShortForms(project);
+  return project;
 }
 
 /** How many executions a project declares. Used to pick the group path. */
@@ -133,6 +136,12 @@ export function previewApiGroups(groups:ApiGroupPlan[]):ApiGroupPreview{
 /** Run every group at once through the same native path as a single execution.
  * The first failure stops the rest, and every group has settled (no engine
  * left running) before this returns or throws. */
+/** One project has one intent lock: a group's requests are kept under `GROUP/STEP-ID`. */
+export function groupIntentLock(lock:IntentLock|undefined,group:string):IntentLock|undefined{
+  return lock&&{version:1,steps:Object.fromEntries(Object.entries(lock.steps)
+    .flatMap(([key,row])=>key.startsWith(group+'/')?[[key.slice(group.length+1),row]]:[]))};
+}
+
 export async function runNativeApiGroups(yaml:string,executor:string,options:NativeApiRunOptions,
     expand?:(group:string)=>string){
   options.signal.throwIfAborted();
@@ -154,14 +163,14 @@ export async function runNativeApiGroups(yaml:string,executor:string,options:Nat
   for(const group of initial)requireEmitted(group.plan,executor);
   const prepared:string[]=[];
   for(const group of initial)
-    prepared.push(await prepareNativeRunIntents(group.yaml,options.compileProvider,options.signal,executor));
+    prepared.push(await prepareNativeRunIntents(group.yaml,options.compileProvider,options.signal,executor,groupIntentLock(options.intentLock,group.name)));
   const groups=initial.map((group,index)=>({...group,yaml:prepared[index]}));
   const stop=new AbortController();
   const signal=AbortSignal.any([options.signal,stop.signal]);
   const many=groups.length>1;
   const settled=await Promise.allSettled(groups.map(async group=>{
     try{
-      return await runNativeApi(group.yaml,executor,{...rest,signal,
+      return await runNativeApi(group.yaml,executor,{...rest,signal,intentLock:groupIntentLock(options.intentLock,group.name),
         ...(options.sample&&{sample:row=>options.sample!(many?{...row,label:group.name+'/'+row.label}:row)}),
         ...(runtime&&group.schedule.runtimeCalls>0&&{runtime:{...runtime,maxCalls:group.schedule.runtimeCalls}})});
     }catch(error){

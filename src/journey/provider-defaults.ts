@@ -2,8 +2,11 @@ import {accessSync,constants,existsSync,mkdirSync,readFileSync,statSync,writeFil
 import {homedir} from 'node:os';
 import {delimiter,dirname,isAbsolute,join} from 'node:path';
 import {parseArgs} from 'node:util';
+import {createInterface} from 'node:readline/promises';
 import {providerEndpoint} from '../assistant/provider.js';
 import {freeOrigin} from './free-runtime.js';
+import {keyUse} from './gate.js';
+import {probeJourneyProvider} from './probe.js';
 import {agentCommands,pluginProvider} from './provider.js';
 
 export type AiRole='compile'|'runtime';
@@ -187,10 +190,125 @@ export function applyAiDefaults(v:Record<string,any>,input:Omit<ResolveInput,'fl
   return true;
 }
 
+/**
+ * May MiniPerf probe, ask and save? `interactive:false` is a caller that runs a command for someone else (`ci`).
+ * The assistant, MCP and SDK never ask this: they never choose.
+ */
+export function onTerminal(call:{json?:boolean;interactive?:boolean}={},env:NodeJS.ProcessEnv=process.env){
+  return call.interactive!==false&&!call.json&&!env.CI&&!env.MAXOPERF_RUN_ID&&!!process.stdin.isTTY&&!!process.stdout.isTTY;
+}
+
+export const chooseAnother=' Choose another one: miniperf ai use';
+
+const installed=(env:NodeJS.ProcessEnv)=>{
+  const names=detectOrder.filter(name=>onPath(agentCommands.get(name)!,env));
+  return names.length>1?' NAME (installed: '+names.join(', ')+')':'';
+};
+/** A saved or detected provider that cannot start or is not logged in is never replaced silently. Say how to change it. */
+export function withChoiceHint(error:unknown,args:string[],env:NodeJS.ProcessEnv=process.env){
+  const named=args.some(arg=>/^--(?:compile-|runtime-)?provider(?:=|$)/.test(arg))||
+    ['AI','COMPILE','RUNTIME'].some(role=>env['MINIPERF_'+role+'_PROVIDER']?.trim());
+  if(!named&&error instanceof Error&&/(?:compile provider failed \(|Inference provider: )(?:unauthorized|unavailable)\b/.test(error.message))
+    error.message+='.'+chooseAnother+installed(env);
+  return error;
+}
+
+const keyProviders=[['openai','OPENAI_API_KEY'],['anthropic','ANTHROPIC_API_KEY']] as const;
+const noChoice='No AI provider was saved.';
+
+function probeReason(status:string,timeoutMs:number){
+  if(status==='unauthorized')return 'not logged in';
+  if(status==='unavailable')return 'did not start or could not answer';
+  if(status==='timeout')return 'no answer in '+Math.round(timeoutMs/1000)+' s';
+  if(status==='rate_limited')return 'rate limited';
+  return 'gave no usable answer';
+}
+
+/**
+ * Checks what is installed with one small real request each, asks when there is a choice and saves it
+ * for compile and run. Only call it on a terminal (`onTerminal()`): it sends requests and reads answers.
+ * Throws, saving nothing, when nothing works or the user gives no answer.
+ */
+export async function chooseProvider({env=process.env,timeoutMs=30000,replace=false}:{env?:NodeJS.ProcessEnv;timeoutMs?:number;
+    /** Bare `ai use` replaces both roles; otherwise a role with a saved default keeps it. */replace?:boolean}={}):Promise<AiSettings>{
+  const agents=detectOrder.filter(name=>onPath(agentCommands.get(name)!,env));
+  const keys=keyProviders.filter(([,variable])=>env[variable]?.trim());
+  if(!agents.length&&!keys.length)throw Error('No AI agent found. Install codex, claude, cursor or agy, or use a key: '+keyUse);
+  const stop=new AbortController();
+  const abort=()=>stop.abort();
+  process.on('SIGINT',abort);
+  process.on('SIGTERM',abort);
+  let io:ReturnType<typeof createInterface>|undefined;
+  // One reader for both questions. Ctrl+C and end of input are no answer.
+  const ask=async(question:string)=>{
+    if(!io){
+      io=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
+      io.on('SIGINT',abort);
+      io.on('close',abort);
+    }
+    try{return (await io.question(question,{signal:stop.signal})).trim();}
+    catch{throw Error('Cancelled. '+noChoice);}
+  };
+  // The fixed probe text only, with the credentials a saved choice will get.
+  const probe=async(settings:AiSettings)=>{
+    let status:string;
+    try{
+      status=(await probeJourneyProvider({provider:settings.provider,model:settings.model,signal:stop.signal,timeoutMs,inheritAgentKey:false,
+        apiKey:settings.apiKeyEnv?env[settings.apiKeyEnv]:undefined},'compile',true)).status;
+    }catch{status='invalid_request';}
+    if(stop.signal.aborted)throw Error('Cancelled. '+noChoice);
+    return status;
+  };
+  try{
+    if(agents.length)console.log('No AI provider chosen yet. Checking '+agents.join(', ')+' (one small request each)…');
+    const checked=await Promise.all(agents.map(async provider=>({provider,status:await probe({provider})})));
+    const working=checked.filter(row=>row.status==='passed');
+    const failed=checked.filter(row=>row.status!=='passed');
+    if(!working.length&&!keys.length)
+      throw Error([...failed.map(row=>row.provider+': '+probeReason(row.status,timeoutMs)),
+        'Sign in to one of them and run the command again, or use a key: '+keyUse].join('\n'));
+    let chosen:AiSettings;
+    if(working.length===1&&!keys.length)chosen={provider:working[0].provider};
+    else{
+      const rows:{provider:string;note:string;apiKeyEnv?:string}[]=[...working.map(row=>({provider:row.provider,note:''})),
+        ...keys.map(([provider,variable])=>({provider,apiKeyEnv:variable,note:'key found in '+variable+', asks for a model'}))];
+      const line=(mark:string|number,name:string,note:string)=>('  '+mark+'  '+name.padEnd(11)+note).trimEnd();
+      console.log(['',...rows.map((row,i)=>line(i+1,row.provider,row.note)),
+        ...failed.map(row=>line('-',row.provider,probeReason(row.status,timeoutMs))),''].join('\n'));
+      let row:typeof rows[number]|undefined;
+      while(!row){
+        const answer=await ask('Use which one? [1] ');
+        row=rows[answer===''?0:Number(answer)-1];
+      }
+      chosen={provider:row.provider};
+      if(row.apiKeyEnv){
+        const model=await ask('Model name: ');
+        if(!model)throw Error('No model name. '+noChoice);
+        chosen={provider:row.provider,model,apiKeyEnv:row.apiKeyEnv};
+        console.log('Checking '+row.provider+' (one small request)…');
+        const status=await probe(chosen);
+        if(status!=='passed')throw Error(row.provider+': '+(status==='unauthorized'?'the key was refused':probeReason(status,timeoutMs))+'. '+noChoice);
+      }
+    }
+    const config=readConfig(env);
+    const saved=roles.filter(role=>replace||!config[role]);
+    for(const role of saved)config[role]={...chosen};
+    writeConfig(env,config);
+    console.log('AI provider: '+chosen.provider+' ('+(saved.length?'saved for '+saved.map(role=>role==='runtime'?'run':role).join(' and '):
+      'not saved, compile and run already have a default')+'). Change it with: miniperf ai use');
+    return chosen;
+  }finally{
+    process.off('SIGINT',abort);
+    process.off('SIGTERM',abort);
+    io?.close();
+  }
+}
+
 const usage='Usage: miniperf ai use PROVIDER [--model NAME] [--endpoint URL] [--api-key-env NAME] [--api-key-header NAME] [--stream] [--compile-only|--runtime-only]\n'+
   '       miniperf ai use NAME --provider PROVIDER [settings] [--compile-only|--runtime-only]   Save an AI profile (and make it that default)\n'+
   '       miniperf ai use NAME [--compile-only|--runtime-only]   Make a saved AI profile the default\n'+
   '       miniperf ai use --show [NAME] | --reset [NAME]\n'+
+  '       miniperf ai use   On a terminal: check which providers answer (one small request each) and save one\n'+
   'Saves the provider for compile and run in '+'$XDG_CONFIG_HOME/miniperf/config.json (names of environment variables, never key values).';
 
 const describe=(s:SavedDefault)=>[s.provider,s.model&&'model '+s.model,s.endpoint&&'endpoint '+s.endpoint,s.apiKeyEnv&&'key in $'+s.apiKeyEnv,s.apiKeyHeader&&'header '+s.apiKeyHeader,s.stream&&'stream',s.profile&&'from AI profile '+s.profile].filter(Boolean).join(' · ');
@@ -201,6 +319,7 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     provider:{type:'string'},model:{type:'string'},endpoint:{type:'string'},'api-key-env':{type:'string'},'api-key-header':{type:'string'},stream:{type:'boolean'},
     'compile-only':{type:'boolean'},'runtime-only':{type:'boolean'},show:{type:'boolean'},reset:{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   if(values.help){console.log(usage);return 0;}
+  if(!args.length&&onTerminal({},env)){await chooseProvider({env,replace:true});return 0;}
   const file=configPath(env);
   const print=async(result:object,text:string)=>console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',result)):text);
   const [name,...extra]=positionals;

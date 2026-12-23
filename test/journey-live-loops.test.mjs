@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 const executablePath=process.env.MINIPERF_TEST_CHROME;
 const native={skip:!executablePath&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:60000};
@@ -69,7 +70,7 @@ test('nested browser handles and counters survive live and frozen passes',native
       {ai:'Click Apple'},visit('${loop.parent.number}-${n}')
     ]},{click:{element:'row'}},{waitFor:{element:'row',condition:'notpresent'}}
   ]},{assertTitle:{expected:'AAAA'}}]);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,provider:reader,onQuestion:async()=>assert.fail('unexpected question')});
   assert.equal((await parseResult(lock)).length,1);
   const expected=['/visit/1-3','/visit/1-1','/visit/2-3','/visit/2-1'];
   assert.deepEqual(traffic,expected);
@@ -80,7 +81,7 @@ test('nested browser handles and counters survive live and frozen passes',native
 test('zero visits cannot generate guesses or replace a reviewed lock',async t=>{
   const {file,lock,save,traffic,options,visit}=await fixture(t);
   await save([{repeat:0,steps:[{ai:'Click #local'}]}]);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,live:false,provider:reader});
   const before=await readFile(lock);
   await save([{repeat:0,steps:[visit('skip'),{ai:'Choose fruit'}]}]);
   let called=false;
@@ -130,7 +131,7 @@ test('imported branches execute exactly once each on their own visit during live
   ].join('\n'));
   await save(parse(yaml).scenarios.main.steps);
   assert.deepEqual(traffic,[]);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,provider:reader,allowGenerated:true});
   assert.deepEqual(traffic,['/visit/first','/visit/later']);
   assert.deepEqual((await parseResult(lock)).map(row=>row.id),[lines[2].id,lines[3].id]);
   await replay();
@@ -146,7 +147,7 @@ test('imported pin wins over the instruction and a changed editor pin invalidate
   ]).yaml).scenarios.main.steps;
   const steps=draft('button:nth-of-type(2)');
   await save([...steps,{assertTitle:{expected:'B'}}]);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,provider:reader,allowGenerated:true});
   await replay();
   assert.deepEqual(traffic,['/visit/pin','/visit/pin']);
   await save([...draft('button:first-of-type'),{assertTitle:{expected:'B'}}]);

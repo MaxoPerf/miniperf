@@ -10,7 +10,7 @@ on:
         type: string
         required: true
   pull_request:
-    paths: ['site/**', 'docs/**', 'agent-skill/**', 'examples/**', '.github/workflows/site.yml', 'scripts/ci/release-*']
+    paths: ['README.md', 'site/**', 'docs/**', 'agent-skill/**', 'examples/**', 'src/**', 'schemas/**', 'scripts/embed-yaml.mjs', '.github/workflows/site.yml', 'scripts/ci/release-*']
   workflow_dispatch:
     inputs:
       deploy:
@@ -58,8 +58,11 @@ jobs:
           "$RUNNER_TEMP/doc-tools/bin/python" site/build.py "$RUNNER_TEMP/public"
           cp site/CNAME "$RUNNER_TEMP/public/CNAME"
           "$RUNNER_TEMP/doc-tools/bin/python" site/check_seo.py "$RUNNER_TEMP/public"
+          "$RUNNER_TEMP/doc-tools/bin/python" site/check_addresses.py "$RUNNER_TEMP/public"
       - name: Documentation drift gates
-        run: node --test test/docs-commands.test.mjs test/package-docs.test.mjs test/feature-matrix.test.mjs test/learning-paths.test.mjs test/schema-fields.test.mjs test/feature-reference.test.mjs test/config-precedence.test.mjs test/diagnosis-guides.test.mjs test/ai-negative-journeys.test.mjs
+        run: node --test test/docs-commands.test.mjs test/package-docs.test.mjs test/feature-matrix.test.mjs test/learning-paths.test.mjs test/schema-fields.test.mjs test/feature-reference.test.mjs test/config-precedence.test.mjs test/diagnosis-guides.test.mjs test/ai-negative-journeys.test.mjs test/embed-yaml.test.mjs
+      - name: Pages show their YAML and use the short forms
+        run: node scripts/embed-yaml.mjs
       - name: Check generated schema reference
         run: node scripts/check-schemas.mjs
       - uses: actions/upload-pages-artifact@v3

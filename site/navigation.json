@@ -59,7 +59,7 @@
   "articles": {
     "Get started": "guide.first-api guide.install",
     "Integrations": "guide.local-agents guide.mcp guide.agents guide.cloud-monitoring guide.cloud-scale guide.tunnels guide.cloud docs-assistants docs-connect docs-editor docs-inference-providers docs-local-agents docs-maxoperf docs-maxoperf-walkthrough docs-monitoring-graphite docs-monitoring-server-agent docs-remote",
-    "Guides": "docs-journeys docs-faq docs-distribution docs-journey-benchmark docs-terminal docs-result-diagnosis docs-isolation-and-timing docs-guided-projects docs-live-control docs-replay-jmeter-evidence"
+    "Guides": "docs-journeys docs-faq docs-distribution docs-journey-benchmark docs-terminal docs-result-diagnosis docs-isolation-and-timing docs-guided-projects docs-live-control docs-replay-jmeter-evidence docs-journey-syntax docs-sentences docs-failure-criteria"
   },
   "related": {
     "guide.selectors": [

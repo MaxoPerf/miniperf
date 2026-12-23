@@ -12,7 +12,9 @@ node -e "require('http').createServer((q,r)=>r.end('{\"state\":\"pending\"}')).l
 
 Save this as `orders.yaml`:
 
+<!-- file: orders.yaml -->
 ```yaml
+version: 1
 scenarios:
   shop:
     steps:
@@ -24,7 +26,7 @@ scenarios:
 reporting:
   - module: passfail
     criteria:
-      - {subject: fail, condition: ">", threshold: 0, stop: false}
+      - fail>0, continue as failed
 ```
 
 ```sh
@@ -79,6 +81,27 @@ Expect 19 passed transactions with a p99 of 10 ms and, unfiltered, one slow 503 
 
 Select `dataFormat: functional-ldjson` on an `external-results-loader` execution. Each UTF-8 line is one case with `test_suite`, `test_case`, `status`, epoch `start_time` and `duration` in seconds. Keep those names exactly. Omit `errorsFile`, because each case carries its own error.
 
+<!-- file: examples/performance/functional-replay/replay.yml -->
+```yaml
+# Turn saved functional cases into a JUnit report
+# The functional consolidator reads cases.ldjson using the functional-ldjson
+# format. Error body capture is off. The JUnit reporter writes checkout.xml.
+settings:
+  aggregator: functional-consolidator
+  artifactsDir: replay-output
+  captureErrorBodies: false
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    dataFile: cases.ldjson
+    dataFormat: functional-ldjson
+scenarios:
+  checkout: {}
+reporting:
+  - module: junit-xml
+    filename: checkout.xml
+```
+
 ```sh
 cd examples/performance/functional-replay
 miniperf -n replay.yml
@@ -89,6 +112,18 @@ The [saved cases](../examples/performance/functional-replay/cases.ldjson) are th
 ## Find out why a request failed
 
 Supported local adapters capture and redact failed HTTP exchanges by default. Counts always include failures. A retained exchange is a representative sample, so 100 errors do not imply 100 bodies. A missing body means the format never recorded it, capture was disabled, or the payload was not text.
+
+<!-- file: load.yaml -->
+```yaml
+execution:
+  - scenario: checkout
+    concurrency: 2
+    iterations: 5
+scenarios:
+  checkout:
+    requests:
+      - http://127.0.0.1:8787/?item=atlas  # Your own test server.
+```
 
 ```sh
 miniperf inspect DIR --tier=request --filter=failed_error_code --show-evidence

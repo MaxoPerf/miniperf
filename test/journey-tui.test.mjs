@@ -1,9 +1,11 @@
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
+import {readerEnv} from './helpers-reader.mjs';
 
 for(const mode of ['pause','resize'])test('local journey TUI drains held requests after '+mode,
-  {skip:process.platform==='win32',timeout:30000},()=>{
+  {skip:process.platform==='win32',timeout:30000},async t=>{
+    const {env}=await readerEnv(t);
     execFileSync('python3',['-c',String.raw`
 import os, pty, fcntl, termios, struct, select, subprocess, sys, time, json, tempfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -73,10 +75,11 @@ with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(('127.0.0.1',0),
             p.wait()
         os.close(master)
         server.shutdown()
-`,process.execPath,resolve('dist/cli.js'),mode],{timeout:27000});
+`,process.execPath,resolve('dist/cli.js'),mode],{env,timeout:27000});
   });
 
-test('TUI rejects invalid runtime steps without showing a running test', {skip:process.platform==='win32'},()=>{
+test('TUI rejects invalid runtime steps without showing a running test', {skip:process.platform==='win32'},async t=>{
+  const {env}=await readerEnv(t);
   execFileSync('python3',['-c',String.raw`
 import os, pty, select, subprocess, sys, tempfile
 with tempfile.TemporaryDirectory() as root:
@@ -89,16 +92,18 @@ with tempfile.TemporaryDirectory() as root:
         while select.select([master],[],[],0)[0]:
             frame+=os.read(master,65536)
         assert result.returncode!=0 and b'Expected runtime action' in frame, frame
-        assert b'STARTING' in frame and b'FAILED' in frame and b'RUNNING' not in frame, frame
+        # The live view opens only after preparation, so a project that cannot be prepared never takes the screen.
+        assert b'STARTING' not in frame and b'RUNNING' not in frame, frame
         assert b'PRIVATE' not in frame and os.listdir(root)==['miniperf.yaml']
     finally:
         os.close(master)
         os.close(slave)
-`,process.execPath,resolve('dist/cli.js')],{timeout:15000});
+`,process.execPath,resolve('dist/cli.js')],{env,timeout:15000});
 });
 
 test('local journey TUI holds a decrease, drains to zero, restarts and cancels on SIGINT with no child left',
-  {skip:process.platform!=='linux',timeout:40000},()=>{
+  {skip:process.platform!=='linux',timeout:40000},async t=>{
+    const {env}=await readerEnv(t);
     execFileSync('python3',['-c',String.raw`
 import os, pty, fcntl, termios, struct, select, signal, subprocess, sys, time, json, tempfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -188,5 +193,5 @@ with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(('127.0.0.1',0),
             p.wait()
         os.close(master)
         server.shutdown()
-`,process.execPath,resolve('dist/cli.js')],{timeout:35000});
+`,process.execPath,resolve('dist/cli.js')],{env,timeout:35000});
   });

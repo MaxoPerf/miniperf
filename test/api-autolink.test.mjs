@@ -159,7 +159,7 @@ test('the CLI compiles sentences against a chat endpoint, links them and saves t
     const [system,user]=JSON.parse(raw).messages.map(m=>m.content);
     const data=JSON.parse(user);
     const reply=data.evidence?{link:good}:{steps:[{request:{method:/create/i.test(data.instruction)?'POST':'GET',
-      url:f.base+(/create/i.test(data.instruction)?'/orders':'/orders/lookup'),...(/create/i.test(data.instruction)&&{status:201})}}]};
+      url:f.base+(/create/i.test(data.instruction)?'/orders':'/orders/lookup'),...(/create/i.test(data.instruction)&&{status:201})}}],left:[]};
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)},finish_reason:'stop'}]}));
   });
   model.listen(0,'127.0.0.1');

@@ -4,6 +4,7 @@ import {mkdtemp,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import * as sdk from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 const signal=new AbortController().signal;
 async function setup(t){
@@ -46,7 +47,7 @@ test('budget follows selected records and lock pins bytes without copying row va
     assert.doesNotMatch(JSON.stringify(plan),/Oslo/);
   }
   await save({},[{ai:'Click #cart',mode:'compiled'}]);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,compileProvider:reader});
   assert.doesNotMatch(await readFile(file.replace('.yaml','.lock.yaml'),'utf8'),/Oslo/);
   await writeFile(csv,'name,id\nNew,01\n');
   await assert.rejects(sdk.compileJourney(file,{signal,frozen:true}),/stale|drift/);

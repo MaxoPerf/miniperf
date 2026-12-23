@@ -4,6 +4,7 @@ import {mkdtemp,readFile,writeFile,mkdir,rm,stat,utimes} from 'node:fs/promises'
 import {join} from 'node:path';
 import * as sdk from '@maxoperf/miniperf';
 import {resolveFlows} from '../dist/journey/flows.js';
+import {reader} from './helpers-reader.mjs';
 
 async function fixture(t){
   const root=await mkdtemp(join(process.cwd(),'.stable-'));
@@ -28,14 +29,14 @@ test('repeat pin and compile leave the project and lock files untouched',async t
   await sdk.pinJourneyFlows(file,'main',again.revision);
   assert.equal((await stat(file)).mtimeMs,old.getTime());
   assert.equal(await readFile(file,'utf8'),pinned);
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   
   const lockPath=(await import('node:fs')).readdirSync(join(file,'..')).find(n=>/lock/.test(n));
   assert.ok(lockPath,'lock written');
   const full=join(file,'..',lockPath);
   await utimes(full,old,old);
   const bytes=await readFile(full,'utf8');
-  await sdk.compileJourney(file,{signal});
+  await sdk.compileJourney(file,{signal,provider:reader});
   assert.equal((await stat(full)).mtimeMs,old.getTime(),'unchanged compile must not rewrite the lock');
   assert.equal(await readFile(full,'utf8'),bytes);
 });
