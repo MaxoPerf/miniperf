@@ -4,13 +4,7 @@
     "caption": "Find installed agents on PATH without sending a model request",
     "command": "miniperf ai discover --json | jq -r '\n  .providers[] | select(.installed) | .command'",
     "exit": 0,
-    "gif": "84bbe48225f9160d3d6b35e2f1858784450299547d3af6ee1be5dd9409e487bf",
     "output": "",
-    "png": "f77915dc810fb37d1b97bac7ef2c3665dc9c8b680fcc790984b630e00667199b",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "cmd-ai-probe": {
@@ -18,13 +12,7 @@
     "caption": "The loopback fixture distinguishes two fresh color tiles and passes the vision probe.",
     "command": "miniperf ai probe --provider local --model tiles --endpoint \"$ENDPOINT\" --check vision --send",
     "exit": 0,
-    "gif": "babd810da3a2e304ca869d198c3e35dc8c8696e7616f04df2aa00673dcef0537",
     "output": "local · vision · passed · up to 2 provider turns\nTwo generated red and blue tiles and synthetic observation IDs\nAt most 2 requests · cost unknown, pass --cost-per-request USD",
-    "png": "82a54ec9fce1370e858d8e31dec8e100fe81fd9da46c0dba59ef26a9eeafcbea",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "cmd-cloud": {
@@ -32,13 +20,7 @@
     "caption": "Preview a two-call compilation budget offline. No AI request or test starts.",
     "command": "rev=$(miniperf project pack reserve.yaml --json | jq -r .revision)\nminiperf cloud compile --origin http://localhost --account demo --project books \\\n  --name reserve --output pinned --test tst-0123456789 --revision \"$rev\" \\\n  --token-env TOKEN --max-calls 2 --key reserve1 --json \\\n  | jq \"{action,state,output,maxCalls,apply,startsTest}\"",
     "exit": 0,
-    "gif": "fc9d55aae5f29b8ee885f0e5b633bd7495a356a87898046120311f561bd8df15",
     "output": "{\n  \"action\": \"compile\",\n  \"state\": \"preview\",\n  \"output\": \"pinned\",\n  \"maxCalls\": 2,\n  \"apply\": false,\n  \"startsTest\": false\n}",
-    "png": "571878da1eaabf5223df5e03974410c66b161daf40e73c87a03dd0cc530d4973",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "cmd-doctor": {
@@ -88,13 +70,7 @@
     "caption": "List installed plugins and their signature state",
     "command": "miniperf plugin list",
     "exit": 0,
-    "gif": "ebd89cf3828cf4bf6ce3e1944a3fc8c5d23a087a4ab0b7aa7643340a161a18c0",
     "output": "checkout-asserts@0.1.0  sdk unknown  signed",
-    "png": "2a2795cf8c9c11201d4ce7b629ec7b128a9864f2a0a88a83236196c4464eda78",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "cmd-plugin-search": {
@@ -102,13 +78,7 @@
     "caption": "Search the plugin registry",
     "command": "miniperf plugin search checkout",
     "exit": 0,
-    "gif": "0783961b4f9b996c12be7537647ab67b8e15fa26442631e4ba95625e36c4d3d5",
     "output": "checkout-asserts  Assertion hooks for checkout funnels.  [hooks]",
-    "png": "e095dd989e04082ce769113e2b17f4db763b2bc6452b20232a235db54465f49d",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "cmd-project-add-library": {
@@ -519,13 +489,7 @@
     "caption": "Read the final verdict from a local replay",
     "command": "cd examples/performance/functional-replay && miniperf -n replay.yml 2>&1 | tail -2 && jq .verdict replay-output/miniperf-verdict.json",
     "exit": 0,
-    "gif": "8267b6e0ad70fea900d1adb760cc347e5dc1a44a07ac23ee8bb7c63d1d14f17a",
     "output": "18:44:29 INFO: Completed · 0 samples\n18:44:29 INFO: Done performing with code: 0\n{\n  \"status\": \"completed\",\n  \"exit_code\": 0,\n  \"reason\": \"completed\"\n}",
-    "png": "149c738f476a6a3b47032a69702b9bdc102983b3363ae3af2eee1d08b70a8a7c",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "example-guided-secrets-yaml": {
@@ -687,13 +651,7 @@
     "caption": "The plan reads the project without opening a cloud session",
     "command": "miniperf plan examples/api/journey/cloud-provider.yaml --explain",
     "exit": 0,
-    "gif": "d6f98d815be80db2e763fc6ffc4b9497577643c8a290121ac57fcc3c74a41746",
     "output": "Plan only. No request is sent to the target.\n\nScenarios\nbrowse · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\n    scenario · \"maxomart-shop.md\"\n  steps[2] · auto (default) · project steps[2]\n    scenario · \"maxomart-shop.md\"\n\nSteps\nbrowse\n├─ 1  Step 1  go\n├─ 2  Step 2  ai\n└─ 3  Step 3  ai\nShared runtime AI limit · 30 decisions per run · within-limit",
-    "png": "a8dd2d7cfbe23ddb486a5dc96327eb33a6f4ae6925238abc7d0251961fc89de7",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "example-journey-compile-on-run-yaml": {
@@ -2003,13 +1961,7 @@
     "caption": "Find automatic and explicit readers in the installed CLI.",
     "command": "miniperf inspect --formats --plain",
     "exit": 0,
-    "gif": "48fcd5170e973cecc7df50f229268d03dbef0d1e43e17cc69c0f6fe1d10bf0f5",
     "output": "external-results-loader · dataFormat\n\nmanifest-v1 · up to 64 workers · 35 formats\n  Worker input: file or files or pattern (up to 256 total parts)\n\nManifest streams · 4 GiB input · 64 MiB event data · 100,000 events overall\n  ab-tsv, functional-ldjson, gatling-text, jmeter-csv, jmeter-xml, k6-csv, k6-json\n\nDetected automatically for a single file · also valid in a manifest\n  ab-tsv, gatling-text, jmeter-csv, jmeter-xml, k6-csv, k6-json, miniperf-ldjson\n\nSpecify explicitly · also valid in a manifest\n  functional-ldjson, locust-workers, phantom-phout, remote-playwright, remote-pytest\n  remote-selenium\n\nCompleted snapshots · also valid in a manifest · 16 MiB · 100,000 events\n  apiritif-ldjson, dotnet-ndjson, gatling-binary, grinder-log, junit-xml\n  locust-requests, miniperf-capture, miniperf-report, mocha-isolated-json, mocha-json\n  molotov-json, newman-json, nunit-xml, playwright-json, robot-xml, selenium-ldjson\n  siege-csv, testng-tsv, trx, tsung-log, vegeta-json, xunit-xml\n\nAggregate manifests · whole-second offsets · keep apart from raw samples\n  locust-workers, miniperf-ldjson, miniperf-report\n\nRemote journals require one cases.ndjson file and its final report.",
-    "png": "85496196704144a7ec8d72b9e55645ae1bf98d947689eda196a543a59778719d",
-    "size": [
-      1146,
-      528
-    ],
     "view": "text"
   },
   "import-locust": {
@@ -2045,13 +1997,7 @@
     "caption": "Check the installed k6 binary",
     "command": "miniperf -install-tools -o modules.install-checker.include=k6 2>&1 | grep -v 'Artifacts dir'",
     "exit": 0,
-    "gif": "d1ae2500db7b3a2b33e67eb729cb86f322c8855b90141480f1e9f6e11e873220",
     "output": "18:49:30 INFO: miniperf 0.1.1\n18:49:31 INFO: k6: 0.54.0 (configured)\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED  exit code 0\nNo transactions were measured.\n18:49:31 INFO: Tool checks completed\n18:49:31 INFO: Done performing with code: 0",
-    "png": "6f4167fd2f7a8891fdfe1acada6ca2b725c241e179a08e3d39afede8448ed02d",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "mcp-api": {
@@ -2059,13 +2005,7 @@
     "caption": "Read the k6 request and decision budgets through a local MCP session.",
     "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.content[]?.text' | jq .",
     "exit": 0,
-    "gif": "75e862dd453a2ef4a357a560b51568291a89c1a26e38d7c56e3dbf44d60ffb91",
     "output": "{\n  \"preview\": true,\n  \"executor\": \"k6\",\n  \"users\": 2,\n  \"iterations\": 3,\n  \"requests\": 6,\n  \"runtimeCalls\": 6,\n  \"files\": [\n    \"main.js\",\n    \"runtime.js\",\n    \"reviewed.yaml\"\n  ]\n}",
-    "png": "0b48d9ca67cd5b2857366e0d9a0898cd277f6029ea1080c718d9f437cd704d13",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "mcp-session": {
@@ -2073,13 +2013,7 @@
     "caption": "A local MCP client lists the project tools exposed over standard input and output.",
     "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.tools[]?.name' | grep ^project",
     "exit": 0,
-    "gif": "c595e9e907b74f037ce5623b1f817a2bc0cb2a673802bb4ff8723fc8302cb669",
     "output": "project_tools\nproject_freeze_preview\nproject_manifest\nproject_inspect\nproject_validate\nproject_create\nproject_preview\nproject_apply",
-    "png": "41cdba3597202d233bf7ce0787c016e4b0593e8cab328c56b35b58f2d7e0f5d8",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "monitor-extension": {
@@ -2157,13 +2091,7 @@
     "caption": "Keep HTTP 200 and change only the delivery state. The second run fails.",
     "command": "node check.mjs\nSTOCK=late node check.mjs",
     "exit": 1,
-    "gif": "a38cb1a695c607a30590444e308a11cbd0c131c1c3996bbd35b0124b18b0662f",
     "output": "6 passed out of 6 decisions\nCheck failed 99\n0 passed out of 6 decisions",
-    "png": "3c978d1a057bbe88d4b8b6a57ea002428bcb179423102b6d79ae9e58837bebb3",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "replay-project": {
@@ -2297,13 +2225,7 @@
     "caption": "Review the local project's file list before upload",
     "command": "miniperf project pack examples/api/journey/miniperf.yaml --json |\n  jq '{entry, files: [.assets[].path]}'",
     "exit": 0,
-    "gif": "301a09a2e6ee3d66d0b4f851224a90c9104483a01780ef82370b5c1f3380dacd",
     "output": "{\n  \"entry\": \"miniperf.yaml\",\n  \"files\": [\n    \"catalog.mjs\",\n    \"lookup.yaml\",\n    \"miniperf.lock.yaml\",\n    \"miniperf.yaml\"\n  ]\n}",
-    "png": "7a988a82a0ec1e42e5ac08742f7e2557be49632d66956baf640e266874d3b400",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   },
   "version": {
@@ -2311,13 +2233,7 @@
     "caption": "Verify the installed CLI and check the Books project",
     "command": "miniperf --version && miniperf doctor books.yaml --json | jq -r \".checks[].detail\"",
     "exit": 0,
-    "gif": "4e86e04f8b843a545e4d88c0ac19137be6f51ef37ed08136717f73779c9799ad",
     "output": "miniperf 0.1.1\n1 execution plan(s) parsed.\nProfile, dataset and initial variable checks passed.\nFound chrome.",
-    "png": "63bb9e26b71f6b74081be0dad3bfe82b00866be4e35530871a2580155d9c4457",
-    "size": [
-      1146,
-      438
-    ],
     "view": "text"
   }
 }
