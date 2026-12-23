@@ -352,7 +352,8 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
       const {messages,model,stream}=JSON.parse(text);
       const content=messages[1].content;
       calls.push([phase,model,stream,req.headers.authorization,typeof content==='string'?'text':content[1]?.type]);
-      const result=phase==='compile'?{steps:[{click:{role:'button',name:'Buy'}}]}:
+      const buy={click:{role:'button',name:'Buy'}};
+      const result=phase==='compile'?JSON.parse(content).view?{steps:[buy,{done:true,left:[]}]}:{steps:[buy],left:[]}:
         {decision:{schemaVersion:2,kind:'assertion',outcome:'pass',observationId:JSON.parse(content[0].text).evidence.observationId}};
       if(stream){
         const part={choices:[{index:0,delta:{content:JSON.stringify(result)},finish_reason:'stop'}]};
