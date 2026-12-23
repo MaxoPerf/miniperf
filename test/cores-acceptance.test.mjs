@@ -5,7 +5,7 @@ import {execFile} from 'node:child_process';
 import {createConnection} from 'node:net';
 import {createServer} from 'node:http';
 import {mkdtemp,readdir,readFile,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {installPackedCli} from './support/packed-cli.mjs';
 
@@ -79,12 +79,19 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
     hooks:{top:'plugins: [./burst.mjs]',args:['--trust-tools'],plugin:'export const contributions={hooks:{any:{events:["beforeRun"],run(){}}}};'},
     initialConcurrency:{row:'concurrency: 64\n    initialConcurrency: 1\n    duration: 1s'},
     rampWorkers:{row:'executor: http\n    concurrency: 64\n    rampWorkers: 2\n    rampUp: 1s'},
+    'browser scenarios':{row:'concurrency: 64\n    executor: browser',step:'\n    - go: '+url},
+    'judge steps':{step:'\n        judge: {rubric: Is it polite, threshold: 0.5}'},
+    'AI steps':{row:'executor: http\n    concurrency: 64',env:{PATH:dirname(process.execPath)},step:'\n    - ai: {instruction: The status is 200, action: assert, mode: runtime}'},
+    tools:{top:'tools:\n  calc: {module: ./calc.mjs}',args:['--trust-tools']},
+    'MCP servers':{top:'mcp:\n  shop: {command: node, args: [shop.mjs]}',args:['--trust-tools']},
+    'failed-exchange capture':{env:{MAXOPERF_RUNNER_ERROR_BODY_CAPTURE:'1'}},
   };
-  for(const [reason,{row='concurrency: 64',args=[],plugin,...extra}] of Object.entries(cases)){
+  for(const [reason,{row='concurrency: 64',args=[],plugin,env,...extra}] of Object.entries(cases)){
     const dir=await project(row,extra);
     if(plugin)await writeFile(join(dir,'burst.mjs'),plugin);
     seen=[];
-    await assert.rejects(run(dir,'--cores','2',...args),error=>error.code===1&&error.stderr.includes('Cannot use 2 cores: this journey uses '+reason+'.'),reason);
+    await assert.rejects(cli.run(['run','load.yaml','--output','out','--cores','2',...args],{cwd:dir,env}),
+      error=>error.code===1&&error.stderr.includes('Cannot use 2 cores: this journey uses '+reason+'.')||assert.fail(reason+': '+error.stderr),reason);
     assert.equal(seen.length,0,reason);
   }
   const small=await project('concurrency: 2');
