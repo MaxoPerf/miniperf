@@ -211,44 +211,56 @@ function line(row:Row,clean:(text:string)=>string){
 }
 
 /** Runs in the page: remembers short texts that appear, so that a message that is gone again can still be read. */
-export const rememberTexts=()=>{
-  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,{shown:Set<string>;before:string;turn:number}|undefined>;
-  const before=(document.body?.innerText??'').replace(/\s+/g,' ');
-  if(page[key]){page[key].shown.clear();page[key].before=before;page[key].turn++;return;}
-  const shown=new Set<string>(),kept=page[key]={shown,before,turn:0};
+type Remembered=Record<symbol,{shown:Map<string,string[]>;before:Set<string>;turn:number;loaded:boolean;texts:()=>Set<string>}|undefined>;
+export const rememberTexts=(acts?:boolean)=>{
+  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Remembered;
+  // The whole text of each visible element. "Saved" is not on a page that only links to "Saved items".
+  const squash=(text:string|null)=>(text??'').replace(/\s+/g,' ').trim();
+  const texts=()=>new Set([...document.body?.querySelectorAll<HTMLElement>('*')??[]].filter(element=>(element.textContent??'').length<=400&&element.checkVisibility?.({opacityProperty:true,visibilityProperty:true}))
+    .flatMap(element=>[squash(element.innerText),...[...element.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>squash(node.nodeValue))]));
+  const old=page[key];
+  if(old){if(acts){old.shown.clear();old.before=texts();old.turn++;old.loaded=false;}return;}
+  // Without "acts" this is a page that the action opened. Nothing on it was there before.
+  const shown=new Map<string,string[]>(),kept=page[key]={shown,before:acts?texts():new Set<string>(),turn:0,loaded:!acts,texts};
   const read=(element:Element|null)=>{
     // "Not <b>paid</b>" is one message, also when only its inner part changed.
     while(element?.parentElement&&element.parentElement!==document.body&&getComputedStyle(element).display.startsWith('inline'))element=element.parentElement;
     if(element===document.body||element===document.documentElement||!(element instanceof HTMLElement)||!element.isConnected||!element.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
     const text=element.innerText.replace(/\s+/g,' ').trim();
     // What the page said before the action is no message of it.
-    if(text.length<2||text.length>200||kept.before.includes(text))return;
+    if(text.length<2||text.length>200||kept.before.has(text))return;
     // Two texts next to each other may read as one word: "Error" and "Order paid". The second line keeps them apart.
     const parts:string[]=[],walk=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
-    while(walk.nextNode())if(walk.currentNode.parentElement?.checkVisibility())parts.push(walk.currentNode.nodeValue!);
-    const apart=parts.join(' ').replace(/\s+/g,' ').trim(),row=apart===text?text:text+'\n'+apart;
+    while(walk.nextNode())if(walk.currentNode.parentElement?.checkVisibility()){const part=squash(walk.currentNode.nodeValue);if(part)parts.push(part);}
+    const apart=parts.join(' '),row=apart===text?text:text+'\n'+apart;
     shown.delete(row);
-    shown.add(row);
-    if(shown.size>200)shown.delete(shown.values().next().value!);
+    shown.set(row,parts);
+    if(shown.size>200)shown.delete(shown.keys().next().value!);
   };
   new MutationObserver(records=>{
     const changed=new Set(records.flatMap(({type,target,addedNodes})=>type==='childList'?[...addedNodes].map(node=>node instanceof Element?node:target as Element):
       [target instanceof Element?target:target.parentElement]));
     const turn=kept.turn,all=()=>{if(kept.turn===turn)changed.forEach(read);};
-    all();
+    // A page that is still being read shows half of its menus.
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',all,{once:true});
+    else all();
     // A message that fades in is not visible at once.
     setTimeout(all,200);
   }).observe(document,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden']});
 };
-/** Every text that appeared after the last action, whether the page still shows it or not. */
-export const shownTexts=(page:Page)=>page.evaluate(()=>
-  [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]]).catch(():string[]=>[]);
+const remembered=(page:Page,gone:boolean)=>page.evaluate(gone=>{
+  const kept=(globalThis as unknown as Remembered)[Symbol.for('miniperf.shown')];
+  if(!kept)return [];
+  // On a page that the action opened, everything is new. Only what goes away again is a message.
+  const now=gone||kept.loaded?kept.texts():undefined;
+  // A list that grew is not gone: each of its parts is still there.
+  return [...kept.shown].filter(([row,parts])=>!now||!now.has(row.split('\n')[0])&&!parts.every(part=>now.has(part))).map(([row])=>row);
+},gone).catch(():string[]=>[]);
+/** The messages after the last action, whether the page still shows them or not. */
+export const shownTexts=(page:Page)=>remembered(page,false);
 /** The last texts that appeared after the last action and that the page does not show any more. */
 export async function goneTexts(page:Page,secrets:readonly string[]){
-  const texts=await page.evaluate(()=>{
-    const now=document.body.innerText.replace(/\s+/g,' ');
-    return [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]].filter(text=>!now.includes(text.split('\n')[0])).slice(-5);
-  }).catch(()=>[]);
+  const texts=(await remembered(page,true)).slice(-5);
   const clean=redactor(secrets);
   return texts.map(text=>clean(text));
 }

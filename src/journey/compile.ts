@@ -546,14 +546,16 @@ const ordinals=['first','second','third','fourth','fifth','sixth','seventh','eig
   'seventeenth','eighteenth','nineteenth','twentieth','twenty-first','twenty-second','twenty-third','twenty-fourth','twenty-fifth','twenty-sixth','twenty-seventh','twenty-eighth','twenty-ninth','thirtieth','thirty-first'];
 const statedDate=(instruction:string,value:string)=>{
   const [,year,day]=/^(\d{4})-(?:0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(value)??[];
-  const numbers:string[]=instruction.match(/\d+/g)??[];
+  // The day of a full date is the day of that date only.
+  const numbers:string[]=instruction.replace(/(\d{4})-\d\d-\d\d(?!\d)/g,'$1').match(/\d+/g)??[];
   return !!year&&numbers.includes(year)&&(numbers.some(number=>Number(number)===Number(day))||
     new RegExp('(?<![\\w-])'+ordinals[Number(day)-1]?.replace('-','[- ]')+'(?!\\w)','i').test(instruction));
 };
 
 // The names of the months in the languages that sentences are tested in.
-const months=[...new Set(['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).flatMap(month=>
-  Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'')))))].join('|');
+const monthNames=['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).map(month=>
+  Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'').toLowerCase())));
+const months=[...new Set(monthNames.flat())].join('|');
 const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])|(?:${months})\.? \d{1,2}(?:st|nd|rd|th)?, \d\d(?![\d:]|\s+(?:people|adults?|persons?|\p{L}{3,}s)(?!\p{L}))|(?:next|last|this) year(?! (?:is|are|was|were|button|link|tab|filter|report)(?!\p{L}))`,'iu');
 /** Years that stand in a date. A year alone, as in "© 2019", dates nothing. */
 const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L})(?:${months})\.?,?(?: \d{1,2}(?:st|nd|rd|th)?,?)? (?:de )?(20\d\d)(?!\d)|(?<!\d)(20\d\d)[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.](20\d\d)(?!\d)`,'giu'))]
@@ -563,10 +565,11 @@ const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L
 const withYears=(instruction:string,years:Iterable<string>)=>yearStated.test(instruction)?instruction:[instruction,...years].join(' ');
 // "Same day at 16:00" names the day that the page showed.
 const sameDay=/(?<!\p{L})(?:same|keep\p{L}*|unchanged|selben|gleichen?|mism[ao]|mêmes?|stess[ao]|mesm[ao]|dezelfde|zelfde|samme|samma)(?!\p{L})/iu;
-const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p{L}])(\d{1,2})(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? (?:de )?(20\d\d)(?!\d)|(?<!\p{L})(?:${months})\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)(?!\d)|(?<!\d)(20\d\d)-\d\d-(\d\d)(?!\d)`,'giu'))]
-  .map(row=>(row[1]??row[3]??row[6])+' '+(row[2]??row[4]??row[5]));
+const monthOf=(name:string)=>(monthNames.find(names=>names.includes(name.toLowerCase()))?.indexOf(name.toLowerCase())??-1)+1;
+const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p{L}])(\d{1,2})(?:st|nd|rd|th|\.)? (?:of |de )?(${months})\.?,? (?:de )?(20\d\d)(?!\d)|(?<!\p{L})(${months})\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)(?!\d)|(?<!\d)(20\d\d)-(\d\d)-(\d\d)(?!\d)`,'giu'))]
+  .map(row=>[row[3]??row[6]??row[7],row[8]??String(monthOf(row[2]??row[4])).padStart(2,'0'),(row[1]??row[5]??row[9]).padStart(2,'0')].join('-'));
 // Only a line that asks for it empties a field.
-const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|without|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
+const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|reset|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
 
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
@@ -760,18 +763,20 @@ const meansBoolean=(instruction:string,path:string,value:boolean)=>{
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 // The line expects the page to say no.
 const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|warn|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
+// An alert that says it went well is no error.
+const praise=/success|thank|(?<!\p{L})(?:saved|sent|done|welcome|confirmed)(?!\p{L})|erfolg|gespeichert|réussi|enregistré|merci|éxito|guardad|gracias|riuscit|salvat|grazie|sucesso|obrigad/iu;
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
 const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
 // "Was not removed", "exists" and "is available" speak of something that is there, so a 404 is no proof.
-const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))/iu;
+const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) back(?!\p{L})|(?<!\p{L})(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
 // "loads without an error" expects the opposite.
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 const userName=/^(?:user(?:name|id)?|login|e?mail(?:address)?|account(?:id|name)?|clientid|identifier|phone)$/;
 const secretName=/^(?:user|login|account|current|old|new|confirm|repeat|client|api|access|refresh)*(?:password|passwd|passwort|passcode|passphrase|pwd|pw|pass|pin|otp|code|token|secret|key|credential)(?:confirm(?:ation)?)?$/;
 // A name such as SHOP_LOGIN_PASSWORD holds no user name.
 const secretWord=/passw|passphrase|passcode|pwd|credential|token|(?:pw|pass|pin|otp|code|key|secret)$/;
-const signInPath=/\/(?:[\w-]*(?:log|sign)[-_]?(?:in|on|up)|o?auth2?|authenticat(?:e|ion)|authoriz(?:e|ation)|sessions?|(?:[\w-]+[-_])?tokens?|register|registration|accounts?|(?:[\w-]+[-_])?passwords?|credentials?|identity|sso|users?)\/?$/i;
+const signInPath=/\/(?:(?:[\w-]*(?:log|sign)[-_]?(?:in|on|up)|o?auth2?|authenticat(?:e|ion)|authoriz(?:e|ation)|session|(?:[\w-]+[-_])?token|j_security_check|sso)(?:\.\w{2,5})?(?:\/|$)|(?:sessions|(?:[\w-]+[-_])?tokens|register|registration|accounts?|(?:[\w-]+[-_])?passwords?|credentials?|identity|users?)(?:\.\w{2,5})?\/?$)/i;
 // After a sign-in, only what names a thing moves on from an answer to the next request.
 const plainName=/^(?:id|number|no|ref|reference|slug|sku|name|title|status|count|total|price|version|date)$|(?:_id|_number|Id|Number)$/;
 const letters=(name:string)=>name.toLowerCase().replace(/[^a-z]/g,'');
@@ -1738,7 +1743,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
         // The page named the year of a day without one when this was compiled.
         const dates=!locked||!Array.isArray(output)?[]:output.flatMap(row=>datedDays(String((row as {type?:{value?:unknown}}).type?.value)));
-        return validate(output,[withYears(instruction,dates.map(day=>day.split(' ')[1])),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined);
+        return validate(output,[withYears(instruction,dates.map(day=>day.slice(0,4))),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
@@ -2045,7 +2050,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   // "Expect an error": the alert that the action brought up is the error, in whatever words. The lock holds them.
                   const alert=/^\[\d+\] alert "([^"]*[^"\u2026])"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String((Object.values(raw as Fields)[0] as Fields|undefined)?.ref)+']'))??'')?.[1];
-                  const told=!!alert&&!checking&&('wait' in raw||'assertText' in raw)&&refused.test(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
+                  const told=!!alert&&!checking&&('assertText' in raw||['visible','present',undefined].includes((raw.wait as Fields|undefined)?.condition as string|undefined)&&'wait' in raw)&&
+                    refused.test(instruction)&&!negated.test(instruction)&&!gone.test(instruction)&&!unrefused.test(instruction)&&!praise.test(alert)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
                   if(told)raw={assertText:{ref:(Object.values(raw as Fields)[0] as Fields).ref,expected:alert}};
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');

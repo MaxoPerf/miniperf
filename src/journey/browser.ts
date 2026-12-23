@@ -1138,8 +1138,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   // The page keeps the messages that an action brings up, also on the page it opens. Only a test that checks one pays for it.
   let remembering=false;
-  async function rememberMessages(){remembering=true;await session.addInitScript(rememberTexts);}
-  const remember=async()=>{if(remembering)await page.evaluate(rememberTexts).catch(()=>{});};
+  async function rememberMessages(){remembering=true;await session.addInitScript(rememberTexts,false);}
+  const remember=async()=>{if(remembering)await page.evaluate(rememberTexts,true).catch(()=>{});};
   // Names the unbounded call that is running, so an expired deadline says which one hung.
   let stage='';
   async function execute(step:Spec,scope?:Spec,heal?:HealOptions):Promise<unknown> {
@@ -1168,7 +1168,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           }
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
-          if(promptingActions.has(action)) await remember();
+          if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
             requireInput(scope!==undefined,'script variables require a journey');
             changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);

@@ -133,12 +133,18 @@ function saysWords(css:string,condition:string,sentence:string){
 }
 
 // "0 items saved" and "unable to save" deny what they name, without a "not".
-const denies=(text:string)=>negated.test(text)||/(?<![\p{L}\p{N}.,])0(?![\p{N}.,])|(?<!\p{L})(?:zero|unable|cannot|fail\p{L}*|errors?|refus\p{L}*|reject\p{L}*|denied|declined|invalid|incomplete)(?!\p{L})/iu.test(text);
+const failed=/(?<!\p{L})(?:unable|cannot|fail\p{L}*|errors?|refus\p{L}*|reject\p{L}*|denied|declined|invalid|incomplete)(?!\p{L})/iu;
+const denies=(text:string)=>negated.test(text)||/(?<![\p{L}\p{N}.,])(?:0(?![\p{N}.,])|zero(?!\p{L}))/iu.test(text)||failed.test(text);
 /** Whether a message of the page says these words: as whole words, and without a denial that they leave out. Compile and every run ask this. */
 export function saysMessage(message:string,words:string){
   const text=plain(words).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const said=new RegExp('(?<![\\p{L}\\p{N}]|\\p{N}[.,:])'+text+'(?![\\p{L}\\p{N}]|[.,:]\\p{N})','u');
-  return !!text&&message.split('\n').every(part=>said.test(plain(part))&&(!denies(part)||denies(words)));
+  return !!text&&message.split('\n').every(part=>{
+    if(denies(words))return said.test(plain(part));
+    // "Paid. You will not be charged again." says paid. "Something failed. Paid orders stay open." does not.
+    const sentences=part.split(/(?<=[.!?])\s+/);
+    return sentences.some(one=>said.test(plain(one))&&!denies(one))&&!sentences.some(one=>said.test(plain(one))?denies(one):failed.test(one.replace(/(?<!\p{L})(?:no|without|0) errors?/giu,' ')));
+  });
 }
 type Waited={css?:unknown;condition?:unknown;message?:unknown}|undefined;
 /** A wait for a message proves what a wait for a visible element with these words proves. */

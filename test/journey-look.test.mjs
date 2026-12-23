@@ -25,13 +25,13 @@ async function listen(t,handler){
 }
 
 /** A page, a project and a scripted model behind the built-in provider. Each reply sees the request's input. */
-async function setup(t,{html,steps,replies=[],repeat=false,refuseImages=false,executor,vars={}}){
+async function setup(t,{html,steps,replies=[],repeat=false,refuseImages=false,executor,vars={},pages={}}){
   const dir=await mkdtemp(join(tmpdir(),'look-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const hits=[],bodies=[],asked=[],images=[],prompts=[];
   const url=await listen(t,(req,res)=>{
     hits.push(req.url);
-    res.writeHead(200,{'content-type':'text/html'}).end(typeof html==='function'?html():html);
+    res.writeHead(200,{'content-type':'text/html'}).end(pages[req.url]?.()??(typeof html==='function'?html():html));
   });
   const queue=[...replies];
   const model=await listen(t,async(req,res)=>{
@@ -850,7 +850,7 @@ live('a message that is gone again before the AI looks is checked by the words i
   await s.replay();
   // Every run judges the message again, also when the page now denies it.
   for(const [message,passes] of [['You are on the list',true],['You are not on the list'],['You are on the listing'],['Unable to put you on the list'],['<i>Error</i><i>You are on the list</i>'],
-    ['You are <i>not</i> on the list'],['<p>Error</p><p>You are on the list</p>']]){
+    ['You are <i>not</i> on the list'],['<p>Error</p><p>You are on the list</p>'],['You are on the list. You will not be charged. No errors.',true],['Something failed. You are on the list.']]){
     const run=await setup(t,{html:html.replace('You are on the list, welcome',message).replace('d.textContent','d.innerHTML'),
       steps:()=>[{click:{role:'button',name:'Subscribe'}},{wait:{message:'on the list',timeout:'2s'}}]});
     if(passes)await run.replay();
@@ -960,7 +960,7 @@ live('a check that ran and failed is never handed to AI, whatever is tried after
 });
 
 live('a line empties a field, keeps the day of the page, and takes the alert of its action for the error it expects',async t=>{
-  const html=`<!doctype html><p>Flight on Monday 22 March 2027</p><label>Notice <input id="n" value="Closed"></label><label>New date <input id="d" type="date" value="2027-01-01"></label>
+  const html=`<!doctype html><p>Flight on Monday 22 March 2027</p><p>Member since 3 April 2011</p><label>Notice <input id="n" value="Closed"></label><label>New date <input id="d" type="date" value="2027-01-01"></label>
 <button onclick="out.textContent=n.value+'|'+d.value;const e=document.createElement('p');e.setAttribute('role','alert');e.textContent='Bitte zuerst zustimmen';document.body.append(e)">Publish</button><p id="out"></p>`;
   const type=(name,value)=>data=>steps({type:{ref:ref(data,name),value}});
   const empty=await setup(t,{html,steps:()=>[{ai:'Take down the notice'},{assertValue:{css:'#n',expected:''}}],replies:[type(/Notice/,'')]});
@@ -973,15 +973,49 @@ live('a line empties a field, keeps the day of the page, and takes the alert of 
   await same.replay();
   const day=await setup(t,{html,steps:()=>[{ai:'set the new date to the day of the flight'}],repeat:true,replies:[type(/New date/,'2027-03-22')]});
   await assert.rejects(day.compile(),/Write the date/);
+  const month=await setup(t,{html,steps:()=>[{ai:'set the new date to the same day next month'}],repeat:true,replies:[type(/New date/,'2027-04-22')]});
+  await assert.rejects(month.compile(),/Write the date/);
+});
+
+live('a new alert proves the error that a line expects, and nothing else',async t=>{
+  const html=`<!doctype html><button onclick="const e=document.createElement('p');e.setAttribute('role','alert');e.textContent='Bitte zuerst zustimmen';document.body.append(e)">Publish</button><p id="out"></p>`;
   const publish=data=>({steps:[press('Publish')(data),{continue:true}]});
   const alert=data=>steps({wait:{ref:ref(data,/alert/),condition:'visible'}});
   const error=await setup(t,{html,steps:()=>[{ai:'Publish and expect an error'}],replies:[publish,alert]});
   await error.compile();
   assert.equal((await error.actions())[0].at(-1).assertText.expected,'Bitte zuerst zustimmen');
   await error.replay();
+  // A line that expects no error does not get one as its proof.
+  for(const line of ['Publish and check that there is no error','Publish and check that it saves without errors','Publish and check that the warning is gone']){
+    const none=await setup(t,{html,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
+    await assert.rejects(none.compile(),undefined,line);
+  }
+  const praise=await setup(t,{html:html.replace('Bitte zuerst zustimmen','Profile saved successfully'),steps:()=>[{ai:'Publish and expect an error'}],replies:[publish,...Array(6).fill(alert)]});
+  await assert.rejects(praise.compile());
   // Without a word about an error, or with an alert that was there before, it proves nothing.
   for(const [page,line] of [[html,'Publish and check that it worked'],[html.replace('<p id="out">','<p role="alert">Bitte zuerst zustimmen</p><p id="out">'),'Publish and expect an error']]){
     const bad=await setup(t,{html:page,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
     await assert.rejects(bad.compile(),undefined,line);
   }
+});
+
+live('a message on the page that an action opens counts only when it goes away again',async t=>{
+  const nav='<nav><a href="/x">Home</a> <a href="/y">Paid invoices</a></nav>';
+  let message='Order paid',menu=nav;
+  const html=()=>`<!doctype html>${menu}<label>Name <input></label><button onclick="location.href='/done'">Pay</button>`;
+  const done=()=>`<!doctype html>${menu}<div role="status">${message}</div><script>setTimeout(()=>document.querySelector('[role=status]').remove(),600)</script>`;
+  const run=async()=>{
+    const s=await setup(t,{html,pages:{'/done':done},steps:()=>[{click:{role:'button',name:'Pay'}},{wait:{message:'paid',timeout:'3s'}}]});
+    return s.replay();
+  };
+  await run();
+  message='Card declined';
+  await assert.rejects(run(),/did not match/);
+  // A link with the same word hides no message, and typing starts a new one.
+  const toast=text=>`const d=document.createElement('p');d.textContent='${text}';document.body.append(d);setTimeout(()=>d.remove(),300)`;
+  const page=`<!doctype html><a href="/s">Saved items</a><label>Name <input></label><button onclick="${toast('Saved')}">Save</button>`;
+  const save=[{click:{role:'button',name:'Save'}},{wait:{message:'Saved',timeout:'2s'}}];
+  await (await setup(t,{html:page,steps:()=>save})).replay();
+  const stale=await setup(t,{html:page,steps:()=>[...save,{type:{label:'Name',value:'Ann'}},{wait:{message:'Saved',timeout:'2s'}}]});
+  await assert.rejects(stale.replay(),/did not match/);
 });
