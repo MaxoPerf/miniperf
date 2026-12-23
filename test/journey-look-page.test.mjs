@@ -146,3 +146,44 @@ test('a URL keeps no query, fragment, user name or secret-looking segment',()=>{
   assert.equal(redactUrl('/k/hunter2',base,['hunter2']),'/k/:redacted');
   assert.equal(redactUrl('javascript:alert(1)',base,[]),'javascript::redacted');
 });
+
+const sentBy=async(page,extra=[])=>{
+  const seen=await pageView(page,[]);
+  const sent=[seen.view,(await pageDom(page,[])).dom];
+  for(const css of extra)sent.push((await pageDom(page,[],{css})).dom);
+  return {seen,sent:JSON.stringify(sent)};
+};
+
+live('repeated buttons beside fields and redacted blocks never take their context from them',async t=>{
+  const page=await open(t,`<div><textarea>IBAN-note-alpha</textarea><button>Save</button></div>
+    <div><div data-runtime-ai-redact>Salary-bravo</div><button>Save</button></div>
+    <div><div contenteditable>Address-charlie</div><button>Save</button></div>
+    <div><!-- comment-delta --><button>Save</button></div>
+    <a href="#"><span data-runtime-ai-redact><img alt="Face-echo"></span></a>`);
+  const {seen,sent}=await sentBy(page);
+  t.after(()=>seen.dispose());
+  for(const word of ['IBAN-note','Salary-bravo','Address-charlie','comment-delta','Face-echo'])assert.ok(!sent.includes(word),word+' in '+sent);
+  // A selector of the field itself carries no value either.
+  for(const [css,word] of [['textarea','IBAN-note'],['[contenteditable]','Address-charlie']]){
+    const handle=await page.$(css);
+    const selector=await targetSelector(page,{handle,role:'textbox',name:'',context:''},[]);
+    assert.ok(selector&&!JSON.stringify(selector).includes(word),JSON.stringify(selector));
+  }
+});
+
+live('a redacted or editable region stays hidden across shadow roots, frames, slots and labels',async t=>{
+  const page=await open(t,`<div data-runtime-ai-redact><div id="red"></div><span id="name-of">Label-foxtrot</span>
+      <iframe src="/inner" width="200" height="80"></iframe></div>
+    <div contenteditable><div id="ced"></div></div>
+    <div id="slotted"><span class="s">Slot-golf</span> Text-hotel</div>
+    <button aria-labelledby="name-of">Pay</button>
+    <script>const shadow=(id,html)=>document.getElementById(id).attachShadow({mode:'open'}).innerHTML=html;
+      shadow('red','<p class="bal">Balance-india</p>');shadow('ced','<p class="ced">Draft-juliett</p>');
+      shadow('slotted','<div data-runtime-ai-redact><slot></slot></div>');</script>`);
+  pages['/inner']='<p class="inner">Frame-kilo</p>';
+  await page.reload();
+  const {seen,sent}=await sentBy(page,['.bal','.ced','.s','.inner']);
+  t.after(()=>seen.dispose());
+  for(const word of ['Label-foxtrot','Balance-india','Draft-juliett','Slot-golf','Text-hotel','Frame-kilo'])assert.ok(!sent.includes(word),word+' in '+sent);
+  assert.ok(sent.includes('Pay'),sent);
+});

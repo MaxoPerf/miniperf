@@ -38,14 +38,28 @@ export function redactUrl(href:string,base:string,secrets:readonly string[]){
 interface Row {role:string;name:string;context:string;state:string[];options?:string[];ref:number;shown:boolean;usable:boolean}
 type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
 
+// The one ancestor test, run in the page: an element or text node matches when it or anything around it
+// does, also through a slot, out of a shadow root and out of a frame of the same origin.
+function ancestorTest(){
+  return (node:globalThis.Node|null,selector:string)=>{
+    for(;node;node=(node as Element).assignedSlot??node.parentElement??(node.getRootNode() as ShadowRoot).host??
+        node.ownerDocument?.defaultView?.frameElement??null)
+      if(node.nodeType===1&&(node as Element).matches(selector))return true;
+    return false;
+  };
+}
+type Within=ReturnType<typeof ancestorTest>;
+
 // Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
+function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boolean;within:Within}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
   const dropped='script,style,noscript,template,meta,link,head,base,input[type=hidden i],[data-runtime-ai-redact]';
-  const sealed='textarea,[contenteditable]:not([contenteditable=false i])';
+  const editable='[contenteditable]:not([contenteditable=false i])';
+  const sealed='textarea,'+editable;
+  const unseen=(node:globalThis.Node)=>within(node,dropped+','+sealed);
   const controls='input,select,textarea';
   const roles='button link tab checkbox radio switch menuitem menuitemcheckbox menuitemradio option combobox textbox searchbox slider spinbutton treeitem gridcell'.split(' ');
   const usableCss='a[href],button,input,select,textarea,summary,[onclick],[contenteditable]:not([contenteditable=false i]),[tabindex]:not([tabindex="-1"]),'+
@@ -57,11 +71,13 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
     return [...el.shadowRoot?.childNodes??[],...el.childNodes];
   };
   const textOf=(el:Element):string=>{
-    if(el.matches(dropped)||el.matches(sealed))return '';
-    if(!el.shadowRoot&&!el.matches('select,iframe,frame')&&!el.querySelector(dropped+','+sealed+',select')&&'innerText' in el)
+    if(unseen(el))return '';
+    // innerText would also read light children that a shadow root slots into a hidden region.
+    if(!el.shadowRoot&&!el.matches('select,iframe,frame')&&!el.querySelector(dropped+','+sealed+',select')&&
+        ![...el.querySelectorAll('*')].some(child=>child.shadowRoot)&&'innerText' in el)
       return norm((el as HTMLElement).innerText);
     if(el.tagName==='SELECT')return '';
-    return norm(children(el).map(node=>node.nodeType===3?node.textContent:node.nodeType===1?' '+textOf(node as Element)+' ':'').join(''));
+    return norm(children(el).map(node=>node.nodeType===3?unseen(node)?'':node.textContent:node.nodeType===1?' '+textOf(node as Element)+' ':'').join(''));
   };
   const shown=(el:Element)=>{
     const box=el.getBoundingClientRect();
@@ -95,7 +111,7 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
     if(!name&&el.matches('input[type=button i],input[type=submit i],input[type=reset i]'))name=norm(el.getAttribute('value'));
     if(!name&&!field)name=textOf(el);
     name||=norm(field&&!el.getAttribute('placeholder')&&!el.getAttribute('name')?el.id:'');
-    name||=norm(el.getAttribute('alt')||el.querySelector('img[alt]')?.getAttribute('alt')||el.getAttribute('title')||
+    name||=norm(el.getAttribute('alt')||[...el.querySelectorAll('img[alt]')].find(img=>!unseen(img))?.getAttribute('alt')||el.getAttribute('title')||
       el.getAttribute('placeholder')||el.getAttribute('name'));
     const state:string[]=[];
     const checked=subject.getAttribute('aria-checked');
@@ -115,7 +131,7 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
       shown:box.bottom>0&&box.top<innerHeight,usable}});
   }
   function walk(el:Element,frame:boolean,inside:boolean){
-    if(el.matches(dropped))return;
+    if(within(el,dropped))return;
     const tag=el.tagName;
     const style=el.ownerDocument.defaultView!.getComputedStyle(el);
     const control=tag==='LABEL'?(el as HTMLLabelElement).control:null;
@@ -143,14 +159,15 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
           !group.some(other=>other!==item&&scope.parentElement!.contains(other.el)))scope=scope.parentElement;
       let context=norm(textOf(scope).replace(item.row.name,' '));
       for(let node:globalThis.Node|null=item.el;!context&&node;node=node.previousSibling??(node===item.el?item.el.parentElement:null))
-        if(node!==item.el)context=norm(node.textContent).slice(-60);
+        if(node!==item.el)context=norm(node.nodeType===1?textOf(node as Element):
+          node.nodeType===3&&!unseen(node)?node.textContent:'').slice(-60);
       item.row.context=context;
     }
   }
   // The DOM is returned as a tree, so each text and attribute is redacted before it is written as markup.
   const allowed=/^(?:id|class|name|type|role|aria-(?!value).*|for|placeholder|title|alt|href|action|checked|selected|disabled)$/;
   function tree(el:Element):Tree|undefined{
-    if(el.matches(dropped))return;
+    if(within(el,dropped))return;
     const a:Record<string,string>={};
     for(const {name,value} of el.attributes)if(allowed.test(name))a[name]=value;
     if(el.matches('input[type=checkbox i],input[type=radio i]')){
@@ -162,7 +179,7 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
     if(split(el))return {t,a,c:['[redacted]']};
     const c:Tree[]=[];
     for(const node of children(el)){
-      if(node.nodeType===3){if(norm(node.textContent))c.push(norm(node.textContent));}
+      if(node.nodeType===3){if(!within(node,dropped)&&norm(node.textContent))c.push(norm(node.textContent));}
       else if(node.nodeType===1){const child=tree(node as Element);if(child)c.push(child);}
     }
     return {t,a,c};
@@ -172,7 +189,7 @@ function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
     const roots:(Document|ShadowRoot)[]=[document];
     for(const root of roots)for(const el of root.querySelectorAll('*'))if(el.shadowRoot)roots.push(el.shadowRoot);
     const found=css===undefined?[document.body].filter(Boolean):roots.flatMap(root=>[...root.querySelectorAll(css)]);
-    nodes=found.filter(el=>!found.some(other=>other!==el&&other.contains(el))&&!el.closest('[data-runtime-ai-redact],'+sealed.split(',')[1]))
+    nodes=found.filter(el=>!found.some(other=>other!==el&&other.contains(el))&&!within(el,dropped+','+editable))
       .flatMap(el=>tree(el)??[]);
   }
   return {elements,rows:rows.map(item=>item.row),nodes,title:document.title};
@@ -194,7 +211,8 @@ function line(row:Row,clean:(text:string)=>string){
 }
 
 export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes):Promise<Seen>{
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false});
+  const within=await page.evaluateHandle(ancestorTest);
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within});
   const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
   const clean=redactor(secrets);
   const lines=rows.map(row=>line(row as Row,clean));
@@ -226,7 +244,8 @@ const escape=(text:string)=>text.replace(/[&<>"]/g,char=>({'&':'&amp;','<':'&lt;
 
 /** The DOM without scripts, styles, comments and values, cut at line ends into parts of at most domBytes. */
 export async function pageDom(page:Page,secrets:readonly string[],{css,part=1}:{css?:string;part?:number}={}){
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],css,dom:true});
+  const within=await page.evaluateHandle(ancestorTest);
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],css,dom:true,within});
   const nodes=await handle.evaluate(result=>result.nodes).finally(()=>handle.dispose());
   const clean=redactor(secrets);
   const base=page.url();
@@ -282,8 +301,12 @@ export async function targetSelector(page:Page,target:{handle:ElementHandle;role
   const clean=redactor(secrets);
   const same=async(locator:ReturnType<Page['locator']>)=>await locator.count()===1&&
     await locator.evaluate((node,original)=>node===original,target.handle,{timeout:2000}).catch(()=>false);
-  const candidates=await target.handle.evaluate((element,context)=>{
+  const within=await page.evaluateHandle(ancestorTest);
+  const candidates=await target.handle.evaluate((element,{context,within})=>{
     const el=element as Element;
+    const closed='[data-runtime-ai-redact],textarea,[contenteditable]:not([contenteditable=false i])';
+    // Text of a field or a hidden region never becomes part of a selector.
+    const textOf=(node:Element)=>within(node,closed)||node.querySelector(closed)?'':(node.textContent??'').replace(/\s+/g,' ').trim();
     const quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
     const tag=el.localName,first:string[]=[],later:string[]=[];
     if(el.id)first.push('#'+CSS.escape(el.id));
@@ -291,14 +314,14 @@ export async function targetSelector(page:Page,target:{handle:ElementHandle;role
       const value=el.getAttribute(name);
       if(value&&value.length<=80&&!(name==='href'&&/[?#]/.test(value)))(name==='name'?first:later).push(tag+'['+name+'='+quote(value)+']');
     }
-    const own=(el.textContent??'').replace(/\s+/g,' ').trim();
+    const own=textOf(el);
     const self=own&&own.length<=60?tag+':text-is('+quote(own)+')':tag;
     later.push(self);
     // Anchor to the row, card or section by a text that names it.
     for(let box=el.parentElement;box&&box!==document.body;box=box.parentElement){
       const kind=box.localName+(box.id?'#'+CSS.escape(box.id):box.classList.length?'.'+CSS.escape(box.classList[0]):'');
       for(const label of box.querySelectorAll('h1,h2,h3,h4,h5,h6,th,td,legend,strong,b,dt,label,span,p,a,div')){
-        const text=(label.textContent??'').replace(/\s+/g,' ').trim();
+        const text=textOf(label);
         if(label!==el&&!el.contains(label)&&text.length>1&&text.length<=60&&context.includes(text)){
           later.push(kind+':has-text('+quote(text)+') '+self);
           break;
@@ -316,7 +339,7 @@ export async function targetSelector(page:Page,target:{handle:ElementHandle;role
       if(parent){path.unshift('>');node=parent;}else node=(node.getRootNode() as ShadowRoot).host??null;
     }
     return {first,later,path:path.join(' ').replace(/^> /,'')};
-  },target.context);
+  },{context:target.context,within});
   const usable=(css:string)=>!css.includes('${')&&clean(css)===squash(css);
   for(const css of candidates.first.filter(usable))if(await same(page.locator('css='+css)))return {css};
   const {role,name}=target;
