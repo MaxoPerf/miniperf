@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHmac} from 'node:crypto';
-import {once} from 'node:events';
+import {getEventListeners,once} from 'node:events';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
@@ -420,6 +420,23 @@ test('a plugin step resolves its options per use and closes its type once',async
   await Promise.all([steps.close(),steps.close()]);
   assert.equal(log.filter(row=>row[0]==='close publish').length,1);
   assert.equal(log.some(row=>row[0]==='close idle'),false,'unused types stay closed');
+});
+
+test('finished requests, WebSocket steps and plugin steps leave nothing on the signal of the user',async t=>{
+  const server=createServer();
+  websocketPeers(server,socket=>socket.on('message',()=>socket.send('{}')));
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  const run=new AbortController(),any=t.mock.method(AbortSignal,'any');
+  const ctx={signal:run.signal,cookies:new Map(),headers:{},root:'.',vars:{contains:()=>false,mark(){},redact:text=>text}};
+  const steps=pluginSteps({get:()=>({run:()=>1}),options:()=>({}),mask:text=>text},{runId:'r'},1000);
+  for(let i=0;i<3;i++){
+    await checkedRequest({url:origin+'/'},ctx);
+    await protocolRequest('websocket',{url:'ws://127.0.0.1:'+server.address().port,send:'hi'},ctx);
+    await steps.run({plugin:'a:b'},{...ctx,scenario:'s',path:'p',user:1,iteration:1,label:'x',resolve:value=>value});
+  }
+  assert.equal(getEventListeners(run.signal,'abort').length,0);
+  assert.equal(any.mock.callCount(),0);
 });
 
 test('a plugin step fails like a tool call, masked and bounded',async t=>{
