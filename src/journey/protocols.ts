@@ -9,7 +9,7 @@ import {z} from 'zod';
 import {isDefaultPart} from './builtin-parts.js';
 import {localFile,protoFiles} from './dependencies.js';
 import {bounded} from './part-limits.js';
-import {builtinResponseParts,cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value} from './http.js';
+import {builtinResponseParts,cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value,requestDeadline} from './http.js';
 import {pluginError,until,type RequestParts,type RunInspector} from './http-transport.js';
 import type {EngineContext,PluginRef,RequestHook,RequestHookFactory,StepType,Transport,TransportFactory} from '@maxoperf/miniperf-sdk';
 import type {EngineParts} from './engine-parts.js';
@@ -120,8 +120,8 @@ async function websocket(input:Record<string,unknown>,ctx:Context) {
     if(cookies)headers.set('cookie',cookies);
   }
   const limit=ctx.maxResponseBytes??4*1024*1024;
-  const timeout=AbortSignal.timeout(timeLimit(spec));
-  const signal=AbortSignal.any([ctx.signal,timeout]);
+  using deadline=requestDeadline(ctx.signal,timeLimit(spec));
+  const {signal}=deadline;
   signal.throwIfAborted();
   const messages:unknown[]=[];
   let opened=false,sent=false,closing=false,size=0;
@@ -438,9 +438,8 @@ export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'
       if(limit<1||limit>2147483647)throw Error('Invalid step timeout');
       call.signal.throwIfAborted();
       if(!used.has(ref.plugin)){const {path}=call;used.set(ref.plugin,[ref.plugin,type,()=>place(path)]);}
-      const timer=new AbortController();
-      const timeout=setTimeout(()=>timer.abort(timedOut()),limit);
-      const signal=AbortSignal.any([call.signal,timer.signal]);
+      using deadline=requestDeadline(call.signal,limit);
+      const {signal}=deadline;
       try {
         const {scenario,user,iteration,label}=call;
         const result=await until(()=>type.run(options,{...context,signal,scenario,user,iteration,label}),signal);
@@ -449,10 +448,10 @@ export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'
       } catch(error) {
         // A step that was cut off may already have applied its effect.
         if(call.signal.aborted)throw uncertain();
-        if(timer.signal.aborted)throw Object.assign(
+        if(signal.aborted)throw Object.assign(
           new DOMException(ref.plugin+' run() did not finish within '+limit+' ms'+place(call.path),'TimeoutError'),{uncertain:true});
         throw pluginError(error,ref.plugin,'run',place(call.path),text=>parts.mask(call.vars.redact(text)));
-      } finally {clearTimeout(timeout);}
+      }
     },
     close:()=>closing??=closeAll([...used.values()],ms,parts.mask),
   };

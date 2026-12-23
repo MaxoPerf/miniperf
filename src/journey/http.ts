@@ -571,8 +571,9 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fal
 }
 
 // One deadline for the whole exchange: redirects, retry waits and the body. One timer and one listener on the
-// user signal, both released when the request ends.
-function requestDeadline(user:AbortSignal,ms:number) {
+// user signal, both released when the request ends. AbortSignal.any would leave a link on the user signal for every
+// request until a full garbage collection, which stalls a long, fast run.
+export function requestDeadline(user:AbortSignal,ms:number) {
   const deadline = new AbortController();
   const cancel = () => deadline.abort(user.reason);
   const listener = user.aborted ? (cancel(),undefined) : addAbortListener(user,cancel);
