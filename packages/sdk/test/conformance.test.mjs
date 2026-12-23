@@ -74,8 +74,8 @@ const folder = async t => {
   return dir;
 };
 // Runs without blocking the other cases. A checker that hangs is killed and reports no status.
-const checkFile = (dir, file, args = [], node = []) => new Promise(done => {
-  execFile(process.execPath, [...node, checker, 'check', file, ...args], {cwd:dir, timeout:20000},
+const checkFile = (dir, file, args = [], node = [], command = ['check', file]) => new Promise(done => {
+  execFile(process.execPath, [...node, checker, ...command, ...args], {cwd:dir, timeout:20000},
     (error, stdout, stderr) => done({status: error ? error.killed ? null : error.code : 0, stdout, stderr}));
 });
 
@@ -202,4 +202,38 @@ test('a project file whose default export sets its own id is checked as a projec
   const result = await checkFile(dir, 'shop.mjs');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /my-id:ok/);
+});
+
+test('a package that states no versions is checked as a package, so it cannot pass', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'package.json'), JSON.stringify({name:'nov', version:'1.0.0', type:'module'}));
+  await writeFile(join(dir,'index.js'), `export default {manifest:{id:'nov', configSchema:{}, hooks:[], sampleKinds:[], controls:[], capabilities:[]}, contributions:{checks:{ok:{check:()=>true}}}};`);
+  const result = await checkFile(dir, 'index.js');
+  assert.equal(result.status, 1, result.stdout);
+  assert.doesNotMatch(result.stdout, /Conformance passed/);
+});
+
+test('an output with a schema is checked with its own sample options', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'out.mjs'), `export const contributions = {listeners:{main:{schema:{type:'object',required:['file'],examples:[{file:'x.csv'}]},
+    create(options) { if (options.file !== 'x.csv') throw Error('got ' + JSON.stringify(options)); return {onSample() {}}; }}}};`);
+  const result = await checkFile(dir, 'out.mjs');
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a one-file plugin in a CommonJS project is refused before writing, and a failed load says why', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'package.json'), JSON.stringify({type:'commonjs'}));
+  const refused = await checkFile(dir, '', [], [], ['scaffold', 'plugins/burst.ts', '--kind', 'scheduler']);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /"type": "commonjs".*plugins\/burst\.mts/);
+  await assert.rejects(readFile(join(dir,'plugins/burst.ts')));
+  await writeFile(join(dir,'old.ts'), `export const contributions = {checks:{ok:{check: () => true}}};`);
+  const loaded = await checkFile(dir, 'old.ts');
+  assert.equal(loaded.status, 1);
+  assert.match(loaded.stderr, /"type": "commonjs".*old\.mts/);
+  const made = await checkFile(dir, '', [], [], ['scaffold', 'plugins/burst.mts', '--kind', 'scheduler']);
+  assert.equal(made.status, 0, made.stderr);
+  const checked = await checkFile(dir, 'plugins/burst.mts');
+  assert.equal(checked.status, 0, checked.stderr);
 });

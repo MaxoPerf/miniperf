@@ -188,6 +188,8 @@ test('an unknown delivery of a plugin write is uncertain and sent once, notSent 
     await assert.rejects(send({method},transport(async()=>{calls++;throw thrown;})),expected,method);
     assert.equal(calls,1);
   }
+  await assert.rejects(send({method:'POST'},transport(async()=>{throw Error('reset hunter2-secret');})),
+    {name:'UncertainError',message:/^HTTP delivery uncertain\..* t:x send\(\) failed.*: reset \[REDACTED\]$/});
 });
 
 test('a transport that ignores its signal ends with the timeout, and a late response is released',async()=>{

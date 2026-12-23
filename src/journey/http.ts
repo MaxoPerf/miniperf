@@ -16,7 +16,7 @@ import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest,
-  afterResponse,beforeRequest,pluginError,pluginHeaders,pluginSend,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
+  afterResponse,beforeRequest,pluginError,pluginHeaders,pluginSend,withoutCredentials,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
 
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
@@ -457,13 +457,23 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
     if(badPorts.has(url.port))throw Error('bad port');
     handed=true;
     const response=plugin?await pluginSend(plugin,request):await defaultTransport.send(request);
-    const {status}=response,discard=async()=>{await response.discard?.();};
+    const {status}=response;
+    let responded:Headers|undefined;
+    const discard=async()=>{
+      try{await response.discard?.();}
+      catch(error){
+        if(!plugin||signal.aborted)throw error;
+        throw pluginError(error,plugin.name,'send',plugin.at?.()??'',
+          withoutCredentials(parts.redact,request.headers,responded&&pluginHeaders(responded)));
+      }
+    };
     try{
-      const headers=receivedHeaders(response.headers);
+      const headers=responded=receivedHeaders(response.headers);
       if(status===407)throw Error('');
       return {status,headers,body:response.body,codings:decoders(method,status,headers.get('content-encoding')),discard};
     }catch(error){
-      await discard();
+      // The first error is the one to report.
+      await discard().catch(()=>{});
       throw error;
     }
   }
@@ -475,7 +485,8 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
     // A plugin transport says `notSent` when the request never left. Any other error leaves delivery unknown.
     const unknown=plugin?handed&&(thrown as {notSent?:unknown}|undefined)?.notSent!==true:
       signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT';
-    const failure=plugin&&!signal.aborted?pluginError(thrown,plugin.name,'send',plugin.at?.()??'',parts.redact):undefined;
+    const failure=plugin&&!signal.aborted?pluginError(thrown,plugin.name,'send',plugin.at?.()??'',
+      withoutCredentials(parts.redact,request.headers)):undefined;
     if(!['GET','HEAD','OPTIONS','TRACE'].includes(method)&&unknown)
       throw new DOMException('HTTP delivery uncertain. Check effects before retrying.'+(failure?' '+failure.message:''),'UncertainError');
     signal.throwIfAborted();
@@ -634,8 +645,8 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     // Measure only dispatch through response headers for each exchange.
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
-    try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,
-      headers:wireHeaders(outgoing,target.protocol==='https:',method,payload,type)},ctx.parts);}
+    const wire=wireHeaders(outgoing,target.protocol==='https:',method,payload,type);
+    try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts);}
     catch(error){
       // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
       if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
@@ -704,7 +715,8 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
         } catch(error) {
           signal.throwIfAborted();
           const plugin=ctx.parts?.transport;
-          if(plugin)throw pluginError(error,plugin.name,'send',plugin.at?.()??'',ctx.parts!.redact);
+          if(plugin)throw pluginError(error,plugin.name,'send',plugin.at?.()??'',
+            withoutCredentials(ctx.parts!.redact,wire,pluginHeaders(response.headers)));
           throw new TypeError('terminated',{cause:error});
         }
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
@@ -712,7 +724,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       }
       const details=spec.retry?{attempts}:{};
       let shown=response.headers;
-      if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal));
+      if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal,wire));
       const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text));
       let extracted;
       try {

@@ -729,7 +729,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin,pluginDir:dirname(file)}),expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin}),expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));

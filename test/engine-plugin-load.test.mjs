@@ -663,3 +663,114 @@ test('live properties and config-file commands reach a scheduler that declares t
   await control(controls,'stop');
   await running;
 });
+
+/** A server that sets two cookies, for the tests about credentials and cookies. */
+async function cookieServer(t){
+  const made=createServer((_,response)=>response.writeHead(200,['set-cookie','sid=SESSIONCOOKIE-abc123; Path=/','set-cookie','theme=dark']).end('{}'));
+  await new Promise(done=>made.listen(0,'127.0.0.1',done));
+  t.after(()=>made.close());
+  return 'http://127.0.0.1:'+made.address().port+'/';
+}
+const secretValues=/SESSIONCOOKIE|BEARERTOKEN|PROXYTOKEN|HOOKTOKEN/;
+const echo=`request=>{throw Error('refused '+JSON.stringify(request.headers)+' '+String(request.headers.cookie).split(/[=;]/)[1]+' '+String(request.headers.authorization).split(' ')[1])}`;
+for(const [name,method,key,contributions] of [
+  ['send() of a read','GET','transport',`{transports:{x:{create:()=>({send:${echo}})}}}`],
+  ['send() of a write','POST','transport',`{transports:{x:{create:()=>({send:${echo}})}}}`],
+  ['beforeRequest()','POST','requestHooks',`{requestHooks:{x:{create:()=>({beforeRequest(request){request.headers['proxy-authorization']='Basic HOOKTOKEN';(${echo})(request);}})}}}`],
+  ['afterResponse()','GET','requestHooks',`{requestHooks:{x:{create:()=>({afterResponse(response){throw Error('refused '+response.headers['set-cookie']+' SESSIONCOOKIE-abc123 BEARERTOKEN-1 PROXYTOKEN-2')}})}}}`],
+])
+  test('an error of '+name+' never shows the credentials of the exchange',async t=>{
+    const origin=await cookieServer(t);
+    const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    ${key==='transport'?'transport: {plugin: "burst:x"}':'requestHooks: [{plugin: "burst:x"}]'}
+    steps:
+    - request: {url: "${origin}", method: ${method}, headers: {authorization: "Bearer BEARERTOKEN-1", proxy-authorization: "Basic PROXYTOKEN-2", cookie: "sid=SESSIONCOOKIE-abc123"}}
+`,contributions);
+    await assert.rejects(run(root),error=>{
+      assert.match(error.message,/burst:x (send|beforeRequest|afterResponse)\(\) failed at .*\(buy\.yaml:\d+\): refused/);
+      assert.doesNotMatch(error.message,secretValues,error.message);
+      if(method==='POST'&&key==='transport')assert.match(error.message,/^HTTP delivery uncertain/);
+      return true;
+    });
+  });
+
+test('a cookie from the jar is hidden in the error of an uncertain write, which names the location',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    transport: {plugin: "burst:x"}
+    steps:
+    - request: {url: "${origin}login"}
+    - request: {url: "${origin}order", method: POST}
+`,`{transports:{x:{create:()=>({send({url,headers}){
+    if(url.endsWith('login'))return {status:200,headers:{'set-cookie':'session=SESSIONCOOKIE-abc123; Path=/'},body:[]};
+    throw Error('reset '+headers.cookie+' alone SESSIONCOOKIE-abc123');
+  }})}}}`);
+  await assert.rejects(run(root),{
+    message:/^HTTP delivery uncertain\. Check effects before retrying\. burst:x send\(\) failed at scenarios\.login\.transport \(buy\.yaml:\d+\): reset \[REDACTED\] alone \[REDACTED\]$/});
+});
+
+test('a hook that changes set-cookie leaves separate cookies behind',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    requestHooks: [{plugin: "burst:h"}]
+    steps:
+    - request: {url: "${origin}", extract: {v: {plugin: "burst:e"}}, assert: [{subject: headers, contains: "set-cookie: sid=SESSIONCOOKIE-abc123; Path=/\\nset-cookie: theme=dark\\nset-cookie: c=3"}]}
+`,`{requestHooks:{h:{create:()=>({afterResponse(response){response.headers['set-cookie']+='\\nc=3';}})}},
+    extractors:{e:{extract(response){seen.events.push(response.headers['set-cookie']);return 'v'}}}}`);
+  await run(root);
+  assert.deepEqual(seen.events,['sid=SESSIONCOOKIE-abc123; Path=/\ntheme=dark\nc=3']);
+});
+
+test('an output with a schema refuses a wrong option before any request',async t=>{
+  const listener=`{listeners:{csv:{schema:{type:'object',required:['file'],additionalProperties:false,properties:{file:{type:'string'}}},
+    create:()=>{seen.events.push('created');return {onSample(){}}}}}}`;
+  const wrong=project(t,output('iterations: 1',', with: {fiel: x.csv}'),listener);
+  await assert.rejects(run(wrong),{message:/^Invalid options for burst:csv at outputs\[0\] \(buy\.yaml:\d+\): /});
+  assert.equal(hits.length,0);
+  assert.deepEqual(seen.events,[]);
+  const right=project(t,output('iterations: 1',', with: {file: x.csv}'),listener);
+  await run(right);
+  assert.deepEqual(seen.events,['created']);
+  const broken=project(t,output('iterations: 1'),`{listeners:{csv:{schema:{type:'nope'},create:()=>({onSample(){}})}}}`);
+  await assert.rejects(run(broken),/Invalid options schema for burst:csv/);
+  assert.equal(hits.length,0);
+});
+
+test('an output needs no check()',{timeout:60000},async t=>{
+  const root=project(t,output('iterations: 1'),`{listeners:{csv:{create:()=>({onSample(){seen.events.push('sample')}})}}}`);
+  await run(root);
+  assert.ok(seen.events.length);
+  const repo=fileURLToPath(new URL('..',import.meta.url));
+  const typed=mkdtempSync(join(repo,'node_modules','.typed-'));
+  t.after(()=>rmSync(typed,{recursive:true,force:true}));
+  writeFileSync(join(typed,'own.mts'),"import type {SampleConsumerModule} from '@maxoperf/miniperf-sdk';\nexport const module:SampleConsumerModule={schema:{},create:()=>({onSample(){}})};\n");
+  const checked=await node([join(repo,'node_modules/typescript/bin/tsc'),'--noEmit','--strict','--skipLibCheck','--module','nodenext','--target','es2022',join(typed,'own.mts')],repo);
+  assert.equal(checked.code,0,checked.stdout+checked.stderr);
+});
+
+test('a discard() that throws never shows the credentials of the exchange',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    transport: {plugin: "burst:x"}
+    steps:
+    - request: {url: "${origin}", headers: {authorization: "Bearer BEARERTOKEN-1"}}
+`,`{transports:{x:{create:()=>({send:({headers})=>({status:302,headers:{location:'/next'},body:[],
+    discard(){throw Error('release '+headers.authorization)}})})}}}`);
+  await assert.rejects(run(root),{message:/burst:x send\(\) failed at .*: release \[REDACTED\]$/});
+});

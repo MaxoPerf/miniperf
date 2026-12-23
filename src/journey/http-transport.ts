@@ -199,6 +199,34 @@ export function pluginError(error:unknown,name:string,call:string,at:string,reda
   return error instanceof Error&&error.name==='AssertionError'?new AssertionError({message}):Error(message);
 }
 
+const credentialHeaders=new Set(['cookie','set-cookie','authorization','proxy-authorization']);
+
+/** `redact`, which also hides the credentials of one exchange. A plugin can repeat them in its error text.
+ *  Built only when a part has failed. */
+export function withoutCredentials(redact:(text:string)=>string,...exchange:(object|undefined)[]) {
+  return (text:string)=>{
+    const hidden=new Set<string>();
+    const add=(value:string)=>{hidden.add(value); hidden.add(JSON.stringify(value).slice(1,-1));};
+    for(const headers of exchange)for(const [name,value] of Object.entries(headers??{})) {
+      const key=name.toLowerCase();
+      if(!credentialHeaders.has(key))continue;
+      for(const line of [value].flat().flatMap(item=>String(item).split('\n'))) {
+        if(!line)continue;
+        add(line);
+        // Also each cookie and the credential after the scheme, which can be repeated alone.
+        const items=key==='cookie'?line.split(';'):key==='set-cookie'?[line.split(';',1)[0]]:[line.slice(line.indexOf(' ')+1)];
+        for(const item of items) {
+          const pair=item.trim(),alone=key.endsWith('cookie')?pair.slice(pair.indexOf('=')+1):pair;
+          if(key.endsWith('cookie')&&pair)add(pair);
+          // A shorter value would blank out ordinary words.
+          if(alone.length>=4)add(alone);
+        }
+      }
+    }
+    return redact([...hidden].sort((a,b)=>b.length-a.length).reduce((out,value)=>out.replaceAll(value,'[REDACTED]'),text));
+  };
+}
+
 /** Response headers for a plugin. Repeated `set-cookie` values are joined with a newline, since a cookie can hold a comma. */
 export function pluginHeaders(headers:Headers):Record<string,string> {
   const cookies=headers.getSetCookie();
@@ -248,11 +276,12 @@ export async function beforeRequest(parts:RequestParts,url:URL,method:string,hea
   body:string|Uint8Array|undefined,signal:AbortSignal) {
   const request={url:url.href,method,headers:Object.fromEntries(Array.from(headers.values(),row=>[row.name,row.value])),
     body:body instanceof Uint8Array?new Uint8Array(body):body};
-  const copy=request.body;
+  const copy=request.body,authored={...request.headers};
   let target=url,list=headers;
   for(const {name,hook,at} of parts.hooks!) {
     if(!hook.beforeRequest)continue;
-    const failed=(error:unknown)=>pluginError(error,name,'beforeRequest',at?.()??'',parts.redact);
+    const failed=(error:unknown)=>
+      pluginError(error,name,'beforeRequest',at?.()??'',withoutCredentials(parts.redact,authored,request.headers));
     try {await until(()=>hook.beforeRequest!(request,{...parts.step,signal}),signal);}
     catch(error) {signal.throwIfAborted(); throw failed(error);}
     if(request.method!==method||body===undefined&&request.body!==undefined)
@@ -284,8 +313,9 @@ export async function beforeRequest(parts:RequestParts,url:URL,method:string,hea
   return {url:target,body:sent,changed};
 }
 
-/** Runs the `afterResponse` hooks on a copy of the final response. */
-export async function afterResponse(parts:RequestParts,status:number,headers:Headers,body:string,signal:AbortSignal) {
+/** Runs the `afterResponse` hooks on a copy of the final response. `sent` are the request headers of the exchange. */
+export async function afterResponse(parts:RequestParts,status:number,headers:Headers,body:string,signal:AbortSignal,
+  sent?:object) {
   if(!parts.hooks!.some(({hook})=>hook.afterResponse))return {headers,body};
   const cookies=headers.getSetCookie(),view={status,headers:pluginHeaders(headers),body};
   const folded=view.headers['set-cookie'];
@@ -297,7 +327,8 @@ export async function afterResponse(parts:RequestParts,status:number,headers:Hea
         throw Error('afterResponse must keep the headers and body as text');
     } catch(error) {
       signal.throwIfAborted();
-      throw Object.assign(pluginError(error,name,'afterResponse',at?.()??'',parts.redact),{status});
+      const redact=withoutCredentials(parts.redact,sent,pluginHeaders(headers),view.headers);
+      throw Object.assign(pluginError(error,name,'afterResponse',at?.()??'',redact),{status});
     }
   }
   // An untouched set-cookie keeps each cookie apart.

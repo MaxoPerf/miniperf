@@ -235,8 +235,8 @@ export function resolveParts(bundle:Project,
       }
       try{value=(resolve?resolve(authored):interpolate(authored,{secret:secrets,env})) as Fields;}
       catch(error){throw invalid((error as Error).message);}
-      // A listener has no schema of its own. The plugin configSchema describes its options.
-      const schema=kind==='listeners'?loaded!.configSchemas.get(ref.plugin.split(':')[0]):part.schema;
+      // A listener without a schema of its own takes the plugin configSchema.
+      const schema=part.schema??(kind==='listeners'?loaded!.configSchemas.get(ref.plugin.split(':')[0]):undefined);
       if(schema){
         const validate=validator(schema);
         if(validate(kind==='listeners'?ownOptions(kind,ref.plugin,value):value)!==true)

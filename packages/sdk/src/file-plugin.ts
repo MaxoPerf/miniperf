@@ -1,13 +1,38 @@
-import {basename} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {basename,dirname,join,resolve} from 'node:path';
 import type {PluginContributions,PluginManifest} from './index.js';
 
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 
-/** Whether `module` is a one-file project plugin and not the entry of a package. Only a package states its versions. */
+// The manifest fields a project file may set. The host owns the others.
+const projectFields=['id','configSchema','sampleKinds'];
+
+/** Whether `module` is a one-file project plugin and not the entry of a package, which sets more of its manifest. */
 export function isProjectFile(module:Record<string,unknown>):boolean {
   const manifest=record(module.default)?module.default.manifest:undefined;
-  if(record(manifest)&&(manifest.sdkVersion!==undefined||manifest.packageVersion!==undefined))return false;
+  if(record(manifest)&&Object.keys(manifest).some(key=>!projectFields.includes(key)))return false;
   return [module,module.default].some(item=>record(item)&&record(item.contributions));
+}
+
+/** The `.mts` or `.mjs` name to use for `file`, when the nearest package.json makes Node.js read it as CommonJS. */
+export function esModuleName(file:string):string|undefined {
+  const extension=/\.(ts|js)$/.exec(file)?.[1];
+  if(!extension)return;
+  for(let folder=dirname(resolve(file));;folder=dirname(folder)){
+    try {
+      const {type}=JSON.parse(readFileSync(join(folder,'package.json'),'utf8')) as {type?:unknown};
+      return type==='commonjs'?file.slice(0,-extension.length)+'m'+extension:undefined;
+    } catch(error) {
+      // A broken package.json is Node.js's to report.
+      if((error as NodeJS.ErrnoException).code!=='ENOENT'||folder===dirname(folder))return;
+    }
+  }
+}
+
+/** What to add to the error of a plugin file that did not load, when CommonJS is the reason. */
+export function esModuleHint(file:string,error:unknown,name=file):string {
+  if(!/outside a module|Unexpected token 'export'/.test(String((error as Error)?.message)))return '';
+  return esModuleName(file)?' The nearest package.json says "type": "commonjs". Rename the file to '+name.replace(/\.(ts|js)$/,'.m$1')+'.':'';
 }
 
 /**

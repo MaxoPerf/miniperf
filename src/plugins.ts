@@ -160,12 +160,14 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
         if (needs) {
           if (typeof contribution[needs] !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires ${needs}()`);
           if (contribution.close !== undefined && typeof contribution.close !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires a function for close`);
-          if (contribution.schema !== undefined) {
-            try {
-              if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
-              new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
-            } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
-          }
+        }
+        // An output may describe its own options. Without that, the manifest schema does.
+        let options = validate;
+        if ((needs || kind === 'listeners') && contribution.schema !== undefined) {
+          try {
+            if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
+            options = new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
+          } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
         }
         if (kind === 'reporters') {
           if (contribution.create !== undefined && typeof contribution.create !== 'function') throw new Error(`Reporter ${m.id}:${id} requires a function for create`);
@@ -191,9 +193,9 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
         const original = needs ? undefined : contribution[hook];
         if (typeof original === 'function') {
           map.set(key, { ...contribution, ...(kind === 'executors' && { capturesErrorBodies: effective.includes('capture:error-bodies') }), [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
-            if (!validate(ownOptions(kind, key, config))) {
+            if (!options(ownOptions(kind, key, config))) {
               const location = context?.provenance ? ` at ${context.provenance.source}${context.provenance.path ? `:${context.provenance.path}` : ''}` : '';
-              throw new Error(`Invalid configuration for ${key}${location}: ${validate.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);
+              throw new Error(`Invalid configuration for ${key}${location}: ${options.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);
             }
             return original.call(contribution, config, context);
           } });

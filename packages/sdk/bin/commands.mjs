@@ -45,6 +45,9 @@ async function scaffoldFile(destination, kind, bundled) {
   const file = resolve(destination);
   const id = /^([a-z0-9][a-z0-9._-]*)\.m?ts$/.exec(basename(file))?.[1];
   if (!id) throw new Error('--kind writes one TypeScript file. Name it like plugins/burst.ts, with lowercase letters, digits, dots, dashes and underscores.');
+  const {esModuleName} = await import('../dist/file-plugin.js');
+  const renamed = esModuleName(file);
+  if (renamed) throw new Error(`The nearest package.json says "type": "commonjs", so Node.js cannot load ${destination} as an ES module. Use ${destination.slice(0, -2)}mts instead.`);
   const template = await readFile(new URL(`./templates/${kind}.ts.template`, import.meta.url), 'utf8');
   await mkdir(dirname(file), {recursive:true});
   await writeFile(file, bundled ? template.replace('@maxoperf/miniperf-sdk', '@maxoperf/miniperf/sdk') : template, {flag:'wx'}); // Refuse to overwrite.
@@ -198,8 +201,9 @@ async function checkLock(installed, manifest, options) {
 async function check(file, options) {
   if (/\.[cm]?ts$/.test(file) && !process.features.typescript)
     throw new Error('TypeScript plugin files need Node.js 22.18 or later. Upgrade Node.js or point plugins at compiled JavaScript.');
-  const module = await import(pathToFileURL(resolve(file)).href);
-  const {isProjectFile} = await import('../dist/file-plugin.js');
+  const {isProjectFile, esModuleHint} = await import('../dist/file-plugin.js');
+  const module = await import(pathToFileURL(resolve(file)).href)
+    .catch(error => { error.message += esModuleHint(resolve(file), error, file); throw error; });
   const projectFile = isProjectFile(module);
   let plugin = module.default;
   if (projectFile) {
@@ -345,11 +349,14 @@ async function check(file, options) {
     // Packaged listeners that predate this check may need options. Without sample options they are
     // skipped, as readers are, when the package has something else to check.
     const {listeners, ...rest} = plugin.contributions;
-    const skip = listeners && !projectFile && !options['--valid'] && !manifest.configSchema.examples?.length
+    // An output with its own `schema` has its own sample options.
+    const own = Object.fromEntries(Object.entries(listeners ?? {}).filter(([, part]) => part?.schema !== undefined));
+    const skip = listeners && Object.keys(own).length < Object.keys(listeners).length
+      && !projectFile && !options['--valid'] && !manifest.configSchema.examples?.length
       && (Object.keys(engineKinds).some(kind => kind !== 'listeners' && Object.keys(rest[kind] ?? {}).length)
         || executors.length || tools.length || installers.length || commands.length || inference.length || monitors.length || readers.length);
     if (skip) console.log('Outputs skipped. Add configSchema.examples or pass --valid FILE to check them.');
-    try { await checkEngine(manifest.id, skip ? rest : plugin.contributions, config); }
+    try { await checkEngine(manifest.id, skip ? {...rest, listeners: own} : plugin.contributions, config); }
     // A timer or socket the plugin forgot must not keep the check open. Nothing fires if it left none.
     finally { setTimeout(() => { console.error('A plugin left work running. Closing.'); process.exit(); }, 2000).unref(); }
   }
