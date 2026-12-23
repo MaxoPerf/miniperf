@@ -17,8 +17,8 @@ export const contributions: PluginContributions = {
       },
       create({ everyMs = 1000, size = 1 }) {
         return {
-          async admit(user, iteration, { startsAtMs, signal }) {
-            const wave = Math.floor(user / Number(size)) + iteration - 1;
+          async admit(slot, iteration, { startsAtMs, signal }) {
+            const wave = Math.floor(slot / Number(size)) + iteration - 1;
             await sleep(Math.max(0, startsAtMs + wave * Number(everyMs) - Date.now()), undefined, { signal });
             return true;
           },
@@ -131,11 +131,11 @@ export const contributions: PluginContributions = {
   // Receive results. MiniPerf still writes its own result files.
   listeners: {
     csv: {
+      schema: { type: 'object', properties: { file: { type: 'string' } }, additionalProperties: false },
       create(options) {
         const { file } = options as { file?: string };
         const rows = ['step,outcome'];
         return {
-          check: () => true, // Required by the type. Journey runs do not call it.
           onSample(sample) {
             if (sample.sampleKind === 'request') rows.push(`${JSON.stringify(sample.stepLabel)},${sample.outcome}`);
           },

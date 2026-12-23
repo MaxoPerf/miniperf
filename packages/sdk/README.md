@@ -123,7 +123,7 @@ The [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/gu
 
 `hooks` contributions run at journey project events (`beforeRun`, `afterRequest`, `onFailure`, `onCancel`, `teardown` and the rest of the project event list). Each hook subscribes with `events`, orders itself with `priority` (lower first, then by id), and may set `timeoutMs`, `retries` (0 to 5) and `onFailure: 'skip'`. `permissions` must be a subset of the manifest `capabilities`.
 
-A failing hook ends a `before` phase. Cleanup events (`after*`, `onFailure`, `onCancel`, `teardown`) run every hook on a fresh timeout-only signal even after cancellation, then report the first failure. The context carries a copy of the run and user only, never secrets or environment bindings. Hooks run in local runs; a managed worker refuses them.
+A failing hook ends a `before` phase. Cleanup events (`after*`, `onFailure`, `onCancel`, `teardown`) run every hook on a fresh timeout-only signal even after cancellation, then report the first failure. `run` gets one `PluginHookContext`: `event`, `attempt`, `signal`, `draining` (true for cleanup events), `scope` and `permissions`. It carries a copy of the run and user only, never secrets or environment bindings. Hooks run in local runs; a managed worker refuses them.
 
 ```ts
 hooks: { gate: { events: ['beforeRun'], priority: -1, timeoutMs: 5000, run: ({attempt, signal}) => {} } }

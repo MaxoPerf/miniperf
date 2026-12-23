@@ -100,15 +100,19 @@ miniperf: Plugin file ./plugins/burst.ts runs code from this project. Review it,
 | Test data | `data-source` | `dataSources` | `datasets.X` | `row` |
 | Receive results | `output` | `listeners` | `outputs[]` | `onSample` |
 
-Run events need no key. A `hooks` contribution loads with its plugin from `plugins:`. A scheduler can also take live `throughput`, `properties` and `config-file` commands through its `control` member. Pause, resume, stop and the number of users stay with MiniPerf.
+Run events need no key. A `hooks` contribution loads with its plugin from `plugins:`. The SDK guide describes [their events and what `run` receives](../../packages/sdk/README.md#hooks). A scheduler can also take live `throughput`, `properties` and `config-file` commands through its `control` member. Pause, resume, stop and the number of users stay with MiniPerf.
 
-`--plugin FILE` or `--plugin PACKAGE` adds a plugin for one run without editing the journey. Repeat it to add more.
+`--plugin FILE` or `--plugin PACKAGE` adds a plugin for one run without editing the journey. Repeat it to add more. A package named this way is resolved from the working folder, not from the journey's folder.
+
+`create` runs once in each MiniPerf process: for schedulers, transports and request hooks once per `execution` row, for data sources once per `datasets` entry, and for outputs once per `outputs` entry. All users share that instance. A step has no `create`, so one object serves the whole run.
+
+In a project whose `package.json` says `"type": "commonjs"`, name a plugin file `.mts` (or `.mjs`) instead of `.ts` (or `.js`).
 
 The examples below are taken from the [engine plugin example](../../examples/extensions/engine-plugin/README.md), one file with one part of every kind. Each shows the part, then the line of the journey that names it. `contributions` holds them under the contribution name.
 
 ### Scheduler
 
-`user` counts from 0 and `iteration` from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
+`slot` is the user's position in this `execution` row, counted from 0. It is not the user id that steps and hooks get as `user`. `iteration` counts from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -121,8 +125,8 @@ schedulers: {
     },
     create({ everyMs = 1000, size = 1 }) {
       return {
-        async admit(user, iteration, { startsAtMs, signal }) {
-          const wave = Math.floor(user / Number(size)) + iteration - 1;
+        async admit(slot, iteration, { startsAtMs, signal }) {
+          const wave = Math.floor(slot / Number(size)) + iteration - 1;
           await sleep(Math.max(0, startsAtMs + wave * Number(everyMs) - Date.now()), undefined, { signal });
           return true;
         },
@@ -230,7 +234,7 @@ extract: {order: {plugin: "shop:order-id"}}
 
 ### Check
 
-Return `true` to pass, or the reason for the failure. Checks are synchronous.
+Return `true` to pass, or the reason for the failure. Checks are synchronous. Checks and extractors receive `response` with `status`, `headers` (lower-case names), `body` (text) and `url`.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -316,11 +320,11 @@ users: {plugin: "shop:users", with: {count: 1000}}
 ```ts
 listeners: {
   csv: {
+    schema: { type: 'object', properties: { file: { type: 'string' } }, additionalProperties: false },
     create(options) {
       const { file } = options as { file?: string };
       const rows = ['step,outcome'];
       return {
-        check: () => true, // Required by the type. Journey runs do not call it.
         onSample(sample) {
           if (sample.sampleKind === 'request') rows.push(`${JSON.stringify(sample.stepLabel)},${sample.outcome}`);
         },
