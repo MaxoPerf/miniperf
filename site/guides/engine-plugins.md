@@ -383,7 +383,7 @@ scenarios:
   browse:
     transport: {plugin: "miniperf:http"}
     steps:
-      - request: {url: http://127.0.0.1:4173/}
+      - request: http://127.0.0.1:4173/
 ```
 
 <!-- run -->
