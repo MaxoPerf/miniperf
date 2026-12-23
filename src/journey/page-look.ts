@@ -212,33 +212,42 @@ function line(row:Row,clean:(text:string)=>string){
 
 /** Runs in the page: remembers short texts that appear, so that a message that is gone again can still be read. */
 export const rememberTexts=()=>{
-  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,{shown:Set<string>;before:string}|undefined>;
+  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,{shown:Set<string>;before:string;turn:number}|undefined>;
   const before=(document.body?.innerText??'').replace(/\s+/g,' ');
-  if(page[key]){page[key].shown.clear();page[key].before=before;return;}
-  const shown=new Set<string>(),kept=page[key]={shown,before};
+  if(page[key]){page[key].shown.clear();page[key].before=before;page[key].turn++;return;}
+  const shown=new Set<string>(),kept=page[key]={shown,before,turn:0};
   const read=(element:Element|null)=>{
-    if(!(element instanceof HTMLElement)||!element.isConnected||!element.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
+    // "Not <b>paid</b>" is one message, also when only its inner part changed.
+    while(element?.parentElement&&element.parentElement!==document.body&&getComputedStyle(element).display.startsWith('inline'))element=element.parentElement;
+    if(element===document.body||element===document.documentElement||!(element instanceof HTMLElement)||!element.isConnected||!element.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
     const text=element.innerText.replace(/\s+/g,' ').trim();
     // What the page said before the action is no message of it.
     if(text.length<2||text.length>200||kept.before.includes(text))return;
-    shown.delete(text);
-    shown.add(text);
+    // Two texts next to each other may read as one word: "Error" and "Order paid". The second line keeps them apart.
+    const parts:string[]=[],walk=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+    while(walk.nextNode())if(walk.currentNode.parentElement?.checkVisibility())parts.push(walk.currentNode.nodeValue!);
+    const apart=parts.join(' ').replace(/\s+/g,' ').trim(),row=apart===text?text:text+'\n'+apart;
+    shown.delete(row);
+    shown.add(row);
     if(shown.size>200)shown.delete(shown.values().next().value!);
   };
   new MutationObserver(records=>{
     const changed=new Set(records.flatMap(({type,target,addedNodes})=>type==='childList'?[...addedNodes].map(node=>node instanceof Element?node:target as Element):
       [target instanceof Element?target:target.parentElement]));
-    const all=()=>changed.forEach(read);
+    const turn=kept.turn,all=()=>{if(kept.turn===turn)changed.forEach(read);};
     all();
     // A message that fades in is not visible at once.
     setTimeout(all,200);
   }).observe(document,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden']});
 };
+/** Every text that appeared after the last action, whether the page still shows it or not. */
+export const shownTexts=(page:Page)=>page.evaluate(()=>
+  [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]]).catch(():string[]=>[]);
 /** The last texts that appeared after the last action and that the page does not show any more. */
 export async function goneTexts(page:Page,secrets:readonly string[]){
   const texts=await page.evaluate(()=>{
     const now=document.body.innerText.replace(/\s+/g,' ');
-    return [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]].filter(text=>!now.includes(text)).slice(-5);
+    return [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]].filter(text=>!now.includes(text.split('\n')[0])).slice(-5);
   }).catch(()=>[]);
   const clean=redactor(secrets);
   return texts.map(text=>clean(text));

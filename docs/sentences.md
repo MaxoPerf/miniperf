@@ -51,6 +51,7 @@ On a terminal MiniPerf asks before it opens a browser and tells you what it send
 - `Type "Harbour Readers" into the organisation field`
 - `Write "Doors open at six" in the welcome message`
 - `Change the quantity to 4`
+- `Clear the announcement and publish`
 
 For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence.
 
@@ -70,7 +71,7 @@ For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASS
 - `Set the start time to 18:30 and the end time to 21:00`
 - `Set the setup window from 10 March 2027 to 11 March 2027`
 
-A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed. `One day later` or `tomorrow` names no date, so write the date itself.
+A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed. `One day later` or `tomorrow` names no date, so write the date itself. `Same day, but at 16:00` works when the page shows the day.
 
 ## Files and dragging
 
@@ -108,7 +109,9 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Verify the candle is sold out`
 - `Subscribe with kai@example.com and check that it says "You are on the list"`
 
-A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too.
+A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too. Every run looks for the same words again and fails when the message denies them, as in "You are not on the list".
+
+`Publish and expect an error` takes the alert that the page shows after the action. The lock keeps its text.
 
 When no fixed check can prove a sentence, compile says so and AI checks it on every run.
 

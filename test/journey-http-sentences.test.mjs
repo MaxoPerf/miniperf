@@ -49,7 +49,7 @@ async function setup(t,{line,answer,first,described=true,lines}){
     if(!first)asked.push(body);
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(first?{look:{get:'/openapi.json'}}:answer(data,url))},finish_reason:'stop'}]}));
   });
-  const env={SHOP_PASSWORD:password,PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm'};
+  const env={SHOP_PASSWORD:password,SHOP_LOGIN_PASSWORD:password,PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm'};
   await mkdir(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
   await writeFile(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),JSON.stringify({compile:{provider:'local',model:'m',endpoint:model+'/v1'}}));
   await writeFile(join(dir,'shop.yaml'),stringify({...(lines&&{baseURL:url}),execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:lines?lines.map(line=>typeof line==='string'?{ai:line}:line):[
@@ -97,7 +97,8 @@ test('one sentence compiles to a request and a check of its answer, and replays 
 
 test('a question that asks for a request replays without AI',{timeout:100000},async t=>{
   const s=await setup(t,{line:'Can you verify that order 7 is confirmed?',
-    answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')],'check')});
+    // Some answers put "line" into the step as well.
+    answer:(data,url)=>reply([{...get(url,'/api/orders/7'),line:'check'},expect('$.status','confirmed')],'check')});
   const first=await s.run(run);
   assert.equal(first.code,0,first.output);
   const again=await s.run(frozen);
@@ -305,7 +306,9 @@ test('a refusal is checked with the status that the API description names',{time
     assert.doesNotMatch(out.output,/invalid or unsafe/,line);
   }
   for(const line of ['Check that order 999 exists','Check that order 999 was not removed','Check that order 999 is not missing','Check that the removed items report of order 999 is available',
-    'Check that order 999 exists, unknown ids are out of scope','Check that the lost and not found page of order 999 loads']){
+    'Check that order 999 exists, unknown ids are out of scope','Check that the lost and not found page of order 999 loads',
+    'the order 999, which was deleted yesterday, is available again','the order 999 that was removed by mistake loads','order 999 exists and no file is missing',
+    'order 999 is available, not one that is gone','Check that nothing is missing in order 999','Check that neither field of order 999 is unknown']){
     const exists=await setup(t,{line,answer:missing(404)});
     assert.match((await exists.run(run)).output,/invalid or unsafe/,line);
   }
@@ -370,7 +373,7 @@ test('only an order names a write method, not a word that looks like one',()=>{
 });
 
 const signIn=(url,extra={},body={password:'<secret SHOP_PASSWORD>'})=>({request:{method:'POST',url:url+'/api/login',json:{email:'t@example.com',...body},extract:{token:'$.token'},...extra}});
-const withSecret=args=>[...args,'--secret','SHOP_PASSWORD'];
+const withSecret=args=>[...args,'--secret','SHOP_PASSWORD','--secret','SHOP_LOGIN_PASSWORD'];
 
 test('a sentence signs in with a secret, and its token serves the same and the next sentence',{timeout:200000},async t=>{
   for(const line of ['Sign in as t@example.com with ${secret.SHOP_PASSWORD}, then get order 7','login (t@example.com / ${secret.SHOP_PASSWORD}) → call /api/orders/7 with the returned token',
@@ -405,6 +408,8 @@ test('a secret goes only into a field for one, and only when the sentence names 
     [plain,(data,url)=>reply([signIn(url,{},{password_hint:'<secret SHOP_PASSWORD>'})]),/only into a field for one/],
     [plain,(data,url)=>reply([{request:{method:'POST',url:url+'/api/reviews',json:{password:'<secret SHOP_PASSWORD>'}}}]),/only sent to sign in/],
     [plain,(data,url)=>reply([signIn(url),{request:{method:'POST',url:url+'/api/account',json:{password:'<secret SHOP_PASSWORD>'}}}]),/sent once|nothing names/],
+    ...['/api/authors','/api/lessons/1/comments','/api/accounts/7/notes'].map(path=>[plain,(data,url)=>reply([{request:{method:'POST',url:url+path,json:{password:'<secret SHOP_PASSWORD>'}}}]),/only sent to sign in/]),
+    ['Log in as t@example.com with ${secret.SHOP_LOGIN_PASSWORD}',(data,url)=>reply([signIn(url,{},{username:'<secret SHOP_LOGIN_PASSWORD>'})]),/only into a field for one/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{user:'<secret SHOP_PASSWORD>'})]),/only into a field for one/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{password:'<secret OTHER>'})]),/only into a field for one/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{})]),/has to send/],
@@ -435,4 +440,9 @@ test('a secret stays with the base address when the file also names another serv
   const leaked=await spill.run(withSecret(run));
   assert.notEqual(leaked.code,0);
   assert.ok(!spill.hits.includes('POST /api/orders'),leaked.output);
+  // Nor is one that a later answer holds.
+  const second=await setup(t,{lines:[line+', then read product 1 and order it'],answer:(data,url)=>reply([signIn(url),{request:{method:'GET',url:url+'/api/products/1',extract:{key:'$.access'}}},
+    {request:{method:'POST',url:url+'/api/orders',json:{note:'${key}'}}}])});
+  assert.notEqual((await second.run(withSecret(run))).code,0);
+  assert.ok(!second.hits.includes('POST /api/orders'));
 });

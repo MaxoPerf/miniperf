@@ -1,6 +1,8 @@
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
 import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
+import {rememberTexts,shownTexts} from './page-look.js';
+import {saysMessage} from './check-lines.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {randomUUID} from 'node:crypto';
@@ -934,6 +936,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
 
     const waiting = action === 'waitFor' || action === 'wait';
+    if(waiting && spec.message !== undefined){
+      const words=string(spec.message);
+      return checkUntil(async()=>(await shownTexts(page)).some(text=>saysMessage(text,words)),limit,signal);
+    }
     const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
     let el:Locator|ElementHandle;
     let checked=false; // array targets were already probed by readyAlternative
@@ -1119,6 +1125,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new Error('Journey headers cannot follow a browser redirect in '+browser.browserType().name()+
       '. The redirected request was blocked. Use a Chromium browser or open the destination directly.');
   }
+  // The page keeps the messages that an action brings up, also on the page it opens. Only a test that checks one pays for it.
+  let remembering=false;
+  async function rememberMessages(){remembering=true;await session.addInitScript(rememberTexts);}
+  const remember=async()=>{if(remembering)await page.evaluate(rememberTexts).catch(()=>{});};
   // Names the unbounded call that is running, so an expired deadline says which one hung.
   let stage='';
   async function execute(step:Spec,scope?:Spec,heal?:HealOptions):Promise<unknown> {
@@ -1147,6 +1157,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           }
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
+          if(promptingActions.has(action)) await remember();
           if(access){
             requireInput(scope!==undefined,'script variables require a journey');
             changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
@@ -1195,9 +1206,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function clickObserved(element:ElementHandle) {
     signal.throwIfAborted();
     needsSettle=true;
+    await remember();
     try {await element.click({timeout});await waitForEffects(frame,'click');}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
   if (stubbing) await setHeaders([]);
-  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>{known=false;return dialogs.splice(0).length;},onlyKnown:(only:boolean)=>{known=only;}, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>{known=false;return dialogs.splice(0).length;},onlyKnown:(only:boolean)=>{known=only;}, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, rememberMessages, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

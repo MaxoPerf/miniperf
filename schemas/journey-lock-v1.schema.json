@@ -2112,6 +2112,62 @@
                       "dialog"
                     ],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "wait": {
+                        "type": "object",
+                        "properties": {
+                          "message": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "timeout": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                          }
+                        },
+                        "required": [
+                          "message",
+                          "timeout"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "wait"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "object",
+                        "properties": {
+                          "css": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "value": {
+                            "type": "string",
+                            "const": ""
+                          }
+                        },
+                        "required": [
+                          "css",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               }

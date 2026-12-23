@@ -49,17 +49,19 @@ export const uploadAction=z.strictObject({upload:z.strictObject({css:text,file:t
 export const frameSwitch=z.strictObject({switchFrame:z.union([z.strictObject({css:text}),z.literal('default')])});
 /** The answer to the next dialog that the browser itself shows. */
 export const dialogAnswer=z.strictObject({dialog:z.strictObject({mode:z.enum(['accept','dismiss'])})});
+/** A message that the last action brought up, also when it is gone again. The page remembers it. */
+export const messageWait=z.strictObject({message:text.max(200),timeout:z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/)});
 /** One option of a list, or all that are selected afterwards in a list that keeps several. */
 export const chosen=z.union([text,z.array(text).min(1).max(40)]);
 const twin=z.union([
   pauseAction,scriptAction,
   z.strictObject({go:destination}),keyPress(text),z.strictObject({press:fallbackPress}),
-  z.strictObject({wait:z.union([twinTarget,timedWait(text),fallbackWait])}),
+  z.strictObject({wait:z.union([twinTarget,timedWait(text),fallbackWait,messageWait])}),
   z.strictObject({click:twinTarget}),
   z.strictObject({select:z.strictObject({css:text,option:chosen})}),
   z.strictObject({hover:z.strictObject({css:text})}),dragAction,uploadAction,frameSwitch,dialogAnswer,
   z.strictObject({type:z.union([
-    z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
+    z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text.or(z.literal(''))}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
   ])}),
   z.strictObject({storeText:twinTarget}),z.strictObject({storeValue:twinTarget}),
   z.strictObject({assertText:check}),z.strictObject({assertValue:check}),

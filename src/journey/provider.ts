@@ -100,7 +100,7 @@ const lookPrompt=(images:boolean)=>`You turn one line of an end-to-end test into
 
 Answer with exactly one of:
 A) {"steps":[ACTION,...,END],"line":"check"|"do"}. "line" is "check" when the line, in whatever language, only checks something and changes nothing. It is "do" when the line asks for any click, choice, entry or change, also as a question, a wish or a story ("can you set ...", "we want ...", "it is done, mark it"), and when it acts and then checks. A line may do things and tell why: do what it asks for. END is {"continue":true} when the line needs more after these actions (you then see the new page), or {"done":true,"left":[]} when it is finished. "left" names every part of the instruction that was not done and will not be. A reason or purpose ("so that I am never charged twice"), a unit, a currency or a word of taste ("a clear message") is no part of its own. "A visitor should be able to join" asks to join, not to check that it worked.
-ACTION: {"click":{"ref":3}} (also for checkboxes, radios, switches, tabs, menu items) | {"type":{"ref":4,"value":"text"}} (a date field takes YYYY-MM-DD) | {"select":{"ref":5,"option":"Dark"}} (for a select; when it keeps several options, "option":["A","B"] with all that are selected in the end) | {"press":{"ref":4,"key":"Enter"}} | {"hover":{"ref":2}} | {"drag":{"from":{"ref":7},"to":{"ref":5}}} (drops the first on the second; an item dropped on another one of its list usually takes that place) | {"assertText":{"ref":9,"expected":"Active"}} | {"assertValue":{"ref":4,"expected":"Ana"}} (what a field holds) | {"wait":{"ref":9,"condition":"visible"}} | {"wait":{"css":"...","condition":"visible|notvisible|present|notpresent|clickable|disabled|enabled|checked|unchecked|hidden|detached"}} | {"go":"a URL written in the instruction"} | {"dialog":{"mode":"accept"}} (only after a note said that the browser asked something; it answers the next such question). {"upload":{"ref":6,"file":"avatar.png"}} gives a file that the line names to a file input of the page, which may be hidden behind a button; never click that button. Where "ref" fits, you may give "css" instead for an element you saw in a dom look; it must match exactly one element. Playwright CSS such as :has-text("x"), :text-is("x"), :checked and :disabled works.
+ACTION: {"click":{"ref":3}} (also for checkboxes, radios, switches, tabs, menu items) | {"type":{"ref":4,"value":"text"}} (a date field takes YYYY-MM-DD, "" empties a field) | {"select":{"ref":5,"option":"Dark"}} (for a select; when it keeps several options, "option":["A","B"] with all that are selected in the end) | {"press":{"ref":4,"key":"Enter"}} | {"hover":{"ref":2}} | {"drag":{"from":{"ref":7},"to":{"ref":5}}} (drops the first on the second; an item dropped on another one of its list usually takes that place) | {"assertText":{"ref":9,"expected":"Active"}} | {"assertValue":{"ref":4,"expected":"Ana"}} (what a field holds) | {"wait":{"ref":9,"condition":"visible"}} | {"wait":{"css":"...","condition":"visible|notvisible|present|notpresent|clickable|disabled|enabled|checked|unchecked|hidden|detached"}} | {"go":"a URL written in the instruction"} | {"dialog":{"mode":"accept"}} (only after a note said that the browser asked something; it answers the next such question). {"upload":{"ref":6,"file":"avatar.png"}} gives a file that the line names to a file input of the page, which may be hidden behind a button; never click that button. Where "ref" fits, you may give "css" instead for an element you saw in a dom look; it must match exactly one element. Playwright CSS such as :has-text("x"), :text-is("x"), :checked and :disabled works.
 B) {"look":"dom"} | {"look":"dom","part":2} | {"look":"dom","css":"#cart"}${images?' | {"look":"screenshot"} | {"look":"screenshot","full":true}':''}. Look when the view is not enough to be sure. At most 8.
 C) {"ask":{"question":"...","choices":["...","..."]}}
 D) {"cannot":{"reason":"...","instead":"..."}}
@@ -221,6 +221,12 @@ const exactRequest=z.strictObject({
     method:z.enum(['GET','HEAD','POST','PUT','PATCH','DELETE']),url:z.string().min(1),
     status:z.int().min(100).max(599),followRedirects:z.literal(false),
 });
+// Some answers put "line" into the step in place of next to the steps.
+const withoutLine=(row:unknown)=>{
+  if(!row||typeof row!=='object'||Array.isArray(row)||!['check','do'].includes(String((row as {line?:unknown}).line)))return row;
+  const {line:_,...rest}=row as Record<string,unknown>;
+  return rest;
+};
 const apiRequestSteps=z.strictObject({steps:z.array(z.strictObject({request:exactRequest})).length(1)});
 const requestDecision=z.strictObject({decision:z.union([
   exactRequest.extend({kind:z.literal('request'),schemaVersion:z.literal(2),observationId:z.string()}),
@@ -700,7 +706,7 @@ export function createProvider(settings:JourneyProviderOptions) {
         const given=Array.isArray(output)?output:output?.steps;
         const raw=named===instruction||!Array.isArray(given)?given:JSON.parse(JSON.stringify(given).replace(/<secret (\w+)>/g,'\${secret.$1}'));
         const steps=!ending||sequence?requestActions.safeParse(raw):
-          z.union([answeredActions,deferredAssertion]).safeParse(Array.isArray(raw)?raw.map(lockForm):raw);
+          z.union([answeredActions,deferredAssertion]).safeParse(Array.isArray(raw)?raw.map(withoutLine).map(lockForm):raw);
         if(!steps.success)throw invalid();
         return left(output,steps.data);
       }

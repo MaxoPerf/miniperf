@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
-import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,rememberTexts,targetSelector,type Seen} from './page-look.js';
+import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -212,6 +212,7 @@ export function liveDriver(bundle:Project,options:Settings){
   async function session(){
     if(!browser){
       browser=await launchBrowser(plan.browsers[0],config,options.signal);
+      await browser.rememberMessages();
       browser.page.context().on('page',watch);
     }
     return browser;
@@ -518,13 +519,6 @@ export function liveDriver(bundle:Project,options:Settings){
     checkOrigin(active.page.url());
     return active.page;
   }
-  // From here on the page remembers the messages that the next action brings up, also on the page it opens.
-  const watched=new WeakSet<BrowserContext>();
-  async function remember(page:Page){
-    const context=page.context();
-    if(!watched.has(context)){watched.add(context);await context.addInitScript(rememberTexts);}
-    await page.evaluate(rememberTexts).catch(()=>{});
-  }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
     async view(maxBytes:number){
@@ -533,7 +527,7 @@ export function liveDriver(bundle:Project,options:Settings){
       // A page may still move on after a click, and the next one can be read.
       for(let turn=0;;turn++)try{seen=await pageView(await opened(),secrets(),maxBytes);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
-      const gone=await looks.gone();
+      const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
     },
     /** Messages that the last action brought up and that are gone again. */
@@ -854,7 +848,6 @@ export function liveDriver(bundle:Project,options:Settings){
               .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
             if(!same) throw Error('Invalid or changed live target. Review the current page.');
             checkDispatch();
-            await remember(active.page);
             try {await active.clickObserved(target);}
             finally {await release();}
             if(typeof save==='string') assign(scope,save,undefined);
@@ -868,7 +861,6 @@ export function liveDriver(bundle:Project,options:Settings){
         const resolved=access?action:fields(resolve(action),'live browser action');
         const files=uploadFiles(action);
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
-        if(['click','doubleClick','type','select','press','submit','check','uncheck','drag','upload'].some(kind=>action.action===kind||Object.hasOwn(action,kind)))await remember(active.page);
         const result=await active.execute(resolved,scope);
         keep(marked,result);
         if(typeof save==='string') assign(scope,save,result);

@@ -42,7 +42,7 @@ export const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nicht
 const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
 const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
 const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
-const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|(?<!dés)activée?(?!\p{L})|(?<!de)aktiviert|(?<!des)activad|(?<!dis)attivat|(?<!des)ativad|ingeschakeld|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
+const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|(?<!dés)activée?(?!\p{L})|(?<!de)aktiviert|(?<!des)activad|(?<!dis)attivat|(?<!des)ativad|ingeschakeld|coché|angehakt|aangevinkt|geselecteerd|zaznaczon|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
 const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|(?:is|are|be|stays?|remains?) off(?!\p{L})|(?:ist|sind|bleibt) aus(?!\p{L})|ausgeschaltet|apagad|spent[aoei]|désactivé|deaktiviert|desactivad|disattivat|desativad|uitgeschakeld|décoché|abgewählt|desmarcad|deselezionat`);
 export const gone=words(String.raw`hidden|gone|absent|missing|lacks?(?!\p{L})|fehlt|manque|falta|manca|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);
 const stillThere=words(String.raw`(?:not|n['’]t) (?:be |been )?(?:hidden|gone|removed|deleted|invisible)`);
@@ -91,7 +91,7 @@ function stateOf(css:string,condition:string):State|undefined {
 
 const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
 /** The words a selector looks for, as in p:has-text("at most 120 guests"). */
-export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)(?::visible)?$/.exec(String(css))?.[3];
+export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)$/.exec(String(css))?.[3];
 // What the sentence says that something says: "the amount says "$9"". A state proves nothing about it.
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
@@ -132,10 +132,22 @@ function saysWords(css:string,condition:string,sentence:string){
   return (words.includes(' ')||/["'\u201c\u00ab\u201e]/.test(line[at-1]??''))&&!content(line.slice(0,at)+' '+line.slice(at+words.length)).length;
 }
 
+// "0 items saved" and "unable to save" deny what they name, without a "not".
+const denies=(text:string)=>negated.test(text)||/(?<![\p{L}\p{N}.,])0(?![\p{N}.,])|(?<!\p{L})(?:zero|unable|cannot|fail\p{L}*|errors?|refus\p{L}*|reject\p{L}*|denied|declined|invalid|incomplete)(?!\p{L})/iu.test(text);
+/** Whether a message of the page says these words: as whole words, and without a denial that they leave out. Compile and every run ask this. */
+export function saysMessage(message:string,words:string){
+  const text=plain(words).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const said=new RegExp('(?<![\\p{L}\\p{N}]|\\p{N}[.,:])'+text+'(?![\\p{L}\\p{N}]|[.,:]\\p{N})','u');
+  return !!text&&message.split('\n').every(part=>said.test(plain(part))&&(!denies(part)||denies(words)));
+}
+type Waited={css?:unknown;condition?:unknown;message?:unknown}|undefined;
+/** A wait for a message proves what a wait for a visible element with these words proves. */
+const waited=(wait:Waited)=>typeof wait?.message==='string'?{css:':text("'+wait.message+'")',condition:'visible'}:wait;
+
 /** Whether an action is a check of its own: it fails when the claim of the sentence is false. */
 export function proves(action:object,sentence:string){
   if('assertText' in action||'assertValue' in action)return true;
-  const wait=(action as {wait?:{css?:unknown;condition?:unknown}}).wait;
+  const wait=waited((action as {wait?:Waited}).wait);
   if(typeof wait?.css!=='string'||typeof wait.condition!=='string')return false;
   const state=stateOf(wait.css,wait.condition),words=plain(wordsOf(wait.css)??'');
   if(!quotedClaims(sentence).every(text=>words.includes(text)))return false;
@@ -151,7 +163,7 @@ const copula=/(?<![\p{L}\p{N}])(?:is|are|be|was|were|became|becomes?|turned|turn
 /** The same for an action that a provider chose while it looked at the page. `name` is the name of the element it chose. */
 export function provesLine(action:object,sentence:string,name=''){
   if(!proves(action,sentence))return false;
-  const {assertText,assertValue,wait}=action as Record<string,{expected?:unknown;css?:unknown;condition?:unknown}|undefined>;
+  const {assertText,assertValue}=action as Record<string,{expected?:unknown;css?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);
   const expected=assertText?.expected??assertValue?.expected,line=plain(sentence);
   if(expected!==undefined){
     // The expected text may itself say "not found". Around it, a "not" turns the claim over.
@@ -206,7 +218,7 @@ export const provesClaims=(checks:readonly {action:object;name:string}[],sentenc
 const claimPart=(sentence:string)=>sentence.slice(Math.min(...[claim,shows,result].map(form=>form.exec(sentence)?.index??Infinity).filter(Number.isFinite),sentence.length)||0)||sentence;
 /** Whether a check says more than that some element is there, for a line that also acts. Its text has to stand in the claim, as whole words. */
 export const tells=(action:object,sentence:string)=>{
-  const {assertText,assertValue,wait}=action as Record<string,{expected?:unknown;css?:unknown;condition?:unknown}|undefined>;
+  const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);
   const text=assertText?.expected??assertValue?.expected??wordsOf(wait?.css);
   if(text===undefined)return typeof wait?.css==='string'&&!!stateOf(wait.css,String(wait.condition));
   // "(1)" in "Cart (1)" is the 1 of the line.
@@ -214,7 +226,10 @@ export const tells=(action:object,sentence:string)=>{
   // "The total is 10" is not told by an element that says "total".
   const numbers=(value:string):string[]=>value.match(/\d+(?:[.,:]\d+)*/g)??[];
   // The 2 of "step 2 says Payment" only names what says it.
-  const said=(claim:string)=>claim.slice([...claim.matchAll(copula)].findLast(row=>content(claim.slice(row.index+row[0].length)).length)?.index??0);
+  const said=(claim:string)=>{
+    const verb=[...claim.matchAll(copula)].findLast(row=>content(claim.slice(row.index+row[0].length)).length)?.index??0;
+    return claim.slice(0,verb).replace(/(\p{L}+) #?\d+(?:[.,:]\d+)*/gu,(all,word)=>word==='for'||content(word).length?word:all)+claim.slice(verb);
+  };
   if(claimsOf(part).some(claim=>claim.includes(words)&&numbers(said(claim)).length>0&&!numbers(said(claim)).some(number=>numbers(words).some(own=>own===number))))return false;
   return at>=0&&!/[\p{L}\p{N}]/u.test(part[at-1]??'')&&!/[\p{L}\p{N}]/u.test(part[at+words.length]??'');
 };

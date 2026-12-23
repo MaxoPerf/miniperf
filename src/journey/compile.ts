@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,tells,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -554,13 +554,19 @@ const statedDate=(instruction:string,value:string)=>{
 // The names of the months in the languages that sentences are tested in.
 const months=[...new Set(['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).flatMap(month=>
   Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'')))))].join('|');
-const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])|(?:${months})\.? \d{1,2}(?:st|nd|rd|th)?, \d\d(?=\W*(?:$|and |then |for |to |until ))|(?:${months}|\d)\S{0,3},? (?:of )?(?:next|last|this) year`,'i');
+const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])|(?:${months})\.? \d{1,2}(?:st|nd|rd|th)?, \d\d(?![\d:]|\s+(?:people|adults?|persons?|\p{L}{3,}s)(?!\p{L}))|(?:next|last|this) year(?! (?:is|are|was|were|button|link|tab|filter|report)(?!\p{L}))`,'iu');
 /** Years that stand in a date. A year alone, as in "© 2019", dates nothing. */
 const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L})(?:${months})\.?,?(?: \d{1,2}(?:st|nd|rd|th)?,?)? (?:de )?(20\d\d)(?!\d)|(?<!\d)(20\d\d)[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.](20\d\d)(?!\d)`,'giu'))]
   // "Member since March 2019" dates the member, not what the page asks for.
   .filter(row=>!/(?:since|updated|posted|joined|published|created|founded|modified|registered|born|version|©|copyright)\W*(?:on |in )?(?:\d{1,2} )?$/i.test(text.slice(Math.max(0,row.index-24),row.index)))
   .map(row=>row[1]??row[2]??row[3]);
 const withYears=(instruction:string,years:Iterable<string>)=>yearStated.test(instruction)?instruction:[instruction,...years].join(' ');
+// "Same day at 16:00" names the day that the page showed.
+const sameDay=/(?<!\p{L})(?:same|keep\p{L}*|unchanged|selben|gleichen?|mism[ao]|mêmes?|stess[ao]|mesm[ao]|dezelfde|zelfde|samme|samma)(?!\p{L})/iu;
+const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p{L}])(\d{1,2})(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? (?:de )?(20\d\d)(?!\d)|(?<!\p{L})(?:${months})\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)(?!\d)|(?<!\d)(20\d\d)-\d\d-(\d\d)(?!\d)`,'giu'))]
+  .map(row=>(row[1]??row[3]??row[6])+' '+(row[2]??row[4]??row[5]));
+// Only a line that asks for it empties a field.
+const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|without|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
 
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
@@ -606,6 +612,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
+      }else if(!step.type.value&&input===undefined){
+        if(!empties.test(instruction))throw Error(invalid().message+'. The line does not ask to empty a field');
       }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))
         throw Error(invalid().message+(/^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
     }
@@ -651,11 +659,11 @@ function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:
   const [kind,target]=Object.entries(miss.raw)[0] as [string,Fields],now=(action.wait??{}) as Fields;
   const was=expects(miss.raw)??(kind==='wait'?wordsOf(target.css):undefined);
   if(was!==undefined){
-    const said=expects(action)??wordsOf(now.css);
+    const said=expects(action)??now.message??wordsOf(now.css);
     return said!==undefined&&quoted(String(said).toLowerCase(),String(was).toLowerCase());
   }
   if(kind==='wait')return !states.includes(String(target.condition))||
-    (raw.wait as Fields|undefined)?.condition===target.condition&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
+    (raw.wait as Fields|undefined)?.condition===target.condition&&now.message===undefined&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
   const same=!miss.ran?acting:kind==='type'||kind==='go'||kind==='drag'||kind==='upload'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
   return same.some(name=>name in action);
 }
@@ -750,6 +758,8 @@ const meansBoolean=(instruction:string,path:string,value:boolean)=>{
   return words.some(word=>new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(claim))&&value!==negated.test(line);
 };
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
+// The line expects the page to say no.
+const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|warn|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
 const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
@@ -759,12 +769,18 @@ const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 const userName=/^(?:user(?:name|id)?|login|e?mail(?:address)?|account(?:id|name)?|clientid|identifier|phone)$/;
 const secretName=/^(?:user|login|account|current|old|new|confirm|repeat|client|api|access|refresh)*(?:password|passwd|passwort|passcode|passphrase|pwd|pw|pass|pin|otp|code|token|secret|key|credential)(?:confirm(?:ation)?)?$/;
-const signInPath=/(?:log|sign)[-_]?(?:in|on|up)|auth|session|token|register|account|password|credential|identity|sso|\/users?\/?$/i;
+// A name such as SHOP_LOGIN_PASSWORD holds no user name.
+const secretWord=/passw|passphrase|passcode|pwd|credential|token|(?:pw|pass|pin|otp|code|key|secret)$/;
+const signInPath=/\/(?:[\w-]*(?:log|sign)[-_]?(?:in|on|up)|o?auth2?|authenticat(?:e|ion)|authoriz(?:e|ation)|sessions?|(?:[\w-]+[-_])?tokens?|register|registration|accounts?|(?:[\w-]+[-_])?passwords?|credentials?|identity|sso|users?)\/?$/i;
+// After a sign-in, only what names a thing moves on from an answer to the next request.
+const plainName=/^(?:id|number|no|ref|reference|slug|sku|name|title|status|count|total|price|version|date)$|(?:_id|_number|Id|Number)$/;
 const letters=(name:string)=>name.toLowerCase().replace(/[^a-z]/g,'');
 /** Whether a request field is the one for this secret: a password goes to a password field, a user name to a user field. */
-const fieldFor=(field:string,secret:string)=>secretName.test(letters(field))||userName.test(letters(field))&&!secretName.test(letters(secret))&&/user|login|mail|account|phone|name|client/i.test(secret);
+const fieldFor=(field:string,secret:string)=>secretName.test(letters(field))||userName.test(letters(field))&&!secretWord.test(letters(secret))&&/user|login|mail|account|phone|name|client/i.test(secret);
 // These say plainly that something is not there, whatever else the line says.
-const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})|exists? no (?:longer|more)|nothing (?:is|exists|was)(?!\p{L})|(?<!\p{L})neither [^.]* (?:exists?|is|are)(?!\p{L})|(?:is|are|be|was) (?:gone|missing|removed|deleted|absent|unknown|not (?:found|there|available))(?!\p{L})/iu;
+const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})|exists? no (?:longer|more)|nothing (?:(?:is|was) (?:there|here|found|left|stored)|exists)(?!\p{L})|(?<!\p{L})neither [^.]{0,80}?(?:exists?|(?:is|are) (?:there|found|available))(?!\p{L})|(?:is|are|be|was|were) (?:gone|missing|removed|deleted|absent|unknown|not (?:found|there|available))(?!\p{L})/giu;
+// "Nothing is missing" says that all of it is there.
+const nothingLost=/(?<!\p{L})(?:nothing|none|nobody|neither|no(?! longer| more)) [^.;,]{0,80}?(?:gone|missing|removed|deleted|absent|unknown|lost)(?!\p{L})/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
   home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
@@ -780,6 +796,8 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   const kept=new Map<string,string>(),tokens=new Map<string,string>();
   // Words of an address claim nothing.
   const prose=instruction.replace(/https?:\/\/\S+|(?<!\S)\/\S+/g,' ');
+  // What is left without the words that say it is not there must not say that it is there.
+  const left=prose.replace(isAbsent,' ').replace(/,? (?:while|whereas|although|though) the (?:service|server|site|api|rest|others?)(?!\p{L})[^,.;]*/giu,' ');
   const sent=new Map<string,string>();
   const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
   const result=parsed.data.map(action=>{
@@ -844,12 +862,13 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(isAbsent.test(prose)||(gone.test(prose)||absent.test(prose))&&!present.test(prose)))&&!unrefused.test(instruction))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
       if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path))tokens.set(name,origin);
-      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path)&&!sensitiveField.test(path.split('.').at(-1)!)&&!Object.values(json??{}).some(value=>typeof value==='string'&&namedValue(value)))
+      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path)&&!sensitiveField.test(path.split('.').at(-1)!)&&!Object.values(json??{}).some(value=>typeof value==='string'&&namedValue(value))&&
+          (!sent.size&&!headers?.authorization&&!headers?.Authorization||plainName.test(path.split('.').at(-1)!.replace(/\[\d+\]$/,''))))
         kept.set(name,origin);
     }
     for(const [name,value] of Object.entries(body??{})){
@@ -1718,8 +1737,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if(deferred.success)return deferred.data;
         }
         // The page named the year of a day without one when this was compiled.
-        const years=!locked||!Array.isArray(output)?[]:output.flatMap(row=>/^(20\d\d)-\d\d-\d\d$/.exec(String((row as {type?:{value?:unknown}}).type?.value))?.[1]??[]);
-        return validate(output,withYears(instruction,years),where,form,typeof localInput==='string'?localInput:undefined);
+        const dates=!locked||!Array.isArray(output)?[]:output.flatMap(row=>datedDays(String((row as {type?:{value?:unknown}}).type?.value)));
+        return validate(output,[withYears(instruction,dates.map(day=>day.split(' ')[1])),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
@@ -1889,7 +1908,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let failures=0,looks=0,malformed=0,insisted=false,judged=false;
               // The years a page showed: "19 March" on such a page needs no year of its own.
               const years=new Set<string>();
-              const dated=()=>withYears(instruction,years);
+              const days=new Set<string>();
+              const dated=()=>[withYears(instruction,years),...days].join(' ');
+              // What the page said before this line acted, and the alerts that an action brought up.
+              let first='';
+              const alerts=new Set<object>();
               const framed=(action:object)=>'switchFrame' in action||'dialog' in action;
               // The name of the element that each check chose.
               let chosen='';
@@ -1930,6 +1953,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               for(let round=1;!judged;){
                 const view=await looking.looks.view(look?8192:16384);
                 for(const year of datedYears((view as {elements:string[]}).elements.join('\n')))years.add(year);
+                if(sameDay.test(instruction))for(const day of datedDays((view as {elements:string[]}).elements.join('\n')))days.add(day);
+                if(!done.length)first=(view as {elements:string[]}).elements.join('\n');
                 let reply:unknown[];
                 try{
                   reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
@@ -1994,14 +2019,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(refuted)options.onWarning?.((options.locate?.(pathId)??where)+': a fixed check of this line ran and was false. AI checks the line on every run instead');
                   done.splice(0,Infinity,...validateResult(fresh) as typeof done);
                   explored.length=0;
-                }else for(const raw of fresh){
+                }else for(const given of fresh){
                   signal.throwIfAborted();
                   session.checkSource();
-                  if(!isMap(raw)||'continue' in raw||'done' in raw||'runtime' in raw){
-                    failed(invalid(),undefined,isMap(raw)&&'runtime' in raw?'{"runtime":"assert"} can only be the whole answer of a line that only checks. '+
+                  if(!isMap(given)||'continue' in given||'done' in given||'runtime' in given){
+                    failed(invalid(),undefined,isMap(given)&&'runtime' in given?'{"runtime":"assert"} can only be the whole answer of a line that only checks. '+
                       'Here, end with an assertText, or with a wait for the element that shows the result':shape);
                     broken=true;break;
                   }
+                  let raw:Fields=given;
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                   let action:Entry['actions'][number],missed=false;
                   if('shown' in raw){
@@ -2009,15 +2035,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
                     if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
                     const text=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',low=text.toLowerCase();
-                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>quoted(row.toLowerCase(),low)&&(!negated.test(row)||negated.test(guidance)))){
+                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>saysMessage(row,text))){
                       failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
                     }
-                    const css=':text("'+text+'"):visible';
-                    action=validate([...done,{wait:{css,condition:'visible',timeout:'30s'}}],dated(),where,form,input,true).at(-1)!;
+                    action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true).at(-1)!;
                     done.splice(at,0,action);
                     names.set(action,text);
                     continue;
                   }
+                  // "Expect an error": the alert that the action brought up is the error, in whatever words. The lock holds them.
+                  const alert=/^\[\d+\] alert "([^"]*[^"\u2026])"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String((Object.values(raw as Fields)[0] as Fields|undefined)?.ref)+']'))??'')?.[1];
+                  const told=!!alert&&!checking&&('wait' in raw||'assertText' in raw)&&refused.test(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
+                  if(told)raw={assertText:{ref:(Object.values(raw as Fields)[0] as Fields).ref,expected:alert}};
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
                     if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
@@ -2036,7 +2065,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     action=validate([...done,bound],dated(),where,form,input,true).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
-                    if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
+                    if(told)alerts.add(action);
+                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+expected);
                   }catch(error){
                     if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);
@@ -2126,7 +2156,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       'When it means to tick and that is done, answer {"steps":[{"done":true,"left":[]}]}';
                     continue;
                   }
-                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||tells(action,instruction))){
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||tells(action,instruction))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
                     continue;
                   }

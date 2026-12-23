@@ -768,7 +768,7 @@ live('a day needs no year when the page shows the year',async t=>{
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
   }
   // A year that dates nothing on the page, or that the line states itself.
-  for(const [page,line] of [['© Acme 2019','move it to march 19'],['2015-2019 Acme','move it to march 19'],['Since 2019','move it to march 19'],['18 March 2019',"move it to 19 march '27"],['18 March 2019','move it to 19 March 27'],['Updated March 2019','move it to March 19, 27'],
+  for(const [page,line] of [['© Acme 2019','move it to march 19'],['2015-2019 Acme','move it to march 19'],['Since 2019','move it to march 19'],['18 March 2019',"move it to 19 march '27"],['18 March 2019','move it to 19 March 27'],['18 March 2019','move it to March 19, 27 in the form'],['18 March 2019','move it to March 19, 27 as the start'],['18 March 2019','next year, move it to 19 March'],['18 March 2019','move it to 19 March of the next year'],['Updated March 2019','move it to March 19, 27'],
     ['Member since March 2019','move it to march 19'],['Posted 01/2019','move it to 19 March next year']]){
     const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[data=>steps({type:{ref:ref(data,/New date/),value:'2019-03-19'}})]});
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
@@ -845,14 +845,23 @@ live('a message that is gone again before the AI looks is checked by the words i
   const click=(name,...more)=>data=>({steps:[press(name)(data),...more,{continue:true}]});
   const s=await setup(t,{html,steps:()=>[{ai:'Click Subscribe and check that it says on the list'}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),shown('on the list')]});
   await s.compile();
-  assert.deepEqual((await s.actions())[0].map(action=>action.wait?.css),[undefined,':text("on the list"):visible','b']);
+  assert.deepEqual((await s.actions())[0].map(action=>action.wait?.css),[undefined,undefined,'b']);
+  assert.deepEqual((await s.actions())[0][1],{wait:{message:'on the list',timeout:'30s'}});
   await s.replay();
+  // Every run judges the message again, also when the page now denies it.
+  for(const [message,passes] of [['You are on the list',true],['You are not on the list'],['You are on the listing'],['Unable to put you on the list'],['<i>Error</i><i>You are on the list</i>'],
+    ['You are <i>not</i> on the list'],['<p>Error</p><p>You are on the list</p>']]){
+    const run=await setup(t,{html:html.replace('You are on the list, welcome',message).replace('d.textContent','d.innerHTML'),
+      steps:()=>[{click:{role:'button',name:'Subscribe'}},{wait:{message:'on the list',timeout:'2s'}}]});
+    if(passes)await run.replay();
+    else await assert.rejects(run.replay(),/did not match/,message);
+  }
   for(const [line,text] of [['Click Subscribe and check that it says on the list','welcome'],['Click Subscribe and check that it says Sold out','Sold out']]){
     const bad=await setup(t,{html,steps:()=>[{ai:line}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),...Array(6).fill(()=>steps({shown:text}))]});
     await assert.rejects(bad.compile(),/shown/,text);
   }
   // Part of a word, a denial and a text that was there before prove nothing.
-  for(const [message,text] of [['Order unpaid','paid'],['Not saved','saved'],['Total is 100','10'],['Cart','Cart']]){
+  for(const [message,text] of [['Order unpaid','paid'],['Not saved','saved'],['0 items saved','saved'],['Unable to get it paid','paid'],['Total is 100','10'],['Cart','Cart']]){
     const bad=await setup(t,{html:html.replace('You are on the list, welcome',message),steps:()=>[{ai:'Click Subscribe and check that it says '+text}],
       replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),...Array(6).fill(()=>steps({shown:text}))]});
     await assert.rejects(bad.compile(),/shown/,message);
@@ -948,4 +957,31 @@ live('a check that ran and failed is never handed to AI, whatever is tried after
     replies:[{...steps({wait:{css:'#ok',condition:'visible',timeout:'30s'}}),line:'check'},{...steps({wait:{css:'h1',condition:'visible'}}),line:'check'}]});
   await assert.rejects(s.compile());
   await assert.rejects(s.lock(),{code:'ENOENT'});
+});
+
+live('a line empties a field, keeps the day of the page, and takes the alert of its action for the error it expects',async t=>{
+  const html=`<!doctype html><p>Flight on Monday 22 March 2027</p><label>Notice <input id="n" value="Closed"></label><label>New date <input id="d" type="date" value="2027-01-01"></label>
+<button onclick="out.textContent=n.value+'|'+d.value;const e=document.createElement('p');e.setAttribute('role','alert');e.textContent='Bitte zuerst zustimmen';document.body.append(e)">Publish</button><p id="out"></p>`;
+  const type=(name,value)=>data=>steps({type:{ref:ref(data,name),value}});
+  const empty=await setup(t,{html,steps:()=>[{ai:'Take down the notice'},{assertValue:{css:'#n',expected:''}}],replies:[type(/Notice/,'')]});
+  await empty.compile();
+  await empty.replay();
+  const other=await setup(t,{html,steps:()=>[{ai:'Change the notice to Open'}],repeat:true,replies:[type(/Notice/,'')]});
+  await assert.rejects(other.compile(),/does not ask to empty/);
+  const same=await setup(t,{html,steps:()=>[{ai:'set the new date to the same day as the flight'},{assertValue:{css:'#d',expected:'2027-03-22'}}],replies:[type(/New date/,'2027-03-22')]});
+  await same.compile();
+  await same.replay();
+  const day=await setup(t,{html,steps:()=>[{ai:'set the new date to the day of the flight'}],repeat:true,replies:[type(/New date/,'2027-03-22')]});
+  await assert.rejects(day.compile(),/Write the date/);
+  const publish=data=>({steps:[press('Publish')(data),{continue:true}]});
+  const alert=data=>steps({wait:{ref:ref(data,/alert/),condition:'visible'}});
+  const error=await setup(t,{html,steps:()=>[{ai:'Publish and expect an error'}],replies:[publish,alert]});
+  await error.compile();
+  assert.equal((await error.actions())[0].at(-1).assertText.expected,'Bitte zuerst zustimmen');
+  await error.replay();
+  // Without a word about an error, or with an alert that was there before, it proves nothing.
+  for(const [page,line] of [[html,'Publish and check that it worked'],[html.replace('<p id="out">','<p role="alert">Bitte zuerst zustimmen</p><p id="out">'),'Publish and expect an error']]){
+    const bad=await setup(t,{html:page,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
+    await assert.rejects(bad.compile(),undefined,line);
+  }
 });

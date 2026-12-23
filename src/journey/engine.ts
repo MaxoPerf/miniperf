@@ -453,6 +453,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           browser=await openPage(()=>launchBrowser(browserName,
             {...browserConfiguration(project,scenario).options,...options.browserEndpoint},currentSignal(),
             options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic));
+          if(JSON.stringify(plan.steps).includes('"wait":{"message":'))await browser.rememberMessages();
           options.debug?.opened?.(browser.page);
           return browser;
         });

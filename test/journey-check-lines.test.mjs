@@ -97,7 +97,7 @@ test('an action with a claim is told from two actions',()=>{
   assert.equal(mayClaim('Click Save and check the total'),true);
   assert.equal(mayClaim('Fill in the form and check the terms box'),false);
   for(const [action,line,told] of [[text('Save'),'Click Save and check that it says Saved',false],[has('Save'),'Click Save and check that it says Saved',false],
-    [text('total'),'Click Save and check the total is 10',false],[text('10'),'Click Save and check the total is 10',true],[text('Payment'),'Click Next and check that step 2 says Payment',true],[text('Total: 10'),'Click Save and check it says Total: 10',true],
+    [text('total'),'Click Save and check the total is 10',false],[text('10'),'Click Save and check the total is 10',true],[text('Payment'),'Click Next and check that step 2 says Payment',true],[text('total'),'Click Save and check that 10 is the total',false],[text('Total'),'Click Next and check that the form for 2 nights shows Total',true],[text('Total: 10'),'Click Save and check it says Total: 10',true],
     [text('Saved'),'Click Save and check that it says Saved',true],[wait('visible','body'),'Click Save and the page says Saved',false],[wait('disabled','#x'),'Click Save and check that it is disabled',true]])
     assert.equal(tells(action,line),told,line);
   for(const line of ['A member should be able to easily see the Delete account button','Visitors should be able to review the order','A member should be able to now see the Delete account button','A guest should be able to quickly and easily see the total'])assert.equal(isCheckLine(line),true,line);
