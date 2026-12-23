@@ -28,9 +28,10 @@ def recipe(key, row):
         lock = LOCKS / (re.sub(r'\.ya?ml$', '', os.path.normpath(os.path.join(cwd, name))).replace('/', '__') + '.lock.yaml')
         if lock.is_file() and 'miniperf compile' not in row['command']:
             setup.append(f'cp "$MINIPERF_ROOT/site/locks/{lock.name}" {re.sub(r".ya?ml$", ".lock.yaml", name)}')
-    lab['servers'] = list(lab.get('servers') or ())
-    lab['servers'] += [server for port, server in ((41417, JOURNEY), (8787, LOAD_LAB), (8080, DEBUG), (41421, SHOP))
-                       if f':{port}/' in text and server not in lab['servers']]
+    if not lab.get('servers') or lab['servers'] == [JOURNEY]:   # a recipe that names its own servers knows better
+        lab['servers'] = list(lab.get('servers') or ())
+        lab['servers'] += [server for port, server in ((41417, JOURNEY), (8787, LOAD_LAB), (8080, DEBUG), (41421, SHOP))
+                           if f':{port}/' in text and server not in lab['servers']]
     # A command that names the loopback runtime provider gets the fixture that answers it; it serves the library too.
     command = row.get('command', '')
     if (port := re.search(r'--runtime-endpoint http://127\.0\.0\.1:(\d+)', command)):
@@ -40,7 +41,8 @@ def recipe(key, row):
         if port[1] == '41421' or not any(str(SITE / 'record-inference.mjs') in server for server in lab['servers']):
             lab['servers'] = [server for server in lab['servers'] if server != provider] + [provider]
     # The inference fixture serves the library too, and answers when a clip compiles an English line.
-    lab['servers'] = [['node', str(SITE / 'record-inference.mjs')] if server == JOURNEY else server for server in lab['servers']]
+    servers = [['node', str(SITE / 'record-inference.mjs')] if server == JOURNEY else server for server in lab['servers']]
+    lab['servers'] = [server for i, server in enumerate(servers) if server not in servers[:i]]
     return dict(found, lab=dict(lab, setup=setup))
 
 
