@@ -7,7 +7,7 @@ Use [the project transfer setup](exchange.md#exchange-projects-with-maxoperf) to
 
 ## Run a file after one approval
 
-`cloud run FILE` uploads a journey file, registers it and starts it. Set `MAXOPERF_API_KEY` and `MAXOPERF_REGION` first. The account comes from the key, and the project is chosen when the key sees only one.
+`cloud run FILE` uploads a journey file, registers it and starts it. Set `MAXOPERF_API_KEY` and `MAXOPERF_REGION` first. The account comes from the key, and the project is chosen when the key sees only one. `MAXOPERF_WORKSPACE_ID` narrows the list to one workspace.
 
 <!-- file: shop.yaml -->
 ```yaml

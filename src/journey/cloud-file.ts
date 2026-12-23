@@ -220,11 +220,13 @@ export async function previewFile(path:string,v:FileOptions,env=process.env){
   }
 
   // Account and project come from the key, over the chosen origin only.
+  const id=(row:Record<string,unknown>)=>String(row.id??row.projectId??row.workspaceId);
   let session:Session,projects:Record<string,unknown>[];
   try{
     session=await connect({account:v.account},()=>{},undefined,{MAXOPERF_API_KEY:token,MAXOPERF_API_URL:origin,
       MAXOPERF_ACCOUNT_ID:env.MAXOPERF_ACCOUNT_ID,MAXOPERF_CONSOLE_URL:env.MAXOPERF_CONSOLE_URL});
-    projects=(await session.call('/v1/projects')).projects as Record<string,unknown>[];
+    const workspace=env.MAXOPERF_WORKSPACE_ID?select((await session.call('/v1/workspaces')).workspaces,env.MAXOPERF_WORKSPACE_ID,'workspace'):undefined;
+    projects=(await session.call('/v1/projects'+(workspace?'?workspaceId='+encodeURIComponent(id(workspace)):''))).projects as Record<string,unknown>[];
     if(!Array.isArray(projects))throw Error('MaxoPerf returned an invalid list');
   }catch(error){
     if([401,403].includes(status(error)!))throw new Stop('Access denied. Check the key in '+tokenEnv+'.');
@@ -233,8 +235,7 @@ export async function previewFile(path:string,v:FileOptions,env=process.env){
   const account=session.client.accountId;
   const accountName=await session.call('/v1/accounts').then(data=>String(select(data.accounts,account,'account').name??''),()=>'');
   const selector=v.project??(env.MAXOPERF_PROJECT_ID||undefined);
-  const id=(row:Record<string,unknown>)=>String(row.id??row.projectId);
-  if(!projects.length)throw new Stop('This key sees no project. Create one in the console, or use another key.',2);
+  if(!projects.length)throw new Stop('This key sees no project'+(env.MAXOPERF_WORKSPACE_ID?' in workspace '+env.MAXOPERF_WORKSPACE_ID:'')+'. Create one in the console, or use another key.',2);
   if(selector===undefined&&projects.length>1)throw new Stop(['Choose a project with --project or MAXOPERF_PROJECT_ID:',
     ...projects.map(row=>'  '+String(row.name)+' ('+id(row)+')')],2);
   let chosen=projects[0]!;
@@ -302,7 +303,7 @@ async function ask(question:string){
 }
 
 /** The key names one reviewed run. A file for it must say exactly what this review says. */
-async function reviewedBefore(p:Preview,key:string):Promise<ManagedReview|undefined>{
+async function reviewedBefore(p:Preview,v:FileOptions,key:string):Promise<ManagedReview|undefined>{
   const path=savedPath(key);
   if(!existsSync(path))return;
   const saved=await loadManagedReview(path);
@@ -311,7 +312,8 @@ async function reviewedBefore(p:Preview,key:string):Promise<ManagedReview|undefi
   if(!isDeepStrictEqual(saved.destination,p.destination)||test.name!==p.destination.name||test.revision!==p.revision||
      test.users!==p.users||!isDeepStrictEqual([...test.browsers].sort(),[...p.browsers].sort())||
      !isDeepStrictEqual(savedPlacement,shownPlacement)||!isDeepStrictEqual(reviewedOptions(test),p.options))
-    throw new Stop('This key was used for a different run. Run again without --key.',2);
+    throw new Stop(['This key was used for a different run, which may have started. Check that run:','  '+follow(v,key,'status'),
+      'To start this one, run again without --key.'],2);
   return saved;
 }
 
@@ -326,13 +328,13 @@ async function start(p:Preview,path:string,v:FileOptions,key:string){
   const unconfirmed=['The start was not confirmed. Do not start again before you check:','  '+follow(v,key,'status'),'Then continue with:','  '+again];
   const say=(line:string)=>(v.json?console.error:console.log)(text(line));
 
-  let registered=await reviewedBefore(p,key);
+  let registered=await reviewedBefore(p,v,key);
   const changed=changedSince(path,v,p.region);
   // With a saved review the upload is over, so a later revision in the cloud does not matter.
   if(!registered&&p.current!==p.base&&p.current!==p.revision)throw new Stop(changed);
 
   // An earlier call saved the review before it started, so it may have started.
-  const earlier=!!registered;
+  let earlier=!!registered;
   let stage:'upload'|'register'|'start'='upload';
   let report:((line:string,label?:string)=>void)|undefined;
   const preview=()=>report!(follow(v,key,'cancel'),'Stop (shows a preview first): ');
@@ -363,7 +365,11 @@ async function start(p:Preview,path:string,v:FileOptions,key:string){
         if(revisionOf(p.file)!==p.revision)throw new Stop(changed);
         say('Uploading '+count(p.local.summary.assets.length,'file'));
         // The sequence is required when the revision existed before. The equality with --base protects the approval.
-        await cloud.push(p.local,p.base,p.remote?.sequence).catch(fail);
+        await cloud.push(p.local,p.base,p.remote?.sequence).catch(async error=>{
+          // A second copy of this command may have uploaded the same files first.
+          const now=status(error)===409?await cloud.read().catch(()=>undefined):undefined;
+          if(now?.summary.revision!==p.revision)fail(error);
+        });
       }
       stage='register';
       say('Registering the test');
@@ -377,12 +383,17 @@ async function start(p:Preview,path:string,v:FileOptions,key:string){
       if(Math.abs(test.estimatedVuHours-p.vuHours)>1e-8)
         different.push('VU-hours '+p.vuHours.toFixed(4)+' shown, '+test.estimatedVuHours.toFixed(4)+' registered');
       if(different.length)throw new Stop(['Uploaded, not started. The service would run a different load:',
-        ...different.map(line=>'  '+line),...next]);
+        ...different.map(line=>'  '+line),'Update MiniPerf, then review it again:','  '+command(path,v,p.region)]);
       try{
         await mkdir('.miniperf/cloud',{recursive:true,mode:0o700});
         await publish(saved,reviewJson(result));
-      }catch(error){fail(error);}
-      registered=result;
+        registered=result;
+      }catch(error){
+        // A second copy of this command saved the same review first. Its key starts one run only.
+        registered=await reviewedBefore(p,v,key);
+        if(!registered)fail(error);
+        earlier=true;
+      }
     }
     stage='start';
     say('Starting');
@@ -412,7 +423,7 @@ export async function runFile(path:string,v:FileOptions):Promise<number>{
     if(p.options.publicEnv&&(approved||v.json))console.error(publicWarning);
     if(approved){
       // A saved review for this key decides first, so that a reused key is named as such.
-      await reviewedBefore(p,v.key!);
+      await reviewedBefore(p,v,v.key!);
       // Without --base no review matches: a fresh reading must not stand in for the reviewed one.
       if(v.base===undefined||v.confirm!==confirmation(p,v.base,v.key!))throw new Stop(changedSince(path,v,p.region));
       return await start(p,path,v,v.key!);

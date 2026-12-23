@@ -155,7 +155,7 @@ test('every changed input refuses the old hash, and a used key refuses another r
   for(const line of differing){
     const result=await paste(line);
     assert.equal(result.code,2,result.stdout+result.stderr);
-    assert.match(result.stderr,/^This key was used for a different run\. Run again without --key\.$/m);
+    assert.match(result.stderr,/^This key was used for a different run, which may have started\. Check that run:\n  miniperf cloud status \S+ --key \S+\nTo start this one, run again without --key\.$/m);
   }
   await save('shop.yaml',shop({load:'concurrency: 10, duration: 31s'}));
   assert.equal((await paste(command)).code,2);
@@ -321,6 +321,16 @@ test('account, project and name defaults and refusals',async t=>{
   await answer(2,/^Choose a project with --project or MAXOPERF_PROJECT_ID:\n  Shop \(prj-51d0c4e7aa\)\n  Blog \(prj-0000000002\)$/m);
   assert.equal((await run(['run','shop.yaml','--project','Shop'])).code,0);
   assert.equal((await run(['run','shop.yaml'],{MAXOPERF_PROJECT_ID:projectId,MAXOPERF_ACCOUNT_ID:account})).code,0);
+  // The workspace of the environment narrows the list, as it does for `miniperf run`.
+  state.override=(req,send)=>req.url==='/v1/workspaces'?send(200,{workspaces:[{id:'ws-0000000001',name:'Team'},{id:'ws-0000000002',name:'Empty'}]}):
+    req.url==='/v1/projects?workspaceId=ws-0000000001'?send(200,{projects:[state.projects[0]]}):
+    req.url==='/v1/projects?workspaceId=ws-0000000002'?send(200,{projects:[]}):false;
+  const narrowed=await run(['run','shop.yaml'],{MAXOPERF_WORKSPACE_ID:'ws-0000000001'});
+  assert.equal(narrowed.code,0,narrowed.stderr);
+  assert.match(narrowed.stdout,/project Shop \(prj-51d0c4e7aa\)/);
+  const empty=await run(['run','shop.yaml','--project','Shop'],{MAXOPERF_WORKSPACE_ID:'ws-0000000002'});
+  assert.equal(empty.code,2);
+  assert.match(empty.stderr,/^This key sees no project in workspace ws-0000000002\./m);
   state.override=(req,send)=>req.url==='/v1/me'?send(401,{}):false;
   await answer(1,/^Access denied\. Check the key in MAXOPERF_API_KEY\.$/m);
   state.override=(req,send)=>req.url.includes('/miniperf/')?send(403,{message:'private-response'}):false;
@@ -350,8 +360,13 @@ test('a failure after approval says what happened and how to continue, and a rep
   await fails(on('/tests',400,{message:'Region xx is not allowed for '+token}),1,
     /Region xx is not allowed for \[redacted\]\nRegions look like us-east-1 or eu-west-1\. Choose another with --region\./);
   await fails(on('/tests',402,{message:'Payment required'}),1,/^Not started: Payment required$/m);
+  // The same key returns the same registration, so repeating the command cannot help.
   state.users=11;
-  await fails(undefined,1,/^Uploaded, not started\. The service would run a different load:\n  users 10 shown, 11 registered/m);
+  const other=await paste(command);
+  assert.equal(other.code,1,other.stdout+other.stderr);
+  assert.match(other.stderr,/^Uploaded, not started\. The service would run a different load:\n  users 10 shown, 11 registered/m);
+  assert.match(other.stderr,/^Update MiniPerf, then review it again:\n  miniperf cloud run shop\.yaml --region eu-west-1$/m);
+  assert.ok(!other.stderr.includes(command));
   state.users=undefined;
   state.registrations.clear();
   state.runnerSize='m';
@@ -527,6 +542,29 @@ test('a conflict, and any refusal of a repeat, leave the start unconfirmed',asyn
   // The review is saved now, so an earlier attempt may have started before this refusal.
   await answers(429,unconfirmed);
   for(const status of [402,400,404,422])await answers(status,unconfirmed);
+});
+
+test('two copies of one command start one run and never say that nothing was started',async t=>{
+  const {state,paste,review}=await fixture(t);
+  const command=await review();
+  // Both copies have read the cloud, or registered, before either goes on.
+  const together=match=>{
+    const waiting=[];
+    return async req=>{
+      if(!match(req)||waiting.length>1)return false;
+      await new Promise(done=>{waiting.push(done);if(waiting.length===2)for(const go of waiting)go();});
+      return false;
+    };
+  };
+  const upload=together(req=>req.method==='PUT'),register=together(req=>req.url.endsWith('/tests'));
+  state.override=async(...args)=>{await upload(...args);return register(...args);};
+  const both=await Promise.all([paste(command),paste(command)]);
+  for(const result of both){
+    assert.equal(result.code,0,result.stdout+result.stderr);
+    assert.match(result.stdout,/^(Already started|Started)\. /m);
+  }
+  assert.equal(state.runs.size,1);
+  assert.equal(state.sequence,1);
 });
 
 test('without a record of the key no status command is printed',async t=>{
