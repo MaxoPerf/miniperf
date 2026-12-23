@@ -11,6 +11,42 @@ These development commands require the matching MaxoPerf project API. Use a proj
 
 Preview the transfer in Bash. The preview reads the current remote revision. Review the destination, changed files, missing bindings and local connections. Inspect every file for sensitive contents before sending it.
 
+The file [`miniperf.yaml`](../../examples/api/journey/miniperf.yaml):
+
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+```
+
 ```bash
 target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --name library --token-env MAXOPERF_TOKEN)
 miniperf cloud diff examples/api/journey/miniperf.yaml "${target[@]}"

@@ -61,6 +61,28 @@ Try the [reservation test](../../examples/api/journey/providers.yaml) with the l
 
 In `examples/api/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands. The long flags below are the per-run form. To avoid retyping them, save each pair as an AI profile with `miniperf ai use writer --provider local --model writer --endpoint http://127.0.0.1:8080/v1` and `miniperf ai use reader --provider local --model reader --endpoint http://127.0.0.1:8081/v1`, then pass `--compile-provider writer` and `--runtime-provider reader`.
 
+The file [`providers.yaml`](../../examples/api/journey/providers.yaml):
+
+<!-- file: examples/api/journey/providers.yaml -->
+```yaml
+# Use different models for compilation and evaluation
+# The button instruction uses automatic routing. A native text check verifies
+# Reserved. The last AI step explicitly requests a runtime assertion. The companion
+# providers.mjs connects separate writer and reader endpoints.
+version: 1
+browser: {name: chrome}
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - ai: Find and press the button named "Reserve book"
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the reservation status reads Reserved
+```
+
 ```sh
 miniperf compile providers.yaml \
   --compile-provider local --compile-model writer \
@@ -98,6 +120,29 @@ Count decisions separately from compiler requests, tool calls, provider round tr
 
 Start with the [bookstore and its commented YAML](native-api.md). Set `executor: http` on the execution. A request followed by `mode: runtime` and `ai: Is this book available for immediate delivery?` evaluates the HTTP status and masked response body. Omit `--executor` to use the built-in runner. Choose an external engine only for native script export or execution.
 
+This is `api.yaml` from the [native API guide](native-api.md):
+
+<!-- file: api.yaml -->
+```yaml
+version: 1
+execution:
+  - executor: http       # The source describes HTTP steps.
+    scenario: books
+    concurrency: 2       # Each user runs three iterations.
+    iterations: 3
+scenarios:
+  books:
+    steps:
+      - id: lookup
+        request:
+          followRedirects: false
+          url: 'http://127.0.0.1:8787/?item=atlas'
+          status: 200    # Check the direct response before asking AI.
+      - id: available
+        mode: runtime
+        ai: Is this book available for immediate delivery?
+```
+
 ```sh
 miniperf plan api.yaml --explain --json
 miniperf compile api.yaml
@@ -111,6 +156,27 @@ For [managed execution](launch.md#register-and-launch-a-managed-revision), repla
 ## Use MaxoPerf runtime AI without an account
 
 Use a MaxoPerf API with free evaluation enabled. Start with the [library example](../../examples/api/journey/free-runtime.yaml). The first command works offline. The second asks a configured local MaxoPerf server for your network’s free allowance. Neither starts a browser.
+
+The file [`free-runtime.yaml`](../../examples/api/journey/free-runtime.yaml):
+
+<!-- file: examples/api/journey/free-runtime.yaml -->
+```yaml
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the library page visibly confirms the reservation with Reserved.
+```
 
 ```sh
 miniperf plan examples/api/journey/free-runtime.yaml --explain

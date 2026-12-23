@@ -107,7 +107,7 @@ Try this in a built checkout. Review the [configuration](../../examples/api/jour
 
 ```sh
 cd examples/api/journey
-cp -n stock.yaml my-stock.yaml
+cp stock.yaml my-stock.yaml
 miniperf project import-mcp my-stock.yaml --from warehouse.config.json
 miniperf project import-mcp my-stock.yaml --from warehouse.config.json \
   --server warehouse --as inventory --method lookup
@@ -132,6 +132,43 @@ Supported automatic imports include a single project-local Node or Python script
 ## Inspect project tools
 
 Inspect the [inventory project](../../examples/api/journey/inventory.yaml) and its [stdio server](../../examples/api/journey/warehouse.mjs). Run these commands from the repository root.
+
+The file [`inventory.yaml`](../../examples/api/journey/inventory.yaml):
+
+<!-- file: examples/api/journey/inventory.yaml -->
+```yaml
+# Call a warehouse tool directly and through AI
+# The warehouse server runs warehouse.mjs over stdio. The inventory namespace
+# exposes lookup with a sku argument. The AI step explicitly lists
+# inventory.lookup.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      command: node
+      args: [warehouse.mjs]
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      lookup:
+        parameters: [sku]
+        ai: true
+scenarios:
+  stock:
+    steps:
+      - call: inventory.lookup
+        with: {sku: book}
+        save: available
+      - assert: {expression: "available.quantity > 0"}
+      - ai:
+          instruction: 'Call inventory.lookup with {"sku":"book"}'
+          tools: [inventory.lookup]
+        save: checked
+      - assert: {expression: "checked.quantity > 0"}
+```
 
 ```sh
 cd examples/api/journey
@@ -182,6 +219,17 @@ miniperf project tools try inventory.lookup inventory.yaml --args '{"sku":"book"
 
 Add a module, package, Python, command or HTTP tool with only the methods you name. The first command previews the YAML. `--write` saves it. Nothing is loaded or started, the method gets no AI access and an existing namespace is never replaced. Name the source with `--module FILE`, `--package NAME`, `--python FILE`, `--command CMD` or `--http URL`. `--arg=VALUE` passes one argument to a command and can be repeated. For MCP servers use `miniperf project import-mcp`.
 
+Start from your own `miniperf.yaml`, for example:
+
+<!-- file: miniperf.yaml -->
+```yaml
+version: 1
+scenarios:
+  check:
+    steps:
+      - request: http://127.0.0.1:41417/api/books
+```
+
 ```sh
 miniperf project tools add stock miniperf.yaml --module stock.mjs --function lookup:sku
 miniperf project tools add stock miniperf.yaml --module stock.mjs --function lookup:sku --write
@@ -201,6 +249,42 @@ mcp:
 ```
 
 Try the [inventory project](../../examples/api/journey/mcp-tunnel.yaml) from a built checkout. In one terminal run `node examples/api/journey/warehouse-http.mjs`. Leave the server running. In another terminal run the following commands.
+
+The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
+
+<!-- file: examples/api/journey/mcp-tunnel.yaml -->
+```yaml
+# Read an MCP resource through a named tunnel
+# The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The
+# policy function pins one resource URI. The scenario reads it directly and through
+# an AI instruction.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      tunnel: stock
+      path: /mcp
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+scenarios:
+  policy:
+    steps:
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+      - ai:
+          instruction: Call inventory.policy
+          tools: [inventory.policy]
+        save: reviewed
+      - assert: {expression: "reviewed === policy"}
+```
 
 ```sh
 cd examples/api/journey
@@ -251,6 +335,42 @@ tools:
 ```
 
 Read the [complete example](../../examples/api/journey/resource.yaml) and [server](../../examples/api/journey/warehouse.mjs). From a built checkout, run these commands.
+
+The file [`resource.yaml`](../../examples/api/journey/resource.yaml):
+
+<!-- file: examples/api/journey/resource.yaml -->
+```yaml
+# Read a fixed resource from a local MCP server
+# MiniPerf can launch warehouse.mjs over stdio. The inventory.policy function
+# points to warehouse://books/policy. The first read saves policy and the AI-
+# assisted read saves reviewed.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      command: node
+      args: [warehouse.mjs]
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+scenarios:
+  policy:
+    steps:
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+      - ai:
+          instruction: Call inventory.policy
+          tools: [inventory.policy]
+        save: reviewed
+      - assert: {expression: "reviewed === policy"}
+```
 
 ```sh
 cd examples/api/journey
@@ -376,7 +496,7 @@ An HTTP 401 or 403, an MCP method lookup failure or an explicit MCP `isError` re
 
 For a `python` tool, the interpreter can fail while writing a result after the function has returned. A nonzero interpreter exit therefore leaves the AI step uncertain. Check the function’s effects before retrying.
 
-Choose `--provider` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
+Choose a provider with `miniperf ai use` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
 
 ### Ask a local model for exactly one click
 

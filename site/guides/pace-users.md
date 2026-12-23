@@ -42,6 +42,29 @@ To compare admission rates and resource use across source revisions, run the [na
 
 Start the [library server](../../examples/api/journey/server.mjs), then open the [resize example](../../examples/api/journey/resize.yaml) in a second terminal.
 
+The file [`resize.yaml`](../../examples/api/journey/resize.yaml):
+
+<!-- file: examples/api/journey/resize.yaml -->
+```yaml
+# Start small and change concurrency during a timed test
+# The catalog execution reserves four users, starts two and shares eight iteration
+# starts per second across the execution. The hold lasts one minute. X-Reader
+# identifies the user.
+version: 1
+headers:
+  X-Reader: "reader-${user.id}"
+execution:
+  - scenario: catalog
+    concurrency: 4
+    initialConcurrency: 2
+    holdFor: 1m
+    arrivalRate: 8
+scenarios:
+  catalog:
+    steps:
+      - request: http://127.0.0.1:41417/api/books
+```
+
 ```sh
 miniperf plan examples/api/journey/resize.yaml --explain
 miniperf run examples/api/journey/resize.yaml

@@ -27,17 +27,23 @@ The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The 
 
 Open [run.yaml](../../examples/extensions/extension/run.yaml). The package name tells MiniPerf what to load. The manifest ID `stock` and the executor key `lookup` select the implementation.
 
+<!-- file: examples/extensions/extension/run.yaml -->
 ```yaml
-# Register the plugin package, then select its executor and input parameters.
+# Measure local file reads with a custom executor
+# The plugins list names the installed npm package. The executor name combines the
+# manifest ID stock with the contribution lookup. The params select atlas and request
+# three reads.
 settings:
+  # Name of the installed npm package.
   plugins: [local-stock-probe]
   artifactsDir: results
 execution:
+  # Manifest ID and executor ID.
   - executor: stock:lookup
     scenario: books
     params: {sku: atlas, reads: 3}
 scenarios:
-  books: {requests: []}
+  books: {requests: []} # Local file reads only.
 ```
 
 The empty request list keeps the work local. MiniPerf passes the execution settings, including `params`, to `create`. The manifest's `configSchema` requires a nonempty SKU and an integer from 1 through 20 for `reads`. Keep your options inside `params` so they have a clear boundary with host fields such as `scenarioId`.

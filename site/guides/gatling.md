@@ -22,6 +22,37 @@ export MINIPERF_GATLING_MAVEN_REPOSITORY=/path/to/gatling-bundle/.m2/repository
 
 ## Run and verify
 
+The file [`gatling.yaml`](../../examples/engines/load-lab/gatling.yaml):
+
+<!-- file: examples/engines/load-lab/gatling.yaml -->
+```yaml
+# Feed a generated Gatling test from a CSV file
+# Two users make three passes each. The feeder cycles through items.csv and Gatling
+# substitutes the item column in both the URL and the literal HTML assertion. The
+# scenario disables caching.
+execution:
+  - executor: gatling
+    scenario: books
+    concurrency: 2  # Start two users together.
+    iterations: 3  # Each user runs the request three times.
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    storeCache: false  # Send repeated lookups to the server.
+    thinkTime: 1s
+    dataSources:
+      - path: items.csv
+        loop: true  # Reuse the two rows across all six lookups.
+    requests:
+      - url: '/?item=#{item}'  # Gatling fills in the item column.
+        label: Look up book
+        assert:
+          - subject: http-code
+            contains: 200
+          - contains: '<p id="item">#{item}</p>'
+            regexp: false
+```
+
 ```sh
 miniperf -n -o settings.artifactsDir=gatling-out examples/engines/load-lab/gatling.yaml
 ```
@@ -56,6 +87,7 @@ Novel
 
 Save `lookup.yaml` beside it. Each user runs the list twice.
 
+<!-- file: lookup.yaml -->
 ```yaml
 execution:
   - executor: gatling

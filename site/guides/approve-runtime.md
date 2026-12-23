@@ -15,6 +15,56 @@ The [reservation example](../../examples/api/journey/managed-reservation.yaml) m
 
 Start `node examples/api/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](choose-provider.md#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
 
+The file [`managed-reservation.yaml`](../../examples/api/journey/managed-reservation.yaml):
+
+<!-- file: examples/api/journey/managed-reservation.yaml -->
+```yaml
+# Review a reservation before moving to managed execution
+# SITE supplies the API and browser origin. READER is a public header value. Two
+# compiled instructions click the button and check the status and label. A runtime
+# assertion checks their placement.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - request:
+          url: "${env.SITE}/api/books"
+          headers: {X-Reader: "${env.READER}"}
+          status: 200
+      - go: "${env.SITE}/record"
+      - id: reserve-book
+        ai:
+          mode: compiled
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            - click:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+      - id: check-reservation
+        ai:
+          instruction: Verify the status and the Reserve book button label
+          compiled:
+            - id: status
+              assertText:
+                locators:
+                  - {by: id, value: reservation-status}
+                  - {by: css, value: "output#status"}
+                expected: Reserved
+            - id: button
+              assertText:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+                expected: Reserve book
+      - id: review-reservation
+        ai:
+          mode: runtime
+          action: assert
+          instruction: Check that the Reserved status is visible beside the Reserve book button
+```
+
 ```bash
 miniperf compile examples/api/journey/managed-reservation.yaml
 SITE=http://127.0.0.1:41417 READER=demo miniperf run \

@@ -1,0 +1,26 @@
+# Each user logs in on the first visit and keeps the token for the next ones.
+version: 1
+baseURL: http://127.0.0.1:41427
+variablesLifetime: virtualUser
+variables:
+  token: none
+headers:
+  Authorization: "Bearer ${token}"
+execution:
+  - {scenario: shop, concurrency: 2, iterations: 3}
+scenarios:
+  shop:
+    steps:
+      - if: '${token} == "none"'
+        then:
+          - request:
+              method: POST
+              url: /login
+              json: {user: reader}
+              status: 200
+              extract: {token: $.token}
+      - request: /orders
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%

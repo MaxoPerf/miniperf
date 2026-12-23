@@ -2,6 +2,23 @@
 
 From the folder containing `examples/`, use the installed MiniPerf CLI. Install a JDK with java, javac and jar. Place the JUnit Platform console standalone 1.10.2 JAR here as `console.jar`. Review [BookTest.java](src/demo/BookTest.java).
 
+The file [`run.yaml`](run.yaml):
+
+<!-- file: examples/engines/jvm-junit/run.yaml -->
+```yaml
+# Needs a JDK (java, javac, jar) and a JUnit Platform console standalone jar.
+# Download it once: junit-platform-console-standalone-1.10.2.jar from Maven Central, saved as console.jar.
+# Run from this directory: miniperf -n run.yaml
+modules:
+  junit:
+    consoleJar: console.jar
+execution:
+  - executor: junit
+    iterations: 1
+    scenario:
+      script: src
+```
+
 ```sh
 cd examples/engines/jvm-junit
 miniperf -n run.yaml

@@ -8,7 +8,8 @@ Inspect the plan and model capabilities before sharing a page. Limit the next co
 In a directory containing `miniperf.yaml`, use `miniperf plan --json` to inspect counts without starting a browser. Compile in the project directory and review the resolved actions and lock diff before running. For ambiguous text, select a provider explicitly. For example, with a compatible inference server already running locally, provide its actual model name in place of MODEL.
 
 ```sh
-miniperf compile --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL
+miniperf ai use local --endpoint http://127.0.0.1:8080/v1 --model MODEL
+miniperf compile
 ```
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time. HTTP assertions send the status and masked body. Visual checks send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
@@ -76,10 +77,47 @@ miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model M
 
 For HTTP models, preview a streaming probe and then run it against your local server.
 
+The file [`miniperf.yaml`](../../examples/api/journey/miniperf.yaml):
+
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+```
+
 ```sh
 miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json
 miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json --send
-miniperf compile miniperf.yaml --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --stream
+miniperf ai use local --endpoint http://127.0.0.1:8080/v1 --model MODEL --stream
+miniperf compile miniperf.yaml
 ```
 
 With a shared HTTP provider use `--stream`. With separate providers add `--compile-stream` or `--runtime-stream` to the corresponding settings. The SDK option is `stream: true` on the provider. MiniPerf collects the response until it receives both a successful stop and `[DONE]` before using any actions or tool requests. A truncated stream fails without a second request. Installed agents and free MaxoPerf evaluation use their own transports. Use `--progress` to follow the test itself.
@@ -89,11 +127,12 @@ An `auth` result with `credentialRequired: false` means the endpoint also accept
 If a gateway expects the key in its own header, add `--api-key-header NAME` next to `--api-key-env`. MiniPerf sends the variable's value verbatim in that header and omits bearer authorization. Include any scheme prefix in the value. Separate roles use `--compile-api-key-header` and `--runtime-api-key-header`.
 
 ```sh
-miniperf compile --provider byo --endpoint https://gateway.example.com/v1 --model MODEL \
+miniperf ai use byo --endpoint https://gateway.example.com/v1 --model MODEL \
   --api-key-env GATEWAY_KEY --api-key-header api-key
+miniperf compile
 ```
 
-To call the Anthropic Messages API directly, use `--provider anthropic`. It sends the key in `x-api-key`. A gateway can use `--api-key-header` and `--endpoint` as above. Streaming is not available for this provider.
+To call the Anthropic Messages API directly, run `miniperf ai use anthropic --model MODEL`. MiniPerf sends the key in `x-api-key`. A gateway can use `--api-key-header` and `--endpoint` as above. Streaming is not available for this provider.
 
 ```sh
 miniperf ai probe --provider anthropic --model MODEL --api-key-env ANTHROPIC_API_KEY --check compile --json
@@ -104,7 +143,8 @@ miniperf ai probe --provider anthropic --model MODEL --api-key-env ANTHROPIC_API
 Every probe result carries an `estimate` with its request limit, concurrency and reply size limit. `miniperf doctor` adds one for a project with runtime AI steps, based on the planned users, iterations and follow-up decisions. Compilation requests are extra, and a duration or unbounded loop has no request limit. MiniPerf ships no price list. Pass your own price per request to get an upper bound in USD.
 
 ```sh
-miniperf doctor miniperf.yaml --provider codex --cost-per-request 0.01
+miniperf ai use codex
+miniperf doctor miniperf.yaml --cost-per-request 0.01
 ```
 
 Installed agents run at most four processes at once. Doctor warns when a project has more concurrent users.
@@ -156,6 +196,27 @@ For a live check, start `node examples/api/journey/server.mjs` in another termin
 
 **Cursor** uses `cursor-agent` on PATH. The probe can inherit `CURSOR_API_KEY`, while the separate runtime adapter needs an explicit binding to use that key. To check the same account, add `--api-key-env CURSOR_API_KEY` to the probe and `--runtime-api-key-env CURSOR_API_KEY` to the run, or unset that variable and use saved sign-in for both.
 
+The file [`free-runtime.yaml`](../../examples/api/journey/free-runtime.yaml):
+
+<!-- file: examples/api/journey/free-runtime.yaml -->
+```yaml
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the library page visibly confirms the reservation with Reserved.
+```
+
 ```sh
 miniperf ai probe --provider cursor --check vision --json --send
 miniperf run examples/api/journey/free-runtime.yaml --runtime-provider cursor --json
@@ -184,6 +245,27 @@ Use a disposable test environment with synthetic data. **A browser pass executes
 
 Start the [library server](../../examples/api/journey/server.mjs) as above. From the repository root, compile [the browser example](../../examples/api/journey/live.yaml) once and check the lock before running it.
 
+The file [`live.yaml`](../../examples/api/journey/live.yaml):
+
+<!-- file: examples/api/journey/live.yaml -->
+```yaml
+# Resolve a reservation button by its visible name
+# The Chrome scenario opens /record, assigns the ID reserve to Click Reserve book
+# and checks the status using an ID followed by a CSS fallback.
+version: 1
+name: Live library
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve
+        ai: Click Reserve book
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
+
 ```sh
 miniperf compile examples/api/journey/live.yaml --live --progress
 miniperf run examples/api/journey/live.yaml --frozen --json
@@ -194,8 +276,8 @@ On the first compile, Chrome opens the library page. The compiler matches `Click
 To let a model choose a target, change the instruction to `Select the reservation button` and point the command at your running local model. Replace MODEL with its served model name.
 
 ```sh
+miniperf ai use local --endpoint http://127.0.0.1:8080/v1 --model MODEL
 miniperf compile examples/api/journey/live.yaml --live --progress \
-  --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL \
   --share-page --allow-generated
 ```
 
@@ -241,6 +323,42 @@ When a visual check depends on a warehouse lookup, put the call inside the runti
 
 Try the [complete project](../../examples/api/journey/runtime-lookup.yaml) with journey schema 1.11.0 or later. Review the [warehouse MCP server](../../examples/api/journey/warehouse.mjs), then start the library with `node examples/api/journey/server.mjs`. In another terminal, substitute your local vision model and endpoint.
 
+The file [`runtime-lookup.yaml`](../../examples/api/journey/runtime-lookup.yaml):
+
+<!-- file: examples/api/journey/runtime-lookup.yaml -->
+```yaml
+# Check a book cover against warehouse stock
+# The stock scenario opens /forest. The runtime instruction names inventory.lookup
+# and fixes its argument to the book SKU. The local warehouse server returns a
+# quantity for that exact SKU.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      command: node
+      args: [warehouse.mjs]
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      lookup:
+        parameters: [sku]
+        ai: true
+browser: {name: chrome}
+scenarios:
+  stock:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: Verify that the forest cover book is shown and the warehouse reports positive stock.
+          tools:
+            - call: inventory.lookup
+              with: {sku: book}
+```
+
 ```sh
 miniperf plan examples/api/journey/runtime-lookup.yaml --explain
 miniperf compile examples/api/journey/runtime-lookup.yaml --live --evaluate-runtime --trust-tools --runtime-provider local --runtime-model MODEL --runtime-endpoint http://127.0.0.1:8080/v1
@@ -252,6 +370,23 @@ Both live evaluation and frozen execution invoke the tool. Use read-only methods
 ## Answer an ambiguous click during live compilation
 
 Two buttons in [the editions example](../../examples/api/journey/choose.yaml) have the same accessible name. The library fixture gives each a distinct element ID. Start the fixture with `node examples/api/journey/server.mjs`, then run this command from another terminal at the repository root.
+
+The file [`choose.yaml`](../../examples/api/journey/choose.yaml):
+
+<!-- file: examples/api/journey/choose.yaml -->
+```yaml
+# Resolve two buttons with the same label
+# The /choose fixture renders two Reserve buttons. The choose-edition ID lets a
+# compiler focus on that instruction. The final assertion requires Hardcover.
+version: 1
+scenarios:
+  editions:
+    steps:
+      - go: http://127.0.0.1:41417/choose
+      - id: choose-edition
+        ai: Click Reserve
+      - assertText: {locators: [{by: css, value: output}, {by: css, value: "body output"}], expected: Hardcover}
+```
 
 ```sh
 miniperf compile examples/api/journey/choose.yaml --live --ask --step choose-edition

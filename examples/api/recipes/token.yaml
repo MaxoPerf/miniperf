@@ -1,0 +1,22 @@
+# Log in, keep the token from the answer, send it on every later request.
+version: 1
+baseURL: http://127.0.0.1:41427
+variables:
+  token: none
+headers:
+  Authorization: "Bearer ${token}"
+scenarios:
+  shop:
+    steps:
+      - request:
+          method: POST
+          url: /login
+          json: {user: reader}
+          status: 200
+          extract: {token: $.token}
+      - request: /orders
+      - request: /me
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%

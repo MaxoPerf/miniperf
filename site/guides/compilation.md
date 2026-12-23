@@ -20,6 +20,30 @@ The [reservation flow](../../examples/api/journey/reserve.yaml) contains this in
 
 The [reader scenario](../../examples/api/journey/guidance.yaml) calls the flow as `first`. Target the expanded ID to try the compiler without writing a lock. Then compile the complete scenario.
 
+The file [`guidance.yaml`](../../examples/api/journey/guidance.yaml):
+
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
+
 ```sh
 miniperf compile examples/api/journey/guidance.yaml --preview --step first.submit
 miniperf compile examples/api/journey/guidance.yaml --progress
@@ -36,6 +60,27 @@ The [live example](../../examples/api/journey/live.yaml) uses `ai: Click Reserve
 
 **A browser pass executes the journey.** `--live` forces it; without `--live`, compile runs a browser only for unresolved lines when you pass `--allow-generated --share-page`. The first command clicks the button. The second opens another session and repeats the reservation. Use this pattern on a disposable fixture.
 
+The file [`live.yaml`](../../examples/api/journey/live.yaml):
+
+<!-- file: examples/api/journey/live.yaml -->
+```yaml
+# Resolve a reservation button by its visible name
+# The Chrome scenario opens /record, assigns the ID reserve to Click Reserve book
+# and checks the status using an ID followed by a CSS fallback.
+version: 1
+name: Live library
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve
+        ai: Click Reserve book
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
+
 ```sh
 miniperf compile examples/api/journey/live.yaml --live --progress
 miniperf run examples/api/journey/live.yaml --frozen --json
@@ -48,6 +93,42 @@ For a deliberately ambiguous page, try the [two-edition example](../../examples/
 ## Keep the reviewed actions in YAML
 
 Use an inline `compiled` list when a reviewer should see every action next to the intent. The [reviewed form](../../examples/api/journey/reviewed-form.yaml) opens the page, waits for a clickable button, presses Enter and checks two labels.
+
+The file [`reviewed-form.yaml`](../../examples/api/journey/reviewed-form.yaml):
+
+<!-- file: examples/api/journey/reviewed-form.yaml -->
+```yaml
+# Replay a keyboard reservation from reviewed actions
+# The receipt list opens /record, waits up to five seconds for a clickable button
+# and sends Enter. The wait and press each fall back from the reserve-book ID to
+# #reserve.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - id: receipt
+        ai:
+          instruction: Open the book, reserve it with Enter and confirm the status
+          compiled:
+            - go: http://127.0.0.1:41417/record
+            - wait:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                condition: clickable
+                timeout: 5s
+            - press:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                key: Enter
+            - assertText:
+                locators:
+                  - {by: id, value: status}
+                  - {by: css, value: output}
+                expected: Reserved
+            - assertText: {css: '#reserve', expected: Reserve book}
+```
 
 ```sh
 miniperf compile examples/api/journey/reviewed-form.yaml --json
@@ -81,6 +162,26 @@ The two lines should show `calls` increasing from 1 to 2 with `failed` at 0. Min
 ## Decide from each user’s current screen
 
 The [forest cover check](../../examples/api/journey/forest.yaml) needs current pixels. It uses `mode: runtime` and defaults to an assertion. Use an image-capable agent signed in on your PATH. This command sends masked browser evidence to the selected evaluator and may incur provider charges.
+
+The file [`forest.yaml`](../../examples/api/journey/forest.yaml):
+
+<!-- file: examples/api/journey/forest.yaml -->
+```yaml
+# Check the artwork on a book cover
+# Chrome opens the local /forest page. The folded YAML text forms a single runtime
+# instruction. With no action specified, the evaluator checks the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover
+```
 
 ```sh
 miniperf run examples/api/journey/forest.yaml --progress

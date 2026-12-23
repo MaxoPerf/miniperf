@@ -2,6 +2,72 @@
 
 From the folder containing `examples/`, use the installed MiniPerf CLI. In another terminal start `node examples/api/journey/server.mjs` and wait for port 41417. The first command sends two local requests. The second previews the browser reservation without running it.
 
+The file [`quoted-fields.yaml`](quoted-fields.yaml):
+
+<!-- file: examples/api/journey/quoted-fields.yaml -->
+```yaml
+# Read JSON fields containing dots and spaces
+# The first request checks the boolean field in stock under the first entry of
+# book.list. Collect the catalog numbers and open the first matching book.
+version: 1
+name: Find a book by catalog number
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader
+scenarios:
+  find:
+    steps:
+      - request:
+          url: ${config.origin}/api/catalog
+          status: 200
+          assertJsonpath:
+            - jsonpath: '$["book.list"][0]["in stock"]'
+              expectedValue: true
+          extract:
+            bookIds: "$['book.list'][*]['catalog number']"
+      - request:
+          url: ${config.origin}/books/${bookIds.0}
+          status: 200
+          assert: {contains: 'Reserve book'}
+```
+
+The file [`miniperf.yaml`](miniperf.yaml):
+
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+```
+
 ```sh
 miniperf run examples/api/journey/quoted-fields.yaml --json
 miniperf plan examples/api/journey/miniperf.yaml --explain

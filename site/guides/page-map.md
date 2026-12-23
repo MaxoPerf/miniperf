@@ -7,6 +7,27 @@ Store a reviewed locator in a page map. Verify the match and update one element 
 
 Run the library fixture, then try either command. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
 
+The file [`live.yaml`](../../examples/api/journey/live.yaml):
+
+<!-- file: examples/api/journey/live.yaml -->
+```yaml
+# Resolve a reservation button by its visible name
+# The Chrome scenario opens /record, assigns the ID reserve to Click Reserve book
+# and checks the status using an ID followed by a CSS fallback.
+version: 1
+name: Live library
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve
+        ai: Click Reserve book
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
+
 ```sh
 miniperf compile examples/api/journey/live.yaml --live --suggest-pages --json
 node examples/api/journey/page-map.mjs
@@ -87,6 +108,37 @@ Keep the original instruction, ID and runtime option when accepting a reviewed m
 
 With the library fixture running, try the example from the repository root.
 
+The file [`named-twins.yaml`](../../examples/api/journey/named-twins.yaml):
+
+<!-- file: examples/api/journey/named-twins.yaml -->
+```yaml
+# Share selectors across reviewed actions
+# The pages block loads pages/library.yaml. The scenario sets compiled mode. Both
+# the click and the label check reference library.reserve-book. The status check
+# uses library.status.
+version: 1
+pages:
+  library: ./pages/library.yaml
+scenarios:
+  reserve:
+    ai: {mode: compiled}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve-book
+        ai:
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            - click: library.reserve-book
+      - id: check-reservation
+        ai:
+          action: assert
+          instruction: Verify the status and the Reserve book button label
+          compiled:
+            - assertText: {target: library.status, expected: Reserved}
+            - assertText: {target: library.reserve-book, expected: Reserve book}
+```
+
 ```sh
 miniperf plan examples/api/journey/named-twins.yaml --explain --json
 miniperf compile examples/api/journey/named-twins.yaml --progress
@@ -109,6 +161,21 @@ For deterministic replay alone, omit the action and input. Reads still require `
 Suppose a teammate fixed the Buy button and changed Cancel in the same page map. Your test needs the Buy fix now. Run [the SDK example](../../examples/api/journey/repair.mjs) with `node examples/api/journey/repair.mjs` to try this in a temporary project. It needs no browser, provider or account.
 
 For your own project, first [pin the scenario](pinned-flows.md#pin-a-scenario-to-a-reviewed-flow-version) while its locators still work. Use the names from your YAML in place of `buyer` and `cart.buy`. When the upstream map changes, inspect the affected steps and preview the proposed snapshot.
+
+For example, your `shop.yaml` may look like this:
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+pages:
+  cart: ./pages/cart.yaml
+scenarios:
+  buyer:
+    browser: chrome
+    steps:
+      - go: https://shop.example.test/cart
+      - click: cart.buy
+```
 
 ```sh
 miniperf plan shop.yaml --scenario buyer --explain

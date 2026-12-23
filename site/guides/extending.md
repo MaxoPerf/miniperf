@@ -38,6 +38,7 @@ npm install --ignore-scripts @maxoperf/miniperf ./my-probe/my-probe-0.1.0.tgz
 
 Save this Workload as `run.yaml`. The package name in `settings.plugins` tells MiniPerf what to load. The manifest ID and the key under `contributions.executors` form `my-probe:hello`. The reporter uses the same ID with the key under `contributions.reporters`.
 
+<!-- file: run.yaml -->
 ```yaml
 settings:
   plugins: [my-probe]
@@ -67,6 +68,7 @@ The executor’s `check` awaits `context.emit` with `kind: 'observation'` and `s
 
 The same package exports two named functions. Save this Journey as `books.yaml` beside `run.yaml`. The `beforeEach` hook receives the current book ID and saves a key. The next step checks that the key belongs to this user and book.
 
+<!-- file: books.yaml -->
 ```yaml
 version: 1
 tools:
@@ -139,6 +141,7 @@ Look for `3 valid observations`. Replace the input to the checker with `examples
 
 Save this Workload as `replay.yaml`. The loader selects the entry under `readers` through `dataFormat`. Each entry under `aggregators` or `listeners` receives its options from `modules`. Both examples consume samples with `onSample` and write files in `postProcess`.
 
+<!-- file: replay.yaml -->
 ```yaml
 settings:
   plugins: [acme-reader-example, queue-pipeline-plugin, local-latency-reporter]
@@ -167,6 +170,7 @@ Expect `Outcomes failed_assertion=1 passed=2`, `slowest 40 ms` and `failed Pay`.
 
 Add a monitor from the same package. Save this overlay as `gate.yaml`. The `monitorSources` entry reads the backlog from `lag.txt`. MiniPerf polls the source and evaluates the limit.
 
+<!-- file: gate.yaml -->
 ```yaml
 services:
   - module: monitoring
@@ -188,6 +192,7 @@ Expect exit 3 and `orders.lag` above 100. Write `100` to the file and rerun with
 
 Use `installers` to implement a prerequisite check. Save this as `check.yaml`. The built-in `install-checker` runs the selected installer on its own.
 
+<!-- file: check.yaml -->
 ```yaml
 settings:
   plugins: [queue-pipeline-plugin]
@@ -229,6 +234,7 @@ A `provisioners` contribution takes responsibility for the workload. MiniPerf ca
 
 Save this as `vault.yaml`. Put only the variable name in YAML. Use dummy data since even the length can disclose information.
 
+<!-- file: vault.yaml -->
 ```yaml
 settings:
   plugins: [local-secret-provider]
@@ -281,14 +287,11 @@ Check the adapter and preview a local request. This preview needs no model serve
 ```sh
 npm install --ignore-scripts --install-links ./examples/ai/inference-provider
 miniperf sdk check node_modules/local-inference-provider/index.mjs --capabilities assistant:inference
-miniperf assistant author --plugin local-inference-provider --provider example:chat \
-  --mode local --endpoint http://127.0.0.1:8080/v1/chat/completions \
-  --model local --prompt 'Suggest an iteration count'
 ```
 
-Check `preview.selection.id` for `example:chat`. Review the endpoint, prompt, context and digest before [authorizing delivery](../../docs/inference-providers.md). Sending requires a compatible server and permission to disclose those inputs. The example implements `author`, `diagnose` and `explain` only.
+Then [preview an assistant request](../../docs/inference-providers.md) with the plugin `local-inference-provider` and its entry `example:chat`. Check `preview.selection.id` for `example:chat`. Review the endpoint, prompt, context and digest before [authorizing delivery](../../docs/inference-providers.md). Sending requires a compatible server and permission to disclose those inputs. The example implements `author`, `diagnose` and `explain` only.
 
-For [Journey compilation and runtime evaluation](../../docs/inference-providers.md#compile-and-run-journeys), implement the corresponding `compile` or `runtime` operation. Use `--provider 'plugin:PACKAGE#MANIFEST:ENTRY'` or `--runtime-provider` with that selector. Naming the provider authorizes it immediately. Runtime screenshots require vision support. An unsupported operation fails without switching providers.
+For [Journey compilation and runtime evaluation](../../docs/inference-providers.md#compile-and-run-journeys), implement the corresponding `compile` or `runtime` operation. Use `--compile-provider` or `--runtime-provider` with the selector `'plugin:PACKAGE#MANIFEST:ENTRY'`. Naming the provider authorizes it immediately. Runtime screenshots require vision support. An unsupported operation fails without switching providers.
 
 If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../../examples/api/journey/providers.mjs) or [a host for native API decisions](native-api.md#build-a-custom-host-or-test-offline).
 

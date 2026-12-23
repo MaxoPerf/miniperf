@@ -7,6 +7,7 @@ Compare the same scenario across browsers. Review what each session records befo
 
 Use one execution row per browser when the counts differ. Save this as `books.yaml`. The library fixture at port 41417 must be running.
 
+<!-- file: books.yaml -->
 ```yaml
 execution:
   # Three users total. Both rows use the same steps.
@@ -147,6 +148,49 @@ Use `- screenshot: receipt.png` for a named capture. Use `- download: { css: '#r
 
 Use a page script when a browser action needs the page’s JavaScript context. Start with [a five-step cart example](../../examples/api/journey/page-script.yaml). It uses the initial blank tab in local Chrome. No server, provider or MaxoPerf account is required.
 
+The file [`page-script.yaml`](../../examples/api/journey/page-script.yaml):
+
+<!-- file: examples/api/journey/page-script.yaml -->
+```yaml
+# Limit the variables that page scripts can change
+# The first script reads and updates quantity and sets the title. storeEval saves
+# the title as summary. A later script resets quantity and deletes summary using
+# separate permissions.
+version: 1
+browser: chrome
+variables:
+  quantity: "1"
+scenarios:
+  cart:
+    steps:
+      - scriptEval:
+          vars:
+            read: [quantity]
+            write: [quantity]
+          code: |
+            vars.quantity = Number(vars.quantity) + 1
+            document.title = `Items ${vars.quantity}`
+      - storeEval:
+          vars: {}
+          expression: document.title
+        save: summary
+      - assertEval:
+          vars:
+            read: [summary]
+          expression: vars.summary === "Items 2"
+      - scriptEval:
+          vars:
+            reset: [quantity]
+            write: [summary]
+          code: |
+            vars.reset("quantity")
+            delete vars.summary
+      - assertEval:
+          vars:
+            read: [quantity, summary]
+          expression: vars.quantity === "1" && !("summary" in vars)
+```
+
 ```sh
 miniperf compile examples/api/journey/page-script.yaml --live --trust-tools --json
 miniperf run examples/api/journey/page-script.yaml --frozen --trust-tools --json
@@ -183,6 +227,26 @@ MaxoPerf exports static variable references for these three actions. Convert com
 ## Check the example
 
 Inspect the plan for [browsers.yaml](../../examples/api/journey/browsers.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+
+The file [`browsers.yaml`](../../examples/api/journey/browsers.yaml):
+
+<!-- file: examples/api/journey/browsers.yaml -->
+```yaml
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
+version: 1
+browser: firefox
+scenarios:
+  library:
+    browser:
+      viewport: {width: 720, height: 800}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
 
 ```sh
 miniperf plan examples/api/journey/browsers.yaml --explain

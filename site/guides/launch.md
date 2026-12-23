@@ -315,6 +315,33 @@ miniperf mcp --workspace "$PWD" --allow-cloud --allow-cloud-run "$REVIEW_DIGEST"
 
 Check the local package for [group.yaml](../../examples/performance/mixed-load/group.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
 
+The file [`group.yaml`](../../examples/performance/mixed-load/group.yaml):
+
+<!-- file: examples/performance/mixed-load/group.yaml -->
+```yaml
+# Split a mixed workload across two workers
+# The catalog request uses three JMeter users. The purchase script uses two k6
+# users. Both executions specify two iterations. The script reads TARGET from its
+# environment.
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 2
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+```
+
 ```sh
 miniperf project pack examples/performance/mixed-load/group.yaml --json
 ```

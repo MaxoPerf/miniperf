@@ -17,6 +17,24 @@ Use a short question and tell the compiler which field to compare. The [complete
 
 With the synthetic shop running, compile and inspect the lock before running.
 
+The file [`compiled-branch.yaml`](../../examples/ai/flow-control/compiled-branch.yaml):
+
+<!-- file: examples/ai/flow-control/compiled-branch.yaml -->
+```yaml
+# Compile a reusable rule. Only one POST runs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: 'Is the order confirmed?'
+        mode: compiled
+        directives: ['Compare the JSON field $.status to the string confirmed.']
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
+
 ```sh
 miniperf compile compiled-branch.yaml
 ```
@@ -60,6 +78,22 @@ scenarios:
 ```
 
 Start the shop with `node examples/ai/flow-control/shop.mjs` from the directory containing `examples`. Leave it running. Open `branch.yaml` and check that all three URLs start with `http://127.0.0.1:41421/`. The plan shows only the request paths. In another terminal, review both POSTs and the one-decision limit before compiling and running the test.
+
+The file [`branch.yaml`](../../examples/ai/flow-control/branch.yaml):
+
+<!-- file: examples/ai/flow-control/branch.yaml -->
+```yaml
+# The evaluator answers one question. Only one POST runs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: {ai: 'Is the order confirmed?'}
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
 
 ```sh
 cd examples/ai/flow-control
@@ -107,7 +141,7 @@ Review `allow` as you would a request. `origins` lists exact HTTP(S) origins wit
 
 MiniPerf never follows a redirect from a follow-up. Project headers without a `headerRules` scope stay on the origin of the previous response. Response text is untrusted and can only steer the choice within your lists. A denied choice fails the step with `RUNTIME_AI_REQUEST_DENIED` and sends nothing. A spent budget records `RUNTIME_AI_CALL_BUDGET_EXCEEDED`. Request bodies and responses are limited to 32 KiB.
 
-Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with `--provider` or `--runtime-provider`. Frozen runs call the model for these declared steps only.
+Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with a saved provider (`miniperf ai use`) or `--runtime-provider`. Frozen runs call the model for these declared steps only.
 
 For journeys without AI flow controls, the k6 HTTP, JMeter, Locust and Gatling drivers, both `driver:` journeys and `run --executor`, support `assert`, `act`, `type`, `read` and `tools` with the same `allow` lists and call budgets. Pass `--trust-tools` for tools. They differ from the built-in runner in these ways.
 
@@ -129,6 +163,31 @@ node examples/ai/http-runtime/server.mjs
 
 In a second terminal, compile the first request without a model. Then run the frozen steps with your local model.
 
+The file [`shop.yaml`](../../examples/ai/http-runtime/shop.yaml):
+
+<!-- file: examples/ai/http-runtime/shop.yaml -->
+```yaml
+# Start server.mjs, then compile this file once and run it frozen with a runtime provider.
+execution:
+  - executor: http
+    scenario: shop
+scenarios:
+  shop:
+    steps:
+      # A literal request compiles offline into shop.lock.yaml.
+      - ai:
+          instruction: GET http://127.0.0.1:8787/orders and expect 200
+          allow: {origins: ["http://127.0.0.1:8787"]}
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Open the newest order
+          allow: {origins: ["http://127.0.0.1:8787"], methods: [GET], calls: 1}
+      - ai: {mode: runtime, action: read, instruction: the order id}
+        save: orderId
+      - ai: {mode: runtime, instruction: The order is paid}
+```
+
 ```sh
 miniperf compile examples/ai/http-runtime/shop.yaml
 miniperf run examples/ai/http-runtime/shop.yaml --frozen --runtime-provider local \
@@ -139,6 +198,7 @@ miniperf run examples/ai/http-runtime/shop.yaml --frozen --runtime-provider loca
 
 Decide the requests once, review them and replay them without a model. Add `ai.allow` to a compiled step of an `executor: http` scenario.
 
+<!-- file: orders.yaml -->
 ```yaml
 execution:
   - executor: http

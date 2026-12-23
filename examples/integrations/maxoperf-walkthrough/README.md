@@ -2,6 +2,25 @@
 
 From the folder containing `examples/`, use the installed MiniPerf CLI. Keep the secret reference intact. Preview offline. Never send a credential to the placeholder URL. A launch needs a target you control, platform access and budget approval.
 
+The file [`miniperf.yaml`](miniperf.yaml):
+
+<!-- file: examples/integrations/maxoperf-walkthrough/miniperf.yaml -->
+```yaml
+# Run one project locally and in the cloud
+# The same file runs on your machine and on MaxoPerf managed workers.
+# The API key is a secret reference: pass it with --secret SHOP_API_KEY, never as a value in this file.
+version: 1
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: https://example.com/
+          method: GET
+          status: 200
+          headers:
+            X-Api-Key: ${secret.SHOP_API_KEY}
+```
+
 ```sh
 miniperf plan examples/integrations/maxoperf-walkthrough/miniperf.yaml
 ```

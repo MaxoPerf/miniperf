@@ -93,6 +93,35 @@ node examples/api/journey/server.mjs
 
 In another terminal, with [k6 available](../../docs/native-tools.md), run the file directly. Expect 12 successful calls to each URL. Stop the server with Ctrl+C when finished.
 
+The file [`requests.yaml`](../../examples/performance/mixed-load/requests.yaml):
+
+<!-- file: examples/performance/mixed-load/requests.yaml -->
+```yaml
+# Generate k6 traffic with a shared origin and headers
+# The YAML load source selects generated k6 traffic. Both paths inherit X-Edition.
+# The detail request overrides X-Reader with the lowercase spelling x-reader and
+# the value detail.
+execution:
+  - executor: k6
+    scenario: library
+    loadSource: yaml
+    concurrency: 3
+    iterations: 4
+scenarios:
+  library:
+    defaultAddress: http://127.0.0.1:41417
+    headers:
+      X-Reader: demo
+      X-Edition: paperback
+    requests:
+      - url: /api/books
+        label: List books
+      - url: /books/17
+        label: Book details
+        headers:
+          x-reader: detail
+```
+
 ```sh
 miniperf -n examples/performance/mixed-load/requests.yaml
 ```
@@ -129,6 +158,52 @@ The [k6 script](../../examples/engines/load-lab/k6.js) and [generated JMeter pla
 | [Generated JMeter](../../examples/engines/load-lab/jmeter.yaml) | `dataSources` alongside `requests` in the scenario. Use a string filename or a mapping with `path`. | `jmeter.yaml`, `items.csv` |
 
 For a local npm installation, run the following from the directory containing `examples`. With a global install, use `miniperf` in place of `npx miniperf`. Packing reads the files without running the script or contacting the target.
+
+The file [`k6.yaml`](../../examples/engines/load-lab/k6.yaml):
+
+<!-- file: examples/engines/load-lab/k6.yaml -->
+```yaml
+# Drive a k6 script with YAML load settings
+# The loadSource field gives YAML control of concurrency and iterations. One user
+# makes two passes through k6.js. The script indexes items.csv with the current
+# iteration number and checks the response body.
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 1
+    iterations: 2     # One reader makes two lookups.
+    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
+    # holdFor: 6s     # Total time, including the ramp.
+    # rampUp: 2s      # Four seconds remain at the target load.
+    files: [items.csv]  # Include the CSV when packaging this script.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.
+```
+
+The file [`jmeter.yaml`](../../examples/engines/load-lab/jmeter.yaml):
+
+<!-- file: examples/engines/load-lab/jmeter.yaml -->
+```yaml
+# Generate a two-request JMeter workload
+# One thread runs two iterations. The header in items.csv defines item and the
+# request inserts it into the query string. The data source stops at the end of the
+# file.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1  # One reader visits both books in order.
+    iterations: 2
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: false  # Stop this thread at the end of the file.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}  # Column name from the header.
+        label: Find book
+```
 
 ```sh
 npm install --save-dev --save-exact @maxoperf/miniperf
@@ -226,6 +301,23 @@ Use whole-second strings from `1s` to `864000s` for `holdFor`. The optional `ram
 
 Pack from the directory containing `examples`. Replace `REVISION` with the full preview hash and choose a new output file.
 
+Your `timed.yaml` looks like this:
+
+<!-- file: timed.yaml -->
+```yaml
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml # Required for a portable timed script.
+    concurrency: 4
+    holdFor: 6s # Total time. Omit iterations.
+    rampUp: 2s  # Reach four readers, then hold for four more seconds.
+    files: [items.csv]
+scenarios:
+  books:
+    script: k6.js
+```
+
 ```sh
 miniperf project pack examples/engines/load-lab/timed.yaml --json
 miniperf project pack examples/engines/load-lab/timed.yaml --revision REVISION --output timed.json
@@ -275,6 +367,25 @@ Timed workers each cycle through their own copy of the CSV from row one. Use fix
 
 Start with the [two-user Gatling example](../../docs/gatling-generated.md#run-a-portable-request-list). Its `search.yaml` and `items.csv` are the entire project. Run the first command from their directory and substitute the returned hash for `REVISION`. Pick a new archive filename.
 
+This is `search.yaml`:
+
+<!-- file: search.yaml -->
+```yaml
+execution:
+  - executor: gatling
+    scenario: books
+    loadSource: yaml # Generate the portable list.
+    concurrency: 2
+    iterations: 1
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    dataSources: [items.csv]
+    requests:
+      - /?q=${csv.item}
+      - /?item=${csv.item} # Both requests use the same row.
+```
+
 ```sh
 miniperf project pack search.yaml --json
 miniperf project pack search.yaml --revision REVISION --output search.json
@@ -300,6 +411,28 @@ Before [upload](exchange.md#exchange-projects-with-maxoperf), replace loopback w
 ## Package a generated Locust request list
 
 Use [locust.yaml](../../examples/performance/mixed-load/locust.yaml) to review five users and a budget of 20 client requests. The example uses two URLs on the local library server. Pack and inspect from the repository root without starting the server or installing Locust.
+
+The file [`locust.yaml`](../../examples/performance/mixed-load/locust.yaml):
+
+<!-- file: examples/performance/mixed-load/locust.yaml -->
+```yaml
+# Count requests in a generated Locust test
+# Five users share a budget of five times four requests. The list alternates a
+# simple /record URL with an API request labeled List books that includes X-Reader.
+execution:
+  - executor: locust
+    scenario: library
+    concurrency: 5
+    iterations: 4
+scenarios:
+  library:
+    requests:
+      - http://127.0.0.1:41417/record
+      - url: http://127.0.0.1:41417/api/books
+        label: List books
+        headers:
+          X-Reader: demo
+```
 
 ```bash
 miniperf project pack examples/performance/mixed-load/locust.yaml --json

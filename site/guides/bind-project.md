@@ -13,6 +13,7 @@ Use `cloud register --public-env FILE` to run the same frozen journey against a 
 
 Save this as `site.yaml`. The request uses the origin supplied for `SITE`.
 
+<!-- file: site.yaml -->
 ```yaml
 version: 1
 scenarios:
@@ -95,6 +96,27 @@ A project file is untrusted input, so MiniPerf never reads the environment for a
 
 Use an unused name and an existing project file. Setting a name replaces its value and access list. Run the following commands separately from the directory containing `examples/`. Enter a disposable value at the hidden prompt. Check that the name lists only the sign-in file, then remove the test value.
 
+The file [`sign-in.yaml`](../../examples/api/journey/sign-in.yaml):
+
+<!-- file: examples/api/journey/sign-in.yaml -->
+```yaml
+# Sign in and out of an existing account
+version: 1
+scenarios:
+  sign-in:
+    steps:
+      - go: https://demo.maxoperf.com/login
+      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
+      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
+      - ai: Click button "Sign in"
+      - ai:
+          instruction: Check Logout is visible
+          directives: [{file: maxomart-shop.md}]
+      - ai:
+          instruction: Click Logout
+          directives: [{file: maxomart-shop.md}]
+```
+
 ```bash
 miniperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml
 miniperf secret list
@@ -115,6 +137,7 @@ Use `cloud register --secret-refs FILE` with a deterministic HTTP, browser or mi
 
 Save this as `catalog.yaml`. The request sends a bearer token to one endpoint and stops at redirects.
 
+<!-- file: catalog.yaml -->
 ```yaml
 version: 1
 scenarios:
@@ -219,6 +242,7 @@ You can supply [public values](#register-public-environment-values) alongside a 
 
 Save this as `library.yaml`. The request uses the alias `library`. Keep the request path in YAML.
 
+<!-- file: library.yaml -->
 ```yaml
 version: 1
 scenarios:
@@ -301,6 +325,26 @@ For a managed run, [register an active workspace tunnel](#register-workspace-tun
 
 Use `${tunnel.library}` wherever a journey needs the library origin. The [example](../../examples/api/journey/tunnel.yaml) clicks Reserve and checks the result. Keep the fixture running in one terminal and try this from the checkout root in another.
 
+The file [`tunnel.yaml`](../../examples/api/journey/tunnel.yaml):
+
+<!-- file: examples/api/journey/tunnel.yaml -->
+```yaml
+# Bind a browser destination by tunnel name
+# The go step appends /record to the library tunnel binding. The instruction names
+# #reserve and the final text check looks for Reserved.
+version: 1
+name: Library through a named tunnel
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: "${tunnel.library}/record"
+      - ai: "Click #reserve"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
+
 ```sh
 export LIBRARY=http://127.0.0.1:41417
 miniperf plan examples/api/journey/tunnel.yaml --explain
@@ -335,6 +379,42 @@ The SDK waits up to 20 seconds for each handle, then shares its origin across th
 ## Check the example
 
 Inspect the plan for [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+
+The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
+
+<!-- file: examples/api/journey/mcp-tunnel.yaml -->
+```yaml
+# Read an MCP resource through a named tunnel
+# The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The
+# policy function pins one resource URI. The scenario reads it directly and through
+# an AI instruction.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      tunnel: stock
+      path: /mcp
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+scenarios:
+  policy:
+    steps:
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+      - ai:
+          instruction: Call inventory.policy
+          tools: [inventory.policy]
+        save: reviewed
+      - assert: {expression: "reviewed === policy"}
+```
 
 ```sh
 miniperf plan examples/api/journey/mcp-tunnel.yaml --explain
