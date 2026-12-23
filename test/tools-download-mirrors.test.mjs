@@ -91,3 +91,12 @@ test('a slow host that keeps delivering bytes is not abandoned by the stall budg
   assert.deepEqual(await readFile(h.file),bytes);
   assert.equal(h.calls[1],0);
 });
+
+test('a host that delivers some bytes and then freezes is abandoned after its stall budget',{timeout:20_000},async t=>{
+  const h=await hosts(t,(_req,res)=>{res.writeHead(200,{'Content-Length':bytes.length});res.write(bytes.subarray(0,4));},good);
+  const started=performance.now();
+  await cachedPackageFile(h.file,{sha256,urls:h.urls,hostBudgetMs:400});
+  assert.ok(performance.now()-started<10_000);
+  assert.deepEqual(await readFile(h.file),bytes);
+  assert.equal(h.calls[1],1);
+});
