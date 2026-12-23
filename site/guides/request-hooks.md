@@ -67,6 +67,34 @@ Project `after` hooks run during cleanup even if work fails. Scenario, transacti
 
 The [loop example](../../examples/api/journey/loop-hooks.yaml) uses a [plain JavaScript function](../../examples/api/journey/catalog.mjs) to build a URL before evaluating each branch. It checks both generated URLs without sending a request. Run these commands from the repository root.
 
+The file [`loop-hooks.yaml`](../../examples/api/journey/loop-hooks.yaml):
+
+<!-- file: examples/api/journey/loop-hooks.yaml -->
+```yaml
+# Build a fresh URL before each loop pass
+# Before each pass, catalog.link combines the example origin with book 17 or 23 and
+# saves detail. The body uses loop.first to select the expected URL.
+version: 1
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  books:
+    steps:
+      - forEach: [17, 23]
+        as: book
+        hooks:
+          beforeEach:
+            - call: catalog.link
+              with: {origin: "https://example.test", id: "${book}"}
+              save: detail
+        steps:
+          - if: "loop.first"
+            then:
+              - assert: 'detail === "https://example.test/books/17"'
+            else:
+              - assert: 'detail === "https://example.test/books/23"'
+```
+
 ```sh
 miniperf compile examples/api/journey/loop-hooks.yaml
 miniperf run examples/api/journey/loop-hooks.yaml --frozen --trust-tools --json

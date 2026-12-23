@@ -9,7 +9,7 @@ A runtime `ai` step in an `executor: http` scenario can do what the same step do
 One browser step is one decision and at most one click. One HTTP step is one decision and at most one request. Several follow-ups are several steps, or a loop.
 
 ```yaml
-- request: {url: https://shop.example/api/orders}
+- request: https://shop.example/api/orders
 - ai:
     mode: runtime
     action: act

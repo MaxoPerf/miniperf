@@ -12,7 +12,7 @@ For scripts, use `miniperf inspect --formats --json`. The `detected` list names 
 
 ## Prepare two JMeter files
 
-Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell and MiniPerf 0.1.1. After installation everything below runs offline.
+Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell. After installation everything below runs offline.
 
 ```bash
 npm install -g @maxoperf/miniperf
@@ -39,6 +39,7 @@ DATA
 
 Save the following as `import.yaml` in the same directory. The criterion describes a violation. Any measured failure makes this run fail after MiniPerf reads the whole file.
 
+<!-- file: import.yaml -->
 ```yaml
 settings:
   artifactsDir: passed  # Save each import in a separate directory.
@@ -145,6 +146,7 @@ DATA
 
 Save this as `junit.yaml` in the same directory.
 
+<!-- file: junit.yaml -->
 ```yaml
 execution:
   - executor: external-results-loader
@@ -220,6 +222,7 @@ printf '%b\n' \
 
 Save this as `grouped.yaml`. The loader reads a finished file without contacting the store.
 
+<!-- file: grouped.yaml -->
 ```yaml
 execution:
   - executor: external-results-loader
@@ -275,6 +278,7 @@ DATA
 
 Save this as `locust.yaml` beside the file.
 
+<!-- file: locust.yaml -->
 ```yaml
 execution:
   - executor: external-results-loader
@@ -410,6 +414,7 @@ DATA
 
 Save this as `manifest.yaml` beside the `results` directory.
 
+<!-- file: manifest.yaml -->
 ```yaml
 settings:
   artifactsDir: merged-results  # Keep replay output separate from the inputs.
@@ -591,6 +596,7 @@ DATA
 
 Save this as `mixed.yaml` alongside the three files.
 
+<!-- file: mixed.yaml -->
 ```yaml
 settings:
   artifactsDir: mixed-results  # Keep the original files untouched.

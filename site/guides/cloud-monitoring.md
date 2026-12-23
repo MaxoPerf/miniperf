@@ -12,6 +12,29 @@ node examples/api/journey/server.mjs
 
 In another terminal in the same directory, run the [readiness check](../../examples/api/journey/retry.yaml).
 
+The file [`retry.yaml`](../../examples/api/journey/retry.yaml):
+
+<!-- file: examples/api/journey/retry.yaml -->
+```yaml
+# Retry temporary service failures with a fixed limit
+# The request expects HTTP 200 from /record. The retry block allows three attempts
+# in total and waits 200 milliseconds between attempts for 429, 502, 503 or 504.
+# Compare elapsed with Latency in the saved request rows. Only elapsed includes
+# the delay between attempts. Latency sums the waits for response headers.
+version: 1
+name: Check the library
+scenarios:
+  ready:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/record
+          status: 200
+          retry:
+            attempts: 3
+            delayMs: 200
+            statuses: [429, 502, 503, 504]
+```
+
 ```sh
 miniperf run examples/api/journey/retry.yaml --output library-health --json
 ```

@@ -69,7 +69,7 @@ version: 1
 scenarios:
   stock:
     steps:
-      - request: { url: 'http://127.0.0.1:8080/stock' }
+      - request: 'http://127.0.0.1:8080/stock'
 ```
 
 For a local npm installation you can point the comment directly at `./node_modules/@maxoperf/miniperf/schemas/journey-v1.schema.json`. If you copied the schema, regenerate it and review the diff when upgrading MiniPerf.

@@ -57,6 +57,7 @@ services:
 
 Create `run.yaml` beside it. The shell selects a queue using `QUEUE`. MiniPerf binds that value to `QUEUE_NAME` and expands the parameter in the included file. Use nonsecret parameters here because MiniPerf saves the effective configuration.
 
+<!-- file: run.yaml -->
 ```yaml
 includedConfigs: [queue.yaml]
 settings:

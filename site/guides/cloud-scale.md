@@ -14,10 +14,42 @@ node examples/api/journey/server.mjs
 
 In another terminal, copy [group.yaml](../../examples/performance/mixed-load/group.yaml) and [purchase.js](../../examples/performance/mixed-load/purchase.js) into a fresh directory. Keep the two files together.
 
+The file [`group.yaml`](../../examples/performance/mixed-load/group.yaml):
+
+<!-- file: examples/performance/mixed-load/group.yaml -->
+```yaml
+# Split a mixed workload across two workers
+# The catalog request uses three JMeter users. The purchase script uses two k6
+# users. Both executions specify two iterations. The script reads TARGET from its
+# environment.
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 2
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```bash
 set -euo pipefail
 mkdir mixed
-cp examples/performance/mixed-load/group.yaml examples/performance/mixed-load/purchase.js mixed/
+cp examples/performance/mixed-load/group.yaml mixed/group.yaml
+cp examples/performance/mixed-load/purchase.js mixed/purchase.js
 miniperf -n -o settings.defaultExecutor=jmeter \
   -o settings.artifactsDir=./local-results mixed/group.yaml
 miniperf inspect ./local-results --plain
@@ -72,6 +104,7 @@ Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../d
 
 Choose a time budget when you want to measure throughput over a period. Save this example as `timed.yaml`. One second of ramp followed by three seconds at the target gives **four seconds on every worker**. Allow extra time for JVM startup and results delivery when setting the MaxoPerf run limit.
 
+<!-- file: timed.yaml -->
 ```yaml
 execution:
   - executor: jmeter # Name the engine explicitly for timed requests
@@ -100,6 +133,7 @@ Check both workers for `durationMs: 4000`, `rampMs: 1000` and `totalIterations: 
 
 Save `search.yaml` beside [items.csv](../../examples/engines/load-lab/items.csv). Use the same ramp plus hold as JMeter. Omit `iterations`. Start with explicit HTTP `requests`. Scripts and exported API `steps` cannot use this schedule.
 
+<!-- file: search.yaml -->
 ```yaml
 execution:
   - executor: locust # For Gatling use executor: gatling and uncomment the next line.

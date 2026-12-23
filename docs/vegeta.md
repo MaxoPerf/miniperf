@@ -4,6 +4,7 @@
 
 Save this as `shop.yaml`. The same file selects the tool to prepare and defines the later load test.
 
+<!-- file: shop.yaml -->
 ```yaml
 modules:
   install-checker:

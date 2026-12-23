@@ -11,3 +11,7 @@ scenarios:
       - request: {url: "${env.SHOP_URL}/whoami", cookieTransfer: from-browser}
 execution:
   - scenario: visit
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%

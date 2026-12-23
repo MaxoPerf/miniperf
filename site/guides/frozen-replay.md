@@ -3,13 +3,15 @@
 
 Choose which instructions to resolve at launch. Check the approved actions and dependencies before freezing the project.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Understand a frozen run
 
 Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared datasets, browser uploads, referenced tools and their static local JS or TypeScript imports. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
-In a development build with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a compiled decision evaluates its reviewed rule on fresh evidence. A runtime decision still requires an explicitly authorized evaluator on each visit. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference; a runtime question in any path, even one you expect to skip, prevents the run from starting.
+With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a compiled decision evaluates its reviewed rule on fresh evidence. A runtime decision still requires an explicitly authorized evaluator on each visit. Use `miniperf run journey.yaml --frozen --strict-replay` to forbid live inference; a runtime question in any path, even one you expect to skip, prevents the run from starting.
 
 ## Keep a reviewed action when switching to Runtime AI
 
@@ -53,6 +55,47 @@ The two lists answer different questions.
 
 With the library fixture running, use these commands from the repository root.
 
+The file [`twins.yaml`](../../examples/api/journey/twins.yaml):
+
+<!-- file: examples/api/journey/twins.yaml -->
+```yaml
+# Keep two distinct checks under one instruction
+# The first compiled instruction clicks the Reserve book button. The second keeps
+# the child IDs status and button. Each child has its own locator order and
+# expected text.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve-book
+        ai:
+          mode: compiled
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            - click:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+      - id: check-reservation
+        ai:
+          instruction: Verify the status and the Reserve book button label
+          compiled:
+            - id: status
+              assertText:
+                locators:
+                  - {by: id, value: reservation-status}
+                  - {by: css, value: "output#status"}
+                expected: Reserved
+            - id: button
+              assertText:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+                expected: Reserve book
+```
+
 ```sh
 miniperf plan examples/api/journey/twins.yaml --explain
 miniperf compile examples/api/journey/twins.yaml --progress
@@ -64,6 +107,32 @@ Expect two active AI steps, two `pinned` decisions and one completed iteration. 
 ## Compile a guest checkout
 
 The [MaxoMart project](../../examples/api/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. For `Perform checkout`, the agent infers the fields from the [store guide](../../examples/api/journey/maxomart.md) and proposes fictional values at compile time. [Connect your agent](../../docs/local-agents.md) and run these commands with the MiniPerf CLI and Chrome.
+
+The file [`checkout.yaml`](../../examples/api/journey/checkout.yaml):
+
+<!-- file: examples/api/journey/checkout.yaml -->
+```yaml
+# One guest order with a visual check
+# The store guide applies to every AI step. Let the compiler choose synthetic
+# details for checkout. Save the confirmation after the order.
+version: 1
+name: MaxoMart guest checkout
+browser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}
+scenarios:
+  guest:
+    directives: [{file: maxomart.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
+          instruction: Perform checkout
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+      - storeText: {css: '[data-testid="order-id"]'}
+        save: orderId
+```
 
 ```sh
 miniperf compile examples/api/journey/checkout.yaml --compile-provider codex
@@ -132,6 +201,42 @@ Inspect the instruction and directives before sending them to any provider. A pr
 
 Use [reviewed-form.yaml](../../examples/api/journey/reviewed-form.yaml) with a journey 1.14.0 or newer reader. Start the library server in a separate terminal with `node examples/api/journey/server.mjs`, then run these commands from the repository root.
 
+The file [`reviewed-form.yaml`](../../examples/api/journey/reviewed-form.yaml):
+
+<!-- file: examples/api/journey/reviewed-form.yaml -->
+```yaml
+# Replay a keyboard reservation from reviewed actions
+# The receipt list opens /record, waits up to five seconds for a clickable button
+# and sends Enter. The wait and press each fall back from the reserve-book ID to
+# #reserve.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - id: receipt
+        ai:
+          instruction: Open the book, reserve it with Enter and confirm the status
+          compiled:
+            - go: http://127.0.0.1:41417/record
+            - wait:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                condition: clickable
+                timeout: 5s
+            - press:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                key: Enter
+            - assertText:
+                locators:
+                  - {by: id, value: status}
+                  - {by: css, value: output}
+                expected: Reserved
+            - assertText: {css: '#reserve', expected: Reserve book}
+```
+
 ```sh
 miniperf compile examples/api/journey/reviewed-form.yaml --json
 miniperf run examples/api/journey/reviewed-form.yaml --frozen --json
@@ -161,6 +266,27 @@ Inside a reviewed `compiled` list, use `wait: {locators: [...]}` for a visible w
 
 After the [two fresh runs](#compile-an-instruction-on-every-run), review the source, flow files and `examples/api/journey/compile-on-run.lock.yaml`. Check the destinations, inputs and selectors for each invocation. Expect one click and two text checks in order. Previewing a copy does not imply approval of the provider's choices.
 
+The file [`compile-on-run.yaml`](../../examples/api/journey/compile-on-run.yaml):
+
+<!-- file: examples/api/journey/compile-on-run.yaml -->
+```yaml
+# Require a fresh click and two checks
+# The receipt instruction sets compile-on-run and lists click followed by
+# assertText twice. The directive asks for both the reservation status and button
+# label.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: receipt
+        ai:
+          mode: compile-on-run
+          action: [click, assertText, assertText]
+          instruction: Reserve a book and check the reservation status and button label
+          directives: [Check both controls]
+```
+
 ```sh
 miniperf project freeze examples/api/journey/compile-on-run.yaml --json
 ```
@@ -183,6 +309,42 @@ If replay still needs tools, `compilerNamespacesOmitted` counts the compiler-onl
 #### Review a scheduled MCP call
 
 Try the [tunnel project](../../examples/api/journey/mcp-tunnel.yaml) from the repository root. You can perform the entire review with the warehouse server stopped.
+
+The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
+
+<!-- file: examples/api/journey/mcp-tunnel.yaml -->
+```yaml
+# Read an MCP resource through a named tunnel
+# The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The
+# policy function pins one resource URI. The scenario reads it directly and through
+# an AI instruction.
+version: 1
+mcp:
+  servers:
+    warehouse:
+      expectedVersion: "1.0.0"
+      tunnel: stock
+      path: /mcp
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+scenarios:
+  policy:
+    steps:
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+      - ai:
+          instruction: Call inventory.policy
+          tools: [inventory.policy]
+        save: reviewed
+      - assert: {expression: "reviewed === policy"}
+```
 
 ```sh
 miniperf compile examples/api/journey/mcp-tunnel.yaml
@@ -283,6 +445,27 @@ If you originally generated actions with a provider, the lock can retain them un
 ## Compare and restore compiled actions
 
 Suppose a new compilation of `browse` clicks the wrong button. You saved the earlier project with `project pack` as `known-good.json`. To switch back to its reviewed actions and compiler answers while keeping your current YAML, compare the two versions first.
+
+Your `miniperf.yaml` holds a scenario named `browse`, for example:
+
+<!-- file: miniperf.yaml -->
+```yaml
+# Browse a category and open a product
+version: 1
+browser: {name: chrome, viewport: {width: 1600, height: 1000}}
+scenarios:
+  browse:
+    directives: [{file: maxomart-shop.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog
+      - ai: Open the Books category
+      - ai: Check the heading is Books
+      - ai:
+          mode: runtime
+          instruction: Ensure at least 6 items are available on screen
+      - ai: Open the first product
+      - ai: Check the title is Advanced Novel
+```
 
 ```bash
 miniperf project activate known-good.json miniperf.yaml --scenario browse --json

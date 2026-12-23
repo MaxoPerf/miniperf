@@ -8,6 +8,7 @@ Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). Fol
 
 Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/api/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.
 
+<!-- file: books.yaml -->
 ```yaml
 version: 1
 config:
@@ -46,10 +47,11 @@ Expect one completed iteration with two requests and three steps. Generate an ed
 
 ## Check a latency budget after warm-up
 
-This example requires a development build with journey schema 1.34.0 for rules written as text, or 1.24.0 for the mappings below. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
+Each rule says what a failure looks like. The run fails when a rule matches. See [failure criteria](ref-results.html#passfail-rules) for the text form. Check the file with `miniperf plan budget.yaml` before sending traffic.
 
 Use the same library server as above. Save this file as `budget.yaml`. The two transaction names separate connection warm-up from the five measured lookups. The request anchor keeps the URL and checks identical.
 
+<!-- file: budget.yaml -->
 ```yaml
 version: 1
 headers:
@@ -72,9 +74,9 @@ scenarios:
 reporting:
   - module: passfail
     criteria:
-      - {subject: p100, label: List books, condition: ">=", threshold: 600ms, stop: false}
-      - {subject: hits, label: List books, condition: "!=", threshold: 5, stop: false}
-      - {subject: fail, condition: ">", threshold: 0, stop: false}
+      - p100 of List books>=600ms, continue as failed
+      - hits of List books!=5, continue as failed
+      - fail>0, continue as failed
 ```
 
 ```sh
@@ -84,7 +86,7 @@ miniperf inspect budget-results --tier=transaction --plain
 
 Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. The terminal names the step, file, line and cause. See [why did my run fail](../../docs/result-diagnosis.md#why-did-my-run-fail), including where response values are hidden. A failed `assert` condition shows the condition.
 
-Put rules under a project-level `passfail` module in `reporting`, as [criteria text](ref-results.html#passfail-rules) or as mappings:
+Put rules under a project-level `passfail` module in `reporting`, as [criteria text](ref-results.html#passfail-rules):
 
 ```yaml
 criteria:
@@ -333,7 +335,7 @@ Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form
 
 ## AI flow control
 
-Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. These controls require a development build with `--strict-replay` in `miniperf run --help`. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
+Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
 
 A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. The effective mode defaults to `auto`; set `mode: compiled`, `compile-on-run`, `runtime`, or `auto` on the control to override an inherited mode. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
 
@@ -434,7 +436,7 @@ Exhaustion, timeout and cancellation stop further work. Check earlier effects be
 
 Run `miniperf plan journey.yaml --explain` to validate all paths offline, including skipped alternatives. A live question costs one check; a compiled rule makes no runtime model call. For branches add the most expensive arm. A wait costs at most its attempt limit. For each loop, budget `limit × (1 + checks in the body)`. Add sequential costs and multiply by users, iterations and browser count. A question with alternatives costing one and three checks needs up to 16 checks for two users and two iterations. Unknown demand or demand above 30 decisions per run fails before traffic. Skipped steps spend nothing. Do not sample decisions.
 
-Review the question, both the selected and unselected actions, every origin, masked evidence and provider cost. Masking cannot identify all private information. Use `--runtime-provider NAME` or an explicit shared `--provider NAME` to consent locally. Saved defaults and free assertion access cannot authorize decisions. Planning and import do not answer controls. Compilation can produce a reusable rule without evaluating the current observation; live evaluation during compilation requires `--evaluate-runtime`. A frozen run evaluates the reviewed rule against fresh evidence, or invokes the evaluator for a live control. For zero inference, use `run --frozen --strict-replay`, which refuses live controls before traffic.
+Review the question, both the selected and unselected actions, every origin, masked evidence and provider cost. Masking cannot identify all private information. Use `--runtime-provider NAME` to consent locally. Saved defaults and free assertion access cannot authorize decisions. Planning and import do not answer controls. Compilation can produce a reusable rule without evaluating the current observation; live evaluation during compilation requires `--evaluate-runtime`. A frozen run evaluates the reviewed rule against fresh evidence, or invokes the evaluator for a live control. For zero inference, use `run --frozen --strict-replay`, which refuses live controls before traffic.
 
 [HTTP and browser plans](../../examples/ai/flow-control/README.md#review-a-larger-project) · [Native driver restrictions](cli.md#native-ai-control-exports) · [Managed approval](../guides/approve-runtime.md#approve-managed-runtime-ai)
 
@@ -523,6 +525,7 @@ For any of these connections, set `expectedVersion` or `expected-version` on the
 When provided, `functions` restricts the available methods. Function metadata accepts `description`, `parameters` and `ai`. A fixed MCP `resource` URI requires a parameterless read. An AI tool also needs an explicit per-step grant.
 
 ```yaml
+# part of a file
 # Project fragment using examples/api/journey/catalog.mjs
 tools:
   catalog:

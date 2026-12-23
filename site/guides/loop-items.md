@@ -3,11 +3,35 @@
 
 Check the loop counter before trying a CSV file or a live collection of browser elements.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Loop over values and page elements
 
 ### Keep a counter after a loop
 
 Run the [counter example](../../examples/api/journey/counter.yaml) once to see which branches ran. It needs no provider or browser.
+
+The file [`counter.yaml`](../../examples/api/journey/counter.yaml):
+
+<!-- file: examples/api/journey/counter.yaml -->
+```yaml
+# Count down while the loop index goes up
+# Three repeats start n at 5 and subtract 2 each time. The branch compares n with
+# the string “3” and checks the numeric loop.number.
+version: 1
+scenarios:
+  counter:
+    steps:
+      - repeat: 3
+        counter: {name: n, start: 5, step: -2}
+        steps:
+          - if: '${n} === "3"'
+            then:
+              - assert: 'loop.number === 2'
+            else:
+              - assert: 'loop.number !== 2'
+      - assert: '${n} === "1"'
+```
 
 ```sh
 miniperf run examples/api/journey/counter.yaml --frozen --progress --json --output counter-results
@@ -37,6 +61,31 @@ When exporting from MaxoPerf, the browser builder converts inclusive numeric ran
 ### Walk the same CSV rows for each user
 
 Keep [cities.csv](../../examples/api/journey/cities.csv) alongside [cities.yaml](../../examples/api/journey/cities.yaml). Run these commands from the repository root.
+
+The file [`cities.yaml`](../../examples/api/journey/cities.yaml):
+
+<!-- file: examples/api/journey/cities.yaml -->
+```yaml
+# Walk a range of CSV rows per user
+# The cities.csv header names the fields. Bounds 2 and 3 include Rome and Paris.
+# The first branch checks Rome and the other checks Paris.
+version: 1
+execution:
+  - scenario: tour
+    concurrency: 2
+scenarios:
+  tour:
+    steps:
+      - forEach: {file: cities.csv, from: 2, to: 3}
+        as: city
+        steps:
+          - if: 'loop.first'
+            then:
+              - assert: '${city.name} === "Rome"'
+            else:
+              - assert: '${city.name} === "Paris"'
+      - assert: '${city.country} === "Peru"'
+```
 
 ```sh
 miniperf compile examples/api/journey/cities.yaml --json
@@ -86,6 +135,32 @@ Use a disposable target. Live compilation performs the requests and clicks in th
 
 Start `node examples/api/journey/server.mjs` in one terminal. In a second terminal at the repository root, run the [two-copy example](../../examples/api/journey/live-loop.yaml).
 
+The file [`live-loop.yaml`](../../examples/api/journey/live-loop.yaml):
+
+<!-- file: examples/api/journey/live-loop.yaml -->
+```yaml
+# Reuse a reservation instruction across two visits
+# The loop binds first and second to copy in turn. Both visits open /record. The
+# branch checks the loop position before the reserve instruction and status
+# assertion.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - forEach: [first, second]
+        as: copy
+        steps:
+          - go: http://127.0.0.1:41417/record
+          - if: 'loop.first'
+            then:
+              - assert: '${copy} === "first"'
+            else:
+              - assert: '${copy} === "second"'
+          - id: reserve
+            ai: Click Reserve book
+          - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
+
 ```sh
 miniperf compile examples/api/journey/live-loop.yaml --live --progress
 miniperf run examples/api/journey/live-loop.yaml --frozen --json
@@ -105,6 +180,35 @@ Use this when a visual decision opens the page you need for the next compiled ac
 
 Start the [library server](../../examples/api/journey/server.mjs) with `node examples/api/journey/server.mjs`. With Chrome installed, point these commands at a local vision model that accepts structured chat completions. Replace the model alias and port with your server settings.
 
+The file [`mixed.yaml`](../../examples/api/journey/mixed.yaml):
+
+<!-- file: examples/api/journey/mixed.yaml -->
+```yaml
+# Choose a control by color in changing layouts
+# Both layouts render in a 448 by 224 viewport. The red button moves between
+# passes. Only the select-cover instruction explicitly requests a runtime action.
+version: 1
+browser:
+  name: chrome
+  viewport: {width: 448, height: 224}
+scenarios:
+  reserve:
+    steps:
+      - forEach: [covers, covers-reversed]
+        as: layout
+        steps:
+          - go: http://127.0.0.1:41417/${layout}
+          - id: select-cover
+            ai:
+              mode: runtime
+              action: act
+              instruction: Click the red button. There are two buttons. Match the red area on the left or right to the corresponding element bounds.
+          - assertTitle: {expected: Library}
+          - id: reserve
+            ai: Click Reserve book
+          - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
+
 ```sh
 miniperf compile examples/api/journey/mixed.yaml --live --evaluate-runtime \
   --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
@@ -117,7 +221,7 @@ miniperf run examples/api/journey/mixed.yaml --frozen \
 **Both commands perform real browser actions.** Each pass needs two visual choices and can consume provider quota. Look for two successful `runtimeReceipt` events on compiler stderr and one `reserve` action in `mixed.lock.yaml`. The lock stores the compiled selector. The runtime choice stays in the source, so a frozen run still needs an evaluator.
 
 - `--evaluate-runtime` authorizes the compile browser pass to send masked screenshots, element metadata and instructions to the evaluator. Review the page for sensitive content outside masked fields. This option is separate from `--share-page`, which shares page evidence (URL path, button and link names, form labels, heading selectors) with a compiler.
-- Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or `--provider` to share one. The example uses native compilation and sends no compiler prompts. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
+- Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or save one for both with `miniperf ai use`. The example's click is a sentence, so compiling it needs a provider. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
 - A missed branch consumes no runtime decisions. Repeated visits use fresh observations and share a 30-decision limit per pass. Review the page before retrying a failed pass. The previous lock remains intact, and external actions may already have taken effect.
 
 ### Match runtime decisions to YAML

@@ -16,6 +16,33 @@ node examples/engines/load-lab/server.mjs
 
 In the second terminal, run [jmeter.yaml](../../examples/engines/load-lab/jmeter.yaml) and inspect the saved results.
 
+The file [`jmeter.yaml`](../../examples/engines/load-lab/jmeter.yaml):
+
+<!-- file: examples/engines/load-lab/jmeter.yaml -->
+```yaml
+# Generate a two-request JMeter workload
+# One thread runs two iterations. The header in items.csv defines item and the
+# request inserts it into the query string. The data source stops at the end of the
+# file.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1  # One reader visits both books in order.
+    iterations: 2
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: false  # Stop this thread at the end of the file.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}  # Column name from the header.
+        label: Find book
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf -n -o settings.artifacts-dir=./artifacts/jmeter examples/engines/load-lab/jmeter.yaml
 miniperf inspect ./artifacts/jmeter --plain
@@ -52,6 +79,22 @@ The Books server listens only on loopback. For a remote run, replace the origin 
 
 [jmeter-script.yaml](../../examples/engines/load-lab/jmeter-script.yaml) points to [books.jmx](../../examples/engines/load-lab/books.jmx). Keep the CSV beside the JMX. The plan defines the thread group, two loops, CSV Data Set and HTTP sampler. When adapting an existing JMX, configure concurrency, ramp time and duration inside the plan.
 
+The file [`jmeter-script.yaml`](../../examples/engines/load-lab/jmeter-script.yaml):
+
+<!-- file: examples/engines/load-lab/jmeter-script.yaml -->
+```yaml
+# Keep the workload definition in a JMX file
+# The YAML selects JMeter and points the books scenario at books.jmx. That file
+# defines one Reader thread, two loops and a CSV Data Set that stops the thread at
+# the end of items.csv.
+execution:
+  - executor: jmeter
+    scenario: books
+scenarios:
+  books:
+    script: books.jmx  # The JMX owns the thread count, loops and CSV input.
+```
+
 ```sh
 miniperf -n -o settings.artifacts-dir=./artifacts/jmeter-script examples/engines/load-lab/jmeter-script.yaml
 miniperf inspect ./artifacts/jmeter-script --plain
@@ -62,6 +105,30 @@ Expect the same two requests in order and zero known failures.
 ## Resize a timed run
 
 On Linux, run [jmeter-live.yaml](../../examples/engines/load-lab/jmeter-live.yaml) in an interactive terminal. This generated plan recycles the CSV for 30 seconds. MiniPerf downloads and verifies two concurrency plugin JARs on first use. For an offline installation, set `pluginsDir` under `liveControl` to the absolute directory containing `casutg-3.1.1.jar` and `cmn-0.6.jar`.
+
+The file [`jmeter-live.yaml`](../../examples/engines/load-lab/jmeter-live.yaml):
+
+<!-- file: examples/engines/load-lab/jmeter-live.yaml -->
+```yaml
+# Resize a JMeter test while recycling its data
+# The books execution starts one reader, sets a 30-second hold and allows up to four
+# virtual users. The CSV source loops so new requests can keep using atlas and novel.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1
+    holdFor: 30s  # Give the operator time to change the target.
+    liveControl:
+      maxVus: 4
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: true  # Recycle both books for the full duration.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}
+        label: Find book
+```
 
 ```sh
 miniperf examples/engines/load-lab/jmeter-live.yaml

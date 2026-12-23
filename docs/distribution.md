@@ -150,7 +150,7 @@ The receipt contains the SHA-256 digest and npm SHA-512 integrity value of the s
 
 ## Spell long options either way
 
-Starting with 0.1.1, `miniperf -install-tools prewarm.yaml` and `miniperf --install-tools prewarm.yaml` select the same built-in alias. The rule covers all built-in aliases and full long option names. For example, `miniperf plan project.yaml -explain` also accepts `--explain`. Keep short flags such as `-n` and `-o` unchanged. The standalone `--` separator ends option parsing where supported. Arguments after a plugin command ID follow the plugin's own syntax.
+`miniperf -install-tools prewarm.yaml` and `miniperf --install-tools prewarm.yaml` select the same built-in alias. The rule covers all built-in aliases and full long option names. For example, `miniperf plan project.yaml -explain` also accepts `--explain`. Keep short flags such as `-n` and `-o` unchanged. The standalone `--` separator ends option parsing where supported. Arguments after a plugin command ID follow the plugin's own syntax.
 
 ## Inspect the release inventory
 

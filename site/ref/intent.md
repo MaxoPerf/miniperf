@@ -6,6 +6,7 @@ Use an `ai` step to describe a browser action or a check. Compilation resolves i
 
 This journey uses the library fixture served by `node examples/api/journey/server.mjs`. Its first AI step resolves locally. The second needs an image-capable evaluator.
 
+<!-- file: library.yaml -->
 ```yaml
 version: 1
 browser: {name: chrome}
@@ -57,18 +58,18 @@ Guidance accumulates in the same scope order. Put `directives` and `instructions
 
 | Effective mode | Resolution | Replay behavior |
 | --- | --- | --- |
-| `auto` | Use an inline pin, matching lock, native instruction, or compiler. | A plain unresolved visual instruction may compile to the single lock action `runtime: assert`. Check for `runtime (lock)` in the plan. |
-| `compiled` | Use reviewed actions, matching lock, native resolution, or a compiler. | No automatic deferral to visual evaluation. Use `--frozen` to require existing compiled results. |
-| `compile-on-run` | Resolve again before each run. Native instructions still work without inference. | Rejects inline pins and frozen replay. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
+| `auto` | Use an inline pin, matching lock, or AI compile. | A plain unresolved visual instruction may compile to the single lock action `runtime: assert`. Check for `runtime (lock)` in the plan. |
+| `compiled` | Use reviewed actions, matching lock, or AI compile. | No automatic deferral to visual evaluation. Use `--frozen` to require existing compiled results. |
+| `compile-on-run` | Ask the AI provider again before each run. | Rejects inline pins and frozen replay. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
 | `runtime` | Evaluate the current browser observation. | Inline alternatives remain validated but inactive. A live evaluator is still required with `--frozen`. |
 
-Automatic visual deferral requires offline `auto` compilation with no native resolution, pinned action, explicit action, input, tools, form data, or save destination. Use explicit runtime mode when the test must inspect pixels. The lock marker belongs in generated output. In source, write `mode: runtime`.
+Automatic visual deferral requires `auto` mode with no pinned action, explicit action, input, tools, form data, or save destination. Use explicit runtime mode when the test must inspect pixels. The lock marker belongs in generated output. In source, write `mode: runtime`.
 
 ## Generated actions
 
 The `allow` block limits what a generated step may do, such as its number of calls.
 
-The native compiler recognizes instructions such as `Visit https://example.org/`, `Click #reserve`, `Click button "Reserve book"`, `Type "Sam" into #name`, and `Wait for #spinner to disappear within 5s`. Ambiguous instructions require a compiler or explicit actions. A list in `action` enforces exact order, length, and repeated kinds. A scalar `assert` constrains generated output to text assertions. Use a list to require a specific mutation.
+Every plain English instruction needs an AI provider the first time it compiles, even a simple one such as `Click #reserve`. Set one with `miniperf ai use`. A lock replays it without a provider. Explicit actions need none. A list in `action` enforces exact order, length, and repeated kinds. A scalar `assert` constrains generated output to text assertions. Use a list to require a specific mutation.
 
 ```yaml
 # One instruction must produce precisely three actions.
@@ -204,7 +205,7 @@ Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction an
 
 Use either a shared provider or phase-specific providers. Each set of options requires its own provider name. Keep keys out of YAML and command arguments. Supply the name of an environment variable that holds the key.
 
-For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` default, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. A provider name in a flag, the environment or a saved default may be a kind or an AI profile saved with `miniperf ai use NAME --provider KIND`; any flag for the phase replaces the other sources. Managed assignments use the reviewed settings and never expand an AI profile.
+For a local phase with no explicit provider settings, the first available source wins. MiniPerf tries the environment, the saved `miniperf ai use` default, then a supported agent on PATH when detection is enabled. A phase-specific environment variable overrides the shared value. Set a provider name to enable the environment settings. A provider name in a flag, the environment or a saved default may be a kind or an AI profile saved with [`miniperf ai use`](cli.md); any flag for the phase replaces the other sources. Managed assignments use the reviewed settings and never expand an AI profile.
 
 | Value | Shared | Compile | Runtime |
 | --- | --- | --- | --- |
@@ -243,6 +244,16 @@ Installed agents use a temporary working directory and a limited environment. Th
 HTTP adapters append `/chat/completions` when needed. URLs exclude credentials, query strings, and fragments. Redirects fail. Streaming requires a complete event stream and never falls back to a second request. The ordinary provider adapter limits JSON input data to 64 KiB before image attachment and replies to 128 KiB. Its default inference deadline is 60 seconds, subject to the shorter runtime step deadline.
 
 `miniperf ai discover --json` checks installation. Probe the actual model separately. Probes default to preview. Add `--send` only after reviewing cost and data transfer. Available checks are `compile`, `vision`, `tools`, `runtime-tools`, `parallel`, and `streaming`. A text probe cannot establish image support.
+
+<!-- file: test.yaml -->
+```yaml
+version: 1
+execution: [{executor: http, scenario: catalog}]
+scenarios:
+  catalog:
+    steps:
+      - GET https://example.org/items and expect 200
+```
 
 ```sh
 miniperf ai probe --provider claude --check compile --json
@@ -328,6 +339,7 @@ With `executor: http`, place `mode: runtime` and a short `ai` question on a step
 
 Set `driver` on the single HTTP execution to keep the engine selection with the test. Choose `k6`, `jmeter`, `locust` or `gatling`. Use fixed concurrency and iterations. Each user consumes one decision per runtime assertion per iteration, up to 30 decisions for the whole run.
 
+<!-- file: books.yaml -->
 ```yaml
 # Save as books.yaml. Use the local bookstore from the native API guide.
 version: 1
@@ -361,6 +373,27 @@ A successful run records one HTTP request and a separate AI receipt. A managed w
 ## Free runtime for native API assertions
 
 Use the [native API guide’s `api.yaml` and local bookstore](guide-native-api.html). Each of the six requests has one runtime assertion. Choose `k6`, `jmeter`, `locust` or `gatling` and keep that choice for both commands.
+
+<!-- file: api.yaml -->
+```yaml
+version: 1
+execution:
+  - executor: http
+    scenario: books
+    concurrency: 2
+    iterations: 3
+scenarios:
+  books:
+    steps:
+      - id: lookup
+        request:
+          followRedirects: false
+          url: 'http://127.0.0.1:8787/?item=atlas'
+          status: 200
+      - id: available
+        mode: runtime
+        ai: Is this book available for immediate delivery?
+```
 
 ```sh
 miniperf plan api.yaml --executor k6 --check-free --json

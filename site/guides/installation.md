@@ -27,6 +27,25 @@ The optional platform CLI installs with `npm install -g @maxoperf/cli`. Check `m
 
 From the checkout root, replay the [recorded checkout](../../examples/performance/checkout/run.yml) into a fresh output directory. The recording contains an intentional failed assertion.
 
+The file [`run.yml`](../../examples/performance/checkout/run.yml):
+
+<!-- file: examples/performance/checkout/run.yml -->
+```yaml
+# Catch a checkout failure hidden behind HTTP 200
+# The external results loader reads checkout.jtl. The passfail rule marks the run
+# failed if any sample fails and lets processing continue.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: checkout.jtl
+scenarios:
+  checkout: {}
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
 ```bash
 miniperf -n -o settings.artifactsDir=./offline-results examples/performance/checkout/run.yml
 ```

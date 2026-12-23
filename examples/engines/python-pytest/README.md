@@ -2,6 +2,23 @@
 
 From the folder containing `examples/`, use the installed MiniPerf CLI. Install Python, pytest and pytest-xdist in your test environment. Review [test_books.py](suite/test_books.py) before running local code.
 
+The file [`run.yaml`](run.yaml):
+
+<!-- file: examples/engines/python-pytest/run.yaml -->
+```yaml
+# Run from this directory: miniperf -n run.yaml
+execution:
+  - executor: pytest
+    concurrency: 1
+    iterations: 1
+    scenario:
+      script: suite
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 cd examples/engines/python-pytest
 miniperf -n run.yaml

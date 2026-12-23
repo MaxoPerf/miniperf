@@ -12,6 +12,39 @@ node examples/api/journey/server.mjs
 
 Read [state.yaml](../../examples/api/journey/state.yaml) alongside [lookup.yaml](../../examples/api/journey/lookup.yaml). The caller sets one base URL and a different X-Reader header for each virtual user. The flow requests the book list and saves the first ID from the JSON response.
 
+The file [`state.yaml`](../../examples/api/journey/state.yaml):
+
+<!-- file: examples/api/journey/state.yaml -->
+```yaml
+# Remember an extracted value across visits
+# The virtualUser lifetime keeps bookId between iterations. Each visit checks its
+# starting value, resets bookId to 0 and calls lookup.yaml to extract it again.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+variablesLifetime: virtualUser
+variables:
+  bookId: 0
+execution:
+  - scenario: returnVisit
+    concurrency: 2
+    iterations: 2
+scenarios:
+  returnVisit:
+    steps:
+      - if: '${iteration.id} == 1'
+        then:
+          - assert: '${bookId} == 0'
+        else:
+          - assert: '${bookId} == 17'
+      - resetVariables: [bookId]
+      - assert: '${bookId} == 0'
+      - use: ./lookup.yaml
+      - assert: '${bookId} == 17'
+```
+
 ```sh
 miniperf plan examples/api/journey/state.yaml --explain
 miniperf run examples/api/journey/state.yaml --json
@@ -23,6 +56,36 @@ Two users make two visits each. Each visitor starts with bookId equal to zero. T
 
 Run [quoted-fields.yaml](../../examples/api/journey/quoted-fields.yaml) against the same server.
 
+The file [`quoted-fields.yaml`](../../examples/api/journey/quoted-fields.yaml):
+
+<!-- file: examples/api/journey/quoted-fields.yaml -->
+```yaml
+# Read JSON fields containing dots and spaces
+# The first request checks the boolean field in stock under the first entry of
+# book.list. Collect the catalog numbers and open the first matching book.
+version: 1
+name: Find a book by catalog number
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader
+scenarios:
+  find:
+    steps:
+      - request:
+          url: ${config.origin}/api/catalog
+          status: 200
+          assertJsonpath:
+            - jsonpath: '$["book.list"][0]["in stock"]'
+              expectedValue: true
+          extract:
+            bookIds: "$['book.list'][*]['catalog number']"
+      - request:
+          url: ${config.origin}/books/${bookIds.0}
+          status: 200
+          assert: {contains: 'Reserve book'}
+```
+
 ```sh
 miniperf run examples/api/journey/quoted-fields.yaml --json
 ```
@@ -32,6 +95,32 @@ The first request reads the literal key `book.list`. The selector `[*]` collects
 ## Reuse a flow without sharing its local names
 
 Run [outputs.yaml](../../examples/api/journey/outputs.yaml). Its nested flow returns a book and a media type. The caller maps those names to selected and responseType, then uses them in the path and the X-Catalog-Format request header. A response must contain Available as well as returning HTTP 200.
+
+The file [`outputs.yaml`](../../examples/api/journey/outputs.yaml):
+
+<!-- file: examples/api/journey/outputs.yaml -->
+```yaml
+# Use a nested flow’s return values in a request
+# The save mapping on find-book.yaml renames book to selected and media to
+# responseType. The last request uses selected in its path and responseType in
+# X-Catalog-Format.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader-${user.id}
+scenarios:
+  browse:
+    steps:
+      - use: ./flows/find-book.yaml
+        save: {book: selected, media: responseType}
+      - request:
+          url: ${config.origin}/books/${selected}
+          headers:
+            X-Catalog-Format: ${responseType}
+          status: 200
+          assert: {contains: Available}
+```
 
 ```sh
 miniperf run examples/api/journey/outputs.yaml --json
@@ -49,6 +138,7 @@ node -e "require('node:http').createServer((req,res)=>res.end(req.url)).listen(4
 
 Save this built-in HTTP journey as `articles.yaml`.
 
+<!-- file: articles.yaml -->
 ```yaml
 version: 1
 variables:

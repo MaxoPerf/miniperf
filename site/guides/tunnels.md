@@ -17,7 +17,7 @@ Open another terminal at the checkout root. The [browser journey](../../examples
 ```bash
 set -euo pipefail
 mkdir library
-cp examples/api/journey/tunnel.yaml library/
+cp examples/api/journey/tunnel.yaml library/tunnel.yaml
 export LIBRARY=http://127.0.0.1:41417
 miniperf plan library/tunnel.yaml --explain
 miniperf compile library/tunnel.yaml --live --tunnel library=LIBRARY
