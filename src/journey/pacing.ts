@@ -65,7 +65,7 @@ async function waitUntil(at:number,signal:AbortSignal) {
 }
 
 type Group={start:number;first:number;stride:number;total:number;
-  /** Threads of one local run: apply the local catch-up rule to their own slots. */ catchUp?:boolean;
+  /** Threads of one local run share one arrival grid: the next free slot, and how many users wait in all of them. */ slots?:BigInt64Array;
   /** The common start time of those threads. */ atUnixMs?:number};
 /** What the host gives its own pacing. Pause, stop and the deadline stay with the host. */
 export interface PacingHost {
@@ -105,7 +105,7 @@ export function builtinPacing({settings,users,start,deadline,group,pending,gate,
     // Catch-up rule: slots that fell due while a user was already asking (a stalled loop) are admitted
     // back to back (another user was already waiting). Slots that fell due before anyone asked, or while
     // paused, are idle time and are skipped.
-    const local=!group||group.catchUp;
+    const local=!group;
     if(local&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
     for(;;){
       // Keep each worker on the shared grid after a late start or pause. Allow
@@ -129,12 +129,39 @@ export function builtinPacing({settings,users,start,deadline,group,pending,gate,
     return true;
   }
 
+  /** The same rules on the grid that the threads share, so a free user in any thread takes the next slot. */
+  async function takeShared(slots:BigInt64Array,signal:AbortSignal,asked:number) {
+    const slack=Math.min(100,interval/4);
+    let idle=Atomics.load(slots,1)<2n;
+    for(;;){
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      let slot:bigint,free:bigint;
+      do {
+        slot=free=Atomics.load(slots,0);
+        const late=idle?asked-(start+Number(slot)*interval)-slack:0;
+        if(late>0)slot+=BigInt(Math.ceil(late/interval));
+      } while(Atomics.compareExchange(slots,0,free,slot+1n)!==free);
+      const at=start+Number(slot)*interval;
+      await waitUntil(Math.min(at,deadline),signal);
+      let paused=gate();
+      const held=!!paused;
+      for(;paused;paused=gate())await paused;
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      // A slot that passed during a pause is idle time.
+      if(!held||performance.now()-at<=slack){admitted();return true;}
+      idle=true;
+      asked=performance.now();
+    }
+  }
+
   return {
     ramp:group||settings.rampMs?ramp:undefined,
     // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
     arrival:interval?(signal:AbortSignal,retire?:AbortSignal)=>{
       const asked=performance.now();
-      const admission=queue.then(()=>takeSlot(signal,asked));
+      const admission=queue.then(()=>group?.slots?takeShared(group.slots,signal,asked):takeSlot(signal,asked));
       queue=admission.then(()=>{},()=>{});
       return retire?interruptible(admission,signal):admission;
     }:undefined,
@@ -208,6 +235,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   };
   const control=scheduler?.part.control?withSchedulerControl(host,scheduler.part.control,snapshot,
     request=>request.aborted||signal.aborted||performance.now()>=deadline):host;
+  const shared=settings.arrivalRate===null?undefined:group?.slots;
   const {ramp,arrival}=pacing({settings,users,start,deadline,group,pending,gate:()=>gate,admitted(){admitted++;}});
 
   const sessionSignals=new WeakMap<AbortSignal,AbortSignal>();
@@ -234,6 +262,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(expired()) return false;
     if(pending.has(userIndex)) throw Error('Admission already pending for user '+userIndex);
     pending.add(userIndex);
+    if(shared)Atomics.add(shared,1,1n);
     try {
       if(iteration===1&&ramp)await ramp(userIndex,signal);
       // A journey of synchronous steps must still let timers and cancellation run.
@@ -273,7 +302,10 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     } catch(error) {
       if((stopped.aborted||retire?.aborted)&&!parent.aborted) return false;
       throw error;
-    } finally {pending.delete(userIndex);}
+    } finally {
+      pending.delete(userIndex);
+      if(shared)Atomics.sub(shared,1,1n);
+    }
   }
   return {admit,control,snapshot,signal,stopped,deadline,dispose(){clearTimeout(dueTimer);release();}};
 }

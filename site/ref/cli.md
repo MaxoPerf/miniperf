@@ -192,13 +192,13 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | --- | --- |
 | `--kind KIND` | With `sdk scaffold`, write one project file with an engine part. Choose `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
 | `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
-| `--trust-tools` | With `run`, allow project plugin files, tools and hooks to execute. |
+| `--trust-tools` | With `run`, allow the project's plugin files and packages, tools and hooks to execute. |
 
 ## Cores
 
 | Option | Effect |
 | --- | --- |
-| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when `auto` stays at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when something in the journey keeps `auto` at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
 
 ```sh
 miniperf run journey.yaml --cores 4

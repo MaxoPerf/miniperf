@@ -10,6 +10,10 @@ const record=(v:unknown):v is Fields=>!!v&&typeof v==='object'&&!Array.isArray(v
 const own=(v:unknown,k:string)=>record(v)&&Object.hasOwn(v,k)?v[k]:undefined;
 /** A `plugins` entry is a file when it is written as a path. Everything else is a package name. */
 export const isPluginFile=(entry:string)=>entry.startsWith('.')||isAbsolute(entry);
+/** An entry the caller passes (`--plugin`, SDK `plugins`) is also a file when it names one, as a shell completes it.
+ *  Only a path or a module file name counts, so a package name stays a package. */
+export const isCallerPluginFile=(entry:string)=>isPluginFile(entry)||
+  /\/|\.(?:ts|mts|js|mjs|cjs)$/.test(entry)&&!!statSync(entry,{throwIfNoEntry:false})?.isFile();
 
 function declaration(value:unknown) {
   const serialized=JSON.stringify(value,(_,v)=>record(v)?

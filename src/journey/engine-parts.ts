@@ -128,6 +128,16 @@ function found({project,plans}:Bundle):{kind:EngineKind;value:Fields;path:string
   return result;
 }
 
+/** `transport` and `requestHooks` change HTTP `request` steps only. Names each scenario that also sends other traffic. */
+export function skippedPartWarnings({plans}:Pick<Bundle,'plans'>):string[] {
+  const other=(steps:unknown[]):boolean=>steps.some(value=>record(value)&&(
+    [value,...record(value.ai)?[value.ai.compiled].flat().filter(record):[]].some(step=>step.websocket!==undefined||step.grpc!==undefined)||
+    childSlots(value).some(slot=>other(slot.steps))));
+  return [...new Set(plans.filter(({scenario,steps})=>
+    (scenario.transport!==undefined||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
+    .map(name=>'Scenario '+name+': transport and requestHooks apply to HTTP request steps only, not to websocket or grpc steps.');
+}
+
 const scriptDrivers=['k6','jmeter','locust','gatling','selenium','k6-browser'];
 export const nativeRefusal=(driver:unknown,path:string,at:string)=>
   new InvalidJourney('Engine plugins need the built-in engine. Remove driver: '+driver+' or '+path+' ('+at+').');
@@ -235,8 +245,8 @@ export function resolveParts(bundle:Project,
       }
       try{value=(resolve?resolve(authored):interpolate(authored,{secret:secrets,env})) as Fields;}
       catch(error){throw invalid((error as Error).message);}
-      // A listener has no schema of its own. The plugin configSchema describes its options.
-      const schema=kind==='listeners'?loaded!.configSchemas.get(ref.plugin.split(':')[0]):part.schema;
+      // A listener without a schema of its own takes the plugin configSchema.
+      const schema=part.schema??(kind==='listeners'?loaded!.configSchemas.get(ref.plugin.split(':')[0]):undefined);
       if(schema){
         const validate=validator(schema);
         if(validate(kind==='listeners'?ownOptions(kind,ref.plugin,value):value)!==true)

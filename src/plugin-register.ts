@@ -116,12 +116,14 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
       if (needs) {
         if (typeof contribution[needs] !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires ${needs}()`);
         if (contribution.close !== undefined && typeof contribution.close !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires a function for close`);
-        if (contribution.schema !== undefined) {
-          try {
-            if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
-            new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
-          } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
-        }
+      }
+      // A sample consumer may describe its own options. Without that, the manifest schema does.
+      let options = validate;
+      if ((needs || kind === 'listeners' || kind === 'aggregators') && contribution.schema !== undefined) {
+        try {
+          if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
+          options = new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
+        } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
       }
       if (kind === 'reporters') {
         if (contribution.create !== undefined && typeof contribution.create !== 'function') throw new Error(`Reporter ${m.id}:${id} requires a function for create`);
@@ -144,9 +146,9 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
       const map = registry[kind as Kind] as Map<string, unknown>;
       if (map.has(key)) throw new Error(`Duplicate contribution ${key} in ${kind}`);
       const hook = kind === 'installers' ? 'install' : 'create';
-      const original = needs || !validate ? undefined : contribution[hook];
+      const original = needs || !options ? undefined : contribution[hook];
       if (typeof original === 'function') {
-        const check = validate!;
+        const check = options!;
         map.set(key, { ...contribution, ...(kind === 'executors' && { capturesErrorBodies: effective.includes('capture:error-bodies') }), [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
           if (!check(ownOptions(kind, key, config))) {
             const location = context?.provenance ? ` at ${context.provenance.source}${context.provenance.path ? `:${context.provenance.path}` : ''}` : '';

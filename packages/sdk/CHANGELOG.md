@@ -9,8 +9,9 @@ Changes after the published `@maxoperf/miniperf` 0.1.0.
 ### Engine plugins (preview)
 
 - New contribution kinds `schedulers`, `transports`, `requestHooks`, `extractors`, `checks`, `steps` and `dataSources`, with their types. Outputs use `listeners`. These contracts are in preview and may change in a minor release. A CLI older than them answers `Invalid contribution kind`.
-- A plugin can be one project file that exports `contributions`, with no package or manifest. A run imports it only with `--trust-tools`. Engine plugins run in local MiniPerf only.
+- A plugin can be one project file that exports `contributions`, with no package or manifest. A manifest in it may set only `id`, `configSchema` and `sampleKinds`. A run imports it, or a package that the journey names, only with `--trust-tools`. Engine plugins run in local MiniPerf only.
 - `sdk scaffold <file.ts> --kind KIND` writes such a file.
+- An output may carry `schema` for its options, and a sample consumer needs no `check`. The first argument of `admit` is `slot`, the position in the `execution` row from 0.
 - `sdk check` accepts project files and tests every engine part and output against its contract. It runs the plugin code. A package whose listeners have no sample options, and that has something else to check, skips them with a message.
 
 ### Capability negotiation

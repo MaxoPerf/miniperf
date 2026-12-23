@@ -1,7 +1,7 @@
 # Engine plugins
 <!-- navigation {"group":"extending","short":"Engine plugins"} -->
 
-Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file runs only after you allow it with `--trust-tools`.
+Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file or a package that the journey names runs only after you allow it with `--trust-tools`.
 
 You need Node.js 22.18 or later. Older versions load compiled JavaScript files only.
 
@@ -100,15 +100,19 @@ miniperf: Plugin file ./plugins/burst.ts runs code from this project. Review it,
 | Test data | `data-source` | `dataSources` | `datasets.X` | `row` |
 | Receive results | `output` | `listeners` | `outputs[]` | `onSample` |
 
-Run events need no key. A `hooks` contribution loads with its plugin from `plugins:`. A scheduler can also take live `throughput`, `properties` and `config-file` commands through its `control` member. Pause, resume, stop and the number of users stay with MiniPerf.
+Run events need no key. A `hooks` contribution loads with its plugin from `plugins:`. The SDK guide describes [their events and what `run` receives](../../packages/sdk/README.md#hooks). A scheduler can also take live `throughput`, `properties` and `config-file` commands through its `control` member. Pause, resume, stop and the number of users stay with MiniPerf.
 
-`--plugin FILE` or `--plugin PACKAGE` adds a plugin for one run without editing the journey. Repeat it to add more.
+`--plugin FILE` or `--plugin PACKAGE` adds a plugin for one run without editing the journey. Repeat it to add more. A package named this way is resolved from the working folder, not from the journey's folder.
+
+`create` runs once per `execution` row for schedulers, transports and request hooks, once per `datasets` entry for data sources, and once per `outputs` entry for outputs. All users share that instance. A step has no `create`, so one object serves the whole run. On [several cores](#several-cores) each thread has its own instances, except for outputs.
+
+In a project whose `package.json` says `"type": "commonjs"`, name a plugin file `.mts` (or `.mjs`) instead of `.ts` (or `.js`).
 
 The examples below are taken from the [engine plugin example](../../examples/extensions/engine-plugin/README.md), one file with one part of every kind. Each shows the part, then the line of the journey that names it. `contributions` holds them under the contribution name.
 
 ### Scheduler
 
-`user` counts from 0 and `iteration` from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
+`slot` is the user's position in this `execution` row, counted from 0. It is not the user id that steps and hooks get as `user`. `iteration` counts from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -121,8 +125,8 @@ schedulers: {
     },
     create({ everyMs = 1000, size = 1 }) {
       return {
-        async admit(user, iteration, { startsAtMs, signal }) {
-          const wave = Math.floor(user / Number(size)) + iteration - 1;
+        async admit(slot, iteration, { startsAtMs, signal }) {
+          const wave = Math.floor(slot / Number(size)) + iteration - 1;
           await sleep(Math.max(0, startsAtMs + wave * Number(everyMs) - Date.now()), undefined, { signal });
           return true;
         },
@@ -174,7 +178,9 @@ transport: {plugin: "shop:node"}
 
 ### Request hook
 
-`beforeRequest` changes the request it receives before every dispatch, including retries. A returned value is ignored. The origin and method cannot change, and a request without a body cannot gain one. `afterResponse` can change the headers and body of the final response.
+`transport` and `requestHooks` apply to HTTP `request` steps only. `websocket` and `grpc` steps bypass them, and `run` warns when a scenario has both.
+
+`beforeRequest` changes the request it receives before every dispatch, including retries. A returned value is ignored. The origin and method cannot change, and a request without a body cannot gain one. `afterResponse` can change the headers and body of the final response. Plugins see repeated `set-cookie` headers as one value with a newline between the cookies.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -228,7 +234,7 @@ extract: {order: {plugin: "shop:order-id"}}
 
 ### Check
 
-Return `true` to pass, or the reason for the failure. Checks are synchronous.
+Return `true` to pass, or the reason for the failure. Checks are synchronous. Checks and extractors receive `response` with `status`, `headers` (lower-case names), `body` (text) and `url`.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -314,11 +320,11 @@ users: {plugin: "shop:users", with: {count: 1000}}
 ```ts
 listeners: {
   csv: {
+    schema: { type: 'object', properties: { file: { type: 'string' } }, additionalProperties: false },
     create(options) {
       const { file } = options as { file?: string };
       const rows = ['step,outcome'];
       return {
-        check: () => true, // Required by the type. Journey runs do not call it.
         onSample(sample) {
           if (sample.sampleKind === 'request') rows.push(`${JSON.stringify(sample.stepLabel)},${sample.outcome}`);
         },
@@ -340,7 +346,7 @@ listeners: {
 
 A local run can [split its users over worker threads](pace-users.md#run-on-several-cores). Each thread loads the plugins again and creates its own schedulers, data sources, transports, request hooks, steps, extractors and checks, so module variables are not shared between users of different threads.
 
-`create` receives `partition: {index, count}`. A data source returns different rows to each partition from the `user` and `iteration` it is given. A scheduler gets the same start time in every thread and only its own users. Divide a total rate by `partition.count`, both at the start and in a live `throughput` command. A scheduler given `perSecond` admits `perSecond / partition.count` starts per second in each thread.
+`create` receives `partition: {index, count}`. Each thread creates its own data source and asks it for different rows, so `row(index)` must give the same row for the same index in every partition. A scheduler gets the same start time in every thread and only its own users. Divide a total rate by `partition.count`, both at the start and in a live `throughput` command. A scheduler given `perSecond` admits `perSecond / partition.count` starts per second in each thread.
 
 `outputs` run once, in the process that writes the results. A plugin with `hooks` keeps the run on one core. With a scheduler plugin `auto` stays at one core, so pass `--cores 2` once the scheduler divides its load.
 
@@ -400,7 +406,7 @@ A plugin that throws fails the run with its name, the call and the same location
 
 ## Share it as a signed package
 
-An installed package needs no `--trust-tools`. MiniPerf checks its signature instead. The same `contributions` move into the default export beside a manifest. This script compiles your file with Node.js, writes the package and signs it with a new key. Keep the private key out of source control.
+MiniPerf checks the signature of an installed package. A package that the journey names under `plugins` also needs `--trust-tools`, because the signature does not cover what the package imports. A package that you name yourself with `--plugin` needs only its signature. The same `contributions` move into the default export beside a manifest. This script compiles your file with Node.js, writes the package and signs it with a new key. Keep the private key out of source control.
 
 <!-- file: pack.mjs -->
 ```js
@@ -455,7 +461,7 @@ scenarios:
 node pack.mjs
 npm pack ./burst-pack
 npm install ./burst-pack-1.0.0.tgz
-MINIPERF_PLUGIN_TRUSTED_KEYS=burst.pub.pem miniperf run packaged.yaml
+MINIPERF_PLUGIN_TRUSTED_KEYS=burst.pub.pem miniperf run packaged.yaml --trust-tools
 ```
 
 <!-- output -->
@@ -474,7 +480,7 @@ Sign again after every change. [Plugin trust](https://miniperf.io/library/ref-op
 - A `driver` such as k6 or JMeter refuses every engine part and a non-empty `plugins` list.
 - A browser scenario refuses `transport` and `requestHooks`, which page traffic would bypass. The other parts work there.
 - Live compilation refuses scenarios with request plugins or plugin steps.
-- `miniperf ci` has no `--trust-tools`, so it runs only installed packages.
+- `miniperf ci` has no `--trust-tools` and no `--plugin`, so it refuses a journey that names plugins.
 - `close` must release every timer and connection that a part opened. MiniPerf reports a failed `close` as a warning.
 - `create`, output calls and `close` have 60 seconds each. A transport, request hook or step stops with the timeout of its request or step, 30 seconds by default. `admit` can wait until the run ends. `extract`, `check` and `row` are synchronous, so no time limit can stop them.
 - A project that uses a transport, request hooks, plugin steps, extractors or checks saves no failed request and response bodies.

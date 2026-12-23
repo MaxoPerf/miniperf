@@ -5,11 +5,11 @@ import type { PluginContributions } from '@maxoperf/miniperf-sdk';
 export const contributions: PluginContributions = {
   listeners: {
     csv: {
+      schema: { type: 'object', properties: { file: { type: 'string' } }, additionalProperties: false },
       create(options) {
         const { file } = options as { file?: string };
         const rows = ['timestamp,label,outcome,elapsedMs'];
         return {
-          check: () => true, // Required by the type. Journey runs do not call it.
           onSample(sample) {
             rows.push([sample.timestamp, JSON.stringify(sample.label), sample.outcome, sample.elapsedMs].join(','));
           },

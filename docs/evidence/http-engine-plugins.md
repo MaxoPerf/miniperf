@@ -8,7 +8,7 @@
 | S09 | A transport written from the public types sends the same GET, POST, redirect and cookie requests as the default, with the same saved totals. |
 | S10 | Stop, Ctrl-C, pause, deadline, iteration and size limits hold. Calls that never return end at their time limit. Secrets and hidden environment values stay out of output and files. Changed origin, method or body is refused. A write that fails after sending arrives once. |
 | S11 | Unknown name, wrong kind, bad options and a throwing part name the plugin and the journey line before any request. |
-| S13, S14 | A signed package and a project file run from `plugins:` and `--plugin`. Without consent or a signature nothing is imported, and `check` and `plan` never import. Editing a plugin or its import changes the revision. |
+| S13, S14 | A signed package and a project file run from `plugins:` (with consent) and `--plugin`. Without consent or a signature nothing is imported, and `check` and `plan` never import. Editing a plugin or its import changes the revision. |
 | S15, S16 | Every scaffolded kind passes `sdk check` and runs. Every command of the engine plugin guide works in an empty folder. |
 | S17 | Each native driver and a managed assignment refuse every part, and a browser scenario refuses `transport` and `requestHooks`, with no request and no import. |
 

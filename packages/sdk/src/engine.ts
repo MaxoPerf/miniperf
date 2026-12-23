@@ -23,13 +23,15 @@ interface Part { /** JSON Schema for `with`. Checked before the run. */ schema?:
 /** `startsAtMs` is the start of the run as in `Date.now()`, equal on every core. It is not known yet when `create` runs. */
 export interface AdmitContext { readonly startsAtMs: number; readonly signal: AbortSignal }
 export interface Scheduler {
-  /** True starts the iteration, false retires the user. `user` counts from 0 over the whole execution, `iteration` from 1. */
-  admit(user: number, iteration: number, run: AdmitContext): Awaitable<boolean>;
+  /** True starts the iteration, false retires the user. `slot` is the user's position in this execution row, over all
+   *  cores, counted from 0. It is not the user id in `step.user`. `iteration` counts from 1. */
+  admit(slot: number, iteration: number, run: AdmitContext): Awaitable<boolean>;
   /** Live commands besides pause, resume, stop and concurrency, which the host owns.
    *  Allowed kinds: `throughput`, `properties` and `config-file`. */
   control?: NativeControlRegistration;
   close?(): Awaitable<void>;
 }
+/** `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface SchedulerFactory extends Part {
   /** `users` counts the whole execution, over all cores. */
   create(options: Options, context: EngineContext & { readonly users: number; readonly durationMs: number }): Awaitable<Scheduler>;
@@ -48,7 +50,8 @@ export interface TransportResponse {
 }
 /** Sends one request. The host owns redirects, cookies, retries, signing and timeouts. */
 export interface Transport { send(request: TransportRequest): Promise<TransportResponse>; close?(): void | PromiseLike<void> }
-/** An error with `notSent: true` says the request never left the process. A write that fails with any other error counts as delivery unknown. */
+/** An error with `notSent: true` says the request never left the process. A write that fails with any other error counts as delivery unknown.
+ *  `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface TransportFactory extends Part { create(options: Options, context: EngineContext): Awaitable<Transport> }
 
 export interface RequestHook {
@@ -58,14 +61,18 @@ export interface RequestHook {
   afterResponse?(response: { readonly status: number; headers: Record<string, string>; body: string }, step: StepInfo): Awaitable<void>;
   close?(): Awaitable<void>;
 }
+/** `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface RequestHookFactory extends Part { create(options: Options, context: EngineContext): Awaitable<RequestHook> }
 
+/** `status`, `headers`, the `body` as text and the `url` of one response. `headers` are keyed by lowercase name.
+ *  Repeated `set-cookie` values are joined with a newline, here and in `afterResponse`. */
 export interface ResponseView { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly url: string }
 /** Undefined means the value is missing and fails the step. */
 export interface Extractor extends Part { extract(response: ResponseView, options: Options): unknown }
 /** True passes. A string is the failure reason. */
 export interface ResponseCheck extends Part { check(response: ResponseView, options: Options): true | string }
 
+/** One object serves every user and scenario of a thread. There is no `create`: keep per-user state keyed by `user`. */
 export interface StepType extends Part {
   run(options: Options, context: EngineContext & StepInfo): Awaitable<unknown>;
   /** Called once at the end of a run that used this step, to release what `run` opened. */
@@ -78,6 +85,7 @@ export interface DataSource {
   row(index: number): Record<string, unknown> | undefined;
   close?(): Awaitable<void>;
 }
+/** `create` runs once for each `datasets` entry, in each thread of the run. The users of that thread share the instance. */
 export interface DataSourceFactory extends Part { create(options: Options, context: EngineContext): Awaitable<DataSource> }
 
 /** Preview. */

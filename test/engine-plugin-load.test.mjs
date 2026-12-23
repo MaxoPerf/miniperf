@@ -318,7 +318,7 @@ test('an output that throws gets no more samples and fails the run at its end',{
   writeFileSync(join(root,'buy.yaml'),output('iterations: 5',', with: {token: "${secret.KEY}"}'));
   const samples=[];
   await assert.rejects(run(root,{secrets:{KEY:'topsecret'},sample:sample=>samples.push(sample)}),
-    {message:'Output burst:csv onSample() failed: disk full [REDACTED]'});
+    {message:/^Output burst:csv onSample\(\) failed at outputs\[0\] \(buy\.yaml:\d+\): disk full \[REDACTED\]$/});
   assert.equal(hits.length,5);
   assert.equal(samples.length,15);
   assert.deepEqual(seen.events,['prepare','startup','sample','shutdown','postProcess']);
@@ -330,7 +330,7 @@ test('a slow output slows users instead of growing without limit',{timeout:20000
   const running=run(root,{pluginTimeoutMs:600,sample:()=>samples++});
   await delay(450);
   atFirstPause=samples;
-  await assert.rejects(running,{message:'Plugin burst:csv onSample() did not finish within 600 ms'});
+  await assert.rejects(running,{message:/^Plugin burst:csv onSample\(\) did not finish within 600 ms at outputs\[0\] \(buy\.yaml:\d+\)$/});
   assert.ok(atFirstPause>=256&&atFirstPause<=258,'samples while the output was stuck: '+atFirstPause);
   assert.equal(samples,1200);
   assert.equal(hits.length,400);
@@ -373,7 +373,7 @@ for(const [part,closed] of [['dataSources',[]],['schedulers',['d closed']],['lis
 for(const [part,id] of [['dataSources','burst:d'],['schedulers','burst:s'],['listeners','burst:csv']])
   test('a create of '+part+' that never ends is stopped and named',{timeout:10000},async t=>{
     const root=project(t,all(),every({[part]:'return never()'}));
-    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:'Plugin '+id+' create() did not finish within 300 ms'});
+    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:new RegExp('^Plugin '+id+' create\\(\\) did not finish within 300 ms at \\S+ \\(buy\\.yaml:\\d+\\)$')});
     assert.equal(hits.length,0);
     const abort=new AbortController();
     setTimeout(()=>abort.abort(Error('interrupted by test')),200);
@@ -383,7 +383,7 @@ for(const [part,id] of [['dataSources','burst:d'],['schedulers','burst:s'],['lis
 for(const phase of ['prepare','startup'])
   test('an output '+phase+' that never ends is stopped before traffic',{timeout:10000},async t=>{
     const root=project(t,output('iterations: 1'),`{listeners:{csv:{create:()=>({${phase}:never,onSample(){},shutdown(){seen.events.push('shutdown')}})}}}`);
-    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:'Plugin burst:csv '+phase+'() did not finish within 300 ms'});
+    await assert.rejects(run(root,{pluginTimeoutMs:300}),{message:new RegExp('^Plugin burst:csv '+phase+'\\(\\) did not finish within 300 ms at outputs\\[0\\] \\(buy\\.yaml:\\d+\\)$')});
     assert.equal(hits.length,0);
     assert.deepEqual(seen.events,['shutdown']);
   });
@@ -403,7 +403,7 @@ for(const [part,call,body] of [
     const broken=project(t,all(),every({[part]:Object.values(body)[0].replace(call+':never',call+'(){throw Error("flush broke")}')}));
     warnings.length=0;
     assert.equal((await run(broken,{onWarning:message=>warnings.push(message)})).completed,1);
-    assert.match(warnings.join(),new RegExp(call+'\\(\\) failed: flush broke'));
+    assert.match(warnings.join(),new RegExp(call+'\\(\\) failed at [^:]+ \\(buy\\.yaml:\\d+\\): flush broke'));
   });
 
 test('a close problem never hides an earlier error',async t=>{
@@ -434,7 +434,7 @@ test('the command closes a process that a plugin keeps open, and lists the plugi
   assert.notDeepEqual(validate('journey-run-result','1.1.0',{...result,plugins:[1]}),[]);
 });
 
-test('miniperf ci never cuts a later file',{timeout:60000},async t=>{
+test('miniperf ci refuses a journey that names a package and still runs the later file',{timeout:60000},async t=>{
   const slow=`version: 1
 execution:
 - {scenario: slow, iterations: 1}
@@ -460,8 +460,9 @@ scenarios:
   assert.equal(result.code,1,result.stdout+result.stderr);
   assert.match(result.stdout,/a\.miniperf\.yaml/);
   assert.match(result.stdout,/b\.miniperf\.yaml/);
+  assert.match(result.stdout+result.stderr,/Plugin package burst-pack is named by this project and runs code/);
   assert.equal(hits.filter(hit=>hit.url==='/slow').length,2);
-  assert.match(result.stderr,/A plugin left work running/);
+  assert.equal(hits.filter(hit=>hit.url==='/first').length,0);
 });
 
 const loud=`(()=>{seen.events.push('imported');return {dataSources:{d:{create:()=>({row:()=>({})})}}}})()`;
@@ -503,8 +504,8 @@ test('errors from rows, controls, close and reportFailure are masked',{timeout:1
   const row=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
     `{dataSources:{d:{create:()=>({row(){throw Error('row envsecret')},close(){throw Error('close envsecret')}})}}}`);
   const warnings=[];
-  await assert.rejects(run(row,{env,onWarning:message=>warnings.push(message)}),{message:'Plugin burst:d row() failed: row [REDACTED]'});
-  assert.deepEqual(warnings,['Plugin burst:d close() failed: close [REDACTED]']);
+  await assert.rejects(run(row,{env,onWarning:message=>warnings.push(message)}),{message:/^Plugin burst:d row\(\) failed at datasets\.users \(buy\.yaml:\d+\): row \[REDACTED\]$/});
+  assert.match(warnings.join(),/^Plugin burst:d close\(\) failed at datasets\.users \(buy\.yaml:\d+\): close \[REDACTED\]$/);
 
   const live=project(t,scheduled('duration: 30s'),
     scheduler(`{admit:()=>never(),close(){throw Error('close envsecret')},control:{capabilities:[{kind:'throughput'}],apply(){throw Error('apply envsecret')}}}`));
@@ -513,14 +514,14 @@ test('errors from rows, controls, close and reportFailure are masked',{timeout:1
   const running=run(live,{env,controls,onWarning:message=>warnings.push(message)});
   await until(()=>controls.targets().length);
   const receipt=await control(controls,'throughput',{target:1});
-  assert.equal(receipt.reason,'apply [REDACTED]');
+  assert.match(receipt.reason,/^Plugin burst:s control\.apply\(\) failed at execution\[0\]\.scheduler \(buy\.yaml:\d+\): apply \[REDACTED\]$/);
   await control(controls,'stop');
   await running;
-  assert.deepEqual(warnings,['Plugin burst:s close() failed: close [REDACTED]']);
+  assert.match(warnings.join(),/^Plugin burst:s close\(\) failed at execution\[0\]\.scheduler \(buy\.yaml:\d+\): close \[REDACTED\]$/);
 
   const reported=project(t,output('duration: 30s'),`{listeners:{csv:{create:(config,context)=>({
     onSample(){context.reportFailure(Error('report envsecret'))}})}}}`);
-  await assert.rejects(run(reported,{env}),{message:'Output burst:csv reportFailure() failed: report [REDACTED]'});
+  await assert.rejects(run(reported,{env}),{message:/^Output burst:csv reportFailure\(\) failed at outputs\[0\] \(buy\.yaml:\d+\): report \[REDACTED\]$/});
 });
 
 // feature: projectKeys/plugins projectKeys/outputs executionKeys/scheduler
@@ -550,4 +551,281 @@ scenarios:
   assert.equal(lines.length,6);
   assert.ok(lines.every(line=>line.endsWith(',passed')),lines.join());
   assert.equal(saved(join(root,'out'))['buy request'],6);
+});
+
+const boom=`()=>{throw Error('BOOM')}`;
+const failing={
+  'burst:e extract()':['request: {url: "URL", extract: {v: {plugin: "burst:e"}}}',`{extractors:{e:{extract:${boom}}}}`,'steps[0].request.extract.v'],
+  'burst:c check()':['request: {url: "URL", assert: [{plugin: "burst:c"}]}',`{checks:{c:{check:${boom}}}}`,'steps[0].request.assert[0]'],
+  'burst:s run()':['plugin: "burst:s"',`{steps:{s:{run:${boom}}}}`,'steps[0]'],
+};
+for(const [call,[step,contributions,path]] of Object.entries(failing))
+  test('a throwing '+call+' names the call and the journey location',async t=>{
+    const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    steps:
+    - ${step.replace('URL',url)}
+`,contributions);
+    const warnings=[];
+    await assert.rejects(run(root,{onWarning:message=>warnings.push(message)}),
+      error=>error.message.includes(call+' failed at scenarios.buy.'+path+' (buy.yaml:7): BOOM')||assert.fail(error.message));
+  });
+
+const parted={
+  'burst:t send()':['transport: {plugin: "burst:t"}',`{transports:{t:{create:()=>({send:${boom}})}}}`,'transport','buy.yaml:6'],
+  'burst:h beforeRequest()':['requestHooks: [{plugin: "burst:h"}]',`{requestHooks:{h:{create:()=>({beforeRequest:${boom}})}}}`,'requestHooks[0]','buy.yaml:6'],
+  'burst:h afterResponse()':['requestHooks: [{plugin: "burst:h"}]',`{requestHooks:{h:{create:()=>({afterResponse:${boom}})}}}`,'requestHooks[0]','buy.yaml:6'],
+};
+for(const [call,[key,contributions,path,where]] of Object.entries(parted))
+  test('a throwing '+call+' names the call and the journey location',async t=>{
+    const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    ${key}
+    steps:
+    - request: {url: "${url}"}
+`,contributions);
+    await assert.rejects(run(root),
+      error=>error.message.includes(call+' failed at scenarios.buy.'+path+' ('+where+'): BOOM')||assert.fail(error.message));
+  });
+
+test('a throwing row() and onSample() name the journey location',async t=>{
+  const source=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
+    `{dataSources:{d:{create:()=>({row:${boom}})}}}`);
+  await assert.rejects(run(source),{message:/^Plugin burst:d row\(\) failed at datasets\.users \(buy\.yaml:\d+\): BOOM$/});
+  const sink_=project(t,output('iterations: 1'),`{listeners:{csv:{create:()=>({onSample:${boom}})}}}`);
+  await assert.rejects(run(sink_),{message:/^Output burst:csv onSample\(\) failed at outputs\[0\] \(buy\.yaml:\d+\): BOOM$/});
+});
+
+test('a row() that returns a promise fails the run, and close() still runs',async t=>{
+  const root=project(t,data({allocation:'unique-per-user',exhaustion:'error',row:'iterations: 1'}),
+    `{dataSources:{d:{create:()=>({async row(){throw Error('db down')},close(){seen.events.push('closed')}})}}}`);
+  await assert.rejects(run(root),{message:/^Plugin burst:d row\(\) failed at .*: it must return a value, not a promise$/});
+  assert.deepEqual(seen.events,['closed']);
+  assert.equal(hits.length,0);
+});
+
+test('a run warns once that transport and request hooks leave websocket steps alone',async t=>{
+  const sockets=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    requestHooks: [{plugin: "burst:h"}]
+    steps:
+    - request: {url: "${url}"}
+    - if: \${user.id} == 0
+      then:
+      - websocket: {url: "ws://127.0.0.1:1/", send: a}
+`,`{requestHooks:{h:{create:()=>({beforeRequest(){}})}}}`);
+  const warnings=[];
+  await run(sockets,{onWarning:message=>warnings.push(message)});
+  assert.deepEqual(warnings.filter(text=>/websocket/.test(text)),
+    ['Scenario buy: transport and requestHooks apply to HTTP request steps only, not to websocket or grpc steps.']);
+});
+
+test('plugins see every Set-Cookie value, and untouched cookies stay apart',async t=>{
+  const cookies=createServer((_,response)=>response.writeHead(200,['set-cookie','sid=1','set-cookie','theme=dark']).end('{}'));
+  await new Promise(done=>cookies.listen(0,'127.0.0.1',done));
+  t.after(()=>cookies.close());
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    requestHooks: [{plugin: "burst:h"}]
+    steps:
+    - request: {url: "http://127.0.0.1:${cookies.address().port}/", extract: {v: {plugin: "burst:e"}}, assert: [{plugin: "burst:c"}, {subject: headers, contains: "set-cookie: sid=1\\nset-cookie: theme=dark"}]}
+`,`(()=>{const see=response=>seen.events.push(response.headers['set-cookie']);return {
+    requestHooks:{h:{create:()=>({afterResponse(response){see(response)}})}},
+    extractors:{e:{extract(response){see(response);return 'v'}}},
+    checks:{c:{check(response){see(response);return true}}}}})()`);
+  await run(root);
+  assert.deepEqual(seen.events,Array(3).fill('sid=1\ntheme=dark'));
+});
+
+test('live properties and config-file commands reach a scheduler that declares them',{timeout:15000},async t=>{
+  const root=project(t,scheduled('duration: 30s'),scheduler(`{admit:()=>never(),control:{capabilities:[{kind:'properties'},{kind:'config-file'}],
+    apply(command){seen.events.push([command.kind,command.value]);return {status:'applied',observed:{}}}}}`));
+  const controls=registry();
+  const running=run(root,{controls});
+  await until(()=>controls.targets().length);
+  for(const [kind,value] of [['properties',{a:1}],['config-file',{mode:'safe'}]]){
+    const receipt=await control(controls,kind,{value});
+    assert.equal(receipt.status,'applied',JSON.stringify(receipt));
+  }
+  assert.deepEqual(structuredClone(seen.events),[['properties',{a:1}],['config-file',{mode:'safe'}]]);
+  await control(controls,'stop');
+  await running;
+});
+
+/** A server that sets two cookies, for the tests about credentials and cookies. */
+async function cookieServer(t){
+  const made=createServer((_,response)=>response.writeHead(200,['set-cookie','sid=SESSIONCOOKIE-abc123; Path=/','set-cookie','theme=dark']).end('{}'));
+  await new Promise(done=>made.listen(0,'127.0.0.1',done));
+  t.after(()=>made.close());
+  return 'http://127.0.0.1:'+made.address().port+'/';
+}
+const secretValues=/SESSIONCOOKIE|BEARERTOKEN|PROXYTOKEN|HOOKTOKEN/;
+const echo=`request=>{throw Error('refused '+JSON.stringify(request.headers)+' '+String(request.headers.cookie).split(/[=;]/)[1]+' '+String(request.headers.authorization).split(' ')[1])}`;
+for(const [name,method,key,contributions] of [
+  ['send() of a read','GET','transport',`{transports:{x:{create:()=>({send:${echo}})}}}`],
+  ['send() of a write','POST','transport',`{transports:{x:{create:()=>({send:${echo}})}}}`],
+  ['beforeRequest()','POST','requestHooks',`{requestHooks:{x:{create:()=>({beforeRequest(request){request.headers['proxy-authorization']='Basic HOOKTOKEN';(${echo})(request);}})}}}`],
+  ['afterResponse()','GET','requestHooks',`{requestHooks:{x:{create:()=>({afterResponse(response){throw Error('refused '+response.headers['set-cookie']+' SESSIONCOOKIE-abc123 BEARERTOKEN-1 PROXYTOKEN-2')}})}}}`],
+])
+  test('an error of '+name+' never shows the credentials of the exchange',async t=>{
+    const origin=await cookieServer(t);
+    const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    ${key==='transport'?'transport: {plugin: "burst:x"}':'requestHooks: [{plugin: "burst:x"}]'}
+    steps:
+    - request: {url: "${origin}", method: ${method}, headers: {authorization: "Bearer BEARERTOKEN-1", proxy-authorization: "Basic PROXYTOKEN-2", cookie: "sid=SESSIONCOOKIE-abc123"}}
+`,contributions);
+    await assert.rejects(run(root),error=>{
+      assert.match(error.message,/burst:x (send|beforeRequest|afterResponse)\(\) failed at .*\(buy\.yaml:\d+\): refused/);
+      assert.doesNotMatch(error.message,secretValues,error.message);
+      if(method==='POST'&&key==='transport')assert.match(error.message,/^HTTP delivery uncertain/);
+      return true;
+    });
+  });
+
+test('a cookie from the jar is hidden in the error of an uncertain write, which names the location',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    transport: {plugin: "burst:x"}
+    steps:
+    - request: {url: "${origin}login"}
+    - request: {url: "${origin}order", method: POST}
+`,`{transports:{x:{create:()=>({send({url,headers}){
+    if(url.endsWith('login'))return {status:200,headers:{'set-cookie':'session=SESSIONCOOKIE-abc123; Path=/'},body:[]};
+    throw Error('reset '+headers.cookie+' alone SESSIONCOOKIE-abc123');
+  }})}}}`);
+  await assert.rejects(run(root),{
+    message:/^HTTP delivery uncertain\. Check effects before retrying\. burst:x send\(\) failed at scenarios\.login\.transport \(buy\.yaml:\d+\): reset \[REDACTED\] alone \[REDACTED\]$/});
+});
+
+test('a hook that changes set-cookie leaves separate cookies behind',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: buy, iterations: 1}
+scenarios:
+  buy:
+    requestHooks: [{plugin: "burst:h"}]
+    steps:
+    - request: {url: "${origin}", extract: {v: {plugin: "burst:e"}}, assert: [{subject: headers, contains: "set-cookie: sid=SESSIONCOOKIE-abc123; Path=/\\nset-cookie: theme=dark\\nset-cookie: c=3"}]}
+`,`{requestHooks:{h:{create:()=>({afterResponse(response){response.headers['set-cookie']+='\\nc=3';}})}},
+    extractors:{e:{extract(response){seen.events.push(response.headers['set-cookie']);return 'v'}}}}`);
+  await run(root);
+  assert.deepEqual(seen.events,['sid=SESSIONCOOKIE-abc123; Path=/\ntheme=dark\nc=3']);
+});
+
+test('an output with a schema refuses a wrong option before any request',async t=>{
+  const listener=`{listeners:{csv:{schema:{type:'object',required:['file'],additionalProperties:false,properties:{file:{type:'string'}}},
+    create:()=>{seen.events.push('created');return {onSample(){}}}}}};
+export const manifest={configSchema:{type:'object',required:['dir']}}`;
+  const wrong=project(t,output('iterations: 1',', with: {fiel: x.csv}'),listener);
+  await assert.rejects(run(wrong),{message:/^Invalid options for burst:csv at outputs\[0\] \(buy\.yaml:\d+\): /});
+  assert.equal(hits.length,0);
+  assert.deepEqual(seen.events,[]);
+  const right=project(t,output('iterations: 1',', with: {file: x.csv}'),listener);
+  await run(right);
+  assert.deepEqual(seen.events,['created']);
+  const broken=project(t,output('iterations: 1'),`{listeners:{csv:{schema:{type:'nope'},create:()=>({onSample(){}})}}}`);
+  await assert.rejects(run(broken),/Invalid options schema for burst:csv/);
+  assert.equal(hits.length,0);
+});
+
+test('an output needs no check()',{timeout:60000},async t=>{
+  const root=project(t,output('iterations: 1'),`{listeners:{csv:{create:()=>({onSample(){seen.events.push('sample')}})}}}`);
+  await run(root);
+  assert.ok(seen.events.length);
+  const repo=fileURLToPath(new URL('..',import.meta.url));
+  const typed=mkdtempSync(join(repo,'node_modules','.typed-'));
+  t.after(()=>rmSync(typed,{recursive:true,force:true}));
+  writeFileSync(join(typed,'own.mts'),"import type {SampleConsumerModule} from '@maxoperf/miniperf-sdk';\nexport const module:SampleConsumerModule={schema:{},create:()=>({onSample(){}})};\n");
+  const checked=await node([join(repo,'node_modules/typescript/bin/tsc'),'--noEmit','--strict','--skipLibCheck','--module','nodenext','--target','es2022',join(typed,'own.mts')],repo);
+  assert.equal(checked.code,0,checked.stdout+checked.stderr);
+});
+
+/** The error of one request to a server that answers with the cookies `sid=NEWCOOKIE-1` and `env=live`. */
+async function exchangeError(t,request,contributions,part){
+  const made=createServer((_,response)=>response.writeHead(200,['set-cookie','sid=NEWCOOKIE-1; Path=/','set-cookie','env=live']).end('{}'));
+  await new Promise(done=>made.listen(0,'127.0.0.1',done));
+  t.after(()=>made.close());
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    ${part}
+    steps:
+    - request: {url: "http://127.0.0.1:${made.address().port}/"${request}}
+`,contributions);
+  let failure;
+  await assert.rejects(run(root,{secrets:{KEY:'sk_live_9f8e7d6c5b4a'}}),error=>{failure=error.message;return true;});
+  return failure;
+}
+const throws=text=>`(...args)=>{throw Error('refused '+(${text})(...args))}`;
+const hook='requestHooks: [{plugin: "burst:x"}]',transport='transport: {plugin: "burst:x"}';
+const answer=rest=>`{transports:{x:{create:()=>({send:({headers})=>({status:200,headers:{'set-cookie':'sid=NEWCOOKIE-1'},body:[],...(${rest})(headers)})})}}}`;
+
+for(const [name,contributions,part,request=''] of [
+  ['afterResponse()',`{requestHooks:{x:{create:()=>({afterResponse:${throws("r=>r.headers['set-cookie']+' alone NEWCOOKIE-1'")}})}}}`,hook],
+  ['check()',`{checks:{x:{check:${throws("r=>JSON.stringify(r.headers)")}}}}`,'headers: {}',', assert: [{plugin: "burst:x"}]'],
+  ['a check() reason',`{checks:{x:{check:r=>'refused '+r.headers['set-cookie']}}}`,'headers: {}',', assert: [{plugin: "burst:x"}]'],
+  ['extract()',`{extractors:{x:{extract:${throws("r=>r.headers['set-cookie']")}}}}`,'headers: {}',', extract: {v: {plugin: "burst:x"}}'],
+  ['discard()',answer(`()=>({status:302,headers:{location:'/next','set-cookie':'sid=NEWCOOKIE-1'},discard(){throw Error('refused NEWCOOKIE-1')}})`),transport],
+  ['the body',answer(`headers=>({body:(async function*(){throw Error('refused '+headers.authorization+' NEWCOOKIE-1')})()})`),transport,', headers: {authorization: "Bearer BEARERTOKEN-1"}'],
+])
+  test('the error of '+name+' hides a cookie that only the response set',async t=>{
+    const message=await exchangeError(t,request,contributions,part);
+    assert.match(message,/refused .*\[REDACTED\]/);
+    assert.doesNotMatch(message,/NEWCOOKIE|BEARERTOKEN/);
+  });
+
+test('a cookie value inside a declared secret does not uncover the rest of the secret',async t=>{
+  for(const [part,contributions,request] of [
+    [transport,`{transports:{x:{create:()=>({send:${throws("({headers})=>headers['x-api-key']+' and '+headers.cookie")}})}}}`,', headers: {x-api-key: "${secret.KEY}", cookie: "env=live"}'],
+    [transport,`{transports:{x:{create:()=>({send:${throws("({headers})=>headers['x-api-key']+' and '+headers.cookie")}})}}}`,', headers: {x-api-key: "${secret.KEY}", cookie: "token=pre-${secret.KEY}-post"}'],
+  ])
+    assert.match(await exchangeError(t,request,contributions,part),/: refused \[REDACTED\] and \[REDACTED\]$/);
+});
+
+test('short cookie values leave the words of an error alone',async t=>{
+  const message=await exchangeError(t,', headers: {cookie: "a=1; ok=no"}',`{transports:{x:{create:()=>({send:${throws("({headers})=>'1 of 10 nodes, no route, '+headers.cookie")}})}}}`,transport);
+  assert.match(message,/: refused 1 of 10 nodes, no route, \[REDACTED\]$/);
+});
+
+test('a discard() that throws does not replace the first error',async t=>{
+  const message=await exchangeError(t,'',answer(`()=>({headers:{'content-encoding':'gzip, gzip, gzip, gzip, gzip, gzip'},discard(){throw Error('from discard')}})`),transport);
+  assert.match(message,/too many content-encodings/);
+});
+
+test('a discard() that throws never shows the credentials of the exchange',async t=>{
+  const origin=await cookieServer(t);
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    transport: {plugin: "burst:x"}
+    steps:
+    - request: {url: "${origin}", headers: {authorization: "Bearer BEARERTOKEN-1"}}
+`,`{transports:{x:{create:()=>({send:({headers})=>({status:302,headers:{location:'/next'},body:[],
+    discard(){throw Error('release '+headers.authorization)}})})}}}`);
+  await assert.rejects(run(root),{message:/burst:x send\(\) failed at .*: release \[REDACTED\]$/});
 });

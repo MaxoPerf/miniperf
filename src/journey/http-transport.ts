@@ -192,10 +192,44 @@ export function until<T>(call:()=>T|PromiseLike<T>,signal:AbortSignal):Promise<T
   });
 }
 
-/** A plugin's error, naming the plugin and masked. The original is dropped, since it can hold secrets. */
-export function pluginError(error:unknown,name:string,redact:(text:string)=>string):Error {
-  const text=redact(String(error instanceof Error?error.message:error));
-  return error instanceof Error&&error.name==='AssertionError'?new AssertionError({message:name+': '+text}):Error(name+' failed: '+text);
+/** A plugin's error, naming the plugin, the call and the place, and masked. The original is dropped, since it can hold
+ *  secrets. `at` is ` at <path> (<file:line>)`, built only when a part fails. */
+export function pluginError(error:unknown,name:string,call:string,at:string,redact:(text:string)=>string):Error {
+  const message=name+' '+call+'() failed'+at+': '+redact(String(error instanceof Error?error.message:error));
+  return error instanceof Error&&error.name==='AssertionError'?new AssertionError({message}):Error(message);
+}
+
+const credentialHeaders=new Set(['cookie','set-cookie','authorization','proxy-authorization']);
+
+/** `redact`, which also hides the credentials of one exchange. A plugin can repeat them in its error text.
+ *  Built only when a part has failed. */
+export function withoutCredentials(redact:(text:string)=>string,...exchange:(object|undefined)[]) {
+  return (text:string)=>{
+    const hidden=new Set<string>();
+    // Declared secrets go first, as whole values, so hide each credential in the form that leaves. A shorter value would blank out ordinary words.
+    const add=(value:string)=>{if(value.length>=4)for(const form of [value,JSON.stringify(value).slice(1,-1)])hidden.add(redact(form));};
+    for(const headers of exchange)for(const [name,value] of Object.entries(headers??{})) {
+      const key=name.toLowerCase();
+      if(!credentialHeaders.has(key))continue;
+      for(const line of [value].flat().flatMap(item=>String(item).split('\n'))) {
+        add(line);
+        // Also each cookie and the credential after the scheme, which can be repeated alone.
+        const items=key==='cookie'?line.split(';'):key==='set-cookie'?[line.split(';',1)[0]]:[line.slice(line.indexOf(' ')+1)];
+        for(const item of items) {
+          const pair=item.trim(),alone=key.endsWith('cookie')?pair.slice(pair.indexOf('=')+1):pair;
+          add(pair);
+          add(alone);
+        }
+      }
+    }
+    return [...hidden].sort((a,b)=>b.length-a.length).reduce((out,value)=>out.replaceAll(value,'[REDACTED]'),redact(text));
+  };
+}
+
+/** Response headers for a plugin. Repeated `set-cookie` values are joined with a newline, since a cookie can hold a comma. */
+export function pluginHeaders(headers:Headers):Record<string,string> {
+  const cookies=headers.getSetCookie();
+  return {...Object.fromEntries(headers),...(cookies.length&&{'set-cookie':cookies.join('\n')})};
 }
 
 export type PluginRow={plugin:string;with?:Record<string,unknown>};
@@ -206,27 +240,32 @@ export type RunInspector=(kind:'extractors'|'checks',row:PluginRow,key:string,re
 const checked=new WeakMap<PluginRow,{parts:EngineParts;options:Record<string,unknown>}>();
 
 /** `path` is the request in the project, such as `scenarios.buy.steps[0].request`. */
-export function inspectors(parts:EngineParts,path:string,redact:(text:string)=>string):RunInspector {
+export function inspectors(parts:EngineParts,path:string,redact:(text:string)=>string,
+  place:(path:string)=>string=path=>' at '+path):RunInspector {
   return (kind,row,key,response)=>{
     let known=checked.get(row);
     if(known?.parts!==parts)checked.set(row,known={parts,
       options:parts.options(kind,row,path+'.'+key,value=>structuredClone(value))});
     const part=parts.get(kind,row,path+'.'+key) as Extractor|ResponseCheck;
+    const mask=withoutCredentials(redact,response.headers);
+    const failed=(error:unknown)=>
+      pluginError(error,row.plugin,kind==='checks'?'check':'extract',place(path+'.'+key),mask);
     let result:unknown;
     try {result='extract' in part?part.extract(response,known.options):part.check(response,known.options);}
-    catch(error) {throw pluginError(error,row.plugin,redact);}
+    catch(error) {throw failed(error);}
     if(typeof (result as PromiseLike<unknown>|undefined)?.then==='function') {
       (result as PromiseLike<unknown>).then(undefined,()=>{});
-      throw Error(row.plugin+' must return a value, not a promise.');
+      throw failed('it must return a value, not a promise.');
     }
-    return kind==='checks'&&typeof result==='string'?redact(result):result;
+    if(kind==='checks'&&result!==true&&typeof result!=='string')throw failed('it must return true or a reason.');
+    return kind==='checks'&&typeof result==='string'?mask(result):result;
   };
 }
 
 /** The request parts of one execution row, and who is asking. */
 export type RequestParts={
-  transport?:{name:string;transport:Transport};
-  hooks?:readonly {name:string;hook:RequestHook}[];
+  transport?:{name:string;transport:Transport;at?:()=>string};
+  hooks?:readonly {name:string;hook:RequestHook;at?:()=>string}[];
   inspect?:RunInspector;
   step:{user:number;iteration:number;label:string};
   redact:(text:string)=>string;
@@ -237,20 +276,22 @@ export async function beforeRequest(parts:RequestParts,url:URL,method:string,hea
   body:string|Uint8Array|undefined,signal:AbortSignal) {
   const request={url:url.href,method,headers:Object.fromEntries(Array.from(headers.values(),row=>[row.name,row.value])),
     body:body instanceof Uint8Array?new Uint8Array(body):body};
-  const copy=request.body;
+  const copy=request.body,authored={...request.headers};
   let target=url,list=headers;
-  for(const {name,hook} of parts.hooks!) {
+  for(const {name,hook,at} of parts.hooks!) {
     if(!hook.beforeRequest)continue;
+    const failed=(error:unknown)=>
+      pluginError(error,name,'beforeRequest',at?.()??'',withoutCredentials(parts.redact,authored,request.headers));
     try {await until(()=>hook.beforeRequest!(request,{...parts.step,signal}),signal);}
-    catch(error) {signal.throwIfAborted(); throw pluginError(error,name,parts.redact);}
+    catch(error) {signal.throwIfAborted(); throw failed(error);}
     if(request.method!==method||body===undefined&&request.body!==undefined)
-      throw Error(name+' cannot change the method or add a body.');
+      throw failed('it cannot change the method or add a body.');
     const next=URL.parse(request.url);
     if(next?.origin!==url.origin||next.username||next.password)
-      throw Error(name+' changed the request origin. Set the address in the journey.');
+      throw failed('it changed the request origin. Set the address in the journey.');
     target=next;
     if(request.body!==undefined&&typeof request.body!=='string'&&!(request.body instanceof Uint8Array))
-      throw Error(name+' set a request body that is not text or bytes.');
+      throw failed('it set a request body that is not text or bytes.');
     try {
       const check=new Headers();
       list=new Map(Object.entries(request.headers).map(([key,value])=>{
@@ -258,7 +299,7 @@ export async function beforeRequest(parts:RequestParts,url:URL,method:string,hea
         check.set(key,value);
         return [key.toLowerCase(),{name:key,value:check.get(key)!}];
       }));
-    } catch {throw Error(name+' set an invalid HTTP header name or value.');}
+    } catch {throw failed('it set an invalid HTTP header name or value.');}
   }
   signal.throwIfAborted();
   const sent=request.body;
@@ -272,12 +313,13 @@ export async function beforeRequest(parts:RequestParts,url:URL,method:string,hea
   return {url:target,body:sent,changed};
 }
 
-/** Runs the `afterResponse` hooks on a copy of the final response. */
-export async function afterResponse(parts:RequestParts,status:number,headers:Headers,body:string,signal:AbortSignal) {
+/** Runs the `afterResponse` hooks on a copy of the final response. `sent` are the request headers of the exchange. */
+export async function afterResponse(parts:RequestParts,status:number,headers:Headers,body:string,signal:AbortSignal,
+  sent?:object) {
   if(!parts.hooks!.some(({hook})=>hook.afterResponse))return {headers,body};
-  const cookies=headers.getSetCookie(),view={status,headers:Object.fromEntries(headers) as Record<string,string>,body};
+  const cookies=headers.getSetCookie(),view={status,headers:pluginHeaders(headers),body};
   const folded=view.headers['set-cookie'];
-  for(const {name,hook} of parts.hooks!) {
+  for(const {name,hook,at} of parts.hooks!) {
     if(!hook.afterResponse)continue;
     try {
       await until(()=>hook.afterResponse!(view,{...parts.step,signal}),signal);
@@ -285,12 +327,14 @@ export async function afterResponse(parts:RequestParts,status:number,headers:Hea
         throw Error('afterResponse must keep the headers and body as text');
     } catch(error) {
       signal.throwIfAborted();
-      throw Object.assign(pluginError(error,name,parts.redact),{status});
+      const redact=withoutCredentials(parts.redact,sent,pluginHeaders(headers),view.headers);
+      throw Object.assign(pluginError(error,name,'afterResponse',at?.()??'',redact),{status});
     }
   }
   // An untouched set-cookie keeps each cookie apart.
+  const left=view.headers['set-cookie'];
   return {body:view.body,headers:receivedHeaders({...view.headers,
-    ...(cookies.length&&view.headers['set-cookie']===folded&&{'set-cookie':cookies})})};
+    ...(left!==undefined&&{'set-cookie':left===folded&&cookies.length?cookies:left.split('\n')})})};
 }
 
 // Ends the wait for a body that a plugin never finishes, and refuses what would slip past the size limit.

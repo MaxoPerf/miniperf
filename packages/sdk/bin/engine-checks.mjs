@@ -56,8 +56,8 @@ async function checkScheduler(name, scheduler) {
     || control.capabilities.some(row => !['throughput', 'properties', 'config-file'].includes(row?.kind))))
     fail(`${name} control needs apply() and only the kinds throughput, properties and config-file`);
   // The second call is far in the future, so a scheduler that waits has to honor the abort.
-  for (const [user, iteration] of [[0, 1], [1, 1000]]) {
-    const result = await abortable(`${name} admit()`, signal => scheduler.admit(user, iteration, {startsAtMs: Date.now(), signal}));
+  for (const [slot, iteration] of [[0, 1], [1, 1000]]) {
+    const result = await abortable(`${name} admit()`, signal => scheduler.admit(slot, iteration, {startsAtMs: Date.now(), signal}));
     if ('value' in result && typeof result.value !== 'boolean') fail(`${name} admit() must return a boolean`);
   }
 }
@@ -214,7 +214,7 @@ export async function checkEngine(pluginId, contributions, config) {
       const step = {user: 1, iteration: 1, label: 'check', signal: controller.signal};
       let made = part, primary;
       try {
-        const options = kind === 'listeners' ? config : sampleOptions(name, part.schema);
+        const options = kind === 'listeners' && part.schema === undefined ? config : sampleOptions(name, part.schema);
         if (kind === 'listeners') await checkOutput(name, part, options, controller.signal);
         else if (kind === 'steps') await abortable(`${name} run()`, signal => part.run(options, {...context, ...step, signal}));
         else if (needs !== 'create') checkReading(name, needs, part, options);
