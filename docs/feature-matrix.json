@@ -3149,9 +3149,17 @@
      "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
+    "duration": {
+     "doc": "docs/journeys.md",
+     "test": "test/quick-run.test.mjs"
+    },
     "url": {
      "doc": "docs/journeys.md",
      "test": "test/journey-cli.test.mjs"
+    },
+    "users": {
+     "doc": "docs/journeys.md",
+     "test": "test/quick-run.test.mjs"
     },
     "worker-groups": {
      "doc": "site/guides/k6.md",

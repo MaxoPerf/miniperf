@@ -5,6 +5,8 @@
   "json": "Print the machine-readable result.",
   "no-share-page": "With compile or run, never send the page to the compile provider. A line that needs the page stops.",
   "type": "Choose api (default) or browser.",
+  "users": "With run, the number of users at once, for a URL or a file with one execution row.",
+  "duration": "With run, how long to run, for example 30s.",
   "url": "Set the first request or navigation URL.",
   "output": "Choose the destination file or directory specified by the operation.",
   "browser": "Choose the browser to record.",
