@@ -32,8 +32,14 @@ test('natural sentences that name a secret reach the provider with the reference
     ['1) username mira 2) password ${secret.PASS} 3) check the remember box 4) sign in',[{type:{css:'#user',value:'mira'}},pass,click]],
     ['Lehne alle Cookies ab',[click]],['say yes to cookies, after that go to the classes page',[click]],['go to the forgotten password page',[click]],
     ['ask for another one-time code',[click]],['Reject all the cookies and continue',[click]],
+    ['Log in as a@example.com (password ${secret.PASS}) and use the token to create an order for product 2',[pass]],
+    ['1. authenticate as a@example.com, password ${secret.PASS} 2. POST an order with quantity 1',[pass]],
+    ['i want to get a token for a@example.com (password: ${secret.PASS})',[pass]],
+    ['sign in as mira with password ${secret.PASS} and open the orders page',[pass]],
+    ['Set my currency to USD and check that the cookie is remembered',[click]],["Autorise uniquement les cookies d'analyse, pas le marketing, puis enregistre",[click]],
+    ['すべてのCookieを許可してから、Classes を開いて',[click]],
   ])await s.compile(sentence,actions);
-  assert.equal(s.asked.length,14);
+  assert.equal(s.asked.length,21);
 });
 
 test('a literal beside a reference is refused before any provider call',async t=>{
@@ -42,7 +48,11 @@ test('a literal beside a reference is refused before any provider call',async t=
     'Fill in the password field with ${secret.PASS} then type hunter2','Fill "Password" with hunter2','Fill "Password" with ${secret.PASS} then type hunter2',
     'Fill "Username" with mira and "Password" with ${secret.PASS} or password hunter2','Fill "Password" with ${secret.PASS}, then press Go and type hunter2','Accept the cookie session=af31','Send the cookies session=af31',
     'user mira, password ${secret.PASS}, or password sunshine','password ${secret.PASS} sunshine','password ${secret.PASS}, then type sunshine',
-    'password ${secret.PASS}, demo-pass','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine',
+    'password ${secret.PASS}, demo-pass','password ${secret.PASS} and use the token abcdef to order','log in with password ${secret.PASS} and send the bearer abcdef','password ${secret.PASS} and pin 1234',
+    'password ${secret.PASS} and create an order with key af31x','password ${secret.PASS} and create order "x=1"','Set the cookie sunshine','Accept cookies, session=abc123def','Accept the cookie, then set it to abc123','Accept the cookie. abc123 is its value','Accept all cookies, sid abc123def456',
+    'Log in with password let me in','Log in with password change me','Sign in: password one long code','The new password is one-time','Log in with password: let me in',
+    'Passwort hunter2 eingeben','Gib das Kennwort hunter2 ein','Contraseña hunter2','mot de passe hunter2','Inicia sesión con la contraseña demo-pass','the cookie is sunshine','get a token for sunshine, password: hunter2','Open the page with the cookie sunshine',
+    'Check that the cookie equals sunshine','Add sunshine as a cookie af31','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine',
     'Type hunter2 into the reset password form','Fill the change password form with hunter2','Log in with hunter2 as the wrong password','The wrong password is hunter2',
     'I forgot my password, it was hunter2','I forgot my password, it was sunshine@example.com-1','Enter hunter2 to confirm password reset','Type 482913 as a new one-time code',
     'Type abc123XYZsess into the cookies field','Accept cookies abc123XYZsess','Log in with password ${secret.A}, then change it to Sunshine','Type password ${secret.A} and the new one swordfish',

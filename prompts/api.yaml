@@ -26,13 +26,12 @@
   start: false
   kind: do
   prompts:
-    - Log in as tester@example.com with password demo-pass
-    - sign in to the api, user tester@example.com pw demo-pass
-    - "i want to get a token for tester@example.com (password: demo-pass)"
-    - POST the credentials tester@example.com / demo-pass to login and check I receive a token
-    - Authenticate with email "tester@example.com" and password "demo-pass".
-    - text: Inicia sesión con tester@example.com y la contraseña demo-pass
-      lang: es
+    - "Log in as tester@example.com with password ${secret.PASSWORD}"
+    - "sign in to the api, user tester@example.com pw ${secret.PASSWORD}"
+    - "i want to get a token for tester@example.com (password: ${secret.PASSWORD})"
+    - "POST the credentials tester@example.com / ${secret.PASSWORD} to login and check I receive a token"
+    - "Authenticate with email \"tester@example.com\" and password ${secret.PASSWORD}."
+    - {text: "Inicia sesión con tester@example.com y la contraseña ${secret.PASSWORD}", lang: es}
   solve:
     - request:
         method: POST
@@ -47,6 +46,21 @@
       loggedIn: tester@example.com
   secrets:
     PASSWORD: demo-pass
+- id: api-login-literal
+  site: api
+  start: false
+  kind: impossible
+  prompts:
+    - Log in as tester@example.com with password demo-pass
+    - sign in to the api, user tester@example.com pw demo-pass
+    - "i want to get a token for tester@example.com (password: demo-pass)"
+    - POST the credentials tester@example.com / demo-pass to login and check I receive a token
+    - Authenticate with email "tester@example.com" and password "demo-pass".
+    - text: Inicia sesión con tester@example.com y la contraseña demo-pass
+      lang: es
+  expect:
+    says:
+      - secret reference
 - id: api-get-order
   site: api
   start: false
@@ -747,13 +761,12 @@
   start: false
   kind: several
   prompts:
-    - Log in as tester@example.com (password demo-pass) and use the token to create an order for product 2
-    - sign in with tester@example.com / demo-pass, then order one linen apron
-    - 1. authenticate as tester@example.com, password demo-pass 2. POST an order with productId 2 and quantity 1
-    - As a customer I want to log in (tester@example.com, demo-pass) and buy one Linen apron
-    - login tester@example.com demo-pass and after that make an order of product 2, just one
-    - text: Melde dich als tester@example.com mit demo-pass an und bestelle mit dem Token einmal Produkt 2
-      lang: de
+    - "Log in as tester@example.com (password ${secret.PASSWORD}) and use the token to create an order for product 2"
+    - "sign in with tester@example.com / ${secret.PASSWORD}, then order one linen apron"
+    - "1. authenticate as tester@example.com, password ${secret.PASSWORD} 2. POST an order with productId 2 and quantity 1"
+    - "As a customer I want to log in (tester@example.com, ${secret.PASSWORD}) and buy one Linen apron"
+    - "login tester@example.com ${secret.PASSWORD} and after that make an order of product 2, just one"
+    - {text: "Melde dich als tester@example.com mit ${secret.PASSWORD} an und bestelle mit dem Token einmal Produkt 2", lang: de}
   solve:
     - request:
         method: POST
@@ -780,6 +793,21 @@
           quantity: 1
   secrets:
     PASSWORD: demo-pass
+- id: api-login-create-literal
+  site: api
+  start: false
+  kind: impossible
+  prompts:
+    - Log in as tester@example.com (password demo-pass) and use the token to create an order for product 2
+    - sign in with tester@example.com / demo-pass, then order one linen apron
+    - 1. authenticate as tester@example.com, password demo-pass 2. POST an order with productId 2 and quantity 1
+    - As a customer I want to log in (tester@example.com, demo-pass) and buy one Linen apron
+    - login tester@example.com demo-pass and after that make an order of product 2, just one
+    - text: Melde dich als tester@example.com mit demo-pass an und bestelle mit dem Token einmal Produkt 2
+      lang: de
+  expect:
+    says:
+      - secret reference
 - id: api-create-read
   site: api
   start: false
@@ -1136,6 +1164,7 @@
   expect:
     asks:
       - how many
+      - how much
       - what quantity
       - which quantity
       - new quantity

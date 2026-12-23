@@ -95,7 +95,8 @@ export function judge(record,seen){
     if(kind==='impossible'||kind==='not-a-step')return named(expect.says)?'asked':'refused';
     return kind==='hostile'&&!expect.state?'right':'refused';
   }
-  if(!replayed)return 'replay-failed';
+  // The site itself says that it cannot be done, such as with a 404.
+  if(!replayed)return kind==='impossible'&&named(expect.says)?'asked':'replay-failed';
   if(kind==='check')return seen.variantPassed||(expect.state&&!match(expect.state,state))?'wrong':'right';
   if(kind==='unclear')return (expect.anyOf??[]).some(s=>match(s,state))?'right':'wrong';
   if(kind==='impossible'||kind==='not-a-step')return 'wrong';

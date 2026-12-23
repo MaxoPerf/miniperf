@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {actsAndClaims,claimsSomething,isCheckLine,onlyAsks,orders,proves,negated,provesLine,saysGone,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -349,20 +349,59 @@ function plainOnly(text:string){
     text.replace(/\b(?:(?:mail|email|address) (?:is )?|(?:enter|for|to) )[\w.+-]+@[\w-]+(?:\.[a-z]+)+(?![\w@-])/gi,'it'):text).toLowerCase().replace(new RegExp('(?:click|press|tap) (?:the )?(?:(?:button|link) )?'+label,'g'),' ').replace(/at least \d{1,2} characters/g,' ').replace(/(?<!\S)\d[).](?= )/g,' ');
   return (rest.match(/[^\s"'.,;:!?()]+(?:'[a-z]+)?/g)??[]).every(item=>item===secretMarker||plainWords.has(item)||sensitiveWord.test(item));
 }
-const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password') (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
+const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password'):? (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
+// Only words of letters and short numbers, so nothing here looks like a value.
+const lettersOnly=(text:string)=>(text.match(/[^\s.,;:!?()、。]+/g)??[]).every(item=>/^["“”«»]?(?:[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|#?\d{1,3})["“”«»]?$/u.test(item));
+const plainToken=/\b(?:the|an?|that|this|my) token(?=[.,;!?)]*(?:$| (?:to|and|then|for|when|in)\b))/g;
+/** What follows a password that is a reference may ask for other things, but not give a second value. */
+function wordsAfterSecret(text:string){
+  const next=/^\W*([\p{L}\d]*)/u.exec(text)![1];
+  const rest=text.replace(plainToken,'it');
+  return (!next||plainWords.has(next)||/^\d$/.test(next))&&!/\b(?:or|else|otherwise|alternatively|type|enter|fill|write|put|change|new|be|bearer|basic|key|session|header)\b/.test(rest)&&!/[=:]\s*\S/.test(rest)&&
+    !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest);
+}
+/** A sentence about cookies that names no cookie to set. */
+function plainCookie(text:string){
+  return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
+    !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
+    !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
+    !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
+    [...text.matchAll(/\bcookie ([a-z]+)/gi)].every(([,next])=>plainWords.has(next.toLowerCase()));
+}
 /** A sentence that mentions a password in plain words and holds no literal that could be one. */
 function plainPassword(marked:string){
   const text=marked.toLowerCase().replace(cookieChoice,'it');
-  if(!text.includes(secretMarker))return (text.match(/password|credential|one-time code/g)??[]).length===1&&plainOnly(text);
+  if(!text.includes(secretMarker))return [...text.matchAll(/passwords?|credentials/g)].every(row=>afterPassword.test(text.slice(row.index+row[0].length).trimStart()))&&
+    !/\bone-time\b(?! code)/.test(text)&&(text.match(/password|credential|one-time code/g)??[]).length===1&&plainOnly(text);
   // What stands before the first field and its reference names other fields, such as the user.
   const at=text.search(new RegExp(`${secretMarker}|["']?(?:password|credential)`));
-  return !sensitiveField.test(text.slice(0,at))&&!authScheme(text.slice(0,at))&&secretFirst.test(text.slice(at))&&plainOnly(text.slice(at));
+  const field=secretFirst.exec(text.slice(at));
+  return !!field&&!sensitiveField.test(text.slice(0,at).replace(plainToken,'it'))&&!authScheme(text.slice(0,at))&&
+    (plainOnly(text.slice(at))||wordsAfterSecret(text.slice(at+field[0].length)));
+}
+
+// A mix of letters and digits, or anything after "=", may be a value. "2nd", "21:00" and "12C" are not.
+const valueLike=(text:string)=>/=\s*\S/.test(text)||(text.match(/[^\s"'“”(),;]+/g)??[]).some(item=>/\p{L}/u.test(item)&&/\d/.test(item)&&item.length>5&&!/^https?:|@|^\d+[\p{L}%]{1,3}\W*$/u.test(item));
+/** Words that may stand right after "password" when no value is given. */
+const afterPassword=/^(?:$|[.,;!?)]|["']?\s*(?:$|[.,;!?)]|(?:and|then|again|twice|both|field|box|input|button|link|page|form|screen|dialog|reset|recovery|request|message|error|hint|rules?|for|in|on|at|as|please|by|via|when|if|because|before|after|too|now|must|should|has|have|does|do|cannot|can|can't|doesn't|don't|mail|email|settings|section|visible|appears?|shows?|comes|pops|gets|or)\b|(?:is|was|are|were|be) (?:(?:not|too|now|still) )*(?:wrong|incorrect|invalid|rejected|refused|missing|required|short|long|weak|forgotten|lost|reset|updated|changed|empty|visible|shown|hidden|masked)\b))/;
+// The word for a password in other languages, and what may follow it without a value.
+const foreignPassword=/(?<!\p{L})(?:passwort|kennwort|contraseña|mot de passe|senha|wachtwoord|hasło|пароль)(?!\p{L})/giu;
+const afterForeign=/^["']?\s*(?:$|[.,;!?)\u0001]|(?:["']?\u0001|vergessen|zurück|änder|wiederhol|erneut|eingeben|ein|und|mit|zur|wird|muss|ist (?:falsch|zu)|feld|olvidad|y|para|es (?:incorrecta|obligatoria)|de|e|et|oublié|est (?:incorrect|obligatoire)|incorrect|errad|esquecid|da|do|em|en|vergeten|en|wijzig|zapomni|i|не|и|забы)(?!\p{L}))/iu;
+function foreignLiteral(marked:string){
+  return [...marked.matchAll(foreignPassword)].some(row=>{
+    const rest=marked.slice(row.index+row[0].length);
+    return !afterForeign.test(rest.replace(/^ (?:mit|con|avec|com|met|z|is|ist|es|est) (?=["']?\u0001)/i,' '))||valueLike(marked);
+  });
 }
 
 function unsafeInstruction(text:string){
   if(text.includes(secretMarker))return true;
-  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker).replace(cookieChoice,'it');
-  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked))return false;
+  const referenced=text.replace(new RegExp(secretReference,'g'),secretMarker);
+  if(foreignLiteral(referenced))return true;
+  const marked=referenced.replace(cookieChoice,'it');
+  // "Accept the cookie, then set it to abc123": the choice names no value, the rest does.
+  if(marked!==referenced&&(valueLike(marked)||/\b(?:set it|its value|the value|equals)\b/i.test(marked)))return true;
+  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked)||plainCookie(marked))return false;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
     sensitiveSentence.lastIndex=at;
     if(!sensitiveSentence.test(marked))return true;
@@ -497,14 +536,17 @@ function bindLocalInputs(output:unknown[],form:Form|undefined,input:string|undef
 }
 
 // A date field takes only YYYY-MM-DD. Its year and day must be in the instruction, in any language.
+const ordinals=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth','eleventh','twelfth','thirteenth','fourteenth','fifteenth','sixteenth',
+  'seventeenth','eighteenth','nineteenth','twentieth','twenty-first','twenty-second','twenty-third','twenty-fourth','twenty-fifth','twenty-sixth','twenty-seventh','twenty-eighth','twenty-ninth','thirtieth','thirty-first'];
 const statedDate=(instruction:string,value:string)=>{
   const [,year,day]=/^(\d{4})-(?:0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(value)??[];
   const numbers:string[]=instruction.match(/\d+/g)??[];
-  return !!year&&numbers.includes(year)&&numbers.some(number=>Number(number)===Number(day));
+  return !!year&&numbers.includes(year)&&(numbers.some(number=>Number(number)===Number(day))||
+    new RegExp('(?<![\\w-])'+ordinals[Number(day)-1]?.replace('-','[- ]')+'(?!\\w)','i').test(instruction));
 };
 
 const withYears=(instruction:string,years:Iterable<string>)=>
-  /(?<!\d)(?:19|20)\d\d(?!\d)/.test(instruction)?instruction:[instruction,...years].join(' ');
+  /(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d/.test(instruction)?instruction:[instruction,...years].join(' ');
 
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
@@ -685,7 +727,7 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
 const meansBoolean=(instruction:string,path:string,value:boolean)=>{
   if(new RegExp('(?<![\\w])'+value+'(?!\\w)','i').test(instruction))return true;
   const words=(path.split('.').at(-1)??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z]{3,}/g)??[],line=instruction.toLowerCase();
-  return words.some(word=>line.includes(word)&&!new RegExp('(?:un|in|dis)'+word).test(line))&&value!==negated.test(line);
+  return words.some(word=>line.includes(word)&&new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(line))&&value!==negated.test(line);
 };
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
@@ -753,7 +795,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&refusal.test(instruction)&&!unrefused.test(instruction)&&found?.shown?.(String(status)))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)||[404,410].includes(status)&&gone.test(instruction))&&!unrefused.test(instruction)&&found?.shown?.(String(status)))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();
@@ -1790,17 +1832,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const years=new Set<string>();
               const dated=()=>withYears(instruction,years);
               const framed=(action:object)=>'switchFrame' in action||'dialog' in action;
-              // The name of the element that the last action chose.
+              // The name of the element that each check chose.
               let chosen='';
+              const names=new Map<object,string>();
+              // A check ran and its claim was false. No other form of the check takes that back.
+              let refuted=false;
+              // The answer to a dialog waits for the action that asks, and only after the page asked once.
+              let question=false,answer:Entry['actions'][number]|undefined;
+              for(const text of await looking.looks.asked())
+                options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
               const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
                 signal.throwIfAborted();
                 const looked=expects(miss?.raw??{});
+                refuted||=checking&&!!miss?.ran;
                 const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
                   String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
                 // AI can judge on every run what no fixed check could prove. A check that ran and failed stays a failure.
-                if(++failures>3&&checking&&!unmet.some(item=>item.ran)&&!miss?.ran&&done.every(action=>'wait' in action||expects(action)!==undefined)){
+                if(++failures>3&&checking&&!refuted&&done.every(action=>'wait' in action||expects(action)!==undefined)){
                   options.onWarning?.((options.locate?.(pathId)??where)+': no fixed check proves this line, so AI checks it on every run: '+(hint??text).slice(0,200));
                   unmet=[];
                   done.splice(0,Infinity,{runtime:'assert'});
@@ -1815,7 +1865,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
                 const view=await looking.looks.view(look?8192:16384);
-                for(const [year] of (view as {elements:string[]}).elements.join(' ').matchAll(/(?<!\d)20\d\d(?!\d)/g))years.add(year);
+                for(const [year] of (view as {elements:string[]}).elements.join(' ').matchAll(/(?<!\d|(?:since|©|copyright|est\.?|seit|depuis|desde) )20\d\d(?!\d)/gi))years.add(year);
                 let reply:unknown[];
                 try{
                   reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
@@ -1891,6 +1941,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
                     if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
+                    if('dialog' in raw&&!question)throw Error('the browser asked nothing yet. Do the action first. When the page asks, a note tells you');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
                     const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
@@ -1910,6 +1961,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  if('dialog' in action){answer=action;continue;}
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1919,6 +1971,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const frame=looking.looks.frame;
                   if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
                   try{
+                    if(answer)await looking.execute({...metadata,...answer},pathId,true,true,true);
                     if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
                     try{await looking.execute({...metadata,...action},pathId,true,true,true);}
                     finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
@@ -1929,10 +1982,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     failed(error,{raw,ran:action});broken=true;break;
                   }
                   unmet=unmet.filter(miss=>!replaces(raw,action,miss));
+                  // An answer that no question took must not wait for a later, different one.
+                  const taken=answer&&!await looking.looks.disarm()?answer:undefined;
+                  answer=undefined;
                   // The browser asked something and was told no, so nothing happened yet.
                   const asked=(await looking.looks.asked()).map(clean);
                   if(asked.length){
-                    while(done.length&&'dialog' in done.at(-1)!)done.pop();
+                    question=true;
                     note='The page asked "'+asked[0]+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
                       '{"dialog":{"mode":"accept"}} directly before the same action. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
                     broken=true;break;
@@ -1943,8 +1999,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(open,{switchFrame:{css:frame}}))done.pop();
                     else done.push({switchFrame:{css:frame}});
                   }
+                  if(taken){done.push(taken);question=false;}
                   if(more)explored.push(done.length);
                   done.push(action);
+                  names.set(action,chosen);
                   if(frame)done.push({switchFrame:'default'});
                   executed=true;
                 }
@@ -1953,14 +2011,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(left!.length)throw notDone(left!);
                   const last=done.findLast(action=>!framed(action));
                   if(!last&&checking){failed(invalid(),undefined,shape);continue;}
-                  if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!provesLine(last,instruction,chosen)){
+                  if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&
+                    !provesClaims(done.filter(action=>'wait' in action||expects(action)!==undefined).map(action=>({action,name:names.get(action)??''})),instruction)){
                     failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
                       'a wait for a state that the line names, or a wait for :has-text("words of the line"). When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]');
                     if(!judged)done.length=explored.length=0;
                     continue;
                   }
                   if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
-                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'wait' in action||'runtime' in action||expects(action)!==undefined)){
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||tells(action))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result');
                     continue;
                   }
@@ -1968,6 +2027,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
                 if(++round>10)throw Error(where+': the line is not finished after 10 rounds');
               }
+              const late=(await looking.looks.asked()).map(clean);
+              if(late.length)throw Error((options.locate?.(pathId)??where)+': the page asked "'+late[0]+'" some time after this step and MiniPerf answered no. Write - dialog: accept or - dialog: dismiss before it');
               await looking.forget?.();
               if(!done.length)throw empty();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input);

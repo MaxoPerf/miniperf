@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {actsAndClaims,isCheckLine,proves,provesLine,stateWait,onlyAsks,spelled} from '../dist/journey/check-lines.js';
+import {actsAndClaims,claimsOf,provesClaims,isCheckLine,proves,provesLine,stateWait,onlyAsks,spelled} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -89,4 +89,21 @@ test('an action with a claim is told from two actions',()=>{
     assert.equal(actsAndClaims(line),true,line);
   for(const line of ['Fill in the form and check the terms box','Tick SMS, check the newsletter','Add the mug and check out','User should be able to open the menu','Click Buy'])
     assert.equal(actsAndClaims(line),false,line);
+});
+
+test('a check proves every word of its claim, and every claim of the sentence',()=>{
+  const says=(css,expected)=>({assertText:{css,expected}}),off=css=>({wait:stateWait('disabled',css)});
+  for(const [action,sentence,name] of [
+    [off('button:has-text("Save")'),'The Delete button is disabled','Save'],[says('h2','Payment'),'The status is Payment failed','Payment'],
+    [says('#n','items'),'The cart holds 3 items','0 items'],[says('#total','10'),'The status is paid and the total is 10','10'],
+  ])assert.equal(provesClaims([{action,name}],sentence),false,sentence);
+  for(const [action,sentence,name] of [
+    [off('#delete'),'The Delete button is disabled',''],[says('#status','Payment failed'),'The status is Payment failed','Payment failed'],
+    [says('#cart-items','3'),'The cart shows 3 items','3'],[says('#b','3'),'I have "3" unread on the bell','3'],[says('#budget','500'),'The budget is 500 euros by default','500'],[says('#m','is open and is cheap'),'The page says "is open and is cheap"','is open and is cheap'],
+  ])assert.equal(provesClaims([{action,name}],sentence),true,sentence);
+  assert.equal(provesClaims([{action:says('#s','paid'),name:'paid'},{action:says('#t','10'),name:'10'}],'The status is paid and the total is 10'),true);
+  assert.deepEqual(claimsOf('Check that it is red and large'),['Check that it is red and large']);
+  for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Buy then you see Thank you'])
+    assert.equal(actsAndClaims(line),true,line);
+  for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join'])assert.equal(actsAndClaims(line),false,line);
 });

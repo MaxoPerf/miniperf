@@ -523,7 +523,9 @@ export function liveDriver(bundle:Project,options:Settings){
     async view(maxBytes:number){
       await forget();
       await seen?.dispose().catch(()=>{});
-      seen=await pageView(await opened(),secrets(),maxBytes);
+      // A page may still move on after a click, and the next one can be read.
+      for(let turn=0;;turn++)try{seen=await pageView(await opened(),secrets(),maxBytes);break;}
+      catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
       return seen.view;
     },
     async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
@@ -532,6 +534,8 @@ export function liveDriver(bundle:Project,options:Settings){
     // and requires exactly one element on the live page, so nothing is sent otherwise.
     /** The frame that the last target is in. */
     frame:undefined as string|undefined,
+    /** Takes back an answer that no question used. */
+    async disarm(){return (await session()).disarm();},
     /** Questions that the browser asked and that nobody answered. */
     async asked(){return (await session()).asked().map(text=>text.slice(0,300));},
     async target(action:Fields,sentence:string,checking:boolean):Promise<Fields>{
@@ -542,9 +546,15 @@ export function liveDriver(bundle:Project,options:Settings){
       const {ref,css,role,name,...rest}=value as Fields;
       let page:Page|Frame=await opened();
       noValueSelector(css);
-      const secretField='a secret may only be typed into a one-line field, not into a text that others can read. Write this step yourself if it is meant';
+      const secretField='a secret may only be typed into a one-line field, and a password only into a field for one, not into a text that others can read. Write this step yourself if it is meant';
       const oneLine=async(selector:string)=>{
-        if(!await page.locator(selector).evaluateAll(nodes=>nodes.every(node=>node instanceof HTMLInputElement)))throw Error(secretField);
+        const fields=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>node instanceof HTMLInputElement?{hidden:node.type==='password',
+          words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
+        const text=String(rest.value),passwordLike=/pass|pwd|pin(?![a-z])|token|secret|otp|code|key/i;
+        const secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'',before=sentence.slice(0,Math.max(0,sentence.indexOf(text))).toLowerCase();
+        // A password goes only where a password belongs. A user name or an address may go into any one-line field.
+        const strict=passwordLike.test(secret)||/(?:password|passwort|contraseña|mot de passe|\bpin|token|code)\W*(?:is|of|with|ist|es|est)?\W*$/.test(before);
+        if(fields.some(field=>!field||strict&&!field.hidden&&!passwordLike.test(field.words)))throw Error(secretField);
       };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{

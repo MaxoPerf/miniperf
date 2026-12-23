@@ -738,7 +738,9 @@ live('a day needs no year when the page shows the year',async t=>{
   const s=await setup(t,{html:html.replace('YEAR','Thursday 18 March 2027'),steps:()=>[{ai:'move it to march 19'}],replies:[reply]});
   await s.compile();
   await s.replay();
-  for(const [page,line] of [['Thursday 18 March','move it to march 19'],['18 March 2027','move it to march 20'],['18 March 2027','move it to 19 March 2028']]){
+  const spelled=await setup(t,{html:html.replace('YEAR',''),steps:()=>[{ai:'choose the twenty-first of March 2027'}],replies:[data=>steps({type:{ref:ref(data,/New date/),value:'2027-03-21'}})]});
+  await spelled.compile();
+  for(const [page,line] of [['','choose the first of March 2027'],['Thursday 18 March','move it to march 19'],['18 March 2027','move it to march 20'],['18 March 2027','move it to 19 March 2028']]){
     const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[reply]});
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
   }
@@ -762,4 +764,52 @@ live('a sentence after an upload step sees the page with the file, and the file 
   assert.deepEqual(s.hits.filter(path=>path==='/sent'),['/sent']);
   const out=await setup(t,{html,steps:()=>[{upload:{css:'#f',file:'../outside.png'}},{ai:'send the picture'}],replies:[click]});
   await assert.rejects(out.compile({trustTools:true}),/project-local|ENOENT/);
+});
+
+const asking=`<!doctype html><button onclick="document.title='saved'">Save</button><button onclick="if(confirm('Delete everything?'))fetch('/deleted')">Show details</button>
+<button id="reset" onclick="if(confirm('Reset the form?'))fetch('/reset')">Reset</button><button onclick="fetch('/add')">Add item</button>`;
+const press=name=>data=>({click:{ref:ref(data,new RegExp('button "'+name+'"'))}});
+
+live('an answer to a dialog is taken only after the page asked, and never waits for another question',async t=>{
+  const early=await setup(t,{html:asking,steps:()=>[{ai:'Click Save'},{ai:'Click Show details'}],replies:[
+    data=>steps(press('Save')(data),{dialog:{mode:'accept'}}),data=>{assert.match(data.note,/asked nothing yet/);return {steps:[end]};},data=>steps(press('Show details')(data)),
+    data=>{assert.match(data.note,/Delete everything\?/);return steps({dialog:{mode:'dismiss'}},press('Show details')(data));}]});
+  await early.compile();
+  assert.deepEqual((await early.actions())[1][0],{dialog:{mode:'dismiss'}});
+  await early.replay();
+  assert.ok(!early.hits.includes('/deleted'));
+  // The page asked once, and the next action asks nothing: the answer is dropped.
+  const unused=await setup(t,{html:asking,steps:()=>[{ai:'Click Show details, or else click Save'},{ai:'Click Show details again'}],replies:[data=>steps(press('Show details')(data)),
+    data=>steps({dialog:{mode:'accept'}},press('Save')(data)),data=>steps(press('Show details')(data)),{cannot:{reason:'it asks',instead:''}}]});
+  await assert.rejects(unused.compile(),/cannot be done/);
+  assert.ok(!unused.hits.includes('/deleted'));
+});
+
+live('a question that an authored step raised does not repeat the next click',async t=>{
+  const s=await setup(t,{html:asking,steps:()=>[{click:'#reset'},{ai:'Click Add item'}],replies:[data=>steps(press('Add item')(data))]});
+  const warnings=[];
+  await s.compile({onWarning:text=>warnings.push(text)});
+  assert.equal(s.hits.filter(path=>path==='/add').length,1);
+  assert.match(warnings.join(),/Reset the form\?/);
+});
+
+live('being able to see something is a check, and a password goes only into a field for one',async t=>{
+  const see=await setup(t,{html:asking,steps:()=>[{ai:'A member should be able to see the Show details button'}],repeat:true,replies:[data=>({...steps(press('Show details')(data)),line:'do'})]});
+  await see.compile();
+  assert.deepEqual(await see.actions(),[[{runtime:'assert'}]]);
+  const html='<!doctype html><label>Public comment <input oninput="fetch(\'/said?\'+this.value)"></label><label>Password <input type="password"></label><label>User <input></label>';
+  const type=(field,name)=>data=>({type:{ref:ref(data,field),value:'${secret.'+name+'}'}});
+  const secrets={USER:'mira',PASS:'zz-secret-9'};
+  const bad=await setup(t,{html,steps:()=>[{ai:'Log in as ${secret.USER} with password ${secret.PASS}'}],repeat:true,replies:[data=>steps(type(/Public comment/,'PASS')(data),type(/"User"/,'USER')(data))]});
+  await assert.rejects(bad.compile({secrets}),/only into a field for one/);
+  assert.ok(!bad.hits.some(path=>path.includes('zz-secret-9')));
+  const good=await setup(t,{html,steps:()=>[{ai:'Log in as ${secret.USER} with password ${secret.PASS}'}],replies:[data=>steps(type(/"User"/,'USER')(data),type(/"Password"/,'PASS')(data))]});
+  await good.compile({secrets});
+});
+
+live('a check that ran and failed is never handed to AI, whatever is tried after it',async t=>{
+  const s=await setup(t,{html:'<!doctype html><h1>Home</h1><p id="ok" hidden>Success</p>',steps:()=>[{ai:'Check that the success banner is shown'}],repeat:true,
+    replies:[{...steps({wait:{css:'#ok',condition:'visible',timeout:'30s'}}),line:'check'},{...steps({wait:{css:'h1',condition:'visible'}}),line:'check'}]});
+  await assert.rejects(s.compile());
+  await assert.rejects(s.lock(),{code:'ENOENT'});
 });

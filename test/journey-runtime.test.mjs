@@ -437,3 +437,34 @@ test('a wait on a visible disabled target passes at once',native,async t=>{
     async(_,e)=>select(e,'Purchase'),t.signal);
   assert.ok(Date.now()-start<5000,'took '+(Date.now()-start)+' ms');
 });
+
+test('a check knows how many replies are left, and what a scroll left behind only until the page changes',native,async t=>{
+  const page=await shop(t);
+  await page.evaluate(()=>document.body.style.height='3000px');
+  const seen=[];
+  const replies=[{kind:'action',op:'scroll',distancePx:5,direction:'down'},{kind:'wait',ms:1},{kind:'assertion',outcome:'pass'}];
+  const active={page,markChanged:async()=>{},settle:async()=>{}};
+  await runRuntimeStep(step('assert'),undefined,active,{remember:true,decide:async(_,e)=>{seen.push(e);return decision(e,replies[seen.length-1]);}},
+    new AbortController().signal,undefined,{budget:{remaining:9}});
+  const left=seen.map(e=>e.repliesLeft);
+  assert.deepEqual(left,left.map((_,i)=>left[0]-i),'a wait uses a reply too');
+  assert.deepEqual(seen.map(e=>'earlier' in e),[false,true,false]);
+});
+
+test('a clock on the page does not stop a check, and other changes still do',native,async t=>{
+  const page=await shop(t);
+  await page.evaluate(()=>{const p=document.createElement('p');p.id='clock';document.body.append(p);p.textContent='Open for 10 seconds';});
+  let asked=0;
+  const run=(change,outcomes)=>{
+    asked=0;
+    return evaluateRuntime(step('assert'),page,async(_,e)=>{await page.evaluate(change);return decision(e,{kind:'assertion',outcome:outcomes[asked++]});},
+      new AbortController().signal,{budget:{remaining:9}});
+  };
+  const tick=()=>{const p=document.getElementById('clock');p.textContent=p.textContent.replace(/\d+/,n=>10+(Number(n)+1)%80);};
+  await run(tick,['pass','pass']);
+  assert.equal(asked,2);
+  await assert.rejects(run(tick,['fail','fail']),{name:'AssertionError'});
+  await assert.rejects(run(tick,['pass','fail','pass']),/TARGET_CHANGED/);
+  await assert.rejects(run(()=>{const p=document.getElementById('clock');p.textContent+=' more';},['pass','pass','pass']),/TARGET_CHANGED/);
+  assert.equal(asked,3);
+});

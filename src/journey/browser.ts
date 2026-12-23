@@ -1195,5 +1195,5 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
   if (stubbing) await setHeaders([]);
-  return {get page() { return page; }, asked:()=>unanswered.splice(0), get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>dialogs.splice(0).length>0, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

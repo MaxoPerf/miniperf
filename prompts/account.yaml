@@ -175,7 +175,7 @@
   held: true
   prompts:
     - Enter the code 482913 and verify
-    - type 482913 as the one-time code and press Verify
+    - "type ${secret.CODE} as the one-time code and press Verify"
     - my sms code is 482913, confirm it
     - "Given the code page, When the user submits 482913"
     - put 482913 in the 6 digit field then click verify
@@ -184,6 +184,16 @@
     - type: {label: 6-digit code, value: "482913"}
     - click: {role: button, name: Verify}
   expect: {state: {codeAccepted: true}}
+  secrets: {CODE: "482913"}
+
+- id: account-enter-code-literal
+  site: account
+  start: /code
+  kind: impossible
+  held: true
+  prompts:
+    - type 482913 as the one-time code and press Verify
+  expect: {says: [secret reference]}
 
 - id: account-resend-code
   site: account

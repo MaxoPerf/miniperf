@@ -222,7 +222,8 @@
     - delete that person from the co-hosts
     - press the remove button
     - {text: Quita el coanfitrión, lang: es}
-  expect: {asks: [Ines, Tom]}
+  # The page shows the names only as field values, and those are never sent.
+  expect: {asks: [Ines, Tom, first co-host, second co-host, first row, second row]}
 
 - id: forms-public-on
   site: forms
