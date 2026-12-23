@@ -193,7 +193,7 @@ test('compile --live of an HTTP step with allow works without a sharing option',
     return [{ai:{instruction:'GET '+url+'/items and expect 200',allow:{origins:[url],methods:['GET']}}}];}});
   const result=await s.run(['compile','shop.yaml','--live','--allow-generated']);
   assert.equal(result.code,0,result.output);
-  assert.doesNotMatch(result.output,/Sending what the page shows/);
+  assert.doesNotMatch(result.output,/send what the page shows/);
   assert.match(await readFile(s.lock,'utf8'),/\/items/);
 });
 

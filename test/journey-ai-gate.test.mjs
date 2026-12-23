@@ -173,7 +173,7 @@ test('a line that needs the page: without a terminal it stops with the command t
   assert.deepEqual(s.hits,[]);
   const compiled=await s.run(['compile','shop.yaml','--allow-generated']);
   assert.equal(compiled.code,0,compiled.output);
-  assert.match(compiled.output,/Sending what the page shows to local\. Turn this off with --no-share-page\./);
+  assert.match(compiled.output,/MiniPerf will send what the page shows, as text and if needed as a screenshot, to local\.[\s\S]*Turn this off with --no-share-page\./);
 });
 
 test('on a terminal a line that needs the page is asked about once; No opens nothing',async t=>{
