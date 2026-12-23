@@ -47,6 +47,12 @@ type Settings={
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
 };
 
+/** A selector that reads field values would tell the provider what they are. Escapes, namespaces and
+ *  comments can hide the attribute name, and >> starts another selector engine. */
+function noValueSelector(css:unknown){
+  if(typeof css==='string'&&/>>|\/\*|\[\s*(?:\*?\|\s*)?value\b|\[[^\]]*\\/i.test(css))throw Error('a selector may not read field values');
+}
+
 // The browser is intentionally opt-in. Never infer a control-flow path or replay
 // an interrupted action in order to recover a missing target.
 export function liveDriver(bundle:Project,options:Settings){
@@ -516,7 +522,7 @@ export function liveDriver(bundle:Project,options:Settings){
       seen=await pageView(await opened(),secrets(),maxBytes);
       return seen.view;
     },
-    async dom(css?:string,part?:number){return pageDom(await opened(),secrets(),{css,part});},
+    async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
     async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
     // and requires exactly one element on the live page, so nothing is sent otherwise.
@@ -525,8 +531,7 @@ export function liveDriver(bundle:Project,options:Settings){
       if(Object.keys(action).length!==1||!value||typeof value!=='object'||Array.isArray(value))return action;
       const {ref,css,role,name,...rest}=value as Fields;
       const page=await opened();
-      // A selector that reads field values would tell the provider what they are.
-      if(typeof css==='string'&&/\[\s*value\b/i.test(css))throw Error('a selector may not read field values');
+      noValueSelector(css);
       const absent=kind==='wait'&&['notvisible','notpresent'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
         const count=await locator.count().catch(()=>-1);
@@ -537,6 +542,7 @@ export function liveDriver(bundle:Project,options:Settings){
       // Alternatives written in the instruction: one of them must name exactly one element.
       const {locators}=value as {locators?:{by:string;value:string}[]};
       if(Array.isArray(locators)){
+        for(const item of locators)noValueSelector(item.value);
         const named=locators.filter(item=>item.by==='id'||item.by==='css').map(item=>item.by==='id'?'[id="'+item.value+'"]':item.value);
         const counts=await Promise.all(named.map(css=>page.locator('css='+css).count().catch(()=>0)));
         if(named.length&&!counts.includes(1))throw Error('no locator matches exactly one element');

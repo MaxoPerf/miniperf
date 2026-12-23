@@ -412,3 +412,16 @@ test('compile keeps an HTTP check that no fixed rule can express for the run, as
   assert.equal(result.code,0,result.output);
   assert.match(await readFile(s.lock,'utf8'),/runtime: assert/);
 });
+
+live('no selector reads a field value, however it is spelled',async t=>{
+  const spellings=['input[value^="a"]','input[\\76 alue^="a"]','input[*|value^="a"]','input[/**/value^="a"]','body >> xpath=//input[@value="a"]'];
+  const s=await setup(t,{html:'<title>Shop</title><input id="who" value="abc"><button id="go">Save</button>',
+    steps:()=>[{ai:'Click Save'}],replies:[
+      ...spellings.map(css=>({look:'dom',css})),
+      data=>{assert.match(data.note,/may not read field values/);return steps({click:{css:spellings[1]}});},
+      data=>{assert.match(JSON.stringify(data),/may not read field values/);return steps({click:{css:'#go'}});},
+    ]});
+  await s.compile();
+  assert.deepEqual(await s.actions(),[[{click:{css:'#go'}}]]);
+  for(const data of s.asked)assert.equal(data.look,undefined,'no look was answered');
+});
