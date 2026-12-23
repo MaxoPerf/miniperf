@@ -1,5 +1,6 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import {readFileSync,watch} from 'node:fs';
+import {missingProject} from '../journey/quick.js';
 import {dirname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {CliArgumentError} from '../arguments.js';
@@ -15,6 +16,8 @@ export async function checkCommand(argv:string[]):Promise<number>{
   if(positionals.length>1)throw new CliArgumentError('Usage: '+usage);
   const file=resolve(positionals[0]??'miniperf.yaml');
   const {diagnoseProject}=await import('./project.js');
+  const missing=missingProject(positionals[0]);
+  if(missing)throw missing;
   const source=readFileSync(file,'utf8');
   const workload=await workloadCheck(source,file,!!values.json);
   if(workload!==undefined)return workload;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -127,4 +127,34 @@ test('the login template prints lines that work: secrets, compile, run',async t=
     assert.equal(done.code,0,args[0]+' '+done.all);
     assert.ok(!done.all.includes('hunter2'));
   }
+});
+
+test('Ctrl+C or end of input at the URL question writes nothing; Enter takes the default',async t=>{
+  const pty=fileURLToPath(new URL('./fixtures/ai-gate-pty.py',import.meta.url));
+  const dir=folder(t),home=dir+'-home';
+  const terminal=async answer=>{
+    const child=spawn('python3',[pty]);
+    let out='';
+    child.stdout.on('data',chunk=>out+=chunk);
+    child.stdin.end(JSON.stringify({argv:[process.execPath,cli,'init'],cwd:dir,env:{PATH:process.env.PATH,HOME:home,XDG_CONFIG_HOME:home,TMPDIR:tmpdir(),TERM:'xterm'},
+      answers:[['URL of the app to test',answer]]}));
+    await once(child,'close');
+    return JSON.parse(out);
+  };
+  for(const key of ['\x03','\x04']){
+    const run=await terminal(key);
+    assert.equal(run.code,1,run.output);
+    assert.match(run.output,/Cancelled\. Nothing was written\./);
+    assert.deepEqual(readdirSync(dir),[]);
+  }
+  assert.equal((await terminal('\r')).code,0);
+  assert.deepEqual(readdirSync(dir),['miniperf.yaml']);
+});
+
+test('init that cannot write names the target file and what to do',async t=>{
+  const dir=folder(t);
+  const run=await miniperf(dir,['init','--url','http://localhost:1/','--output','sub/a.yaml']);
+  assert.equal(run.code,1,run.all);
+  assert.match(run.stderr,/Cannot write .*sub\/a\.yaml: the folder does not exist\. Create it first/);
+  assert.ok(!run.all.includes('.tmp'),run.all);
 });

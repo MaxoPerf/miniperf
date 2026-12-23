@@ -16,9 +16,17 @@ export function startURL(value:string) {
 
 export function outputExists() {return Error('Output already exists. Choose a new file.');}
 
+/** The target and the fix, not the name of the temporary file beside it. */
+function cannotWrite(output:string,error:NodeJS.ErrnoException) {
+  const why={ENOENT:'the folder does not exist. Create it first, or choose another path.',ENOTDIR:'a part of the path is a file. Choose another path.',
+    EACCES:'no permission. Choose a folder you can write to.',EPERM:'no permission. Choose a folder you can write to.',
+    EROFS:'the folder is read-only. Choose a folder you can write to.'}[error.code??''];
+  return why?Error('Cannot write '+output+': '+why):error;
+}
+
 export async function publish(output:string,content:string) {
   const temp=join(dirname(output),'.'+basename(output)+'.'+randomUUID()+'.tmp');
-  const file=await open(temp,'wx',0o600);
+  const file=await open(temp,'wx',0o600).catch(error=>{throw cannotWrite(output,error);});
   try {
     try {await file.writeFile(content);} finally {await file.close();}
     // Publish only complete data and never replace a file or symlink created while recording.
@@ -52,12 +60,16 @@ function template(type:string,value:string) {
     project({smoke:{steps:[{request:{url:at,method:'GET',status:200,assertJsonpath:[{jsonpath:'$'}]}}]}});
 }
 
-/** An empty answer, Ctrl+C and end of input take the default. */
+/** An empty answer takes the default. Ctrl+C and end of input cancel. */
 async function askURL() {
   const {createInterface}=await import('node:readline/promises');
   const io=createInterface({input:process.stdin,output:process.stderr,terminal:true});
-  const closed=new Promise<string>(done=>{io.once('close',()=>done(''));io.once('SIGINT',()=>done(''));});
-  try{return (await Promise.race([io.question('URL of the app to test ['+localURL+']: '),closed])).trim()||localURL;}
+  const closed=new Promise<undefined>(done=>{io.once('close',()=>done(undefined));io.once('SIGINT',()=>done(undefined));});
+  try{
+    const answer=await Promise.race([io.question('URL of the app to test ['+localURL+']: '),closed]).catch(()=>undefined);
+    if(answer===undefined)throw Error('Cancelled. Nothing was written.');
+    return answer.trim()||localURL;
+  }
   finally{io.close();}
 }
 

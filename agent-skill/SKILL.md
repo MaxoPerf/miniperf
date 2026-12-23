@@ -121,7 +121,7 @@ Start here for a new test. Replace the address with your own target, and test on
    npx @maxoperf/miniperf run http://localhost:3000/ --users 10 --duration 30s
    ```
 
-2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`.
+2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`. On a terminal without `--url` it asks for one. Ctrl+C there writes nothing.
    The first check expects a JSON reply. Remove `assertJsonpath` for another kind of reply.
 
    <!-- file: miniperf.yaml -->

@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {stringify} from 'yaml';
 import {shellQuote} from './failures.js';
 import {parsePacing} from './pacing.js';
-import {publish} from './starter.js';
+import {publish,startURL} from './starter.js';
 
 export interface QuickLoad {users?:number;durationMs?:number;
   /** The duration as typed, with a unit. */
@@ -30,6 +30,14 @@ export function isAddress(value:string) {
     !existsSync(value)&&/^(?:[^/?#]*@)?(?:localhost|\[[\da-f:]+\]|[\w-]+(?:\.[\w-]+)*(?=:\d))(?::\d+)?(?:[/?#]|$)/i.test(value);
 }
 
+/** The next step when no file was named and miniperf.yaml is absent, or a host was typed without a scheme. */
+export function missingProject(given:string|undefined) {
+  if(existsSync(given??'miniperf.yaml'))return;
+  if(given===undefined)return Error('No miniperf.yaml here. Run: miniperf init, or miniperf run URL');
+  if(/^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(given)&&!/\.(ya?ml|json)$/i.test(given))
+    return Error('No file '+given.split(/[?#]/)[0]+'. For an address add https://: miniperf run '+shellQuote('https://'+given.split(/[?#]/)[0]));
+}
+
 function addresses(values:readonly string[]) {
   return values.map(value=>{
     // The messages never repeat a user name, a password or a query.
@@ -39,6 +47,8 @@ function addresses(values:readonly string[]) {
     if(url.username||url.password)
       throw Error('Remove the user name and password from the URL. Put them in a secret and an auth block.');
     url.hash='';
+    try{startURL(url.href);}
+    catch(error){throw Error((error as Error).message+': '+shown+'. Save the value with miniperf secret set NAME and write ${secret.NAME} in a project file.');}
     return url;
   });
 }
