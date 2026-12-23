@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {isCheckLine,proves,stateWait,onlyAsks,spelled} from '../dist/journey/check-lines.js';
+import {actsAndClaims,isCheckLine,proves,provesLine,stateWait,onlyAsks,spelled} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -65,4 +65,28 @@ test('on and off are states of a switch',()=>{
   const off='#sms:is([type=checkbox],[type=radio],[aria-checked]):not(:checked,[aria-checked="true"])',wait=css=>({wait:{css,condition:'present'}});
   assert.equal(proves(wait(off),'Check that SMS alerts are off'),true);
   assert.equal(proves(wait(off),'Check that SMS alerts are on'),false);
+});
+
+test('a compiled check has to carry the claim itself, not a word beside it',()=>{
+  const text=(expected,css='#s')=>({assertText:{css,expected}}),has=words=>({wait:{css:'p:has-text("'+words+'")',condition:'visible'}});
+  for(const [action,line,name] of [
+    [text('Paid'),'Check that order 7 is Paid'],[text('Not found'),'The page should say Not found'],[text('カート (2)'),'ヘッダーに「カート (2)」と表示されているはず'],
+    [text('$12'),'the price of the mug is $12'],[text('empty'),'Is the cart empty?'],[has('enamel mug'),'the enamel mug should be on this page'],
+    [wait('disabled','#x'),'Check that the "Send request" button is disabled','Send request'],[wait('checked','#sms'),'Check that SMS alerts are on','SMS'],
+    [wait('hidden','#error-message'),'Check that the error message is absent'],[wait('disabled','button:text-is("09:00")'),'the 09:00 slot is disabled'],
+  ])assert.equal(provesLine(action,line,name),true,line);
+  for(const [action,line,name] of [
+    [text('cart'),'Check that the cart is empty'],[text('Cancelled'),'Check that the order is not Cancelled'],[text('Draft'),'it no longer says Draft'],
+    [has('error message'),'Check that the error message is absent'],[has('Delete account'),'Check that the Delete account button is missing'],
+    [has('credit limit'),'Check that the balance is lower than the credit limit'],[has('the cart'),'Check that the cart is empty'],
+    [wait('checked','#basic'),'Check that the selected plan is Pro','Basic'],[wait('enabled','#go'),'Check that 5 seats are available','Go'],
+    [wait('disabled','button:text-is("09:00")'),'the 10:00 slot is disabled'],
+  ])assert.equal(provesLine(action,line,name),false,line);
+});
+
+test('an action with a claim is told from two actions',()=>{
+  for(const line of ['Click Buy, verify the receipt appears','Click Buy and check that it says Paid','Open the cart. Make sure it is empty','Click Buy and the receipt should be shown'])
+    assert.equal(actsAndClaims(line),true,line);
+  for(const line of ['Fill in the form and check the terms box','Tick SMS, check the newsletter','Add the mug and check out','User should be able to open the menu','Click Buy'])
+    assert.equal(actsAndClaims(line),false,line);
 });

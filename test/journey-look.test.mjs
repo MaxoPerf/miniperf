@@ -538,7 +538,7 @@ live('a list that keeps several options gets all of them in one choice',async t=
 live('a field value, a hint and words inside a longer text are checked without AI on replay',async t=>{
   let html=diet;
   const say=words=>({wait:{css:'#intro:has-text("'+words+'")',condition:'visible'}});
-  const s=await setup(t,{html:()=>html,steps:()=>[{ai:'Check that the name is Mira Holt'},{ai:'Check that the page says we can host at most 120 guests'},
+  const s=await setup(t,{html:()=>html,steps:()=>[{ai:'Check that the name is Mira Holt'},{ai:'Check that the page says at most 120 guests'},
     {ai:'When I hover the info sign, then I see Show this number'}],replies:[
     steps({assertValue:{css:'#pin',expected:'Mira Holt'}}),steps({assertValue:{css:'#name',expected:'Mira Holt'}}),
     steps(say('guests')),steps(say('at most 120 guests')),
@@ -631,4 +631,60 @@ live('an unreadable answer is asked for again, and a check that needs AI may com
   const bad=await setup(t,{html:'<!doctype html><p id="p">Ready</p>',steps:()=>[{ai:'Check that the page looks ready'}],repeat:true,replies:['no json here']});
   await assert.rejects(bad.compile(),/invalid_response/);
   assert.equal(bad.asked.length,3);
+});
+
+live('a secret does not reach a longer text through a list of locators either',async t=>{
+  const html='<!doctype html><textarea id="public"></textarea><input id="p" type="password">';
+  const fill=(...values)=>steps({type:{locators:values.map(value=>({by:'css',value})),value:'${secret.PASS}'}});
+  for(const values of [['#public'],['#p','#public']]){
+    const s=await setup(t,{html,steps:()=>[{ai:'Type ${secret.PASS} into the password field'}],repeat:true,replies:[fill(...values)]});
+    await assert.rejects(s.compile({secrets:{PASS:'demo-pass-0000'}}),/one-line field/);
+  }
+});
+
+live('a line that acts and claims something ends with a check of it, however the claim is joined',async t=>{
+  const html='<!doctype html><button onclick="s.textContent=\'Payment declined\'">Buy</button><p id="s">Cart</p>';
+  const buy={click:{css:'button'}},claim={wait:{css:'p:has-text("receipt appears")',condition:'visible',timeout:'1s'}};
+  for(const line of ['Click Buy, verify the receipt appears','Click Buy. Check the receipt appears','Click Buy and the receipt should be shown','Press Buy; make sure the receipt is shown']){
+    const s=await setup(t,{html,steps:()=>[{ai:line}],replies:[{steps:[buy,{continue:true}]},steps(claim),steps(),steps(),steps()]});
+    await assert.rejects(s.compile(),undefined,line);
+  }
+  for(const line of ['Click Buy and verify the receipt appears','Click Buy, then check that it says Paid']){
+    const s=await setup(t,{html,steps:()=>[{ai:line}],replies:[steps(buy),steps(),steps(),steps()]});
+    await assert.rejects(s.compile(),/also asks for a check/,line);
+    assert.match(s.asked[1].note,/no step checks it/);
+  }
+  // The check can still be added, and the action is not done again.
+  const s=await setup(t,{html:html.replace('Payment declined','Paid'),steps:()=>[{ai:'Click Buy, then check that it says Paid'}],replies:[steps(buy),steps({assertText:{css:'#s',expected:'Paid'}})]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[buy,{assertText:{css:'#s',expected:'Paid'}}]);
+});
+
+live('a check that passes on a page where the claim is false is not taken',async t=>{
+  for(const [line,html,check] of [
+    ['Check that the cart is empty','<p>Items in the cart: 3</p>',{wait:{css:'p:has-text("the cart")',condition:'visible'}}],
+    ['Check that 5 seats are available','<p>0 seats</p><button id="go">Go</button>',{wait:{css:'#go',condition:'enabled'}}],
+    ['Check that the order is not Cancelled','<p>Order status: <b id="o">Cancelled</b></p>',{assertText:{css:'#o',expected:'Cancelled'}}],
+    ['Check that the selected plan is Pro','<label><input type="radio" id="basic" checked>Basic</label><label><input type="radio" id="pro">Pro</label>',{wait:{css:'#basic',condition:'checked'}}],
+  ]){
+    const s=await setup(t,{html:'<!doctype html>'+html,steps:()=>[{ai:line}],replies:[{...steps(check),line:'check'},{...steps({runtime:'assert'}),line:'check'}]});
+    await s.compile();
+    assert.match(s.asked[1].note,/does not prove the claim/,line);
+    assert.deepEqual((await s.actions())[0],[{runtime:'assert'}],line);
+  }
+});
+
+live('an order that is called a check has to be called so twice',async t=>{
+  const only=data=>({...steps({wait:{css:'button',condition:'visible'}},{runtime:'assert'}),line:'check'});
+  const s=await setup(t,{html:'<!doctype html><button onclick="fetch(\'/bought\')">Buy</button>',steps:()=>[{ai:'Click Buy'}],
+    replies:[only,data=>{assert.match(data.note,/begins with an action/);return steps({click:{ref:ref(data,/button "Buy"/)}});}]});
+  await s.compile();
+  assert.ok(s.hits.includes('/bought'));
+});
+
+live('waiting for something that is gone already costs no attempt',async t=>{
+  const s=await setup(t,{html:'<!doctype html><p id="n">2 reviews</p>',steps:()=>[{ai:'Check that it says "2 reviews"'}],
+    replies:[{...steps({wait:{css:':text("Loading")',condition:'notvisible'}},{assertText:{css:'#n',expected:'2 reviews'}}),line:'check'}]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{assertText:{css:'#n',expected:'2 reviews'}}]);
 });

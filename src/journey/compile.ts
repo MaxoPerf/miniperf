@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {claimsSomething,isCheckLine,onlyAsks,proves,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,claimsSomething,isCheckLine,onlyAsks,orders,proves,negated,provesLine,saysGone,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -325,26 +325,44 @@ const sensitiveSentence=new RegExp('(?:'+[
   `fill in the (?:${word} ){1,4}field with ${secretValue}`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
 
-const plainTail=`(?:[ ,;]*(?:${secretMarker}|\\d\\)|(?!(?:type|enter|use|fill|put|write|set|password|passwort|pin|code|token|with|is|as|or)\\b)[a-zà-ü]+(?![-\\w])))*[ .!]*`;
-// Words that name no field to fill: a cookie banner, a forgotten password, and a field whose value is a secret reference.
-const harmless=new RegExp([
+// A choice about cookies names no cookie to fill. Nothing that could be a value may stand beside it.
+const cookieChoice=new RegExp([
   String.raw`cookies?[- ]?(?:banner|popup|pop-up|message|notice|consent|dialog|box|bar|policy|settings|preferences|hinweis|meldung)\b`,
-  // Cookies as a choice of the visitor. A cookie with a value has a name, a sign or a verb behind it.
-  String.raw`(?:cookies|(?:every|each|all) (?:[a-z]+ )?cookie)\b(?! (?:is|are|with|named|called)\b)(?![^.!?]*[=:])`,
-  String.raw`(?:another|a new) one-time code(?=[.!]?$)`,
-  // The page or the message about a password. None of these has room for the password itself.
-  String.raw`(?:reset|change|forgot|forgotten)[- ](?:my |your |the )?password (?:page|screen|link|form|dialog)\b`,
-  String.raw`(?:wrong|invalid|incorrect|short|weak) (?:username or |user name or )?(?:passwords?|credentials)(?=[.!"]*$| (?:are|is|error|message|appears?|and)\b)`,
-  String.raw`(?:the )?password (?:is|was|must be|should be|has to be) (?:too (?:short|weak)|wrong|invalid|incorrect|at least \d{1,2} characters)(?=[.!"]*$| (?:error|message|appears?|is)\b)`,
-  String.raw`(?:(?:forgot|forgotten|lost) (?:my |your |the )?password|password[- ](?:reset|recovery)(?: (?:link|mail|email|e-mail|message|page))?)(?=[,.;!?]|$| (?:and|then|for)\b)`,
-  // Behind the reference only plain words and other references may follow, and none that can hand over a value.
-  `(?:(?:the|my|current|old|new) )*(?:password|"password"|'password') (?:is |of |with |to )?(?=${secretMarker}(?:[.!)]*$|(?:[,;)]| (?:and|then|twice|y|und|et|e|\\d\\))(?= ))${plainTail}$))`,
+  String.raw`(?:accept|allow|agree to|reject|decline|refuse|deny|permit|approve|say (?:yes|no) to|(?:do not|don't) want|lehne|akzeptiere|accepte[rz]?|refuse[rz]?|autorise|acepta|rechaza|accetta|rifiuta)`+
+    String.raw` (?:(?:all|any|every|each|the|teh|these|those|other|optional|essential|necessary|unnecessary|only|analytics|marketing|alle|tous|toutes|les|todas|las|tutti|i) ){0,4}cookies?`+
+    String.raw`(?=[,.;!]?(?:$| (?:and|then|but|please|plz|pls|after|from|on|ab|an|und|et|y|e)\b)|[,.;!] )`,
 ].join('|'),'gi');
+// The words of a sentence about a password: where its page is, what its message says, what to do after it is typed.
+// Such a sentence is safe only when every word is one of these, so there is no place left for a value.
+const plainWords=new Set(('a about able accept account again agree all am an and another any appears are as ask at be before below box button by can cannot cant change '+
+  'characters check checkbox code email mail one-time put recovery say valid  choose click complaint confirm confirmation continue correct create current customer dialog display displayed do does error expect field '+
+  'find for forgot forgotten form from get give given go had has have i if in incorrect invalid is it keep least let link log logged login long '+
+  'lost make me message missing must my need new next no not of old on one open or our page please press refused register rejected '+
+  'remember repeat reset retype save says screen see send sent short should show shown sign signed signin signup so stay submit sure take terms text that the into '+
+  'their them then there this tick to told too twice update user username verify visible want was wait we weak when which with without wrong you your '+
+  'y und et e accetta acepta termini i los terminos').split(' '));
+const sensitiveWord=/^(?:passwords?|credentials)$/;
+/** Whether words, quoted click labels and secret references are all there is. Typing and list signs aside, a number is a possible code. */
+function plainOnly(text:string){
+  const rest=(/\b(?:forgot|forgotten|lost|reset|recovery)\b/i.test(text)&&!/(?:password|credentials?)\W* (?:is|was|to|as|with)\b|password["']?\s*[:=]/i.test(text)?
+    // A forgotten password is asked for by mail.
+    text.replace(/\b(?:(?:mail|email|address) (?:is )?|(?:enter|for|to) )[\w.+-]+@[\w-]+(?:\.[a-z]+)+(?![\w@-])/gi,'it'):text).toLowerCase().replace(new RegExp('(?:click|press|tap) (?:the )?(?:(?:button|link) )?'+label,'g'),' ').replace(/at least \d{1,2} characters/g,' ').replace(/(?<!\S)\d[).](?= )/g,' ');
+  return (rest.match(/[^\s"'.,;:!?()]+(?:'[a-z]+)?/g)??[]).every(item=>item===secretMarker||plainWords.has(item)||sensitiveWord.test(item));
+}
+const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password') (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
+/** A sentence that mentions a password in plain words and holds no literal that could be one. */
+function plainPassword(marked:string){
+  const text=marked.toLowerCase().replace(cookieChoice,'it');
+  if(!text.includes(secretMarker))return (text.match(/password|credential|one-time code/g)??[]).length===1&&plainOnly(text);
+  // What stands before the first field and its reference names other fields, such as the user.
+  const at=text.search(new RegExp(`${secretMarker}|["']?(?:password|credential)`));
+  return !sensitiveField.test(text.slice(0,at))&&!authScheme(text.slice(0,at))&&secretFirst.test(text.slice(at))&&plainOnly(text.slice(at));
+}
 
 function unsafeInstruction(text:string){
-  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker).replace(harmless,'it ');
-  if(!sensitiveField.test(marked)&&!authScheme(marked))return false;
   if(text.includes(secretMarker))return true;
+  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker).replace(cookieChoice,'it');
+  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked))return false;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
     sensitiveSentence.lastIndex=at;
     if(!sensitiveSentence.test(marked))return true;
@@ -540,8 +558,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
 const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
 
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
-const boundary=/[\s"'`“”‘’()\[\]{}<>]/;
-const closing=/^[.,;:!?]+(?:$|[\s"'`”’)\]}>])/;
+const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
+const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
 
 /** Whether the phrase appears as a whole delimited token or phrase. */
 function quoted(text:string,phrase:string){
@@ -561,6 +579,8 @@ const acting=['click','type','select','press','go'];
 
 type Fields=Record<string,unknown>;
 type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
+/** "Wait until Loading is gone" before a check that says nothing about something that goes away. */
+const paces=(wait:unknown,sentence:string)=>['hidden','detached','notvisible','notpresent'].includes(String((wait as Fields|undefined)?.condition))&&!saysGone(sentence);
 const states=['disabled','enabled','checked','unchecked','hidden','detached','notvisible','notpresent'];
 /** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
  *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
@@ -641,7 +661,7 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 const inventedValue=(action:Record<string,unknown>,instruction:string)=>Object.values((action.request as {json?:object}|undefined)?.json??{})
   .some(value=>typeof value!=='string'&&!spelled(instruction,value)&&!quoted(instruction,String(value)));
 /** A GraphQL query goes out as a POST and reads. */
-const graphRead=(request:{url:string;json?:Record<string,unknown>}|undefined)=>!!request&&/\/graphql\/?$/i.test(URL.parse(request.url)?.pathname??'')&&
+const graphRead=(request:{url:string;json?:Record<string,unknown>}|undefined)=>!!request&&!request.url.includes('?')&&/\/graphql\/?$/i.test(URL.parse(request.url)?.pathname??'')&&
   typeof request.json?.query==='string'&&!/\b(?:mutation|subscription)\b/i.test(request.json.query);
 const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
   const method=(action.request as {method?:string}|undefined)?.method;
@@ -658,8 +678,16 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
       (extra===undefined||known.length>0&&wanted.length===known.length+1&&(/^\$\{\w+\}$/.test(extra)||/\d/.test(extra)&&instruction.includes(extra)));
   }));
 }
+/** Whether a line claims this true or false: it names the field, and says "not" exactly when the value is false. */
+const meansBoolean=(instruction:string,path:string,value:boolean)=>{
+  if(new RegExp('(?<![\\w])'+value+'(?!\\w)','i').test(instruction))return true;
+  const words=(path.split('.').at(-1)??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z]{3,}/g)??[],line=instruction.toLowerCase();
+  return words.some(word=>line.includes(word)&&!new RegExp('(?:un|in|dis)'+word).test(line))&&value!==negated.test(line);
+};
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
+// "loads without an error" expects the opposite.
+const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
   shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
@@ -677,7 +705,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     if('httpAssert' in action){
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
-      if(!written(expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
+      if(!written(expected)||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
       // "Check that order 7 is confirmed" claims nothing about its number.
       if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
         throw Error(where+': '+String(expected)+' only names what is requested. Check what the line claims about it');
@@ -722,7 +750,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&refusal.test(instruction)&&found?.shown?.(String(status)))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&refusal.test(instruction)&&!unrefused.test(instruction)&&found?.shown?.(String(status)))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();
@@ -1572,7 +1600,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(allow){
           const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived,...(looks?{
             known:path=>knownPath(path,instruction,[...sent.map(row=>row.url),...readTexts]),
-            shown:text=>readTexts.some(read=>quoted(read,text)||read.includes('"'+text)),
+            shown:text=>readTexts.some(read=>/"paths\\*":/.test(read)&&new RegExp('"'+text+'\\\\*":').test(read)),
             // "confirm order 9" names the value confirmed, once a read showed it.
             named:value=>readTexts.some(read=>read.includes(value))&&(instruction.toLowerCase().match(/\p{L}{4,}/gu)??[])
               .some(word=>value.toLowerCase().startsWith(word)&&value.length<=word.length+4),
@@ -1752,7 +1780,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
               let doubt=false;
-              let failures=0,looks=0,malformed=0;
+              let failures=0,looks=0,malformed=0,insisted=false;
+              // The name of the element that the last action chose.
+              let chosen='';
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
               const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
@@ -1784,6 +1814,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 note=image=look=undefined;
                 if(isMap(reply[0])&&reply[0].line==='check'){
                   reply=reply.slice(1);
+                  // An order that is taken for a check would never be carried out. The AI has to say so twice.
+                  if(!checking&&!insisted&&orders(instruction)){
+                    insisted=true;
+                    failed(Error('the line orders an action'),undefined,'you called this a line that only checks, but it begins with an action. '+
+                      'When it asks for that action, answer "line":"do" and do it. Else give the same answer again');
+                    continue;
+                  }
                   if(!checking&&reply.some(raw=>isMap(raw)&&acting.some(kind=>kind in raw))){
                     doubt=true;
                     failed(Error('a check line may only assert or wait'),undefined,'you called this a line that only checks, but you act. '+
@@ -1835,7 +1872,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{
                     if(checking&&acting.some(kind=>kind in raw))throw Error('a check line may only assert or wait');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
-                    const word=(raw.type as Fields|undefined)?.value;
+                    const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
+                    chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
                     if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
                       item.startsWith('['+String((raw.type as Fields).ref)+']')&&quoted(item,word)))throw Error('the page does not ask for this word on the field: '+word);
                     missed=true;
@@ -1847,8 +1885,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     const expected=expects(action) as string|undefined;
                     if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+expected);
-                  // A wait only paces a line that claims nothing, so nothing has to take its place.
-                  }catch(error){failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  }catch(error){
+                    // What the wait was for is gone already, and the line does not speak of it.
+                    if(missed&&paces(raw.wait,instruction))continue;
+                    // A wait only paces a line that claims nothing, so nothing has to take its place.
+                    failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1870,13 +1911,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(!more){
                   if(left!.length)throw notDone(left!);
                   const last=done.at(-1);
-                  if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!proves(last,instruction)){
+                  if(!last&&checking){failed(invalid(),undefined,shape);continue;}
+                  if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!provesLine(last,instruction,chosen)){
                     failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
                       'a wait for a state that the line names, or a wait for :has-text("words of the line"). When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]');
                     done.length=explored.length=0;
                     continue;
                   }
                   if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'wait' in action||'runtime' in action||expects(action)!==undefined)){
+                    failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result');
+                    continue;
+                  }
                   break;
                 }
                 if(++round>10)throw Error(where+': the line is not finished after 10 rounds');

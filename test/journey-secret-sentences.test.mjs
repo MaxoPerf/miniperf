@@ -42,7 +42,12 @@ test('a literal beside a reference is refused before any provider call',async t=
     'Fill in the password field with ${secret.PASS} then type hunter2','Fill "Password" with hunter2','Fill "Password" with ${secret.PASS} then type hunter2',
     'Fill "Username" with mira and "Password" with ${secret.PASS} or password hunter2','Fill "Password" with ${secret.PASS}, then press Go and type hunter2','Accept the cookie session=af31','Send the cookies session=af31',
     'user mira, password ${secret.PASS}, or password sunshine','password ${secret.PASS} sunshine','password ${secret.PASS}, then type sunshine',
-    'password ${secret.PASS}, demo-pass','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine','Sign in with password ${secret.PASS} hunter2'])
+    'password ${secret.PASS}, demo-pass','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine',
+    'Type hunter2 into the reset password form','Fill the change password form with hunter2','Log in with hunter2 as the wrong password','The wrong password is hunter2',
+    'I forgot my password, it was hunter2','I forgot my password, it was sunshine@example.com-1','Enter hunter2 to confirm password reset','Type 482913 as a new one-time code',
+    'Type abc123XYZsess into the cookies field','Accept cookies abc123XYZsess','Log in with password ${secret.A}, then change it to Sunshine','Type password ${secret.A} and the new one swordfish',
+    'Use hunter2 as the password, not ${secret.A}','password hunter2, then password ${secret.A}','my reset password is a@example.com','reset it: password: a@example.com',
+    'Log in with password ${secret.A} 482913','the password is password','credentials hunter2 are wrong','Sign in with password ${secret.PASS} hunter2'])
     await assert.rejects(s.compile(sentence,[click]),/use a secret reference for sensitive instructions/,sentence);
   assert.deepEqual(s.asked,[]);
 });
@@ -60,5 +65,6 @@ test('a message about a password can be checked in plain words',async t=>{
   const s=setup(t),checked=[{assertText:{css:'#error',expected:'wrong password'}}];
   await s.compile('make sure an error about the wrong password appears',checked);
   for(const sentence of ['User should be told that the username or password is wrong','make sure short passwords are rejected with a message',
-    'I expect a complaint that the password is too short','Check that the password must be at least 10 characters error is shown'])assertSafePrompt(sentence,'x');
+    'I expect a complaint that the password is too short','Check that the password must be at least 10 characters error is shown',
+    'the page should show "Wrong username or password."','I forgot my password, my mail is mira@example.com','enter mira@example.com and ask for the password reset mail','open password recovery'])assertSafePrompt(sentence,'x');
 });

@@ -534,6 +534,10 @@ export function liveDriver(bundle:Project,options:Settings){
       const {ref,css,role,name,...rest}=value as Fields;
       const page=await opened();
       noValueSelector(css);
+      const secretField='a secret may only be typed into a one-line field, not into a text that others can read. Write this step yourself if it is meant';
+      const oneLine=async(selector:string)=>{
+        if(!await page.locator(selector).evaluateAll(nodes=>nodes.every(node=>node instanceof HTMLInputElement)))throw Error(secretField);
+      };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
         const count=await locator.count().catch(()=>-1);
@@ -561,6 +565,11 @@ export function liveDriver(bundle:Project,options:Settings){
         const named=locators.filter(item=>item.by==='id'||item.by==='css').map(item=>item.by==='id'?'[id="'+item.value+'"]':item.value);
         const counts=await Promise.all(named.map(css=>page.locator('css='+css).count().catch(()=>0)));
         if(named.length&&!counts.includes(1))throw Error('no locator matches exactly one element');
+        if(kind==='type'&&String(rest.value).includes('${secret.')){
+          // A replay may take any of them, so each has to be a one-line field now.
+          if(named.length!==locators.length||counts.includes(0))throw Error(secretField);
+          for(const css of named)await oneLine('css='+css);
+        }
         return action;
       }
       if(ref!==undefined){
@@ -589,9 +598,7 @@ export function liveDriver(bundle:Project,options:Settings){
           throw Error('this list keeps several options and choosing one clears the others: give "option" as a list of all that are selected in the end');
       }
       // A secret belongs in a one-line field. Longer text is there to be read by others.
-      if(kind==='type'&&String(rest.value).includes('${secret.')&&!await page.locator('css='+String(found.css)).evaluate(node=>
-        node instanceof HTMLInputElement,undefined,{timeout:2000}))
-        throw Error('a secret may only be typed into a one-line field, not into a text that others can read. Write this step yourself if it is meant');
+      if(kind==='type'&&String(rest.value).includes('${secret.'))await oneLine('css='+String(found.css));
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});

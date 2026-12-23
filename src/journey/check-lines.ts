@@ -38,14 +38,16 @@ const amounts=[
 export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
-const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;
+export const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|without|ohne|sans|senza|sem|sin|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;
 const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
 const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
 const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
 const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
 const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|(?:is|are|be|stays?|remains?) off(?!\p{L})|(?:ist|sind|bleibt) aus(?!\p{L})|ausgeschaltet|apagad|spent[aoei]|décoché|abgewählt|desmarcad|deselezionat`);
-const gone=words(String.raw`hidden|gone|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);
+const gone=words(String.raw`hidden|gone|absent|missing|lacks?(?!\p{L})|fehlt|manque|falta|manca|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);
 const stillThere=words(String.raw`(?:not|n['’]t) (?:be |been )?(?:hidden|gone|removed|deleted|invisible)`);
+/** Whether the sentence speaks of something that is no longer there. */
+export const saysGone=(sentence:string)=>gone.test(sentence)||negated.test(sentence)||/(?<!\p{L})(?:wait|until|warte|bis|attends|jusqu|espera|hasta|aspetta|finch)/iu.test(sentence);
 const either=(sentence:string,yes:RegExp,no:RegExp)=>negated.test(sentence)?no.test(sentence):yes.test(sentence);
 const claimed={
   disabled:(s:string)=>cannot.test(s)||either(s,disabled,enabled),
@@ -94,9 +96,25 @@ export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
-const claim=/(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+(?:then\s+|please\s+)?(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm that|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
+const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm that|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
 /** Whether a sentence claims something that has to be checked, on its own or after an action. */
-export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence);
+export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence)||result.test(sentence);
+const result=/\bshould\b(?!\s+(?:be able|let|allow|say\s*:|read\s*:))/i;
+/** An action that also asks for a check. "Tick the terms and check the newsletter" only acts, so a bare "check" needs its claim. */
+export const actsAndClaims=(sentence:string)=>{
+  const found=claim.exec(sentence);
+  return !!found&&(!/check$/i.test(found[0])||/^\s+(?:that|if|whether|it|there|for)(?!\p{L})/iu.test(sentence.slice(found.index+found[0].length)))||
+    result.test(sentence)&&acts.test(sentence);
+};
+/** "Click Buy" or "Can you press Go?": a sentence in the form of an order. */
+export const orders=(sentence:string)=>asksToAct(sentence)||new RegExp(String.raw`^\W*(?:please\s+)?`+act,'iu').test(sentence);
+
+// Words that claim nothing: how a check is asked for, and that something is on the page.
+const filler=new Set(('a an the this that these those there is are be on in at of to it its we i you user should must can now still also please check verify assert make sure ensure confirm '+
+  'expect see find look page screen site text message label heading title word words visible shown displayed present listed appears appear shows show says say reads read exists exist and '+
+  'der die das den dem ein eine ist sind auf seite steht zeigt angezeigt sichtbar prüfe dass ob le la les un une est sont sur que vérifie page affiche affiché visible el los las una es está '+
+  'en página comprueba muestra ve il lo gli è sono pagina che controlla verifica mostra').split(' '));
+const content=(text:string)=>(plain(text).match(/[\p{L}\p{N}]+(?:[.,:'’-][\p{L}\p{N}]+)*/gu)??[]).filter(word=>!filler.has(word));
 
 // An element found by words of the sentence shows that the page says them. Two words or more, or quoted ones,
 // with every number of the sentence, so that a wait for "guests" does not prove "at most 120 guests".
@@ -104,8 +122,8 @@ function saysWords(css:string,condition:string,sentence:string){
   if(condition!=='present'&&condition!=='visible'||negated.test(sentence)||gone.test(sentence))return false;
   const words=plain(wordsOf(css)??''),line=plain(sentence),at=line.indexOf(words);
   if(!words||at<0||/[\p{L}\p{N}]/u.test(line[at-1]??'')||/[\p{L}\p{N}]/u.test(line[at+words.length]??''))return false;
-  return (words.includes(' ')||/["'\u201c\u00ab\u201e]/.test(line[at-1]??''))&&
-    (line.match(/\d+(?:[.,:]\d+)*/g)??[]).every(number=>words.includes(number));
+  // Each other word could be the claim: "the cart is empty" is not proven by "the cart".
+  return (words.includes(' ')||/["'\u201c\u00ab\u201e]/.test(line[at-1]??''))&&!content(line.slice(0,at)+' '+line.slice(at+words.length)).length;
 }
 
 /** Whether an action is a check of its own: it fails when the claim of the sentence is false. */
@@ -116,4 +134,29 @@ export function proves(action:object,sentence:string){
   const state=stateOf(wait.css,wait.condition),words=plain(wordsOf(wait.css)??'');
   if(!quotedClaims(sentence).every(text=>words.includes(text)))return false;
   return !!state&&claimed[state](sentence)||saysWords(wait.css,wait.condition,sentence);
+}
+
+const copula=/(?<![\p{L}\p{N}])(?:is|are|be|was|were|says?|shows?|reads?|equals?|contains?|displays?|ist|sind|steht|zeigt|est|sont|affiche|es|está|son|muestra|è|sono|mostra)(?![\p{L}\p{N}])|=/giu;
+/** The same for an action that a provider chose while it looked at the page. `name` is the name of the element it chose. */
+export function provesLine(action:object,sentence:string,name=''){
+  if(!proves(action,sentence))return false;
+  const {assertText,assertValue,wait}=action as Record<string,{expected?:unknown;css?:unknown;condition?:unknown}|undefined>;
+  const expected=assertText?.expected??assertValue?.expected,line=plain(sentence);
+  if(expected!==undefined){
+    // The expected text may itself say "not found". Around it, a "not" turns the claim over.
+    const text=plain(String(expected)),rest=line.split(text).join(' ');
+    if(negated.test(rest)||gone.test(rest))return false;
+    if(quotedClaims(sentence).some(said=>text.includes(said)||said.includes(text)))return true;
+    // "The cart is empty" claims "empty". That the element says "cart" is no proof.
+    const verbs=[...line.matchAll(copula)],verb=verbs.at(-1);
+    if(!verb)return true;
+    const after=content(line.slice(verb.index+verb[0].length)),said=new Set(content(text));
+    const claimed=/^\W*(?:is|are|was|were)\s/.test(line)&&verbs.length===1?after.at(-1):after[0];
+    return claimed===undefined||said.has(claimed);
+  }
+  if(saysWords(String(wait?.css),String(wait?.condition),sentence))return true;
+  // A state is a claim about one element, and the line has to name it, also by its numbers.
+  const known=new Set(content(name+' '+String(wait?.css).replace(/:(?:is|not)\((?:[^()]|\([^()]*\))*\)$/,' ').replace(/[^\p{L}\p{N}.,:]+/gu,' ').replace(/([a-z])([A-Z])/g,'$1 $2')));
+  const named=content(sentence);
+  return named.some(word=>known.has(word))&&named.filter(word=>/^\d/.test(word)).every(word=>known.has(word));
 }

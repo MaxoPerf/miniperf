@@ -328,3 +328,19 @@ test('a question may be the first line of a file and send its own request',{time
   assert.equal(result.code,0,result.output);
   assert.equal((await s.run(frozen)).code,0);
 });
+
+test('a line that claims success, a true value or a price cannot pass on the opposite',{timeout:100000},async t=>{
+  const order=(status,expect)=>(data,url)=>reply([{request:{method:'GET',url:url+'/api/orders/7',bearer:'token',...(status&&{status})}},...expect?[{expect}]:[]],'check');
+  for(const [line,answer] of [
+    ['Check that order 7 loads without an error',order(422)],['Check that order 7 does not get rejected',order(422)],
+    ['Check that order 7 is paid',order(undefined,{kind:'json',path:'$.paid',equals:false})],
+    ['Check that order 7 is not paid',order(undefined,{kind:'json',path:'$.paid',equals:true})],
+    ['Check that order 7 is paid',order(undefined,{kind:'json',path:'$.archived',equals:true})],
+    ['Check that the teapot costs 32',(data,url)=>reply([{request:{method:'POST',url:url+'/graphql?query=mutation%7BdeleteProduct%7D',json:{query:'{product{price}}'}}},
+      {expect:{kind:'json',path:'$.data.product.price',equals:32}}],'check')],
+  ]){
+    const s=await setup(t,{line,answer});
+    assert.notEqual((await s.run(run)).code,0,line);
+    assert.ok(!s.hits.some(hit=>hit.includes('/graphql')),line);
+  }
+});
