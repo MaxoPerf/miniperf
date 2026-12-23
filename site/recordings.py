@@ -178,7 +178,7 @@ def inline(body,key):
         body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
         body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
     if key=='http-decisions':
-        body=insert(body,'compiled-order-replay','miniperf compile compiled-branch.yaml',captures['compiled-order-replay']['caption'])
+        body=insert(body,'compiled-order-replay','miniperf run compiled-branch.yaml',captures['compiled-order-replay']['caption'])
         body=insert(body,'example-ai-flow-control-branch-yaml','miniperf run branch.yaml',captures['example-ai-flow-control-branch-yaml']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])

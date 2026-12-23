@@ -176,6 +176,13 @@ test('a line that needs the page: without a terminal it stops with the command t
   assert.match(compiled.output,/MiniPerf will send what the page shows, as text and if needed as a screenshot, to local\.[\s\S]*Turn this off with --no-share-page\./);
 });
 
+test('the command that compiles a page through a tunnel keeps the tunnel, without its address',async t=>{
+  const s=await setup(t,{...browser,steps:()=>[{go:'${tunnel.app}/'},{ai:'Click Sign in'}]});
+  const stopped=await s.run(['run','shop.yaml','--allow-generated','--tunnel','app=APP'],{APP:'https://app.example'});
+  assert.match(stopped.output,/miniperf compile shop\.yaml --live --allow-generated --tunnel app=ENV_NAME\n/);
+  assert.doesNotMatch(stopped.output,/app\.example/);
+});
+
 test('on a terminal a line that needs the page is asked about once; No opens nothing',async t=>{
   const s=await setup(t,browser);
   const no=await s.terminal(['run','shop.yaml','--plain'],[['Continue? [y/N]','n\r']]);

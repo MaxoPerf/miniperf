@@ -58,12 +58,11 @@ scenarios:
 ```
 
 ```sh
-miniperf plan compiled-branch.yaml --explain
 miniperf compile compiled-branch.yaml
-miniperf run compiled-branch.yaml --frozen --strict-replay --plain
+miniperf run compiled-branch.yaml
 ```
 
-Inspect `compiled-branch.lock.yaml` before running. Restart the shop for a pending order: the first two runs send `notify`, and the third sends `receipt`. Strict replay uses the compiled rule without runtime inference. Recompile and review after changing the question or guidance. For mode overrides, provider consent, failure behavior and the predicate, see [Turn an API response into a decision](../../../site/guides/http-decisions.md#compile-a-reusable-decision).
+Inspect `compiled-branch.lock.yaml` before running. Restart the shop for a pending order: the first two runs send `notify`, and the third sends `receipt`. The run uses the compiled rule and asks no AI. Add `--frozen --strict-replay` to refuse every live AI call. Recompile and review after changing the question or guidance. For mode overrides, provider consent, failure behavior and the predicate, see [Turn an API response into a decision](../../../site/guides/http-decisions.md#compile-a-reusable-decision).
 
 ## Review a larger project
 
