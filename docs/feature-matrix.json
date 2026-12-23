@@ -460,6 +460,10 @@
      "doc": "site/ref/journey.md",
      "test": "test/journey-criteria.test.mjs"
     },
+    "baseURL": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-base-url.test.mjs"
+    },
     "monitors": {
      "doc": "docs/journeys.md",
      "test": "test/journey-monitors.test.mjs"

@@ -942,7 +942,48 @@ function release130Schema(){
     description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
   return schema;
 }
+// baseURL, the short request and JSON check forms, and criteria written like workload criteria.
+// Every changed place keeps its former shape as one choice, so older documents stay valid.
+function shortFormSchema(){
+  const schema=structuredClone(controlProject(true)) as unknown as Shape&{allOf?:Shape[];properties:Record<string,Shape>;$defs:{step:Shape}};
+  schema.$id='urn:miniperf:journey-project:1.34.0';
+  const describe=(owner:Record<string,Shape>,name:string,description:string)=>{owner[name]={...owner[name],description};};
+  const root=withYamlAliases({type:'object',properties:{baseURL:{type:'string',minLength:1,
+    description:'Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.'}}});
+  Object.assign(schema.properties,root.properties);
+  schema.allOf=[...schema.allOf??[],...root.allOf as Shape[]];
+  describe(schema.properties,'scenarios','Named journeys. Each has a list of steps.');
+  describe(schema.properties,'execution','Which scenarios run, with how many users and for how long.');
+  let step=schema.$defs.step;
+  while(!step.anyOf)step=step.else as Shape;
+  const mapping=(step.anyOf as Shape[])[1].properties as Record<string,Shape>;
+  describe(mapping,'label','Name of the step in results and failure criteria.');
+  mapping.request={description:'An address sends GET. A mapping sets the method, headers, checks and extractions; assertJsonpath may map a path to its expected value.',
+    anyOf:[mapping.request,{type:'string',minLength:1}]};
+  for(const action of ['websocket','grpc']){
+    const properties=mapping[action].properties as Record<string,Shape>;
+    const checks={description:'A list of JSON checks, or a map of path to expected value.',anyOf:[properties['assert-jsonpath'],
+      {type:'object',minProperties:1,propertyNames:{pattern:'^\\$'}}]};
+    properties['assert-jsonpath']=properties.assertJsonpath=checks;
+  }
+  const criteria=(schema.properties.reporting as {items:{properties:{criteria:{items:Shape}}}}).items.properties.criteria;
+  const former=criteria.items as {properties:Record<string,Shape>};
+  criteria.items={description:'A rule as text, like p95 of Get order > 500ms, or as a mapping. Rules are checked when the run ends.',anyOf:[
+    criteria.items,
+    {type:'string',minLength:1,maxLength:2000},
+    object({...former.properties,
+      subject:{type:'string',pattern:'^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|stdev-rt|hits|succ|fail|rc[0-9?*]+)$'},
+      tier:values('transaction','request'),
+    },['subject','condition','threshold']),
+  ]};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.34.0' as const,
+    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria and an optional stop.',
+    schema:shortFormSchema(),
+  },
   {
     kind:'project', version:'1.33.0' as const,
     changes:'Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests.',

@@ -96,6 +96,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `scenarios` | Project | Required map from scenario name to scenario definition. |
 | `reporting` | Project | [Check a latency budget after warm-up](#check-a-latency-budget-after-warm-up) with cumulative transaction failure criteria. |
 | `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
+| `baseURL` | Project | Scheme, host and port, without a path, put in front of `request`, `websocket` and `go` addresses that start with `/`. `browser.baseURL` wins for `go`. A value that is only a reference, such as `${tunnel.app}`, cannot serve a relative `websocket` address. |
 | `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
 | `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
 | `driverVersion` | Project | Exact engine version a native API run requires. |
@@ -251,6 +252,8 @@ A managed run does not stop for these new checks. It prints the step position on
 
 ## API assertions, extraction and saved responses
 
+`request: /orders` or `request: https://shop.example/orders` is short for a mapping with that `url`, and sends GET.
+
 | Request key | Shape and behavior |
 | --- | --- |
 | `status` | Exact integer from 100 to 599. Responses of 400 or above fail unless a positive status check explicitly covers them. |
@@ -258,6 +261,7 @@ A managed run does not stop for these new checks. It prints the step position on
 | `assert.contains` | One literal substring or a nonempty list. Every substring must occur. With `not: true` each must be absent. Negation also inverts a status comparison. |
 | `assertJsonpath` | List of checks with `jsonpath`, optional `expectedValue` and `validate`. With no expected value, check existence. Set `validate: false` to invert the match. |
 | `assertJsonpath.expectedValue` | Optional JSON value to compare at the selected path. The same check works inside `websocket` and `grpc`. You can also write `assert-jsonpath` and `expected-value`. |
+| `assertJsonpath` as a map | `{$.state: confirmed}` is short for one check per path with that `expectedValue`. |
 | `extract`, `extractJsonpath` | Destination maps. Use unique plain identifiers across both maps. Select a path directly, `{jsonpath: "$.id", default: 0}` or `{header: ETag, default: ""}`. |
 | Outer `save` | Save the response mapping containing `status`, text `body`, `headers`, `extracted` and, when retry is configured, `attempts`. Treat the full response as potentially sensitive. |
 

@@ -117,6 +117,7 @@ Failure recovery: `docs/errors.md`.
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/journey-import-ai.test.mjs` | numbered instructions keep grouping, source positions and distinct stable identities |
+| `baseURL` | `site/ref/journey.md` | `test/journey-base-url.test.mjs` | baseURL goes in front of addresses that start with one slash |
 | `browser` | `site/ref/browser.md` | `test/journey-browser-allocation.test.mjs` | one AI lock binds every authored browser choice while changes to user counts preserve it |
 | `config` | `packages/sdk/README.md` | `test/config.test.mjs` | base files precede user files and do not appear in the merged user config |
 | `datasets` | `site/guides/performance.md` | `test/api-native-datasets.test.mjs` | dataset columns bind into query parameters of the native plan |

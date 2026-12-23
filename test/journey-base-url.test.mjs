@@ -29,7 +29,7 @@ test('baseURL is scheme, host and port',()=>{
     assert.throws(()=>projectBaseURL(value),/baseURL must be an http or https address/);
 });
 
-// feature: project/baseURL
+// feature: projectKeys/baseURL
 test('baseURL goes in front of addresses that start with one slash',()=>{
   const base={baseURL:'https://shop.test'};
   const addressed=(step,more=base)=>stepsOf([step],more)[0];
