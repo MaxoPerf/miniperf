@@ -334,3 +334,17 @@ test('miniperf URL without Java points to miniperf run',async t=>{
   assert.ok(run.all.includes('Java 8 or newer is required; install it or configure javaPath'),run.all);
   assert.ok(run.stderr.includes('To test a URL without Java: miniperf run '+url+'/shop/a\n'),run.all);
 });
+
+test('plan of an HTTP project names no browser, fills config in addresses and keeps secrets as references',async t=>{
+  const {url,seen}=await target(t),dir=folder(t);
+  writeFileSync(join(dir,'shop.yaml'),'version: 1\nconfig: {origin: "'+url+'", key: "${secret.KEY}"}\nbaseURL: ${config.origin}\n'+
+    'scenarios:\n  shop:\n    steps:\n      - request: /cart?key=${secret.KEY}\n      - request: ${config.origin}/${config.key}/pay\n');
+  const run=await miniperf(dir,['plan','shop.yaml']);
+  assert.equal(run.code,0,run.all);
+  assert.match(run.stdout,/shop · 2 steps · 1 user × 1 iteration · HTTP journey\n/);
+  assert.doesNotMatch(run.stdout,/chrom/i);
+  assert.ok(run.stdout.includes('GET '+url+'/cart\n'),run.stdout);
+  assert.ok(run.stdout.includes('GET '+url+'/${secret.KEY}/pay\n'),run.stdout);
+  assert.ok(!run.all.includes('${config.'));
+  assert.equal(seen.length,0);
+});

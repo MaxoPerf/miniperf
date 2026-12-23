@@ -30,6 +30,7 @@ import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,tak
 import {describeAction,describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,safe,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
+import {profileValues} from './variables.js';
 import {countSteps,fields,isBrowserDriver,readProject,stepSources,summarizeControls,browserConfiguration} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
 import {nativeControlExport} from './native-control-export.js';
@@ -701,6 +702,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),...runtimeDemand(estimates)}
       :undefined;
+    const bundle=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives);
+    // A scenario without browser steps opens no browser, whatever its executor says.
+    let browserless=new Set<string>();
+    try{
+      const {browserUsers}=checkProject(bundle,{trustTools:true,evaluator:true,apiEvaluator:true,controlEvaluator:true,workers:1});
+      browserless=new Set(bundle.plans.filter(plan=>!browserUsers.has(plan)).map(plan=>plan.name));
+    }catch{/* plan shows the configured browsers; run reports why it cannot start */}
+    const isHttp=(index:number)=>engines[index]==='http'||browserless.has(summary[index]!.name);
     const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
     if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII
       const write=console.log.bind(console);
@@ -708,12 +717,12 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }
     if(!v.json){
       console.log('Plan only. No request is sent to the target.');
-      process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:engines[index]==='http'})),look,columns));
+      process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:isHttp(index)})),look,columns));
       console.log('\nScenarios');
     }
     if(v.json) console.log(JSON.stringify({schemaVersion:modes?'1.2.0':hasControls?'1.1.0':'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
-      const http=engines[index]==='http';
+      const http=isHttp(index);
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
       console.log(safe(s.name)+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
       (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
@@ -751,8 +760,13 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(!v.json){
       console.log('\nSteps');
       const seen=new Set<string>();
-      for(const plan of readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans)
-        if(!seen.has(plan.name)){seen.add(plan.name);process.stdout.write(stepTree(plan.name,pausable(plan.steps),look));}
+      // Addresses built from config read as they will be called. Secrets and other names stay references.
+      const {raw}=profileValues(bundle.project,selection.profile);
+      const fill=(text:string,depth=0):string=>depth>4?text:text.replace(/(?<!\$)\$\{config\.(\w+)\}/g,(all,name)=>
+        ['string','number','boolean'].includes(typeof raw[name])?fill(String(raw[name]),depth+1):all);
+      for(const plan of bundle.plans)
+        if(!seen.has(plan.name)){seen.add(plan.name);process.stdout.write(stepTree(plan.name,pausable(plan.steps).map(step=>
+          step.action.includes('${config.')?{...step,action:fill(step.action).replace(/\/\/[^\/@\s]*@/,'//').split('?')[0]!}:step),look));}
     }
     const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
