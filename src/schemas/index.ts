@@ -1036,6 +1036,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
         if(b.anyOf.length>a.anyOf.length)additive=true;
       }
+      // The forms of an ai step are compared one by one, so a new pin choice inside one is seen as an addition.
+      else if(key==='anyOf'&&source?.id==='journey-project'&&path==='$/$defs/ai'&&
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===b.anyOf.length)
+        a.anyOf.forEach((choice:Schema,i:number)=>walk(choice,(b.anyOf as Schema[])[i],path));
       else if (key === 'anyOf' && Array.isArray(a[key]) && Array.isArray(b[key]) &&
         (a[key] as unknown[]).every((v,i)=>same(v,(b[key] as unknown[])[i]))) additive = true;
       else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;

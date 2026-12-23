@@ -11038,6 +11038,28 @@
                       }
                     ]
                   }
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "items": {
+                    "type": "object"
+                  },
+                  "contains": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "select"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "hover"
+                        ]
+                      }
+                    ]
+                  }
                 }
               ],
               "description": "Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once."

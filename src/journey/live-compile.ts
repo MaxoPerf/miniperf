@@ -1,4 +1,5 @@
 import {formMasks} from './form-masks.js';
+import {stateWait} from './check-lines.js';
 import {pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
@@ -533,7 +534,7 @@ export function liveDriver(bundle:Project,options:Settings){
       const {ref,css,role,name,...rest}=value as Fields;
       const page=await opened();
       noValueSelector(css);
-      const absent=kind==='wait'&&['notvisible','notpresent'].includes(String(rest.condition));
+      const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
         const count=await locator.count().catch(()=>-1);
         if(count<0)throw Error('invalid selector '+what);
@@ -569,7 +570,8 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!offered)throw Error('select needs a list; open this one with click');
         if(!offered.includes(String(rest.option)))throw Error('the list has no option "'+String(rest.option)+'"');
       }
-      return {[kind]:{...found,...rest,...(kind==='wait'&&{condition:rest.condition??'visible',timeout:rest.timeout??'30s'})}};
+      const state=kind==='wait'?stateWait(rest.condition,String(found.css)):undefined;
+      return {[kind]:{...found,...rest,...(kind==='wait'&&{condition:rest.condition??'visible',timeout:rest.timeout??'30s'}),...state}};
     }
   };
   return {

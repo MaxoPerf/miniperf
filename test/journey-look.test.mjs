@@ -10,7 +10,7 @@ import {inflateSync} from 'node:zlib';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {createProvider} from '../dist/journey/provider.js';
-import {previewJourneyFreeze} from '../dist/journey/freeze.js';
+import {freezeJourney,previewJourneyFreeze} from '../dist/journey/freeze.js';
 import {minimumVersion,validate} from '../dist/schemas/index.js';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
@@ -31,7 +31,7 @@ async function setup(t,{html,steps,replies=[],refuseImages=false,executor,vars={
   const hits=[],bodies=[],asked=[],images=[],prompts=[];
   const url=await listen(t,(req,res)=>{
     hits.push(req.url);
-    res.writeHead(200,{'content-type':'text/html'}).end(html);
+    res.writeHead(200,{'content-type':'text/html'}).end(typeof html==='function'?html():html);
   });
   const queue=[...replies];
   const model=await listen(t,async(req,res)=>{
@@ -114,8 +114,12 @@ live('click, select, seats, hover, a date and a check compile and replay without
   assert.deepEqual(s.hits.filter(path=>/seat|logout/.test(path)),['/seat/13C','/seat/13D','/logout']);
   assert.equal(s.asked.length,asked,'replay asks nothing');
   assert.equal(await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8'),before);
-  // There is no pinned form of these two yet, and a copy that differs is never written.
-  await assert.rejects(previewJourneyFreeze(s.file),/cannot pin a compiled select or hover/);
+  const preview=await previewJourneyFreeze(s.file);
+  await freezeJourney(s.file,join(s.dir,'frozen'),preview.revision);
+  const project=parse(await readFile(join(s.dir,'frozen','miniperf.yaml'),'utf8'));
+  const pins=project.scenarios.shop.steps.slice(1).map(step=>step.ai.compiled);
+  assert.deepEqual([pins[0],pins[2]],[actions[0],actions[2]]);
+  assert.deepEqual(validate('journey-project','1.34.0',project),[]);
 });
 
 live('no request holds a password, a secret, a field value or anything off the allow list',async t=>{
@@ -433,4 +437,36 @@ live('a check that waits first and then needs the run keeps only the check for t
   ]});
   await s.compile();
   assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
+});
+
+live('a check of a state needs no provider on replay, and fails where the state differs',async t=>{
+  let disabled=' disabled';
+  const s=await setup(t,{html:()=>'<!doctype html><button id="send"'+disabled+'>Send</button>',
+    steps:()=>[{ai:'Check that the Send button is disabled'}],
+    replies:[data=>steps({wait:{ref:ref(data,/button "Send"/),condition:'disabled'}})]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{wait:{css:'#send:is(:disabled,[aria-disabled="true"])',condition:'present',timeout:'30s'}}]);
+  const asked=s.asked.length;
+  await s.replay();
+  disabled='';
+  await assert.rejects(s.replay());
+  assert.equal(s.asked.length,asked,'replay asks nothing');
+});
+
+const board='<!doctype html><p id="state">Signed out</p><button id="go" onclick="fetch(\'/clicked\')">Go</button><button id="off" disabled>Off</button>';
+for(const [name,sentence,line] of [['the word list','Make sure it says Signed out','do'],['the AI','Es steht Signed out da','check']])
+  live('a line that '+name+' calls a check cannot act and a visible wait proves nothing',async t=>{
+    const s=await setup(t,{html:board,steps:()=>[{ai:sentence}],replies:[
+      data=>({...steps({click:{ref:ref(data,/button "Go"/)}}),line}),
+      {...steps({wait:{css:'#state',condition:'visible'}}),line:'do'},
+    ]});
+    await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
+    assert.deepEqual(s.asked[1].note.includes('a check line may only assert or wait'),true);
+    assert.deepEqual(s.hits.filter(path=>path==='/clicked'),[]);
+  });
+
+live('a wait for a state proves only a sentence about that state',async t=>{
+  const s=await setup(t,{html:board,steps:()=>[{ai:'Check that the total is 5'}],
+    replies:[steps({wait:{css:'#off',condition:'disabled'}})]});
+  await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
 });
