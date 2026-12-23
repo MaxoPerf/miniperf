@@ -9,6 +9,7 @@ import {inflateSync} from 'node:zlib';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {createProvider} from '../dist/journey/provider.js';
+import {previewJourneyFreeze} from '../dist/journey/freeze.js';
 import {minimumVersion,validate} from '../dist/schemas/index.js';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
@@ -111,6 +112,8 @@ live('click, select, seats, hover, a date and a check compile and replay without
   assert.deepEqual(s.hits.filter(path=>/seat|logout/.test(path)),['/seat/13C','/seat/13D','/logout']);
   assert.equal(s.asked.length,asked,'replay asks nothing');
   assert.equal(await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8'),before);
+  // There is no pinned form of these two yet, and a copy that differs is never written.
+  await assert.rejects(previewJourneyFreeze(s.file),/cannot pin a compiled select or hover/);
 });
 
 live('no request holds a password, a secret, a field value or anything off the allow list',async t=>{
