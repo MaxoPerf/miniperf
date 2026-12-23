@@ -382,7 +382,7 @@ test('a later round with a real card number or a secret field is rejected before
     const {options,lock}=setup(t);
     const {live,seen}=driver();
     const {provider}=script([fill,next],[bad,end]);
-    await assert.rejects(compileSteps([{ai:{instruction:'Pay now',data:'synthetic'}}],{...options,...consent,live,provider}),/unsafe/);
+    await assert.rejects(compileSteps([{ai:{instruction:'Pay now',data:'synthetic'}}],{...options,...consent,live,provider}),/unsafe|a password is never written/);
     assert.deepEqual(seen.executed,[fill]);
     assert.equal(existsSync(lock),false);
   }

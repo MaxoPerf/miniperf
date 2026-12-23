@@ -853,7 +853,15 @@
     - the new one should be suspended
     - text: Sospendi il nuovo utente
       lang: it
+  solve:
+    - select:
+        css: "#u25 select"
+        option: Suspended
+  # The page shows when each user joined, so the last one is a fair reading too.
   expect:
+    anyOf:
+      - changed:
+          - u25
     asks:
       - Aiko Tanaka
       - Nina Berg

@@ -588,7 +588,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }
     }
     if ('type' in step) {
-      if(unsafeType(step))throw invalid();
+      if(unsafeType(step))throw Error(where+': a password is never written in the file or the lock. Use a secret reference such as ${secret.PASSWORD}');
       if(generated){
         if(!('css' in step.type)||generated.has(step.type.css)||!syntheticFixture(step.type.css,step.type.value)||
             literalCredential(step.type.value))throw invalid();
@@ -740,6 +740,8 @@ const meansBoolean=(instruction:string,path:string,value:boolean)=>{
 };
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
+// What is not there is answered with a 404 on every API, so no description has to name it.
+const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
 // "loads without an error" expects the opposite.
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
@@ -783,6 +785,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       }
       for(const [field,value] of Object.entries(json??{})){
         if(typeof value!=='string'||value.startsWith('${')&&filled(value)==='0')continue;
+        if(sensitiveField.test(field)&&!namedValue(value))throw Error(where+': the value of '+field+' has to be a secret reference such as ${secret.PASSWORD}');
         if(value.includes('${')||literalCredential(value))throw invalid();
         // A GraphQL query is written by the AI. Its values still come from the sentence.
         const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
@@ -804,7 +807,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)||[404,410].includes(status)&&gone.test(instruction))&&!unrefused.test(instruction)&&found?.shown?.(String(status)))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(gone.test(instruction)||absent.test(instruction)))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();

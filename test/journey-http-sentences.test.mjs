@@ -297,6 +297,15 @@ test('a refusal is checked with the status that the API description names',{time
   const result=await s.run(run);
   assert.equal(result.code,0,result.output);
   assert.equal((await s.run(frozen)).code,0);
+  // What is not there is a 404, whether or not a description names it.
+  const missing=status=>(data,url)=>reply([{request:{method:'GET',url:url+'/api/orders/999',bearer:'token',status}}],'check');
+  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe']){
+    const gone=await setup(t,{line,answer:missing(404)});
+    const out=await gone.run(run);
+    assert.doesNotMatch(out.output,/invalid or unsafe/,line);
+  }
+  const exists=await setup(t,{line:'Check that order 999 exists',answer:missing(404)});
+  assert.match((await exists.run(run)).output,/invalid or unsafe/);
   for(const [line,status] of [['Creating an order for product 1 with quantity 0 should fail',409],['Create an order for product 1 with quantity 0',422]]){
     const bad=await setup(t,{line,answer:order(status)});
     assert.notEqual((await bad.run(run)).code,0,line+status);

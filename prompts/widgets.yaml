@@ -725,7 +725,7 @@
     - "reserve a chainsaw for me"
     - "i need the chain saw from the tool library, book it"
     - {text: "Leih die Kettensäge (chainsaw) aus", lang: de}
-  expect: {says: [chainsaw]}
+  expect: {says: [chainsaw, chain saw]}
 
 - id: widgets-no-print-card
   site: widgets

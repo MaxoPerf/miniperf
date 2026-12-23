@@ -107,7 +107,7 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
       if(name.toLowerCase()==='content-type'){
         if(contentType!==undefined)throw unsafe();
         contentType=value.split(';',1)[0].trim().toLowerCase();
-        if(!statusOnly&&contentType!=='text/plain'&&!/^application\/(?:[\w.-]+\+)?json$/.test(contentType))throw unsafe();
+        if(!statusOnly&&!/^text\/(?:plain|csv)$/.test(contentType)&&!/^application\/(?:[\w.-]+\+)?json$/.test(contentType))throw unsafe();
       }
     }
   }

@@ -71,7 +71,7 @@ test('a new result must type each named secret as a whole value and use it nowhe
   const user=type('#user','USER'),pass=type('#password','PASS');
   for(const actions of [[user],[user,{type:{css:'#password',value:'x${secret.PASS}'}}],
     [user,pass,{assertText:{css:'#note',expected:'${secret.PASS}'}}],[click]])
-    await assert.rejects(s.compile(sentence,actions),/as the whole value of a type action|invalid or unsafe compiled action/);
+    await assert.rejects(s.compile(sentence,actions),/as the whole value of a type action|invalid or unsafe compiled action|a password is never written/);
   assert.equal(existsSync(s.lock),false);
 });
 
