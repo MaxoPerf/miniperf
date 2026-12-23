@@ -10,6 +10,8 @@ const fail=(status,error,message,extra,headers)=>json({error,message,...extra},s
 
 // What an API of this kind says about itself. Kept short: paths, parameters and fields.
 const signed={security:[{bearer:[]}]},body=fields=>({requestBody:{content:{'application/json':{schema:{type:'object',properties:fields}}}}});
+const answers=(...codes)=>({responses:Object.fromEntries(codes.map(code=>[code,{description:{200:'Repeated with the same key, nothing charged',201:'Created',202:'Started',
+  404:'Unknown id',409:'Not possible in this state',422:'Invalid field, named in "field"'}[code]}]))});
 const query=(...names)=>({parameters:names.map(name=>({name,in:'query'}))}),integer={type:'integer'},string={type:'string'};
 const description={openapi:'3.1.0',info:{title:'Shop API',version:'2'},components:{securitySchemes:{bearer:{type:'http',scheme:'bearer'}}},paths:{
   '/api/health':{get:{summary:'State of the service'}},
@@ -18,13 +20,13 @@ const description={openapi:'3.1.0',info:{title:'Shop API',version:'2'},component
   '/api/products':{get:{summary:'Products, 4 on a page',...query('category','maxPrice','q','sort','limit','page')}},
   '/api/products/{id}':{get:{summary:'One product'}},
   '/api/products/{id}/reviews':{get:{summary:'Reviews of a product'},post:{summary:'Add a review',...body({stars:integer,text:string})}},
-  '/api/orders':{get:{summary:'All orders',...signed},post:{summary:'Create an order',...signed,...body({productId:integer,quantity:integer})}},
+  '/api/orders':{get:{summary:'All orders',...signed},post:{summary:'Create an order',...signed,...body({productId:integer,quantity:integer}),...answers(201,409,422)}},
   '/api/orders/export.csv':{get:{summary:'All orders as CSV',...signed}},
   '/api/orders/{id}':{get:{summary:'One order',...signed},delete:{summary:'Delete an order',...signed},
-    patch:{summary:'Change an order',...signed,...body({status:{enum:['pending','confirmed','cancelled']},quantity:integer,note:string})}},
-  '/api/orders/{id}/payments':{post:{summary:'Pay an order',...signed,parameters:[{name:'Idempotency-Key',in:'header',required:true}]}},
+    patch:{summary:'Change an order',...signed,...body({status:{enum:['pending','confirmed','cancelled']},quantity:integer,note:string}),...answers(404,409,422)}},
+  '/api/orders/{id}/payments':{post:{summary:'Pay an order',...signed,parameters:[{name:'Idempotency-Key',in:'header',required:true}],...answers(200,201,404,409,422)}},
   '/api/shipping-quote':{get:{summary:'Price of shipping'}},
-  '/api/reports':{post:{summary:'Start a report',...signed,...body({type:string})}},
+  '/api/reports':{post:{summary:'Start a report',...signed,...body({type:string}),...answers(202)}},
   '/api/reports/{id}':{get:{summary:'State of a report',...signed}},
   '/api/preferences':{get:{summary:'Preferences of the visitor, from the cookie'},post:{summary:'Set the currency',...body({currency:{enum:['EUR','USD','GBP']}})}},
   '/api/stats':{get:{summary:'Orders of today',parameters:[{name:'X-Shop-Region',in:'header',required:true}]}},
