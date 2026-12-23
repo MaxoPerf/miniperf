@@ -1,6 +1,6 @@
 {
   "cmd-ai-discover": {
-    "build": "8414559614d446bb310abaf8ddff8cd800569a91",
+    "build": "7c41551a0eecde27f03b909da179fea0354168f7",
     "caption": "Find installed agents on PATH without sending a model request",
     "command": "miniperf ai discover --json | jq -r '\n  .providers[] | select(.installed) | .command'",
     "exit": 0,
