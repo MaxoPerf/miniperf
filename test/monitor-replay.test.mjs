@@ -36,7 +36,7 @@ test('replays delivered observations and gaps in service order with the same che
   assert.throws(() => live.finish(undefined, data.endMs), CriteriaExit);
   assert.equal(stops[0].position.rule, 1);
   const path = await save(t, data);
-  const expected = { exitCode: 3, checks: live.reports(), observations: 5, gaps: 1, timeline: monitorTimeline(live.reports()) };
+  const expected = { exitCode: 3, checks: live.monitorReports(), observations: 5, gaps: 1, timeline: monitorTimeline(live.monitorReports()) };
   assert.ok(expected.timeline.length && expected.timeline.every((b, i, all) => !i || (all[i - 1].ts ?? Infinity) <= (b.ts ?? Infinity)));
   assert.deepEqual(await replayMonitoring(path), expected);
   assert.deepEqual(await replayMonitoring(path), expected);

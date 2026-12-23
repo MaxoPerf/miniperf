@@ -948,12 +948,16 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_TIMEOUT` | `docs/errors.md` | `test/api-runtime-bridge.test.mjs` | pending scopes are bounded, cancel before dispatch and cannot spend after expiry |
 | `RUNTIME_AI_UNISOLATED_EVIDENCE` | `docs/errors.md` | `test/control-runtime.test.mjs` | mixed control project refuses unsafe legacy evidence before disclosing secrets |
 | `RUNTIME_AI_VALUE_UNAVAILABLE` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
+| `comment_cut` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/error-docs.test.mjs` | both spellings of one YAML key are refused as conflicting_yaml_keys |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
 | `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a failed deterministic key returns deterministic_precheck_failed |
 | `free_exhausted` | `docs/errors.md` | `test/free-api-runtime.test.mjs` | cancel insufficient admissions before returning a provider and offer reset and alternate provider |
 | `invalid_action_sequence` | `docs/errors.md` | `test/error-docs.test.mjs` | an action sequence in runtime mode is refused as invalid_action_sequence |
+| `invalid_profile` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
+| `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | agent rejects an invalid action in inherited runtime mode before granting a preview |
 | `invalid_step_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
 | `score_regression` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a score drop past the baseline limit is score_regression on every surface |
 | `tool_error` | `site/guides/project-tools.md` | `test/journey-tool-lifecycle.test.mjs` | tool failures carry a stable code and tool name, never peer text |
+| `unknown_key` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |

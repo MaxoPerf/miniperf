@@ -2,7 +2,8 @@ import {condition} from './conditions.js';
 import {journeyCriteria} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
-import {browserActions,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
+import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
+import {commentProblems,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 import {timingKeys} from './timing-keys.js';
@@ -109,13 +110,9 @@ export function checkStepAction(step:Fields,scenario='journey'):ActionKind {
 
 // A misspelt modifier on a known browser action must not be dropped silently.
 // mode, ai_fallback and heal are written by compile from an ai step's resolved policy.
-const stepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal','intent','visualIgnore'];
-const specKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
-  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
-  'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
 export function checkBrowserKeys(step:Fields,scenario='journey') {
   const shorthand=step.action===undefined;
-  const allowed=[...stepKeys,...browserActions,...(shorthand?[]:specKeys)];
+  const allowed=[...browserStepKeys,...browserActions,...(shorthand?[]:browserSpecKeys)];
   for(const key of Object.keys(step))
     if(!allowed.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on browser step in '+scenario,
       'Remove '+key+' or fix its spelling. Supported here: '+allowed.filter(k=>!browserActions.includes(k as never)).join(', ')+'.');
@@ -123,8 +120,8 @@ export function checkBrowserKeys(step:Fields,scenario='journey') {
   const inner=action?step[action]:undefined;
   if(inner&&typeof inner==='object'&&!Array.isArray(inner))
     for(const key of Object.keys(inner))
-      if(!specKeys.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on '+action+' in '+scenario,
-        'Remove '+key+' or fix its spelling. Supported here: '+specKeys.join(', ')+'.');
+      if(!browserSpecKeys.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on '+action+' in '+scenario,
+        'Remove '+key+' or fix its spelling. Supported here: '+browserSpecKeys.join(', ')+'.');
 }
 
 export function sharedAction(step:Fields) {
@@ -147,14 +144,12 @@ export function browserConfiguration(project:Fields,scenario:Fields) {
 
 // Resolve line numbers only on a failed check, from the exact source already read.
 // The expanded path distinguishes repeated calls of the same authored step.
-export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+export function stepSources(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string){
   const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
-  const result=[];
-  for(const path of paths){
+  return (path:string):{file:string;path:string;line?:number;column?:number}|undefined=>{
     const source=plan.sources?.[path];
-    if(!source)continue;
+    if(!source)return;
     const label=source.file||basename(file);
-    const location=plan.name+'.'+path+' ('+label+':'+source.path+')';
     if(!docs.has(source.file)){
       const lines=new LineCounter();
       const text=source.file?plan.flowPins[source.file].content:project;
@@ -163,10 +158,19 @@ export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,fil
     const {doc,lines}=docs.get(source.file)!;
     const keys=source.path.match(/[\w-]+/g)??[];
     const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
-    if(isNode(step)&&step.range){
-      const {line,col}=lines.linePos(step.range[0]);
-      result.push(location+' at '+label+':'+line+':'+col);
-    }else result.push(location);
+    if(!isNode(step)||!step.range)return {file:label,path:source.path};
+    const {line,col}=lines.linePos(step.range[0]);
+    return {file:label,path:source.path,line,column:col};
+  };
+}
+
+export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string,paths:Set<string>){
+  const locate=stepSources(plan,file,project),result=[];
+  for(const path of paths){
+    const found=locate(path);
+    if(!found)continue;
+    const location=plan.name+'.'+path+' ('+found.file+':'+found.path+')';
+    result.push(found.line===undefined?location:location+' at '+found.file+':'+found.line+':'+found.column);
     if(result.length===16)break;
   }
   return result;
@@ -185,7 +189,10 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
   checkGuidance(doc,file,lines,doc.contents,'project','project');
   checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
-  only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting'],'project');
+  const closed=(value:Fields,allowed:string[],where:string,at:(string|number)[])=>{
+    if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
+  };
+  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting'],'project',[]);
   const criteria=journeyCriteria(project.reporting);
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
@@ -200,10 +207,11 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const plans:Journey[]=[];
   const allocated=new Map<string,string[]>();
   const cache={files:new Map(),remaining:16*1024*1024};
+  const problems:Problem[]=profileProblems(project,key=>locate(doc,lines,key));
   const execution=list(project.execution??Object.keys(scenarios).map(scenario=>({scenario})),'execution');
-  for(const entry of execution) {
+  try{for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
-    only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution');
+    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution',['execution',index]);
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
@@ -225,7 +233,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(pacing.rampWorkers!==undefined)throw new InvalidJourney('rampWorkers cannot select a browser');
     }
     checkSourceActions(doc,file,lines,name);
-    only(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi'],name);
+    problems.push(...commentProblems(doc,lines,text,file,name));
+    closed(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi'],name,['scenarios',name]);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
@@ -250,7 +259,20 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     };
     if(driver&&!controls.length&&(row.rampUp!==undefined||row['ramp-up']!==undefined))
       throw new InvalidJourney('A native API driver requires fixed iterations without ramp-up unless the plan declares controls');
+    const flowDocs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
+    const position=(path:string,keys:(string|number)[])=>{
+      const source=sources?.[path];
+      const at=[...(source?.path??path).match(/[\w-]+/g)??[],...keys];
+      if(!source?.file)return locate(doc,lines,['scenarios',name,...at]);
+      let flow=flowDocs.get(source.file);
+      if(!flow){
+        const counter=new LineCounter();
+        flowDocs.set(source.file,flow={doc:parseDocument(pins[source.file].content,{lineCounter:counter,prettyErrors:false}),lines:counter});
+      }
+      return {...locate(flow.doc,flow.lines,at),file:source.file};
+    };
     countSteps(steps,(row,kind,path)=>{
+      for(const {at,...problem} of stepProblems(row,kind))problems.push({...problem,...position(path,at)});
       if(kind==='branch'&&!isQuestion(row.if)||
           kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
         try {condition(kind==='branch'?row.if:row.assert);}
@@ -298,7 +320,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(load.protocolVus)plans.push({...base,executor:'http',mixed:'protocol',concurrency:load.protocolVus});
       if(load.browserVus)plans.push({...base,mixed:'browser',concurrency:load.browserVus});
     }else plans.push(base);
-  }
+  }}catch(error){throw explainCut(error,problems,file);}
   if(!plans.length) throw new InvalidJourney('No matching execution');
   checkControlBudget(plans,file,text);
   // One reviewed decision is shared by every row of a scenario. Pin its
@@ -312,7 +334,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
   }
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
-  return {project,root,plans,file,dependencies,...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
+  problems.push(...flowComments(plans));
+  return {project,root,plans,file,dependencies,problems:sorted(problems),...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
 }
 function mixedLoad(value:unknown,where:string){
   if(value===undefined)return undefined;

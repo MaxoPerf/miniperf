@@ -1,0 +1,19 @@
+[
+  {
+    "id": "editor-check",
+    "version": "1.1.0",
+    "value": {
+      "schemaVersion": "1.1.0",
+      "file": "miniperf.yaml",
+      "valid": true,
+      "diagnostics": [
+        {
+          "line": 5,
+          "column": 20,
+          "message": "Text after # is a comment.",
+          "severity": "warning"
+        }
+      ]
+    }
+  }
+]

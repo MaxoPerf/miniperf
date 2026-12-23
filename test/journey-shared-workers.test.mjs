@@ -188,7 +188,7 @@ test('inspection distinguishes shared state from literal payload keys and one-us
   for(const [name,variables,step,expected] of [
     ['declared',{shared:{item:'private-value'}},{assert:true},'shared-v1'],
     ['nested',{}, {if:false,then:[{repeat:2,steps:[{push:{queue:'private-orders',value:1}}]}]},'shared-v1'],
-    ['literal',{}, {request:{url:'https://example.invalid/',method:'POST',body:{push:'private-value'}}},undefined],
+    ['literal',{}, {request:{url:'https://example.invalid/',method:'POST',json:{push:'private-value'}}},undefined],
     ['single',{}, {assert:true},undefined]
   ]){
     const users=name==='single'?1:2;

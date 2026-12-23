@@ -157,11 +157,11 @@ Changes:
 
 ## `editor-check`
 
-Version 1.0.0, owner miniperf. Unknown fields are rejected.
+Version 1.1.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `schemaVersion` | `"1.0.0"` or `"1.1.0"` | yes | none |  |
 | `file` | string | yes | none |  |
 | `valid` | boolean | yes | none |  |
 | `diagnostics` | array of object | yes | none |  |
@@ -169,6 +169,7 @@ Version 1.0.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the project diagnostics report.
+- 1.1.0: Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `editor-flow-extract`
 
@@ -312,7 +313,7 @@ Changes:
 
 ## `inspect-summary`
 
-Version 1.3.0, owner miniperf. Extra fields are allowed.
+Version 1.4.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -323,6 +324,7 @@ Version 1.3.0, owner miniperf. Extra fields are allowed.
 | `evidence` | array of object | no | none |  |
 | `tier` | `"transaction"` or `"step"` or `"request"` | no | none | Explicitly selected sample tier. An omitted tier selects transactions. |
 | `run_verdict` | object or object or object or object or object or object or object | no | none | Final outcome of the producing CLI invocation, independent of the selected sample population. |
+| `run` | object | no | none | The saved run summary of a local run: criteria rows and failed steps. |
 
 Changes:
 
@@ -330,6 +332,7 @@ Changes:
 - 1.1.0: Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Add an optional selected sample tier. The wire discriminator remains 1.0.0. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 - 1.3.0: Add an optional original CLI verdict. The wire discriminator remains 1.0.0. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
+- 1.4.0: Add an optional run summary. The wire discriminator remains 1.0.0. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 
 ## `journey-activate-review`
 
@@ -1734,6 +1737,25 @@ Version 1.0.0, owner miniperf. Unknown fields are rejected.
 Changes:
 
 - 1.0.0: Initial version of the failure object a --json run prints on stdout.
+
+## `run-summary`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schemaVersion` | `"1.0.0"` | yes | none |  |
+| `project` | string | yes | none |  |
+| `target` | string | no | none |  |
+| `users` | integer | no | none | minimum 0 |
+| `startedAt` | string | yes | none |  |
+| `durationMs` | integer | yes | none | minimum 0 |
+| `criteria` | array of object | yes | none |  |
+| `failures` | array of object | no | none |  |
+
+Changes:
+
+- 1.0.0: Initial summary of a local run: criteria rows and failed steps without values from responses.
 
 ## `sample-event`
 

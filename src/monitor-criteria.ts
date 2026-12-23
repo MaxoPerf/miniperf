@@ -388,8 +388,10 @@ export class MonitorCriteria {
     return first;
   }
 
-  reports() {
-    return this.all().map(({ config, message, unavailable, breach }) => ({
+  /** `numbered` adds each row's rule number, as a verdict names it. Saved files do not carry it. */
+  reports(numbered = false) {
+    return this.all().map(({ config, message, unavailable, breach, rule }) => ({
+      ...(numbered && { number: rule }),
       name: config.name,
       source: redactResultText(config.source),
       metric: redactResultText(config.metric),

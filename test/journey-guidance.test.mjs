@@ -187,7 +187,7 @@ test('guide authors to the right scope and distinguish goals from files before e
     });
   }
   await assert.rejects(cli('plan'),/miniperf.yaml:5:22 .*file/);
-  await write('miniperf.yaml',{scenarios:{s:{steps:[{request:{url:'https://example.test',body:{directive:'ok',instructions:'ok'}}}]}}});
+  await write('miniperf.yaml',{scenarios:{s:{steps:[{request:{url:'https://example.test',json:{directive:'ok',instructions:'ok'}}}]}}});
   assert.equal(sdk.planJourney(file).length,1);
 });
 

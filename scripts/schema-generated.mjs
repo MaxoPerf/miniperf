@@ -10,6 +10,7 @@ function ts(s, namespace = '') {
   if (namespace && s.prefixItems) return '[' + s.prefixItems.map(child).join(', ') + ']';
   if (s.oneOf && !(namespace && s.type)) return s.oneOf.map(child).join(' | ');
   if (!s.type && s.anyOf?.length === 2 && s.anyOf.some(branch => branch.type === 'null')) return s.anyOf.map(child).join(' | ');
+  if (!s.type && s.anyOf?.every(branch => 'const' in branch)) return s.anyOf.map(child).join(' | ');
   if (s.enum) return s.enum.map(JSON.stringify).join(' | ');
   if (Array.isArray(s.type)) return s.type.map(type => child({ ...s, type })).join(' | ');
   if (s.type === 'string') return 'string';

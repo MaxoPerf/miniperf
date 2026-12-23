@@ -1785,6 +1785,623 @@
     "changes": "Bind the finalized CLI verdict to a local invocation and its retained result streams."
   },
   {
+    "id": "inspect-summary",
+    "version": "1.4.0",
+    "owner": "miniperf",
+    "producers": [
+      "inspect CLI"
+    ],
+    "consumers": [
+      "local inspection"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inspect-summary:1.4.0",
+      "title": "Saved run inspection",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "filter": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "selectionUnavailable": {
+              "type": "boolean"
+            },
+            "timingAvailable": {
+              "type": "boolean"
+            },
+            "p95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p99Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "count",
+            "timingAvailable",
+            "p95Ms",
+            "p99Ms"
+          ],
+          "additionalProperties": true
+        },
+        "evidence_retained": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "evidence_match": {
+                "type": "string",
+                "enum": [
+                  "error_group",
+                  "related_sample"
+                ],
+                "description": "error_group matches the captured error to the selected error group. related_sample associates the capture with the only observed failure class for its label.",
+                "x-since": "1.1.0"
+              }
+            }
+          }
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ],
+          "description": "Explicitly selected sample tier. An omitted tier selects transactions.",
+          "x-since": "1.2.0"
+        },
+        "run_verdict": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "exit_code": {
+                  "const": 0
+                },
+                "reason": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "exit_code": {
+                  "const": 0
+                },
+                "reason": {
+                  "const": "criterion_stop"
+                },
+                "criterion": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "execution": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "criterion"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "failed"
+                },
+                "exit_code": {
+                  "const": 3
+                },
+                "reason": {
+                  "const": "criterion_failed"
+                },
+                "criterion": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "execution": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "criterion"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "failed"
+                },
+                "exit_code": {
+                  "const": 1
+                },
+                "reason": {
+                  "const": "run_error"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "interrupted"
+                },
+                "exit_code": {
+                  "const": 1
+                },
+                "reason": {
+                  "const": "interrupt"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "interrupted"
+                },
+                "exit_code": {
+                  "const": null
+                },
+                "reason": {
+                  "const": "termination"
+                },
+                "signal": {
+                  "const": "SIGTERM"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "signal"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "unavailable"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Final outcome of the producing CLI invocation, independent of the selected sample population.",
+          "x-since": "1.3.0"
+        },
+        "run": {
+          "title": "Local run summary",
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": "1.0.0"
+            },
+            "project": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "users": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "startedAt": {
+              "type": "string"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 0,
+              "x-unit": "milliseconds"
+            },
+            "criteria": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "type": "string"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "rule": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "execution": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "rule"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "status": {
+                    "enum": [
+                      "ok",
+                      "failed",
+                      "notice",
+                      "no data",
+                      "not checked"
+                    ]
+                  },
+                  "actual": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "unit": {
+                    "enum": [
+                      "s",
+                      "%",
+                      "bytes",
+                      "count"
+                    ]
+                  },
+                  "monitor": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "rule",
+                  "position",
+                  "status",
+                  "actual",
+                  "unit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "failures": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "scenario": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "elapsedMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "x-unit": "milliseconds"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "expected": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "step",
+                  "path",
+                  "file",
+                  "scenario",
+                  "action",
+                  "elapsedMs",
+                  "reason",
+                  "count"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "project",
+            "startedAt",
+            "durationMs",
+            "criteria"
+          ],
+          "additionalProperties": false,
+          "description": "The saved run summary of a local run: criteria rows and failed steps.",
+          "x-since": "1.4.0"
+        }
+      },
+      "required": [
+        "schema_version",
+        "filter",
+        "summary",
+        "evidence_retained"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:37d1a5444278b1022467bb2e32cacf7d378e3107f9a40dfd1be27ac5b7492f2b",
+    "changes": "Add an optional run summary. The wire discriminator remains 1.0.0."
+  },
+  {
+    "id": "run-summary",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "run CLI"
+    ],
+    "consumers": [
+      "local inspection",
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:run-summary:1.0.0",
+      "title": "Local run summary",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "project": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-unit": "milliseconds"
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "position": {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "execution": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "rule"
+                ],
+                "additionalProperties": false
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "failed",
+                  "notice",
+                  "no data",
+                  "not checked"
+                ]
+              },
+              "actual": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unit": {
+                "enum": [
+                  "s",
+                  "%",
+                  "bytes",
+                  "count"
+                ]
+              },
+              "monitor": {
+                "const": true
+              }
+            },
+            "required": [
+              "rule",
+              "position",
+              "status",
+              "actual",
+              "unit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "scenario": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "elapsedMs": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "step",
+              "path",
+              "file",
+              "scenario",
+              "action",
+              "elapsedMs",
+              "reason",
+              "count"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "project",
+        "startedAt",
+        "durationMs",
+        "criteria"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:665041225cd57664ef8641e263c16ee6ba22a75e0bda145b423d06dcb3dc7234",
+    "changes": "Initial summary of a local run: criteria rows and failed steps without values from responses."
+  },
+  {
     "id": "scenario-kpi",
     "version": "1.0.0",
     "owner": "miniperf",
@@ -221123,6 +221740,88 @@
     },
     "digest": "sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9",
     "changes": "Initial version of the project diagnostics report."
+  },
+  {
+    "id": "editor-check",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "check --json CLI"
+    ],
+    "consumers": [
+      "editors",
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:editor-check:1.1.0",
+      "title": "Project check report",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "anyOf": [
+            {
+              "const": "1.0.0"
+            },
+            {
+              "const": "1.1.0"
+            }
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning"
+                ],
+                "x-since": "1.1.0"
+              },
+              "file": {
+                "type": "string",
+                "x-since": "1.1.0"
+              }
+            },
+            "required": [
+              "line",
+              "column",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "file",
+        "valid",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:c21d32aa535c981103ff3fa65b0538f2cd70f5ad83f3b3b8ec0c621ce49c81e1",
+    "changes": "Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either."
   },
   {
     "id": "editor-flow-extract",

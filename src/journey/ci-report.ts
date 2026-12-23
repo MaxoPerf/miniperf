@@ -1,14 +1,19 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-import {dirname,join,resolve} from 'node:path';
+import {dirname,isAbsolute,join,posix,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {XMLBuilder} from 'fast-xml-parser';
 import {CliArgumentError} from '../arguments.js';
+import {redactEvidenceText} from '../evidence.js';
+import {readRunSummary} from '../inspect.js';
+import {redactResultText} from '../ldjson.js';
+import {measuredText} from './failures.js';
+import {safe} from '../terminal/chart.js';
 import type {CiFileResult,CiResult} from './ci.js';
 
 export interface QuarantineEntry { id:string; reason:string; since:string }
 export interface BaselineDelta { testId:string; before?:'pass'|'fail'; after:'pass'|'fail'; scoreDelta?:number }
-export interface CiAnnotation { file:string; line?:number; stepId?:string; severity:'error'|'warning'; message:string; evidenceUrl?:string; compiledDiff?:string }
+export interface CiAnnotation { file:string; line?:number; column?:number; stepId?:string; severity:'error'|'warning'; message:string; evidenceUrl?:string; compiledDiff?:string }
 interface HistoryRecord { id:string; outcome:'pass'|'fail'|'unquarantined'; at:string; evidence?:number }
 
 // A run exposes one verdict per project file, so the exit code is the rule: these ids are the whole catalog.
@@ -19,6 +24,38 @@ const rules:Record<number,{id:string;text:string}>={
   4:{id:'miniperf/frozen-drift',text:'The compiled lock is stale or missing under --frozen'},
 };
 const failureText=(file:CiFileResult)=>`${rules[file.exitCode].text} (${rules[file.exitCode].id.split('/')[1].replace('-',' ')}, exit ${file.exitCode})`;
+interface Reason { message:string; file:string; line?:number; column?:number; stepId?:string }
+/** What failed, from the run summary of the file or from why it was refused. Never a value from a response. */
+async function reasonsOf(file:CiFileResult):Promise<Reason[]> {
+  if(file.exitCode===0) return [];
+  const {run,runNote}=file.results?await readRunSummary(file.results):{} as Awaited<ReturnType<typeof readRunSummary>>;
+  // A summary names files from the project folder; reports name them from the folder of the CI run.
+  const inProject=(path:string)=>posix.join(posix.dirname(file.file),path);
+  if(!run){
+    const refused=file.refused;
+    if(!refused||runNote) return [];
+    const path=refused.file===undefined?undefined:isAbsolute(refused.file)?relative(process.cwd(),refused.file):inProject(refused.file);
+    // Reports are uploaded: no folder names of this machine, and no control characters, which XML does not allow.
+    const message=refused.message.replaceAll(process.cwd()+sep,'').split('\n').map(safe).join('\n');
+    return [{message:redactEvidenceText(redactResultText(message)),file:path??file.file,
+      ...(refused.line!==undefined&&{line:refused.line,column:refused.column})}];
+  }
+  return [
+    ...(run.failures??[]).map(f=>({file:inProject(f.file),line:f.line,stepId:f.path,
+      message:f.step+': '+f.reason+(f.subject===undefined||f.subject==='status'?'':' at '+f.subject)+
+        (f.expected===undefined?'':' (expected '+JSON.stringify(f.expected)+')')})),
+    ...run.criteria.filter(row=>row.status==='failed').map(row=>{
+      const actual=measuredText(row);
+      return {file:file.file,message:row.rule+(actual==='—'?'':': '+actual)};
+    }),
+  ];
+}
+/** One entry per reason; a file without any keeps the text of its exit code. */
+const reported=async(file:CiFileResult):Promise<Reason[]>=>{
+  const found=await reasonsOf(file);
+  return found.length?found:[{file:file.file,message:failureText(file)}];
+};
+const located=(reason:Reason)=>reason.file+(reason.line===undefined?'':':'+reason.line+(reason.column===undefined?'':':'+reason.column));
 const quarantinedOf=(file:CiFileResult)=>file.journeys.find(j=>j.quarantined)?.quarantined;
 const outcomeOf=(file:CiFileResult)=>file.exitCode===0?'pass':'fail';
 const failed=(result:CiResult)=>result.perFile.filter(f=>f.exitCode!==0);
@@ -31,14 +68,17 @@ function write(outDir:string,name:string,body:string){
 }
 
 export async function writeJunit(result:CiResult,outDir:string):Promise<string[]>{
-  const suites=result.perFile.map(file=>{
+  const suites=await Promise.all(result.perFile.map(async file=>{
     const quarantine=quarantinedOf(file);
     const failure=file.exitCode!==0&&quarantine===undefined;
     const testcase:Record<string,unknown>={'@_name':file.file,'@_classname':file.file};
-    if(quarantine!==undefined){testcase.skipped={'@_message':'quarantined'};testcase['system-err']=`quarantined (${quarantine}): ${failureText(file)}`;}
-    else if(failure) testcase[file.exitCode===3?'failure':'error']={'@_message':failureText(file)};
+    const reasons=await reasonsOf(file);
+    const detail=reasons.map(reason=>located(reason)+' '+reason.message).join('\n');
+    if(quarantine!==undefined){testcase.skipped={'@_message':'quarantined'};testcase['system-err']=[`quarantined (${quarantine}): ${failureText(file)}`,detail].filter(Boolean).join('\n');}
+    else if(failure) testcase[file.exitCode===3?'failure':'error']=reasons.length
+      ?{'@_message':reasons.map(reason=>reason.message).join('; '),'#text':detail}:{'@_message':failureText(file)};
     return {'@_name':file.file,'@_tests':1,'@_failures':failure&&file.exitCode===3?1:0,'@_errors':failure&&file.exitCode!==3?1:0,'@_skipped':quarantine!==undefined?1:0,testcase};
-  });
+  }));
   const xml=new XMLBuilder({ignoreAttributes:false,format:true,suppressEmptyNode:true}).build({'?xml':{'@_version':'1.0','@_encoding':'UTF-8'},testsuites:{testsuite:suites}});
   return [write(outDir,'ci.junit.xml',xml)];
 }
@@ -46,19 +86,26 @@ export async function writeJunit(result:CiResult,outDir:string):Promise<string[]
 export async function writeSarif(result:CiResult,outDir:string):Promise<string>{
   const used=failed(result);
   const version=(JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')) as {version:string}).version;
+  const results=await Promise.all(used.map(async file=>(await reported(file)).map(reason=>({
+    ruleId:rules[file.exitCode].id,level:quarantinedOf(file)!==undefined?'note':'error',
+    message:{text:reason.message+(quarantinedOf(file)!==undefined?' [quarantined]':'')},
+    // A location only for a known line: none is made up.
+    ...(reason.line!==undefined&&{locations:[{physicalLocation:{
+      artifactLocation:{uri:reason.file.split('/').map(encodeURIComponent).join('/')},
+      region:{startLine:reason.line,...(reason.column!==undefined&&{startColumn:reason.column})}}}]}),
+  }))));
   const sarif={version:'2.1.0',$schema:'https://json.schemastore.org/sarif-2.1.0.json',runs:[{
     tool:{driver:{name:'miniperf',version,rules:[...new Set(used.map(f=>f.exitCode))].map(code=>({id:rules[code].id,shortDescription:{text:rules[code].text}}))}},
-    // No step-level position is exposed per project verdict, so locations stay absent rather than fabricated.
-    results:used.map(file=>({ruleId:rules[file.exitCode].id,level:quarantinedOf(file)!==undefined?'note':'error',message:{text:failureText(file)+(quarantinedOf(file)!==undefined?' [quarantined]':'')}})),
+    results:results.flat(),
   }]};
   return write(outDir,'sarif.json',JSON.stringify(sarif,null,2)+'\n');
 }
 
 export async function writeAnnotations(result:CiResult,outDir:string):Promise<string>{
-  const items:CiAnnotation[]=failed(result).map(file=>({
-    file:file.file,severity:quarantinedOf(file)!==undefined?'warning':'error',message:failureText(file),
+  const items:CiAnnotation[]=(await Promise.all(failed(result).map(async file=>(await reported(file)).map(reason=>({
+    ...reason,severity:quarantinedOf(file)!==undefined?'warning' as const:'error' as const,
     evidenceUrl:pathToFileURL(resolve(outDir)).href,
-  }));
+  }))))).flat();
   return write(outDir,'annotations.json',JSON.stringify(items,null,2)+'\n');
 }
 
