@@ -243,10 +243,10 @@ Every step kind has a closed list of keys. `check`, `plan` and `compile` report 
 
 | Code | Problem | `run` and `ci` in this release |
 | --- | --- | --- |
-| `unknown_key` | A key that nothing reads, such as `lable`. | Warn and go on. **The next minor release stops the run.** Browser steps already stop it. |
+| `unknown_key` | A key that nothing reads, such as `lable`. | Stops the run. A managed run of a stored project warns with the position only. |
 | `invalid_request` | An unknown `request` field or an unusable value. | Stop before any request. |
 | `invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Move it out of the profile. | Stop before any request. |
-| `comment_cut` | A plain English step lost its end to a `#` comment. | A warning only, never an error. Quote the step. |
+| `comment_cut` | A plain English step lost its end to a `#` comment. | A warning. An error in every command when only one word is left. Quote the step. |
 
 A managed run does not stop for these new checks. It prints the step position only.
 

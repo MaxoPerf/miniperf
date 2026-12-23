@@ -4,7 +4,7 @@ Start with [one local API check](../site/guides/first-api.md). After you see one
 
 ## Check a file before running it
 
-`miniperf check` reports a misspelled key, a wrong `request` field and a profile that sets more than config values, with line and column, also inside flows. `run` still goes on after an unknown key in this release and warns; the next minor release stops. See [key checks](https://miniperf.io/library/ref-journey.html#key-checks-before-traffic) and [why did my run fail](result-diagnosis.md#why-did-my-run-fail).
+`miniperf check` reports a misspelled key, a wrong `request` field and a profile that sets more than config values, with line and column, also inside flows. `run` and `ci` stop on an unknown key too; only a managed run of a stored project goes on and warns. See [key checks](https://miniperf.io/library/ref-journey.html#key-checks-before-traffic) and [why did my run fail](result-diagnosis.md#why-did-my-run-fail).
 
 ## Choose a learning path
 

@@ -736,8 +736,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A local run stops before traffic on errors. A saved cloud test must not break on a runner update.
   if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
   else{
-    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file)+
-      (problem.code==='unknown_key'?' This will be an error in the next minor release.':''));
+    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file));
     if(bundle.problems.some(problem=>problem.severity==='error'))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
     for(const line of lines)options.onWarning?.(line);
   }

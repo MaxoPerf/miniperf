@@ -235,7 +235,7 @@ test('blocks are grouped and limited, the table and closing lines follow, and ru
 
 test('a breaching monitor and a missing label each show exactly the row that failed the run',{timeout:90000},async t=>{
   const {root,base,write,run}=await fixture(t);
-  await write('monitor.yaml',{scenarios:{a:{steps:[{request:{url:base+'/o'},'think-time':'100ms'}]}},execution:[{scenario:'a','hold-for':'3s'}],
+  await write('monitor.yaml',{scenarios:{a:{steps:[{request:{url:base+'/o','think-time':'100ms'}}]}},execution:[{scenario:'a','hold-for':'3s'}],
     reporting:[{module:'passfail',criteria:[{subject:'fail',condition:'>',threshold:5,stop:false}]}],
     monitors:{prometheus:[{label:'queue',metric:'lag',unit:'milliseconds',endpoint:base,query:'lag',reducer:'each'}],
       criteria:[{source:'queue',metric:'lag',above:'1s'}]}});

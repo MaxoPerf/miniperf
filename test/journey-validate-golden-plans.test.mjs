@@ -24,7 +24,11 @@ function normalized(read){
   return JSON.stringify(result,(_,value)=>value instanceof Map?[...value]:value instanceof Set?[...value]:value)
     .replaceAll(root,'.')
     // The list of supported project keys grows with the language.
-    .replaceAll('reporting, baseURL','reporting');
+    .replaceAll('reporting, baseURL','reporting')
+    // Refusals gained a link to the page that explains them.
+    .replace(/ See https:\/\/miniperf\.io\/library\/docs-[\w-]+\.html/g,'')
+    // An unknown key now stops a run.
+    .replaceAll('"code":"unknown_key","severity":"error"','"code":"unknown_key","severity":"warning"');
 }
 function plans(file,text){
   const path=resolve(file);

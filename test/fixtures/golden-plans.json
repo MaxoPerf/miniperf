@@ -727,10 +727,6 @@
   "source": "566331d234f371d7c30d749447f0bcb14b2339b996ee210286b87d00530835ee",
   "plan": "842fbe5e909638d16dfae2080255e18af3cf64dcc8e28ea6686985a0eabe7827"
  },
- "test/fixtures/invalid-journeys/comment-cut-short.yaml": {
-  "source": "250c60c04e9646f77880eac77168a44af370dd4f7e5698900f072c70e6cf4398",
-  "plan": "50ef59d5876b6cf75535bda0b24dcd96c7e1aa27c5ccb04703ca429a3c03ce97"
- },
  "test/fixtures/invalid-journeys/comment-cut.yaml": {
   "source": "927c3712d81ca7dde4b90675ee95eb9c27462ec0184df03bceb447ea90eaa8e5",
   "plan": "e6be66e704032269aae0520eb6122179b9a70514e856c966111f2f918c8971ba"

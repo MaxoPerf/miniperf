@@ -16,7 +16,7 @@ export interface Problem {
   file?:string;
 }
 
-/** `check`, `plan` and `compile` stop on everything except a comment, which is legal YAML. */
+/** `check`, `plan` and `compile` stop on everything except a comment that leaves a step of several words. */
 export const blocking=(problem:Problem)=>problem.severity==='error'||problem.code!=='comment_cut';
 
 export const describeProblem=(problem:Problem,file:string)=>
@@ -53,9 +53,11 @@ function hint(key:string){
 }
 
 function unknownMessage(key:string,allowed:readonly string[],where=''){
-  const choice=allowed.find(name=>near(key,name));
+  // One spelling per key: the dashed alias of a listed name is not suggested.
+  const choice=allowed.filter(name=>!name.includes('-')||!allowed.includes(aliasFor(name))).find(name=>near(key,name));
   const advice=hint(key)??(choice&&'Did you mean '+choice+'?');
-  return 'Unknown key '+key+where+'.'+(advice?' '+advice:'');
+  const page=key==='thresholds'||key==='expect'?'failure-criteria':'journey-syntax';
+  return 'Unknown key '+key+where+'.'+(advice?' '+advice:'')+' See https://miniperf.io/library/docs-'+page+'.html';
 }
 
 /** Project, execution and scenario keys were always closed. This adds where each one is. */
@@ -93,8 +95,9 @@ export function stepProblems(row:Fields,kind:ActionKind):StepProblem[] {
   const found:StepProblem[]=[];
   const unknown=(value:unknown,allowed:readonly string[],at:string[],where='')=>{
     if(!value||typeof value!=='object'||Array.isArray(value))return;
-    for(const key of Object.keys(value))if(!allowed.includes(key))found.push({at:[...at,key],code:'unknown_key',severity:'warning',
-      message:!at.length&&kind==='request'&&requestKeys.includes(key)?'Unknown key '+key+'. Indent it under request.':
+    for(const key of Object.keys(value))if(!allowed.includes(key))found.push({at:[...at,key],code:'unknown_key',severity:'error',
+      message:!at.length&&kind==='request'&&requestKeys.includes(key)?
+        'Unknown key '+key+'. Indent it under request. See https://miniperf.io/library/docs-journey-syntax.html':
         unknownMessage(key,allowed,where)});
   };
   unknown(row,allowedKeys(row,kind),[]);
@@ -122,7 +125,7 @@ export function profileProblems(project:Fields,at:(path:string[])=>{line:number;
 }
 
 const cut=(found:ReturnType<typeof checkComments>,flow?:string):Problem[]=>
-  found.map(item=>({...item,severity:'warning',code:'comment_cut',...(flow&&{file:flow})}));
+  found.map(item=>({...item,code:'comment_cut',...(flow&&{file:flow})}));
 
 export const commentProblems=(doc:Document,lines:LineCounter,text:string,file:string,scenario:string)=>
   cut(checkComments(doc,lines,text,file,scenario));
