@@ -16,6 +16,8 @@ Each row below is reproduced by `test/compatibility-guide.test.mjs` against the 
 
 ## Upgrading from 0.1.x
 
+**Page sharing is on by default.** While compile builds a step, the AI provider now gets what the page shows, as text and if needed as a screenshot. Passwords, project secrets and field values are left out. `--no-share-page` turns it off. Read [what is sent](../site/guides/compilation.md#what-is-sent-and-what-is-never-sent).
+
 Run `miniperf check` on each file first. These changes can stop a run or change its result.
 
 - **Criteria read more exactly.** `>=`, `<=`, `==` and `!=` are read correctly with or without spaces, and every percentile you name is computed. A rule that passed before can fail now. Read the criteria table after the first run.

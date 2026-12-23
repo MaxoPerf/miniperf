@@ -124,6 +124,7 @@ The terminal names the step, file, line and cause, then lists every failure crit
 
 [Get started](https://github.com/MaxoPerf/miniperf/blob/main/examples/api/first-run/README.md) · [Guides](https://github.com/MaxoPerf/miniperf/blob/main/docs/journeys.md) · [Reference](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/cli.md) · [Examples](https://github.com/MaxoPerf/miniperf/blob/main/examples/README.md) · [Integrations](https://github.com/MaxoPerf/miniperf/blob/main/docs/maxoperf.md)
 
+- Write a step as a plain sentence. See [sentences that work](https://github.com/MaxoPerf/miniperf/blob/main/docs/sentences.md) and [how AI reads your page and acts](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/compilation.md#how-ai-reads-your-page-and-acts), including what is sent. `--no-share-page` turns sharing off.
 - [Compile a reusable order decision](https://github.com/MaxoPerf/miniperf/blob/main/examples/ai/flow-control/README.md#compile-the-decision-once) and replay it without runtime inference.
 - [Choose a branch with AI](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/http-decisions.md#choose-a-branch-with-ai) using a synthetic order and a local evaluator.
 - [Replay a failed checkout offline](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/results.md#replay-a-recorded-run-offline) or [run a live HTTP test](https://github.com/MaxoPerf/miniperf/blob/main/site/ref/workload.md#run-a-live-http-test).
