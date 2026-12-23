@@ -275,7 +275,6 @@ function workload(dir,name,script,extra=''){
 /** Times, ids and temporary names differ between two runs of one file. */
 const stable=text=>text.replace(/^\d\d:\d\d:\d\d /gm,'').replace(/Test duration: [\d:]+/,'').replace(/\d{4}-\d\d-\d\d[ T_][\d:.,_-]+Z?|[\da-f]{8}-[\da-f-]{27}|\d+(\.\d+)? ?m?s\b|k6-[\w-]+|report-[\da-f]+\.html/g,'#');
 
-// feature: commands/run
 test('run does with a script-only file what miniperf FILE does',async t=>{
   for(const [name,script,extra,code] of [
     ['passing','ok',' ',0],

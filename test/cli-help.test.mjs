@@ -40,7 +40,6 @@ test('every command and option of 0.1.15 is still in the help',()=>{
   for(const option of runOptions)assert.ok(run.includes(option),'run option '+option);
 });
 
-// feature: commands/run
 test('alone and with --help: six commands, and nothing is created',t=>{
   const dir=mkdtempSync(join(tmpdir(),'help-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));

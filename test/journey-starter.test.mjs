@@ -74,7 +74,6 @@ test('--json names the two new types with result version 1.1.0',async t=>{
   }
 });
 
-// feature: commands/init
 test('the api template checks status and JSON and runs',async t=>{
   const {url,seen}=await target(t),dir=folder(t);
   await init(dir,'api',url+'/api?page=1');
