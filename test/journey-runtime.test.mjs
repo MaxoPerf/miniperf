@@ -285,6 +285,30 @@ test('a provider refusal is reported apart from authorization and availability',
   }
 });
 
+test('a check looks again when the page changed while AI decided, and a wait lasts until the page changes',native,async t=>{
+  const page=await shop(t);
+  const verdicts=[];
+  await evaluateRuntime(step('assert'),page,async(_,e)=>{
+    // The page changes while the first answer is on its way. That answer must not count.
+    if(verdicts.push(e.observationId)===1)await page.evaluate(()=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'Saved'}));});
+    return decision(e,{kind:'assertion',outcome:verdicts.length===1?'fail':'pass'});
+  },t.signal);
+  assert.equal(new Set(verdicts).size,2);
+  let count=0;
+  await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e)=>{
+    await page.evaluate(n=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'tick '+n}));},++count);
+    return decision(e,{kind:'assertion',outcome:'pass'});
+  },t.signal),/TARGET_CHANGED/);
+  assert.equal(count,3);
+  await page.evaluate(()=>setTimeout(()=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'Loaded'}));},700));
+  const seen=[];
+  await evaluateRuntime(step('assert'),page,async(_,e)=>{
+    seen.push(e.elements.some(item=>item.name==='Loaded'));
+    return decision(e,seen.at(-1)?{kind:'assertion',outcome:'pass'}:{kind:'wait',ms:100});
+  },t.signal);
+  assert.deepEqual(seen,[false,true]);
+});
+
 test('receipts time inference, tools, the browser driver and the application separately',native,async t=>{
   const page=await shop(t);
   const receipts=[];

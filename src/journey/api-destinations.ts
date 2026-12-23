@@ -16,7 +16,7 @@ const writes:[RegExp,(typeof apiMethods)[number]][]=[
 /** GET and the write verbs a sentence states. */
 export const sentenceMethods=(instruction:string)=>['GET' as const,...writes.filter(([re])=>re.test(instruction)).map(([,m])=>m)];
 /** A sentence that only reads or claims something. It gets no write method it does not name. */
-export const readingSentence=/^\W*(?:please\s+)?(?:get|fetch|read|show|list|view|look|see|find|check|verify|assert|make sure|ensure|confirm|expect)\b/i;
+export const readingSentence=/^\W*(?:please\s+)?(?:get|fetch|read|show|list|view|look|see|find|check(?! ?(?:out|in)\b)|verify|assert|make sure|ensure|confirm(?= (?:that|whether|if)\b)|expect)\b/i;
 /** Destinations a plain sentence grants: the origins of its URLs, GET and the write verbs it states. */
 export function sentenceAllow(instruction:string){
   const origins=[...new Set((instruction.match(/https?:\/\/[^\s'"<>]+/gi)??[]).map(u=>URL.parse(u.replace(/[.,;:!)]+$/,''))?.origin))];

@@ -484,7 +484,11 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         if(operation!==undefined && result.kind==='action' && result.op==='scroll')throw new RuntimeFailure('NOT_AUTHORIZED');
         if(result.kind==='wait'){
           const waiting=performance.now();
-          await delay(result.ms,undefined,{signal}).finally(()=>{appMs+=performance.now()-waiting});
+          // Loading takes as long as it takes. Ask again when the page changed, or after two seconds.
+          do await delay(Math.max(100,result.ms),undefined,{signal});
+          while(performance.now()-waiting<2000&&page.url()===url&&await page.evaluate(snapshot,{maskSelector:mask,maxBytes:elementBytes,secrets:options.secrets??[]})
+            .then(now=>isDeepStrictEqual(now.metadata,before.metadata),()=>false));
+          appMs+=performance.now()-waiting;
           continue;
         }
         // A check may scroll to find its evidence. It may do nothing else to the page.
@@ -494,8 +498,11 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const fresh=await capture(page,url,deadline(),signal,options.secrets??[]);
         try {
           if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
-            !await before.handle.evaluate(sameTargets,fresh.handle))
+            !await before.handle.evaluate(sameTargets,fresh.handle)){
+            // A check did nothing to the page, so it can look again. The old verdict is never used.
+            if(result.kind==='assertion'&&decisions<decisionsPerStep)continue;
             throw new RuntimeFailure('TARGET_CHANGED');
+          }
           signal.throwIfAborted();
           checkSource();
           // A stale assertion is an operational failure, regardless of verdict.

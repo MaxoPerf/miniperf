@@ -626,9 +626,12 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 // The reviewed destinations bound every generated request, on compile and on replay.
 const inventedValue=(action:Record<string,unknown>,instruction:string)=>Object.values((action.request as {json?:object}|undefined)?.json??{})
   .some(value=>typeof value!=='string'&&!spelled(instruction,value)&&!quoted(instruction,String(value)));
+/** A GraphQL query goes out as a POST and reads. */
+const graphRead=(request:{url:string;json?:Record<string,unknown>}|undefined)=>!!request&&/\/graphql\/?$/i.test(URL.parse(request.url)?.pathname??'')&&
+  typeof request.json?.query==='string'&&!/\b(?:mutation|subscription)\b/i.test(request.json.query);
 const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
   const method=(action.request as {method?:string}|undefined)?.method;
-  return !!method&&method!=='HEAD'&&!(sentenceMethods(instruction) as string[]).includes(method);
+  return !!method&&method!=='HEAD'&&!graphRead(action.request as Parameters<typeof graphRead>[0])&&!(sentenceMethods(instruction) as string[]).includes(method);
 };
 /** Whether a path is written somewhere: in the sentence, in an earlier request or in what was read. A placeholder such as
  *  {id} fits any segment. One more segment may follow when it is an id that the sentence names. */
@@ -641,8 +644,10 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
       (extra===undefined||known.length>0&&wanted.length===known.length+1&&(/^\$\{\w+\}$/.test(extra)||/\d/.test(extra)&&instruction.includes(extra)));
   }));
 }
+const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
-function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean}):Entry['actions'] {
+function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
+  shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
   const invalid=()=>Error(where+': invalid or unsafe compiled action');
   const parsed=answeredActions.safeParse(output);
   if(!parsed.success)throw invalid();
@@ -685,11 +690,12 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         // A GraphQL query is written by the AI. Its values still come from the sentence.
         const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
           [...value.matchAll(/"([^"]*)"|(?<![\w.])-?\d+(?:\.\d+)?/g)].map(row=>row[1]??row[0]):[value];
-        if(!values.every(written))throw Error(where+': the value of '+field+' must be written in the instruction');
+        if(!values.every(item=>written(item)||!!found?.named?.(String(item))))throw Error(where+': the value of '+field+' must be written in the instruction');
         assertSafePrompt(value,where);
       }
     }
-    if(found?.derived&&!allow.methods.includes(method))
+    const queries=!!found?.derived&&method==='POST'&&graphRead(request);
+    if(found?.derived&&!allow.methods.includes(method)&&!queries)
       throw Error(where+': this sentence only reads, so it may not send '+method+'. Name the method in the sentence if you mean it');
     // A sentence such as "expect 201" states the status even when the provider leaves it out.
     const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
@@ -700,8 +706,8 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       throw Error(where+': nothing names the address '+redactEvidenceText(target.pathname).slice(0,200)+
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
-        !allow.methods.includes(method)||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))||
+        !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&refusal.test(instruction)&&found?.shown?.(String(status)))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();
@@ -1546,7 +1552,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(script)return validateScript(output,instruction,where);
         if(derived&&previous&&deferredAssertion.safeParse(output).success)return deferredAssertion.parse(output);
         if(allow){
-          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived,...(looks&&{known:path=>knownPath(path,instruction,[...sent.map(row=>row.url),...readTexts])})});
+          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived,...(looks?{
+            known:path=>knownPath(path,instruction,[...sent.map(row=>row.url),...readTexts]),
+            shown:text=>readTexts.some(read=>quoted(read,text)||read.includes('"'+text)),
+            // "confirm order 9" names the value confirmed, once a read showed it.
+            named:value=>readTexts.some(read=>read.includes(value))&&(instruction.toLowerCase().match(/\p{L}{4,}/gu)??[])
+              .some(word=>value.toLowerCase().startsWith(word)&&value.length<=word.length+4),
+          }:{shown:()=>true,named:()=>true})});
           if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
             throw Error(where+': compiled HTTP request differs from the literal instruction');
           return checked;
@@ -1834,7 +1846,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const last=done.at(-1);
                   if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!proves(last,instruction)){
                     failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
-                      'a wait for a state that the line names, a wait for :has-text("words of the line"), or answer only [{"runtime":"assert"}]');
+                      'a wait for a state that the line names, or a wait for :has-text("words of the line"). When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]');
                     done.length=explored.length=0;
                     continue;
                   }
@@ -1894,11 +1906,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // A browser line can still be compiled with its page, unless that is turned off.
               const pageLater=!allow&&!options.api&&options.sharePage!==false;
               const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
-              const looked:string[]=[];
+              const looked:string[]=[],answers:unknown[]=[];
+              // The first answers first: the API description is read before the rest.
+              const seen=()=>answers.reduce<unknown[]>((list,item)=>JSON.stringify([...list,item,look]).length<48000?[...list,item]:list,[]);
               let look:unknown,note:string|undefined,again=0;
               for(;;){
                 try{
-                  output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look,previous,...(note&&{note}),
+                  output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,...(answers.length&&{seen:seen()}),look,previous,...(note&&{note}),
                     earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
                 }catch(error){
                   if(!looks||again++===2||!(error as Error).message.endsWith('(invalid_response)'))throw error;
@@ -1925,6 +1939,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(looked.length===4)throw Error(where+': the line needs more than 4 reads');
                 looked.push(method+' '+clean(path));
                 show('Reading '+method+' '+clean(path));
+                if(look!==undefined)answers.push({read:looked.at(-2),answer:look});
                 try{
                   look=await options.httpLook!.get(method,path,step);
                   if(![404,410].includes((look as {status?:number}).status??0))readTexts.push(path,JSON.stringify(look));
