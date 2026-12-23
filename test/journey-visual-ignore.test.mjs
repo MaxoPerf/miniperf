@@ -37,6 +37,7 @@ test('a project without visualIgnore keeps its earlier schema version',async t=>
 
 import {createServer} from 'node:http';
 import {journeyCommand} from '../dist/journey/cli.js';
+import {captureStepScreenshot} from '../dist/journey/baseline-diff.js';
 const executablePath=process.env.MINIPERF_TEST_CHROME;
 const native={skip:!executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:90000};
 
@@ -58,4 +59,19 @@ test('run --deterministic --baseline masks a visualIgnore region and still repor
   assert.equal(await run('--baseline','main'),0);
   tail='changed';
   assert.equal(await run('--baseline','main'),3);
+});
+
+test('a baseline screenshot is taken again once after a failed Chrome capture, and only then',async()=>{
+  const png=Buffer.from('png');
+  const chrome=new Error('page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot');
+  const page=(...replies)=>({shots:0,screenshot(){const r=replies[this.shots++];return r instanceof Error?Promise.reject(r):Promise.resolve(r);}});
+  const recovers=page(chrome,png);
+  assert.equal(await captureStepScreenshot(recovers,[],5000),png);
+  assert.equal(recovers.shots,2);
+  const broken=page(chrome,chrome,png);
+  await assert.rejects(captureStepScreenshot(broken,[],5000),/Unable to capture/);
+  assert.equal(broken.shots,2);
+  const other=page(new Error('Target closed'),png);
+  await assert.rejects(captureStepScreenshot(other,[],5000),/Target closed/);
+  assert.equal(other.shots,1);
 });
