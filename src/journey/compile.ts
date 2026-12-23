@@ -13,8 +13,8 @@ import {compilationInputs} from './dependencies.js';
 import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {redactor} from './page-look.js';
-import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
-import {apiDestinations,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
+import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,answeredActions,scheduled} from './artifacts.js';
+import {apiDestinations,apiMethods,readingSentence,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
 import {askAnswer,type QuestionHandler} from './questions.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -52,7 +52,9 @@ export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicat
 export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
   provider:string;actions?:Entry['actions'];predicate?:Predicate;
   /** Positions of actions that were used to find the target. */
-  explored?:number[]};
+  explored?:number[];
+  /** A write method the sentence does not name. A terminal always asks before it runs. */
+  unnamed?:boolean};
 export interface CompileOptions {
   onLine?:(line:CompiledLine)=>void;
   /** Asks the user what an unclear sentence means. */
@@ -60,7 +62,9 @@ export interface CompileOptions {
   /** "file:line" of a step, for messages. */
   locate?:(path:string)=>string|undefined;
   /** GET and HEAD reads for an HTTP sentence that names no URL. */
-  httpLook?:{origins:string[];allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
+  httpLook?:{origins:string[];allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>;
+    /** The written requests before a step, and the values they save. */
+    earlier?:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
@@ -587,16 +591,43 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 }
 
 // The reviewed destinations bound every generated request, on compile and on replay.
-function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form):Entry['actions'] {
+const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
+  const method=(action.request as {method?:string}|undefined)?.method;
+  return !!method&&method!=='HEAD'&&!(sentenceMethods(instruction) as string[]).includes(method);
+};
+// found: what a sentence without a URL may use besides the reviewed destinations.
+function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean}):Entry['actions'] {
   const invalid=()=>Error(where+': invalid or unsafe compiled action');
-  const parsed=requestActions.safeParse(output);
+  const parsed=answeredActions.safeParse(output);
   if(!parsed.success)throw invalid();
+  if('httpAssert' in parsed.data[0]&&!found?.previous)throw Error(where+': HTTP assertions require a preceding request in the same step list');
+  const written=(value:unknown)=>typeof value==='boolean'||quoted(instruction.toLowerCase(),String(value).toLowerCase());
+  const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   let fields=0;
-  const result=parsed.data.map(({request})=>{
-    const {method,url,form:body}=request;
+  const result=parsed.data.map(action=>{
+    if('httpAssert' in action){
+      // A wrong field fails the run, a value nobody wrote could pass it.
+      const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
+      if(!written(expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
+      return action;
+    }
+    const {request}=action;
+    const {method,url,form:body,json,headers}=request;
+    if(json||headers){
+      const saved=found?.saved.get(URL.parse(url)?.origin??'')??[];
+      const name=headers&&/\{(.*)\}/.exec(headers.authorization)![1];
+      if(!found?.derived||name&&!saved.includes(name)||json&&(body||method==='GET'||method==='HEAD'))throw invalid();
+      for(const value of Object.values(json??{})){
+        if(typeof value!=='string')continue;
+        if(value.includes('${')||literalCredential(value)||!written(value))throw invalid();
+        assertSafePrompt(value,where);
+      }
+    }
+    if(found?.derived&&!allow.methods.includes(method))
+      throw Error(where+': this sentence only reads, so it may not send '+method+'. Name the method in the sentence if you mean it');
     // A sentence such as "expect 201" states the status even when the provider leaves it out.
-    const status=request.status??(parsed.data.length===1?sentenceStatus(instruction):undefined);
+    const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
     const target=URL.parse(url);
     let decoded:string;
     try {decoded=decodeURIComponent(url);} catch {throw invalid();}
@@ -618,7 +649,8 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   });
   if(form==='synthetic'&&!fields)throw Error(where+': synthetic form requires at least one form field');
   if(remaining?.size)throw Error(where+': every ai.formInputs pair must be sent exactly once');
-  return result;
+  // Schema key order, as reading the lock gives it, so its hash stays the same.
+  return answeredActions.parse(result);
 }
 
 // A question about a response never grants a request, even if it mentions a URL.
@@ -1198,13 +1230,27 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const authored=mode==='runtime'?undefined:compiledDestinations(ai,step,!!options.api,where);
       const checks=!!options.api&&mode!=='runtime'&&isHttpAssertion(ai);
       let derived:ApiDestinations|undefined,looks=false;
-      if(options.api&&mode!=='runtime'&&!authored&&options.httpLook?.origins.length&&!deterministic(instruction)&&
-          (!checks||/^(?:get|fetch|request|call)\s/i.test(instruction))&&
+      // A check that a fixed rule or an earlier compile already holds stays on the assertion path.
+      const reviewed=prior.get(id)?.actions;
+      const ruled=!!reviewed&&reviewed.length===1&&('httpAssert' in reviewed[0]||'runtime' in reviewed[0]);
+      const claims=checks&&!/^(?:get|fetch|request|call)\s/i.test(instruction)&&
+        // A replay has no provider, so a lock with a request decides by itself.
+        (reviewed?ruled:options.replies!==2||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
+      if(options.api&&mode!=='runtime'&&!authored&&options.httpLook?.origins.length&&!deterministic(instruction)&&!claims&&
           [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
-        const replayed=!!prior.get(id)&&'request' in prior.get(id)!.actions[0];
+        const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
         looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&await options.httpLook.allowed();
-        if(looks||replayed)derived={origins:options.httpLook.origins,methods:sentenceMethods(instruction)};
+        const reads=checks||isPromptQuestion(instruction)||readingSentence.test(instruction);
+        if(looks||replayed)derived={origins:options.httpLook.origins,
+          methods:reads?[...sentenceMethods(instruction),'HEAD']:[...apiMethods]};
       }
+      const sent=derived?options.httpLook!.earlier?.(step)??[]:[];
+      const saved=new Map<string,string[]>();
+      for(const request of sent){
+        const origin=URL.parse(request.url)?.origin??'';
+        saved.set(origin,[...saved.get(origin)??[],...request.saves]);
+      }
+      const previous=precedingRequest;
       const assertion=checks&&!derived;
       const allow=assertion?undefined:authored??derived;
       const form=authorizedForm(ai,mode,!!options.live,where,!!allow);
@@ -1417,8 +1463,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           return parsed.data;
         }
         if(script)return validateScript(output,instruction,where);
+        if(derived&&previous&&deferredAssertion.safeParse(output).success)return deferredAssertion.parse(output);
         if(allow){
-          const checked=validateRequests(output,instruction,where,allow,form);
+          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived});
           if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
             throw Error(where+': compiled HTTP request differs from the literal instruction');
           return checked;
@@ -1481,6 +1528,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if (!output) {
             if (!provider || options.preview) throw new ProviderRequired([{scenario:name,path:pathId,instruction}]);
             // Browser steps only: an HTTP or script step has no page to continue from. Newest first until 4096 bytes. A native or live step's text never went to a provider, so only its id and brief actions are shown.
+            let kind:unknown;
             const visible=allow||script?[]:earlierSteps(pathId).filter(e=>!('runtime' in e.actions[0])&&!('request' in e.actions[0]));
             const seen:string[]=[];
             for(let i=visible.length-1,size=-1;i>=0;i--){
@@ -1733,7 +1781,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const looked:string[]=[];
               let look:unknown;
               for(;;){
-                output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look})}:undefined));
+                output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look,previous,
+                  earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
                 if(!ending)break;
                 // Without a page the page question comes first, so nobody is asked here yet.
                 if(!pageLater&&await refuse(output))continue;
@@ -1757,6 +1806,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const last:unknown=output.at(-1);
                   if(!isMap(last)||last.done!==true||!Array.isArray(last.left))throw invalid();
                   output=output.slice(0,-1);
+                  kind=last.line;
                   if(last.left.length&&((output as unknown[]).length||!pageLater))throw notDone(last.left);
                 }
               }
@@ -1768,6 +1818,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 return false;
               }
               resolved=validateResult(output);
+              if(derived&&kind==='check'&&resolved.some(action=>unnamedWrite(action,instruction)))
+                throw Error(where+': this line only checks, so it may not change anything. Name the method in the sentence if you mean it');
               if(!options.api&&!allow&&!script)checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               if(browser){
@@ -1784,7 +1836,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           resolved ??= scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
           checkIntent(resolved);
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
-          compiled = {id,sourceHash:inputHash??'',outputHash:outputDigest(resolved,answer),provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          const output_={id,sourceHash:inputHash??'',provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          compiled = {...output_,outputHash:actionDigest(output_)};
           if(!carried&&!scheduledActions&&!options.live)options.kept?.set(key,{actions:resolved,provider:provenance});
         }
         const generated=compiled.provider!=='native'&&compiled.provider!=='live';
@@ -1799,6 +1852,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(generated) options.onProviderActions?.(id,compiled.provider);
         if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
           ...(explored.length&&{explored}),
+          ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction))&&{unnamed:true}),
           ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
@@ -1821,8 +1875,17 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         // Masked like this step's own prompt: a later prompt must not learn a local value repeated in prose.
         trail.push({path:pathId,id,instruction:localInputGuidance(instruction,form,typeof localInput==='string'?localInput:undefined),provider:compiled.provider,actions:compiled.actions});
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
+        if(pins&&derived&&compiled.actions.some(action=>'httpAssert' in action))
+          throw Error(where+': project freeze cannot pin a compiled check of an HTTP answer yet. Keep the project and its lock.');
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{...(allow&&metadata),id:id+'.'+(i+1)}:metadata;
+          if('httpAssert' in action){
+            const row={...identity,ai:{instruction:ai.instruction,action:'assert',mode:'compiled'}};
+            bindHttpAssertion(row,{path:pathId,predicate:action.httpAssert});
+            if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
+            activeSteps.push(row);
+            continue;
+          }
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);

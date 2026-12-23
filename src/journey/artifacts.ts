@@ -88,7 +88,13 @@ export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateS
   domain:z.literal('http'),
   cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
 })})]);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions]);
+// Lock 1.5.0 also: a saved bearer token or a JSON body on a request, and checks of its answer.
+const answeredRequest=z.strictObject({request:requestAction.shape.request.extend({
+  headers:z.strictObject({authorization:z.string().regex(/^Bearer \$\{[A-Za-z_]\w*\}$/)}).optional(),
+  json:z.record(z.string().max(128),z.union([z.string().max(1024),z.number().finite(),z.boolean()])).optional(),
+})});
+export const answeredActions=z.array(z.union([answeredRequest,httpAssertionActions.def.items[0]])).min(1).max(maxCompiledActions);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions, answeredActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,

@@ -218,7 +218,8 @@ function readable(action:Record<string,unknown>){
   if(kind==='click')return 'click '+target(value);
   if(kind==='type')return 'type '+value.value+' into '+target(value);
   if(kind==='assertText')return 'expect text "'+value.expected+'" in '+target(value);
-  if(kind==='request')return value.method+' '+value.url+', expect '+value.status;
+  if(kind==='request')return value.method+' '+value.url+(value.json?' '+JSON.stringify(value.json):'')+(value.status?', expect '+value.status:'');
+  if(kind==='httpAssert')return 'expect '+value.cases.map(checkText).join(', ');
   return kind+' '+JSON.stringify(value);
 }
 function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][number]){
@@ -229,7 +230,8 @@ function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][
 /** What each new line will do, for review before it runs. */
 function describeLines(rows:(CompiledLine&GateRow)[]){
   return rows.map(row=>'  '+(row.line??'?')+'  '+safe(row.text)+(row.actions?
-    row.actions.map((action,i)=>'\n      '+safe(readable(action))+(row.explored?.includes(i)?'  (used to find the target)':'')).join(''):
+    row.actions.map((action,i)=>'\n      '+safe(readable(action))+(row.explored?.includes(i)?'  (used to find the target)':'')+
+      (row.unnamed&&/^(?:POST|PUT|PATCH|DELETE) /.test(readable(action))?'  (changes data, the sentence does not name this method)':'')).join(''):
     '  →  '+(row.predicate?safe(row.predicate.cases.map(checkText).join(', ')):'decided by AI during the run'))).join('\n')+'\n';
 }
 function explainLines(rows:(CompiledLine&GateRow)[]){
@@ -881,7 +883,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const once=pagesApproved&&planJourney(file,{...selection,lenient:true}).every(plan=>
         plan.concurrency*plan.browsers.length===1&&plan.iterations===1&&plan.durationMs===null);
       // Actions the AI chose to find a target are asked about even for one user.
-      if(!v['allow-generated']&&(!once||lines.some(line=>line.explored))&&!await yes('Run these actions? [y/N] '))
+      if(!v['allow-generated']&&(!once||lines.some(line=>line.explored||line.unnamed))&&!await yes('Run these actions? [y/N] '))
         throw new Declined('Nothing was run. The lock is unchanged. Change the step, or write it as an explicit step, and run again.');
       saved=true;
     };

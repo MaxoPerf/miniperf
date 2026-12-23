@@ -261,6 +261,21 @@ function writtenOrigins(project:Project['project'],steps:unknown[],env:Record<st
 }
 const privateHeader=/authorization|cookie|token|secret|key|pass|auth|session|credential|signature/i;
 /** One read for the compile provider: no credentials, no redirect, and only status and redacted body go back. */
+/** The written requests before a step. The AI may name their addresses and saved values, never a value. */
+function writtenRequests(steps:unknown[],line:unknown,env:Record<string,string>){
+  const found:{method:string;url:string;saves:string[]}[]=[];
+  const walk=(node:unknown):boolean=>{
+    if(node===line)return true;
+    if(!node||typeof node!=='object')return false;
+    const request=(node as {request?:Record<string,unknown>}).request;
+    if(typeof request?.url==='string')found.push({method:String(request.method??'GET'),
+      url:request.url.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all),
+      saves:Object.keys({...request.extract as object,...request['extract-jsonpath'] as object})});
+    return Object.values(node).some(walk);
+  };
+  walk(steps);
+  return found;
+}
 async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,headers:unknown[],hidden:string[],signal:AbortSignal){
   const url=URL.parse(path,origins[0]);
   if(!url||!origins.includes(url.origin)||url.username||url.password)throw Error('Only these origins may be read: '+origins.join(', '));
@@ -350,6 +365,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       httpLook:origins.length?{origins,
         allowed:async()=>!precheck&&!!compiler?.compile&&options.sharePage!==false&&
           (options.confirmHttpLook?options.confirmHttpLook(origins):!!options.allowGenerated),
+        earlier:step=>writtenRequests(plan.steps,step,options.env??{}),
         get:(method,path,step)=>readForProvider(origins,method,path,
           [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
           [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal)}:undefined,
