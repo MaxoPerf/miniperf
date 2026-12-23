@@ -50,6 +50,12 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
         index+=compiled.length-1;
         continue;
       }
+      // Neither has an AI pin form either.
+      if(compiled.some(item=>'select' in item||'hover' in item)){
+        list.splice(index,1,...compiled);
+        index+=compiled.length-1;
+        continue;
+      }
       delete ai.formInputs;
       delete ai.data;
       if('httpAssert' in compiled[0]){
