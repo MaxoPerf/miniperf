@@ -167,6 +167,7 @@
   "package": "With project tools add, an installed package that provides the tool.",
   "plain": "Print plain text without terminal styling.",
   "plugin": "Load this installed plugin package. Repeatable.",
+  "cores": "Run the users of a local HTTP journey on this many worker threads, 1 to 64, or auto.",
   "portable": "With editor commands, restrict to portable steps.",
   "preview": "Show the result without writing it. With compile, no lock is written.",
   "python": "With project tools add, a local Python file that provides the tool.",

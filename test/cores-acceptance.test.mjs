@@ -43,6 +43,7 @@ async function saved(directory){
 }
 const run=(dir,...args)=>cli.run(['run','load.yaml','--output','out',...args],{cwd:dir});
 
+// feature: cliFlags/cores
 test('S04: the same journey on 1, 2 and 4 cores, with fixed iterations, timed and at an arrival rate',{timeout:300000},async()=>{
   const fixed=[],rates=[];
   for(const cores of ['1','2','4']){

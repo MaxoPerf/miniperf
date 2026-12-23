@@ -779,6 +779,7 @@ Failure recovery: `docs/errors.md`.
 | `compile-stream` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `confirm` | `docs/assistants.md` | `test/journey-freeze-mcp.test.mjs` | assistant freeze requires explicit approval and a pinned revision, with no inference options |
 | `connect` | `site/guides/project-tools.md` | `test/journey-import-editor-mcp.test.mjs` | import a workspace servers map and connect to the reviewed local script only on request |
+| `cores` | `site/guides/pace-users.md` | `test/cores-acceptance.test.mjs` | S04: the same journey on 1, 2 and 4 cores, with fixed iterations, timed and at an arrival rate |
 | `correlate` | `site/guides/correlation.md` | `test/editor.test.mjs` | watch refuses  |
 | `cost-per-request` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | doctor bounds runtime requests and cost, warns about agent capacity and validates plugin selection |
 | `debug-asset` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |

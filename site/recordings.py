@@ -147,6 +147,8 @@ def inline(body,key):
     if key=='http-decisions':
         body=insert(body,'compiled-order-replay','miniperf compile compiled-branch.yaml',captures['compiled-order-replay']['caption'])
         body=insert(body,'example-ai-flow-control-branch-yaml','miniperf run branch.yaml',captures['example-ai-flow-control-branch-yaml']['caption'])
+    if key=='pace-users':
+        body=insert(body,'run-cores','--cores 2',captures['run-cores']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
     if key=='mcp':

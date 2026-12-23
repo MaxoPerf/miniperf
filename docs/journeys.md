@@ -279,6 +279,10 @@ In an interactive terminal, `run` opens the live dashboard. Use the arrow keys t
 
 [Pass a result between services](../site/guides/protocols.md#call-websocket-and-grpc-services)
 
+## Run on several cores
+
+[Control a timed journey](../site/guides/pace-users.md#run-on-several-cores)
+
 ## Schedule local load
 
 [Control a timed journey](../site/guides/pace-users.md#schedule-local-load)

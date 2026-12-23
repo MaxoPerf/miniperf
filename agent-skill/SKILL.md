@@ -123,6 +123,10 @@ miniperf run journey.yaml --trust-tools
 
 Kinds are `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` and `output`. List the file under `plugins`, then name the part as `{plugin: "burst:waves", with: {...}}` under `execution[].scheduler`, `scenarios.X.transport`, `scenarios.X.requestHooks`, a `- plugin:` step, `datasets.X`, `extract.NAME`, `assert[]` or `outputs[]`. A scheduler needs a `duration`. Read the file before `sdk check` or `--trust-tools`, because both run its code, and ask before doing so for a file you did not write. `check` and `plan` never load it. `miniperf ci`, managed runs and script drivers refuse project plugins. See the [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md).
 
+## Use more than one core
+
+`miniperf run journey.yaml --cores auto` is the CLI default and splits the users of a local HTTP journey over worker threads, with one set of results. `runJourney` defaults to `cores: 1`. Read `Cores: N` or `Cores: 1 (reason)` in the summary, or `cores` and `coresReason` with `--json`, before comparing request rates. An explicit `--cores N` fails before traffic when the journey uses browsers, AI steps, hooks, tools, MCP, shared state, `initialConcurrency`, `rampWorkers`, debugging or failed-exchange capture. Remove the option, not the feature, unless the user agrees. A scheduler plugin needs an explicit number and must divide its rate by `partition.count`. Managed runs and native drivers do not take the option. See [Run on several cores](https://miniperf.io/library/guide-pace-users.md#run-on-several-cores).
+
 ## Choose a functional execution mode
 
 - Use `iterations` for repeated Mocha suites. Use `caseIsolation: true` only for independent cases that need live scaling. Scheduled passes reject implicit configuration. Preserve CommonJS setup per pass and account for cached ESM dependencies.

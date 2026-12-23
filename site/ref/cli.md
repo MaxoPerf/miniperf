@@ -193,6 +193,16 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
 | `--trust-tools` | With `run`, allow project plugin files, tools and hooks to execute. |
 
+## Cores
+
+| Option | Effect |
+| --- | --- |
+| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when `auto` stays at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+
+```sh
+miniperf run journey.yaml --cores 4
+```
+
 ## Logging
 
 The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to choose where early messages go. Once configuration succeeds, a newly created early file moves into the run directory and logging continues there. An existing explicit file stays in place and the run gets a redacted copy. With an occupied destination, the run uses `miniperf-1.log`, then the next available number. An explicit path that is already the final file opens for append when its contents need no redaction. If configuration fails before handoff, the CLI reports the surviving log path at INFO level. Use `--log ''` for console-only output.
