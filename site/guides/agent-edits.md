@@ -10,6 +10,7 @@ Launch `miniperf mcp --workspace /absolute/path/to/project` as a stdio server. S
 For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. For a local HTTP fixture, start the server with `--workspace /absolute/path/to/project --allow-local-run http://127.0.0.1:41417`. Try this project with the library server.
 
 ```yaml
+# part of a file
 scenarios:
   check:
     steps:

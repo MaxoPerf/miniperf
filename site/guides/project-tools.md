@@ -17,6 +17,7 @@ def total(*, quantity, cents):
 ```
 
 ```yaml
+# part of a file
 tools:
   price:
     python: ./price.py
@@ -39,6 +40,7 @@ The [tool sources project](../../examples/browser/guided/tool-sources.yaml) runs
 To call an MCP server from a journey, declare its transport and bind a tool namespace. Replace the server command and method with ones your server provides.
 
 ```yaml
+# part of a file
 mcp:
   servers:
     warehouse: {command: node, args: [warehouse.mjs]}
@@ -466,6 +468,7 @@ For the SDK, use `probeJourneyProvider(config, 'runtime-tools')` to preview. Aft
 Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.
 
 ```yaml
+# part of a file
 mcp:
   servers:
     warehouse: {command: node, args: [warehouse.mjs]}

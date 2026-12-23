@@ -52,6 +52,7 @@ elements:
 Reference these elements from a new project in the same directory.
 
 ```yaml
+# part of a file
 pages:
   library: ./library.yaml
 scenarios:
@@ -205,6 +206,7 @@ A button can be ready to click while the application is still saving a change. A
 A request can finish before the application updates the page. When you know the signal that distinguishes the new state, name it explicitly. Here the checkout page shows an indicator while it updates the total.
 
 ```yaml
+# part of a file
 scenarios:
   cart:
     steps:

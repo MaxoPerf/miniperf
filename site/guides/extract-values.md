@@ -53,6 +53,7 @@ node -e "require('node:http').createServer((req,res)=>{console.log(req.url);res.
 A native plan (`compile --executor`) accepts these on top of ordered requests. MiniPerf flattens each block into ordered steps before it writes any engine file, so every step keeps one label that maps back to the YAML in `source-map.json`.
 
 ```yaml
+# part of a file
 scenarios:
   admin:
     steps:

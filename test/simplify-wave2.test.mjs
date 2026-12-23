@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {chmodSync,cpSync,existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {parse,stringify} from 'yaml';
 import {x} from 'tar';
@@ -79,14 +79,14 @@ async function workspace(t){
       for await(const chunk of req)body+=chunk;
       asked.push(body);
       const content=JSON.parse(body).messages.at(-1).content;
-      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply(JSON.parse(typeof content==='string'?content:content[0].text)))},
-        finish_reason:'stop'}]}));
+      const said=await reply(JSON.parse(typeof content==='string'?content:content[0].text));
+      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(said)},finish_reason:'stop'}]}));
     });
     mkdirSync(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
     writeFileSync(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),
       JSON.stringify({compile:{provider:'local',model:'m',endpoint:url+'/v1'}}));
   };
-  return {dir,home,env,base,seen,asked,write,read,run,terminal,provider};
+  return {dir,home,env,base,seen,asked,write,read,exec,run,terminal,provider};
 }
 
 const journey=(steps,more={},row={iterations:1})=>({version:1,execution:[{executor:'http',scenario:'shop',...row}],
@@ -471,4 +471,281 @@ process.exitCode=script.includes('broken script')?17:0;
     assert.match(refused.all,/passing\.yaml is a workload file/);
   }
   assert.equal(readFileSync(started,'utf8'),'xxxxxx','nothing started');
+});
+
+const chrome=process.env.MINIPERF_TEST_CHROME;
+const browserTest=(name,fn)=>test(name,{skip:!chrome,timeout:130000},fn);
+const typed=['password-31337','field-value-31337'],projectSecret='project-secret-31337',savedSecret='saved-secret-31337';
+const end={done:true,left:[]};
+const ref=(data,pattern)=>Number(/^\[(\d+)\]/.exec(data.view.elements.find(item=>pattern.test(item)))[1]);
+
+/** A page that holds a password, a filled field and both secrets, and a browser project with one sentence. */
+async function profile(t,w,sentence){
+  const hits=[];
+  const url=await listen(t,(req,res)=>{
+    if(req.url!=='/favicon.ico')hits.push(req.url);
+    res.setHeader('content-type','text/html');
+    res.end(`<!doctype html><title>Profile</title><h1>Profile ${projectSecret}</h1><p>Key ${savedSecret}</p>
+<input type="password" aria-label="Password" value="${typed[0]}"><input aria-label="Name" value="${typed[1]}">
+<button onclick="fetch('/menu');document.getElementById('out').hidden=false">Account</button>
+<button id="out" hidden>Log out</button>`);
+  });
+  w.write('shop.yaml',{version:1,execution:[{scenario:'shop',iterations:1}],scenarios:{shop:{browser:{executablePath:chrome,timeout:'3s'},
+    steps:[{go:url+'/'},{ai:sentence},{if:'1 == 2',then:[{type:{css:'input',value:'${secret.SAVED}'}}]}]}}});
+  const set=await w.run(['secret','set','SAVED','--for','shop.yaml'],{},savedSecret+'\n');
+  assert.equal(set.status,0,set.all);
+  // Chrome's launcher script needs the system tools.
+  const extra={PATH:w.env.PATH+':/usr/bin:/bin',PIN:projectSecret};
+  const args=['compile','shop.yaml','--allow-generated','--trust-tools','--secret','PIN'];
+  return {url,hits,extra,args,lock:join(w.dir,'shop.lock.yaml')};
+}
+const noValues=bodies=>{
+  assert.ok(bodies.length);
+  for(const body of bodies){
+    const text=body.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g,'');
+    for(const value of [...typed,projectSecret,savedSecret])assert.ok(!text.includes(value),value+' was sent');
+  }
+};
+
+browserTest('AC37 the AI looks at the DOM and a screenshot, acts and looks again',async t=>{
+  const w=await workspace(t);
+  const replies=[
+    {look:'dom'},{look:'screenshot'},
+    data=>({steps:[{click:{ref:ref(data,/button "Account"/)}},{continue:true}]}),
+    data=>({steps:[{click:{ref:ref(data,/button "Log out"/)}},end]}),
+  ];
+  const data=[];
+  await w.provider(request=>{
+    if(!request.view)return {steps:[],left:[]};
+    data.push(request);
+    const next=replies.shift();
+    return typeof next==='function'?next(request):next??{};
+  });
+  const p=await profile(t,w,'Log out in the account menu');
+  const result=await w.run(p.args,p.extra);
+  assert.equal(result.status,0,result.all);
+  assert.match(data[1].look.dom,/Profile \[redacted\]|<h1>Profile/);
+  assert.equal(w.asked.filter(body=>body.includes('data:image/png;base64,')).length,1,'the screenshot was sent');
+  assert.ok(p.hits.includes('/menu'),'the action reached the page');
+  assert.match(w.read('shop.lock.yaml'),/click/);
+  noValues(w.asked);
+});
+
+browserTest('AC38 a question, a no and a part left out never pass',async t=>{
+  for(const [reply,expected] of [
+    [{ask:{question:'Which menu?',choices:['Account','Help']}},/can mean Account or Help\. Say which one\. Answer of the AI: Which menu\?/],
+    [{cannot:{reason:'There is no archive button'}},/this step cannot be done\. Answer of the AI: There is no archive button/],
+    [{steps:[{done:true,left:['archive it']}]},/not done: archive it\./],
+  ]){
+    const w=await workspace(t);
+    await w.provider(request=>request.view?reply:{steps:[],left:[]});
+    const p=await profile(t,w,'Archive it in the menu');
+    const result=await w.run(p.args,p.extra);
+    assert.equal(result.status,1,result.all);
+    assert.match(result.all,expected);
+    assert.equal(existsSync(p.lock),false);
+    noValues(w.asked);
+  }
+});
+
+browserTest('AC39 the page is shared unless turned off, and said so first',async t=>{
+  const w=await workspace(t);
+  const shared=/MiniPerf will send what the page shows, as text and if needed as a screenshot, to local\. Passwords and field values are left out\./;
+  let stderr='',saidFirst;
+  await w.provider(async request=>{
+    if(!request.view)return {steps:[],left:[]};
+    await new Promise(done=>setTimeout(done,500));
+    saidFirst??=shared.test(stderr);
+    return {steps:[{click:{ref:ref(request,/button "Account"/)}},end]};
+  });
+  const p=await profile(t,w,'Open the account menu');
+  const child=spawn(process.execPath,[cli,...p.args],{cwd:w.dir,env:{...w.env,...p.extra},timeout:90000});
+  child.stderr.on('data',chunk=>{stderr+=chunk;});
+  child.stdout.resume();
+  const [status]=await once(child,'close');
+  assert.equal(status,0,stderr);
+  assert.equal(saidFirst,true,'the line comes before the first request with page data\n'+stderr);
+  assert.ok(w.asked.some(body=>body.includes('Account')&&body.includes('elements')),'the page was sent');
+  noValues(w.asked);
+  rmSync(p.lock);
+  w.asked.length=0;
+  p.hits.length=0;
+  const off=await w.run([...p.args,'--no-share-page'],p.extra);
+  assert.notEqual(off.status,0,off.all);
+  assert.doesNotMatch(off.all,shared);
+  // Whatever was sent holds nothing of the page: no view, no look, none of its words.
+  for(const body of w.asked)assert.doesNotMatch(body,/Log out|Profile|elements|data:image|31337/);
+  assert.deepEqual(p.hits,[]);
+});
+
+/** Yaml blocks of the docs, with the files their pages show by name. */
+function docBlocks(){
+  const found=[];
+  const pages=['README.md',...['docs','site/guides','site/ref','agent-skill'].flatMap(dir=>
+    readdirSync(join(root,dir),{recursive:true}).filter(name=>name.endsWith('.md')&&!name.startsWith('evidence')).map(name=>dir+'/'+name))];
+  for(const page of pages){
+    const source=readFileSync(join(root,page),'utf8'),shown={};
+    const blocks=[...source.matchAll(/(?:<!-- file: (\S+) -->\s*)?^([ \t]*)```ya?ml[^\n]*\n([\s\S]*?)^[ \t]*```/gm)].map(match=>{
+      const text=match[3].replace(new RegExp('^'+match[2],'gm'),'');
+      // A block belongs to the file in its comment, or else to the first file its introducing paragraph names.
+      const intro=source.slice(0,match.index).trimEnd().split('\n\n').at(-1);
+      const named=match[1]??/`([\w./-]+\.yaml)`/.exec(intro)?.[1];
+      if(named)shown[named.split('/').at(-1)]??=text;
+      return {page,line:source.slice(0,match.index).split('\n').length,text,file:match[1]};
+    });
+    for(const block of blocks)found.push({...block,shown});
+  }
+  return found;
+}
+
+test('AC27 every complete yaml file of the docs passes check',{timeout:135000},async t=>{
+  const w=await workspace(t);
+  const problems=[],files=[];
+  const examples=readdirSync(join(root,'examples'),{recursive:true}).filter(path=>!path.includes('node_modules'));
+  // Two files are the reader's own and on no page; a flow and a page map cannot be empty.
+  const own={'pages/cart.yaml':'elements: {buy: {role: button, name: Buy}}\n','flows/form.yaml':'steps: [{request: "http://127.0.0.1/"}]\n'};
+  // Not on the page: a CSV with the columns the YAML reads and four rows, else the example of the same name, else an empty file.
+  const standIn=(name,text)=>{
+    if(own[name])return own[name];
+    const base=name.split('/').at(-1),example=examples.find(path=>path===name||path.endsWith('/'+name));
+    const columns=[...new Set([...text.matchAll(new RegExp('\\$\\{'+base.replace(/\.csv$/,'')+'\\.(\\w+)','g'))].map(found=>found[1]))];
+    if(base.endsWith('.csv')&&columns.length)
+      return [columns,...[1,2,3,4].map(row=>columns.map(column=>column+row))].map(cells=>cells.join(',')).join('\n')+'\n';
+    return example?readFileSync(join(root,'examples',example),'utf8'):'';
+  };
+  for(const {page,line,text,shown,file} of docBlocks()){
+    if(!/^scenarios:/m.test(text))continue;
+    // It names a flow that `project fetch-flows` downloads from an account first: no offline `check` can pass.
+    if(text.includes('use: maxoperf://'))continue;
+    if(!/^(version|execution):/m.test(text)){
+      continue;
+    }
+    // A block that shows a file of the repository (embed-yaml compares the two) is checked where it lies,
+    // next to the scripts, data and flows it names.
+    if(file&&existsSync(join(root,file))){files.push({page,line,file:join(root,file)});continue;}
+    const folder='block'+files.length;
+    w.write(folder+'/file.yaml',text);
+    // A named script, data or flow file is the page's own block, or an empty stand-in.
+    for(const [,name] of text.matchAll(/(?:^|[\s:'"\[{])(?:\.\/)?((?:[\w-]+\/)*[\w.-]+\.(?:js|mjs|ts|py|jmx|scala|java|csv|md|ya?ml|json|proto|side|rb|cs))(?=$|[\s'",\]}])/gm)){
+      if(!existsSync(join(w.dir,folder,name)))w.write(folder+'/'+name,shown[name.split('/').at(-1)]??standIn(name,text));
+    }
+    files.push({page,line,file:folder+'/file.yaml'});
+  }
+  const checked=files.length;
+  // The `check` command of the archive, in one process: a process for each file is too slow on a loaded machine.
+  const editor=pathToFileURL(join(packed,'package/dist/editor/cli.js')).href;
+  w.write('check-all.mjs',`import {checkCommand} from ${JSON.stringify(editor)};
+const write=process.stdout.write.bind(process.stdout),failed=[];
+for(const file of ${JSON.stringify(files.map(item=>item.file))}){
+  const said=[];
+  console.log=console.error=(...words)=>said.push(words.join(' '));
+  process.stdout.write=process.stderr.write=text=>(said.push(String(text)),true);
+  let status;
+  try{status=await checkCommand([file]);}catch(error){status=1;said.push(error.message);}
+  if(status)failed.push([file,said.join(' ')]);
+}
+write(JSON.stringify(failed));
+`);
+  const all=await w.exec(process.execPath,['check-all.mjs']);
+  assert.equal(all.status,0,all.all);
+  for(const [file,said] of JSON.parse(all.stdout)){
+    const {page,line}=files.find(item=>item.file===file);
+    problems.push(page+':'+line+' '+said.replaceAll(w.dir,'').replace(/\s+/g,' ').trim().slice(0,260));
+  }
+  t.diagnostic(checked+' complete files');
+  assert.deepEqual(problems,[]);
+  assert.ok(checked>=100,'only '+checked+' complete files found');
+});
+
+test('AC27 a yaml block that is only part of a file says so',()=>{
+  assert.deepEqual(docBlocks().filter(({text})=>/^scenarios:/m.test(text)&&!/^(version|execution):/m.test(text)&&!text.startsWith('# part of a file'))
+    .map(({page,line})=>page+':'+line),[]);
+});
+
+/** The server on the address that a page prints, and the commands of the page, typed as they stand. */
+async function printed(t,port,handler){
+  const w=await workspace(t);
+  const server=createServer(handler);
+  await new Promise((done,fail)=>{
+    server.once('error',error=>fail(Error('The page prints port '+port+', which must be free for this test: '+error.code)));
+    server.listen(port,'127.0.0.1',done);
+  });
+  t.after(()=>{server.closeAllConnections();server.close();});
+  // `miniperf` and `npx @maxoperf/miniperf` are the archive, as after an install.
+  for(const [name,skip] of [['miniperf',''],['npx','[ "$1" = --yes ] && shift\n[ "$1" = @maxoperf/miniperf ] || exit 127\nshift\n']]){
+    writeFileSync(join(w.env.PATH,name),'#!/bin/sh\n'+skip+'exec "'+process.execPath+'" "'+cli+'" "$@"\n',{mode:0o755});
+  }
+  // A group of its own: a command that does not end is stopped with all it started.
+  const shell=(command,extra)=>new Promise((done,fail)=>{
+    const child=spawn('/bin/sh',['-ec',command],{cwd:w.dir,env:{...w.env,...extra},detached:true});
+    let all='';
+    for(const pipe of [child.stdout,child.stderr])pipe.on('data',chunk=>{all+=chunk;});
+    const timer=setTimeout(()=>process.kill(-child.pid,'SIGKILL'),60000);
+    child.on('close',status=>{
+      clearTimeout(timer);
+      if(status===0)done({all});
+      else fail(Error(command+(status===null?' did not end within 60 s\n':' ended '+status+'\n')+all.slice(-2000)));
+    });
+  });
+  return {...w,shell};
+}
+/** The code blocks of one language under a heading, up to the next heading of its level. */
+function under(page,heading,language){
+  const source=readFileSync(join(root,page),'utf8');
+  const start=source.indexOf('\n'+heading+'\n');
+  assert.ok(start>=0,page+' has no heading '+heading);
+  // Code blocks and headings in order: a `#` line inside a block is a comment, not a heading.
+  const found=[];
+  for(const [,fence,code,next] of source.slice(start+heading.length+2).matchAll(/^```(\w*)\n([\s\S]*?)^```|^(#+) /gm)){
+    if(next){if(next.length<=heading.indexOf(' '))break;}
+    else if(fence===language)found.push(code);
+  }
+  assert.ok(found.length,page+' '+heading+' has no '+language+' block');
+  return found;
+}
+
+test('AC27 the quick start and the CI example run as printed',{timeout:135000},async t=>{
+  const seen=[];
+  // The answer takes 20 ms, as a small app might. The next test has one that answers at once.
+  const w=await printed(t,3000,(req,res)=>{seen.push(req.url);setTimeout(()=>res.end('ok'),20);});
+  const [first]=under('README.md','## Start with a URL','sh');
+  const quick=await w.shell(first);
+  assert.match(quick.all,/\.miniperf\/quick\/localhost-3000\.yaml/);
+  assert.ok(existsSync(join(w.dir,'.miniperf/quick/localhost-3000.yaml')));
+  w.write('shop.yaml',under('README.md','## Edit the file','yaml')[0]);
+  seen.length=0;
+  await w.shell(under('README.md','## Edit the file','sh')[0]);
+  assert.ok(seen.length>10);
+  seen.length=0;
+  await w.shell(under('README.md','## Put it in CI','sh')[0]);
+  assert.ok(seen.length>10);
+  // The step of the GitHub Actions example that writes a page for each results folder.
+  const report=parse(under('docs/ci.md','## GitHub Actions','yaml')[0]).find(step=>step.name==='Write the reports');
+  await w.shell(report.run,{PATH:w.env.PATH+':/usr/bin:/bin'});
+  assert.ok(readdirSync(join(w.dir,'reports')).some(name=>name.endsWith('.html')));
+});
+
+test('AC27 the first command of the quick start ends against a server that answers at once',{timeout:90000},async t=>{
+  const w=await printed(t,3000,(req,res)=>res.end('ok'));
+  await w.shell(under('README.md','## Start with a URL','sh')[0]);
+});
+
+test('AC27 both login recipes run as printed',{timeout:90000},async t=>{
+  const seen=[];
+  const w=await printed(t,41427,(req,res)=>{
+    const login=req.method==='POST'&&req.url==='/login';
+    seen.push(req.method+' '+req.url);
+    res.statusCode=login||req.headers.authorization==='Bearer t-4711'?200:401;
+    res.setHeader('content-type','application/json');
+    res.end(login?'{"token":"t-4711"}':'{}');
+  });
+  for(const [heading,file,requests] of [
+    ['### A token from a login on all later requests','token.yaml',{'POST /login':1,'GET /orders':1,'GET /me':1}],
+    ['### Log in once per user','login-once.yaml',{'POST /login':2,'GET /orders':6}],
+  ]){
+    w.write(file,under('docs/journey-syntax.md',heading,'yaml')[0]);
+    seen.length=0;
+    await w.shell(under('docs/journey-syntax.md',heading,'sh')[0]);
+    assert.deepEqual(seen.reduce((count,line)=>({...count,[line]:(count[line]??0)+1}),{}),requests,file);
+  }
 });

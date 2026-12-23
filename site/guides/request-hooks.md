@@ -8,6 +8,7 @@ Set request headers and prepare loop inputs with reviewed project code. Use synt
 Declare a tool once and save its return value in `step.headers`. The runner merges those headers after resolving the request and authentication. A null value removes a header. Review the project before using `--trust-tools`.
 
 ```yaml
+# part of a file
 tools:
   policy: ./policy.mjs
 hooks:
