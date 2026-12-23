@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered} from '../dist/journey/check-lines.js';
+import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -115,7 +115,7 @@ test('a check proves every word of its claim, and every claim of the sentence',(
   ])assert.equal(provesClaims([{action,name}],sentence),true,sentence);
   assert.equal(provesClaims([{action:says('#s','paid'),name:'paid'},{action:says('#t','10'),name:'10'}],'The status is paid and the total is 10'),true);
   assert.deepEqual(claimsOf('Check that it is red and large'),['Check that it is red and large']);
-  for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Save and confirm the total is 10','Click Save so that the message Saved appears','Click Buy then you see Thank you'])
+  for(const line of ['Click Save and check the total is 10','Speichern klicken und prüfen, dass Gespeichert erscheint','Pulsa Guardar y verificar que sale Guardado','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Save and confirm the total is 10','Click Save so that the message Saved appears','Click Buy then you see Thank you'])
     assert.equal(actsAndClaims(line),true,line);
   for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join','Cancel my flight to Berlin and confirm it'])assert.equal(actsAndClaims(line),false,line);
 });
@@ -127,6 +127,13 @@ test('a new text that holds all that the line entered proves only that the resul
   assert.equal(showsEntered(css(list),moved,entered,'DL-4821 24 March 2027 at 9:00',days),true);
   assert.equal(showsEntered(css('ul > li:only-child:has-text("Coffee")'),only,['Coffee'],'Milk Bread',days),true);
   assert.equal(showsEntered(css('p:has-text("Cut on 25 March for Alex")'),'Book it for Alex and check the confirmation shows up',['Alex'],'Name',days),true);
+  // The words of a mistake, of another entry, of a claim inside a longer word, and of any message with that name.
+  for(const [css2,line,value,name] of [['li:has-text("Bob")','Type Bob in Name, click Add and make sure the list shows the new entry','Bob','Bob already exists'],
+    ['li:has-text("Inactive user")','Type Inactive user, click Add and make sure the list shows it as active','Inactive user',''],['li:has-text("Annual report")','Type Ann, click Add and make sure the list shows the new entry','Ann',''],
+    ['li:has-text("Ann")','Type Ann, click Add and make sure the list shows the new entry','Ann','Annual report'],['tr:has-text("Total: 25")','Enter 2, click Add and check that the total is 2','2',''],
+    ['p:has-text("Saving Bob")','Type Bob, click Add and check the confirmation appears','Bob',''],['p:has-text("Bob")','Type Bob, click Add and check the confirmation appears','Bob',''],
+    ...['Username Bob is unavailable','Bob is reserved','Bob is in use','Bob is banned from this team','Adding Bob…','Add Bob to the team?'].map(text=>['li:has-text("Bob")','Type Bob in Name, click Add and make sure the list shows the new entry','Bob',text]),
+    ['li:only-child:has-text("Bob")','Type Bob, click Add and check that it shows only admins','Bob','']])assert.equal(showsEntered(css(css2),line,[value],'',days,name),false,css2+line);
   for(const [action,line,values,before] of [
     // Not all that was entered, on the page before, a denial, another claim, no text of its own, or a choice of two.
     [css('article:has-text("16:00")'),moved,entered,''],[css(list),moved,entered,'DL-4821 25 March 2027 at 16:00'],
@@ -138,8 +145,24 @@ test('a new text that holds all that the line entered proves only that the resul
   ])assert.equal(showsEntered(action,line,values,before,days),false,line+' '+action.wait.css);
 });
 
+test('a colon in a check does not make it act',()=>{
+  for(const line of ['non-stop only and cheapest first, you should then see 3 flights found','take flight DL 118, grab seat 12C, total should then read €97'])assert.equal(isCheckLine(line),false,line);
+  assert.equal(isCheckLine('Delivery should take 3 days'),true);
+  assert.equal(isCheckLine('On the settings page, switch "SMS alerts" should be off'),true);
+  for(const line of ['The page should show the heading: Search results for mugs','The button should have the label: Submit order','The breadcrumb should be Home → Settings','Check that the banner has this text: Book your trip'])assert.equal(isCheckLine(line),true,line);
+});
+
 test('a line that names its work before a colon or an arrow acts',()=>{
   for(const line of ['Support inbox cleanup: resolve the upload ticket. It should then read Resolved.','volunteer form: first name Dana, mail dana@example.org -> Next. should end up on step 2'])
     assert.equal(isCheckLine(line),false,line);
   assert.equal(isCheckLine('The status should be: open'),true);
+});
+
+test('a message says what a line claims only when it denies it nowhere',()=>{
+  for(const [message,words] of [['Paid online is available. Order 7 was not paid.','paid'],['Saved as a draft. It was not saved to your account.','saved'],['Order placed. No order was placed.','order placed'],
+    ['Booked! Your seat is not booked.','booked'],['Published? Not yet published.','published'],['Payment not received. Your order is confirmed once paid.','paid'],['Something failed. Paid orders stay open.','paid'],
+    ['Do not close this window until your payment is received.','payment is received'],['Do not refresh the page until you see Order confirmed.','order confirmed'],["Don't close the tab while your file is being saved.",'saved']])
+    assert.equal(saysMessage(message,words),false,message);
+  for(const [message,words] of [['Paid. You will not be charged again.','paid'],['No errors. Saved.','saved'],['0 errors found. Import complete.','import complete'],['Do not close this window. Payment received.','payment received'],['Saved without errors','saved']])
+    assert.equal(saysMessage(message,words),true,message);
 });

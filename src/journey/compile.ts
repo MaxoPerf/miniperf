@@ -23,7 +23,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -341,13 +341,13 @@ const plainWords=new Set(('a about able accept account again agree all am an and
   'lost make me message missing must my need new next no not of old on one open or our page please press refused register rejected '+
   'remember repeat reset retype save says screen see send sent short should show shown sign signed signin signup so stay submit sure take terms text that the into '+
   'their them then there this tick to told too twice update user username verify visible want was wait we weak when which with without wrong you your '+
-  'call fetch use order buy y und et e accetta acepta termini i los terminos').split(' '));
+  'call fetch use order buy trigger start request receive dont later stay here y und et e accetta acepta termini i los terminos').split(' '));
 const sensitiveWord=/^(?:passwords?|credentials)$/;
 /** Whether words, quoted click labels and secret references are all there is. Typing and list signs aside, a number is a possible code. */
 function plainOnly(text:string){
   const rest=(/\b(?:forgot|forgotten|lost|reset|recovery)\b/i.test(text)&&!/(?:password|credentials?)\W* (?:is|was|to|as|with)\b|password["']?\s*[:=]/i.test(text)?
     // A forgotten password is asked for by mail.
-    text.replace(/\b(?:(?:mail|email|address) (?:is )?|(?:enter|for|to) )[\w.+-]+@[\w-]+(?:\.[a-z]+)+(?![\w@-])/gi,'it'):text).toLowerCase().replace(new RegExp('(?:click|press|tap) (?:the )?(?:(?:button|link) )?'+label,'g'),' ').replace(/at least \d{1,2} characters/g,' ').replace(/(?<!\S)\d[).](?= )/g,' ');
+    text.replace(/\b(forgot|forgotten|lost|reset|recovery)-(?=password\b)/gi,'$1 ').replace(/\b(?:(?:mail|email|address) (?:is )?|(?:enter|for|to) )[\w.+-]+@[\w-]+(?:\.[a-z]+)+(?![\w@-])/gi,'it'):text).toLowerCase().replace(new RegExp('(?:click|press|tap) (?:the )?(?:(?:button|link) )?'+label,'g'),' ').replace(/at least \d{1,2} characters/g,' ').replace(/(?<!\S)\d[).](?= )/g,' ');
   return (rest.match(/[^\s"'.,;:!?()]+(?:'[a-z]+)?/g)??[]).every(item=>item===secretMarker||plainWords.has(item)||sensitiveWord.test(item));
 }
 const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password'):? (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
@@ -768,11 +768,14 @@ const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|w
 // "No error", "check for errors", "should not be refused", "the warning is gone": the line expects that there is none.
 const wrong=String.raw`(?:errors?|warnings?|fail|refus|reject|invalid|denied|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis[oa]?|rifiut|errore|avvis|recus|erro|inválid|fout|geweigerd)`;
 const expectsNone=new RegExp(String.raw`(?<!\p{L})(?:no|zero|0|without|any|free of|kein\p{L}*|ohne|sans|aucune?|sin|ning[uú]n\p{L}*|senza|nessun\p{L}*|sem|nenhum\p{L}*|geen|zonder|not|never|nicht|ne|nunca|jamais|n['’]t)\s+(?:\p{L}+\s+){0,2}${wrong}|(?<!\p{L})for (?:errors|warnings)(?!\p{L})|n['’]t\s+(?:\p{L}+\s+){0,2}${wrong}|${wrong}\p{L}*[- ](?:free|frei)|${wrong}\p{L}*\s+(?:\p{L}+\s+){0,3}(?:gone|disappear\p{L}*|hidden|vanish\p{L}*|goes|removed|weg|verschw\p{L}*|dispar\p{L}*|desapar\p{L}*|spar\p{L}*)(?!\p{L})`,'iu');
+// "Save without a title and expect an error" does expect one: only what the line claims counts.
+const noneOf=/(?<!\p{L})(?:nothing|none|neither|nobody|no one|nowhere|rather than|instead of|stays? away|absent|nichts|niemand|statt|rien|personne|nada|nadie|niente|nessuno|niets)(?!\p{L})/iu;
+const expectsRefusal=(line:string)=>line.split(/[,;.!]|(?<!\p{L})(?:and|then|und|dann|et|puis|y|luego|e|poi|en)(?!\p{L})/iu).some(part=>refused.test(part)&&!noneOf.test(part))&&!expectsNone.test(line)&&![negated,gone,/(?<!\p{L})(?:nobody|no one|nowhere)(?!\p{L})/iu].some(none=>none.test(claimPart(line).replace(new RegExp(wrong+String.raw`\p{L}*\s+(?:message\s+)?(?:says|reads|states|tells)(?!\p{L}).*`,'iu'),'')));
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
 const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
 // "Was not removed", "exists" and "is available" speak of something that is there, so a 404 is no proof.
-const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) (?:back|visible|shown|listed)(?!\p{L})|(?<!\p{L}|(?:not|n['’]t|never) (?:be )?)(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
+const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:visible|shown|listed|available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) (?:back|visible|shown|listed)(?!\p{L})|(?<!\p{L}|(?:not|n['’]t|never) (?:be )?)(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
 // "loads without an error" expects the opposite.
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 const userName=/^(?:user(?:name|id)?|login|e?mail(?:address)?|account(?:id|name)?|clientid|identifier|phone)$/;
@@ -1955,7 +1958,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const kept=done.slice(began).filter(action=>acting.some(kind=>kind in action));
                 if(kept.length)ran=kept;
                 note=(kept.length?'Your answer was done up to '+JSON.stringify(kept.at(-1))+', also when the page does not show it. Do not repeat that. The next action':'The last action')+
-                  ' was not done, nothing was sent to the page: '+(hint??text);
+                  ' was not done, nothing was sent to the page: '+(hint??text)+(!claimsSomething(instruction)&&/assertion did not match/.test(text)?'. The line asks for no check, so do its action without one':'');
               };
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
@@ -2054,7 +2057,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   // "Expect an error": the alert that the action brought up is the error, in whatever words. The lock holds them.
                   const alert=/^\[\d+\] alert "([^"]*[^"\u2026])"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String((Object.values(raw as Fields)[0] as Fields|undefined)?.ref)+']'))??'')?.[1];
                   const told=!!alert&&!checking&&('assertText' in raw||['visible','present',undefined].includes((raw.wait as Fields|undefined)?.condition as string|undefined)&&'wait' in raw)&&
-                    refused.test(instruction)&&!expectsNone.test(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
+                    expectsRefusal(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
                   if(told)raw={assertText:{ref:(Object.values(raw as Fields)[0] as Fields).ref,expected:alert}};
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
@@ -2166,7 +2169,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     continue;
                   }
                   if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||tells(action,instruction)||
-                    showsEntered(action,instruction,done.flatMap(row=>[(row as {type?:{value?:string}}).type?.value??[],(row as {select?:{option:string|string[]}}).select?.option??[]].flat()).filter(Boolean),first,datedDays))){
+                    showsEntered(action,instruction,done.flatMap(row=>[(row as {type?:{value?:string}}).type?.value??[],(row as {select?:{option:string|string[]}}).select?.option??[]].flat()).filter(Boolean),first,datedDays,names.get(action)))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
                     continue;
                   }

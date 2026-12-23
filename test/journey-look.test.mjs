@@ -986,7 +986,8 @@ live('a new alert proves the error that a line expects, and nothing else',async 
   assert.equal((await error.actions())[0].at(-1).assertText.expected,'Bitte zuerst zustimmen');
   await error.replay();
   // A line that expects no error does not get one as its proof.
-  for(const line of ['Publish and check that there is no error','Publish and check that it saves without errors','Publish and check that the warning is gone','Publish and check for errors','Publish and check there are zero errors','Publish and check that it is error free']){
+  for(const line of ['Publish and check that there is no error','Publish and check that it saves without errors','Publish and check that the warning is gone','Publish and check for errors','Publish and check there are zero errors','Publish and check that it is error free',
+    'Publish and check that the error does not appear','Publish and make sure the error is no longer visible','Publish and check that nothing failed','Publish and check that nobody gets an error','Publish and check that the error is absent','Publish and check: der Fehler erscheint nicht','Click Publish; nothing should fail','Click Publish; none of the fields should show an error','Publish and check that it is accepted rather than rejected','Publish and check that the error stays away','Publish anklicken und prüfen, dass der Fehler nicht erscheint','Pulsa Publish y comprobar que no sale ningún error']){
     const none=await setup(t,{html,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
     await assert.rejects(none.compile(),undefined,line);
   }

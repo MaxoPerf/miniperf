@@ -161,7 +161,7 @@ test('E3 consent gates a mixed project and an empty reply fails the browser step
   const empty=await p.compile('--allow-generated','--share-page',...ai.flags);
   console.log('[test:E3] empty code=%d stderr=%s',empty.code,empty.stderr.slice(-300));
   assert.notEqual(empty.code,0);
-  assert.match(empty.stderr,/guest\.steps\[2\]/,'the step is named');
+  assert.match(empty.stderr,/miniperf\.yaml:15: /,'the line of the step is named');
   assert.doesNotMatch(empty.stdout+empty.stderr,new RegExp(canary));
   assert.ok(ai.calls.length>calls,'the provider was asked once consent was given');
   assert.equal(site.traffic.some(r=>r.includes('/api/ping')),false,'the HTTP scenario sent nothing');

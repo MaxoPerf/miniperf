@@ -134,7 +134,10 @@ const missed:Record<string,string>={visible:'not visible',present:'not on the pa
   notvisible:'still visible',notpresent:'still on the page',notclickable:'still clickable'};
 /** What a wait that ran out was waiting for. */
 function lateReason(step:Fields,reason:string){
-  if(reason==='step failed'&&step.ai!==undefined&&preparedHttpAssertion(step))return 'JSON value differs';
+  if(reason==='step failed'&&step.ai!==undefined){
+    const kind=preparedHttpAssertion(step)?.predicate.cases[0].test.kind;
+    if(kind)return kind==='status'?'unexpected status':kind==='text'?'expected text not found':'JSON value differs';
+  }
   if(reason!=='timed out')return reason;
   const wait=object(step.wait??step.waitFor);
   if(typeof wait.message==='string')return 'timed out: the page showed no such message';
@@ -176,8 +179,8 @@ function shown(value:unknown,mask:(value:string)=>string){
 /** Put the place in the file, and what the author expected there, before the message of a step that failed while compiling. */
 export function locateFailure(error:unknown,at:string|undefined,step:Record<string,unknown>){
   if(!at||!(error instanceof Error)||!['AssertionError','TimeoutError'].includes(error.name)||error.message.startsWith(at))return error;
-  const {action,expected}=authored(step,failureOf(error));
-  error.message=at+': '+clean(action,maskQuery)+' failed'+(expected===undefined?'':', expected '+shown(expected,maskQuery));
+  const {action,subject,expected}=authored(step,failureOf(error));
+  error.message=at+': '+clean(action,maskQuery)+' failed'+(expected===undefined||subject!==undefined&&credentialName(subject)?'':', expected '+shown(expected,maskQuery));
   return error;
 }
 

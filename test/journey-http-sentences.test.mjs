@@ -309,7 +309,7 @@ test('a refusal is checked with the status that the API description names',{time
   for(const line of ['Check that order 999 exists','Check that order 999 was not removed','Check that order 999 is not missing','Check that the removed items report of order 999 is available',
     'Check that order 999 exists, unknown ids are out of scope','Check that the lost and not found page of order 999 loads',
     'the order 999, which was deleted yesterday, is available again','the order 999 that was removed by mistake loads','order 999 exists and no file is missing',
-    'order 999 is available, not one that is gone','Check that nothing is missing in order 999','the order 999 that was removed yesterday is back','order 999 was deleted and then restored','the removed order 999 can be read again','the removed order 999 is visible again','Check that neither field of order 999 is unknown']){
+    'order 999 is available, not one that is gone','Check that nothing is missing in order 999','the order 999 that was removed yesterday is back','order 999 was deleted and then restored','the removed order 999 can be read again','the removed order 999 is visible again','the deleted order 999 is still visible','the deleted order 999 should still be listed','the deleted order 999 stays visible','Check that neither field of order 999 is unknown']){
     const exists=await setup(t,{line,answer:missing(404)});
     assert.match((await exists.run(run)).output,/invalid or unsafe/,line);
   }

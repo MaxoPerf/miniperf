@@ -23,8 +23,9 @@ function normalized(read){
   try{result=read();}catch(error){result={error:error.message};}
   return JSON.stringify(result,(_,value)=>value instanceof Map?[...value]:value instanceof Set?[...value]:value)
     .replaceAll(root,'.')
-    // The list of supported project keys grows with the language.
-    .replaceAll('reporting, baseURL','reporting')
+    // The lists of supported keys grow with the language.
+    .replaceAll('reporting, plugins, outputs, baseURL','reporting')
+    .replaceAll('driver, browser, scheduler','driver, browser').replaceAll('runtimeAi, transport, requestHooks','runtimeAi')
     // Refusals gained a link to the page that explains them.
     .replace(/ See https:\/\/miniperf\.io\/library\/docs-[\w-]+\.html/g,'')
     // An unknown key now stops a run.

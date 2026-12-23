@@ -2,8 +2,16 @@ import {isPromptQuestion} from './prompt-source.js';
 
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
-const act=String.raw`(?:click|tap|hit|push|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|reserve|reschedule|resolve|rename|cancel|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
-const acts=new RegExp(String.raw`(?:->|→)|(?:^|[\n.;,]|(?<!(?<!\p{L})(?:be|is|are|says?|reads?|shows?|equals?|contains?|displays?)\s?):|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
+const act=String.raw`(?!(?:take|grab|switch|apply)(?!\p{L})[^,;.]*\b(?:should|must)\b)(?:click|tap|hit|push|type|enter|fill|open|take|grab|switch|apply|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|reserve|reschedule|resolve|rename|cancel|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
+const actsPlainly=new RegExp(String.raw`(?:^|[\n.;,]|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
+// "Tester: tick Non-stop" and "Select DL118 -> seat 12C" act. "The page should show the heading: Search results" does not.
+const marked=new RegExp(String.raw`(?:->|→)|(?<!(?<!\p{L})(?:be|is|are|says?|reads?|shows?|equals?|contains?|displays?)\s?):\s*(?:please\s+)?`+act,'iu');
+const checks=/(?<!\p{L})(?:should|must|check|verify|assert|make sure|ensure|confirm|expect|prüf|stelle sicher|vérifi|assure|comprueb|verific|asegúr|controll|assicur|confira|controleer|sprawd|upewnij|провер|убед)/iu;
+const acts={test(sentence:string){
+  const at=marked.exec(sentence)?.index;
+  // "Non-stop only, you should then see 3 flights": what stands before is to be done.
+  return actsPlainly.test(sentence)||/[,;.]\s*[^,;.]*\bshould then\b/i.test(sentence)||at!==undefined&&!checks.test(sentence.slice(0,at));
+}};
 const asks=/^\s*(?:please\s+)?(?:check (?:that(?! (?:check)?box)|if|whether)|make sure|ensure|confirm that|vérifie[rz]? (?:que|qu['’])|assure[z]?[- ](?:toi|vous) qu|prüfe,? (?:dass|ob)|stelle sicher|comprueba que|verifica (?:que|che)|asegúrate de que|controlla (?:che|se)|assicurati che|verifique (?:que|se)|confira se|controleer (?:of|dat)|sprawdź,? (?:czy|że)|upewnij się|проверь|убедись)(?!\p{L})/iu;
 
 /** A sentence in the form of a check, with no action in it. */
@@ -96,7 +104,7 @@ export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
-const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= that(?!\p{L})| (?:the|it|there)(?!\p{L})[^.;,]*?\s(?:is|are|says?|shows?|reads?|appears?|exists?)(?!\p{L}))|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
+const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= that(?!\p{L})| (?:the|it|there)(?!\p{L})[^.;,]*?\s(?:is|are|says?|shows?|reads?|appears?|exists?)(?!\p{L}))|expect|vérifie\p{L}*|(?:über)?prüfe?n?|comprueb\p{L}*|comprobar|verifi[cq]\p{L}*|controll(?:a|are|i)|confirm\p{L}* que|controleer\p{L}*|sprawdź|sprawdzić|проверь)(?!\p{L})/iu;
 /** Whether a sentence claims something that has to be checked, on its own or after an action. */
 export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence)||result.test(sentence);
 const result=/\bshould\b(?!\s+(?:be able(?! to (?:(?:\w+ly|now|then|also|still|always|just|and|even) )*(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow|say\s*:|read\s*:))/i;
@@ -104,7 +112,7 @@ const result=/\bshould\b(?!\s+(?:be able(?! to (?:(?:\w+ly|now|then|also|still|a
 export const actsAndClaims=(sentence:string)=>{
   const found=claim.exec(sentence);
   const rest=found?sentence.slice(found.index+found[0].length):'';
-  return !!found&&(!/check$/i.test(found[0])||/^\s+(?:that|if|whether|it|there|for)(?!\p{L})/iu.test(rest)||/^[^.;,]*?\s(?:is|are|says?|shows?|reads?|equals?|contains?|appears?|comes|pops|opens?|disappears?|exists?)(?!\p{L})/iu.test(rest))||
+  return !!found&&(!/check$/i.test(found[0])||/^(?:\s*:|\s+(?:that|if|whether|it|there|for)(?!\p{L}))/iu.test(rest)||/^[^.;,]*?\s(?:is|are|says?|shows?|reads?|equals?|contains?|appears?|comes|pops|opens?|disappears?|exists?)(?!\p{L})/iu.test(rest))||
     shows.test(sentence)||result.test(sentence)&&acts.test(sentence);
 };
 // "Click Save and the page says Saved", "click Buy, then you see Thank you".
@@ -120,7 +128,8 @@ const filler=new Set(('a an the this that these those there is are be on in at o
   'der die das den dem ein eine ist sind auf seite steht zeigt angezeigt sichtbar prüfe dass ob le la les un une est sont sur que vérifie page affiche affiché visible el los las una es está '+
   'by default currently exactly marked as now euro euros eur dollar dollars usd pounds per '+
   'en página comprueba muestra ve il lo gli è sono pagina che controlla verifica mostra').split(' '));
-const content=(text:string)=>(plain(text).match(/[\p{L}\p{N}]+(?:[.,:'’-][\p{L}\p{N}]+)*/gu)??[]).filter(word=>!filler.has(word));
+const tokens=(text:string):string[]=>plain(text).match(/[\p{L}\p{N}]+(?:[.,:'’-][\p{L}\p{N}]+)*/gu)??[];
+const content=(text:string)=>tokens(text).filter(word=>!filler.has(word));
 
 // An element found by words of the sentence shows that the page says them. Two words or more, or quoted ones,
 // with every number of the sentence, so that a wait for "guests" does not prove "at most 120 guests".
@@ -134,6 +143,8 @@ function saysWords(css:string,condition:string,sentence:string){
 
 // "0 items saved" and "unable to save" deny what they name, without a "not".
 const failed=/(?<!\p{L})(?:unable|cannot|fail\p{L}*|errors?|refus\p{L}*|reject\p{L}*|denied|declined|invalid|incomplete)(?!\p{L})/iu;
+// "No errors. Saved." and "Do not close this window. Payment received." deny nothing.
+const harmless=(text:string)=>text.replace(/(?<!\p{L})(?:no|without|0|zero) errors?(?: found)?(?!\p{L})/giu,' ').replace(/^\s*(?:please )?(?:do not|don['’]t) (?:close|leave|refresh|reload)(?!\p{L})(?!.*(?<!\p{L})(?:until|till|before|while|unless|when|as|during)(?!\p{L}))/iu,' ');
 const denies=(text:string)=>negated.test(text)||/(?<![\p{L}\p{N}.,])(?:0(?![\p{N}.,])|zero(?!\p{L}))/iu.test(text)||failed.test(text);
 /** Whether a message of the page says these words: as whole words, and without a denial that they leave out. Compile and every run ask this. */
 export function saysMessage(message:string,words:string){
@@ -144,7 +155,10 @@ export function saysMessage(message:string,words:string){
     // "Paid. You will not be charged again." says paid. "Something failed. Paid orders stay open." does not.
     const sentences=part.split(/(?<=[.!?])\s+/);
     const at=sentences.findIndex(one=>said.test(plain(one)));
-    return at>=0&&!sentences.slice(0,at+1).some(denies)&&!sentences.slice(at+1).some(one=>failed.test(one.replace(/(?<!\p{L})(?:no|without|0) errors?/giu,' ')));
+    const all=content(words);
+    return at>=0&&!sentences.slice(0,at+1).some(one=>denies(harmless(one)))&&!sentences.slice(at+1).some(one=>failed.test(harmless(one))||
+      // "Saved as a draft. It was not saved to your account." says both.
+      denies(harmless(one))&&all.every(word=>content(one).includes(word)));
   });
 }
 type Waited={css?:unknown;condition?:unknown;message?:unknown}|undefined;
@@ -222,24 +236,31 @@ export const provesClaims=(checks:readonly {action:object;name:string}[],sentenc
   claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
 
 // Words of a claim that only say that the result of the line is there.
-const appears=new Set('then and confirmation new up there list table row entry day date time result only here'.split(' '));
+const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));
+// A text that names what was entered and says that something else came of it, or that it is not there yet.
+const otherwise=/(?<!\p{L})(?:already|duplicate|exists?|taken|deleted|removed|cancell?ed|saving|loading|sending|pending|waiting|wrong|unknown|missing|expired|sorry|try again|(?:un)?available|reserved|in use|banned|blocked|locked|adding|creating|updating|uploading|processing|invalid|required|must|cannot|can['’]?t)(?!\p{L})|[?…]\s*$|\.{3}\s*$/iu;
+const inRow=/(?:^|[\s>])(?:li|tr|td|th|dd|article)(?=[.#:[]|$)|\[role=["']?(?:row|listitem|cell|gridcell)/;
 /** "Move it to 2027-03-25 and make sure the list shows the new day": a text that is new on the page and holds all that the line entered
  *  proves that the result is there, in the words of the page. It proves nothing else, such as a total. */
-export function showsEntered(action:object,sentence:string,entered:readonly string[],before:string,days:(text:string)=>readonly string[]){
+export function showsEntered(action:object,sentence:string,entered:readonly string[],before:string,days:(text:string)=>readonly string[],name=''){
   const wait=(action as {wait?:Waited}).wait,css=String(wait?.css??'');
   if(!entered.length||wait?.condition!=='visible'&&wait?.condition!=='present'||css.replace(/(["'])(?:(?!\1).)*\1/g,'').includes(',')||css.includes(':not('))return false;
   const texts=[...css.matchAll(/:(?:has-text|text|text-is)\(\s*(["'])((?:(?!\1)[^\\])+)\1\s*\)/g)].map(row=>row[2]),text=plain(texts.join(' ')),old=plain(before);
   const claimed=claimPart(sentence);
-  if(!texts.length||denies(text)||negated.test(claimed)||gone.test(claimed)||texts.every(one=>old.includes(plain(one))))return false;
-  if(!entered.every(value=>text.includes(plain(value))||days(text).some(day=>day===value)))return false;
-  const only=/(?<!\p{L})only(?!\p{L})/iu.test(claimed);
+  if(!texts.length||denies(text)||denies(name)||otherwise.test(text)||otherwise.test(name)||negated.test(claimed)||gone.test(claimed)||texts.every(one=>old.includes(plain(one))))return false;
+  // Whole words: "Ann" is not in "Annual report", and 2 is not in "Total: 25".
+  const holds=(whole:string,part:string)=>{const all=' '+tokens(whole).join(' ')+' ',one=tokens(part).join(' ');return !!one&&all.includes(' '+one+' ');};
+  if(!entered.every(value=>[text,...(name?[plain(name)]:[])].every(one=>holds(one,value)||days(one).some(day=>day===value))))return false;
+  // Any message can repeat one name. A row of a list, or more words than were entered, stand for the result.
+  if(!inRow.test(css.replace(/:[\w-]+\((["'])(?:(?!\1).)*\1\)/g,''))&&content(text).filter(word=>!entered.some(value=>tokens(value).includes(word))).length<2)return false;
+  const only=/(?<!\p{L})(?:only|sole)(?!\p{L})/iu.test(claimed);
   if(only&&!/:only-(?:child|of-type)/.test(css))return false;
-  const said=new Set(content(text)),rest=content(only?claimed.replace(/(?<!\p{L})only \p{L}+/iu,' '):claimed);
-  return rest.every(word=>said.has(word)||appears.has(word)||entered.some(value=>plain(value).includes(word)));
+  const said=new Set(content(text)),rest=content(claimed.replace(/(?<!\p{L})the (?:only|sole) \p{L}+/iu,' '));
+  return rest.every(word=>said.has(word)||appears.has(word)||entered.some(value=>tokens(value).includes(word)));
 }
 
 /** The part of a line that claims something after an action. */
-const claimPart=(sentence:string)=>sentence.slice(Math.min(...[claim,shows,result].map(form=>form.exec(sentence)?.index??Infinity).filter(Number.isFinite),sentence.length)||0)||sentence;
+export const claimPart=(sentence:string)=>sentence.slice(Math.min(...[claim,shows,result].map(form=>form.exec(sentence)?.index??Infinity).filter(Number.isFinite),sentence.length)||0)||sentence;
 /** Whether a check says more than that some element is there, for a line that also acts. Its text has to stand in the claim, as whole words. */
 export const tells=(action:object,sentence:string)=>{
   const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);

@@ -94,6 +94,8 @@ export class LdjsonWriter {
   private readonly kpi: FileHandle;
   private readonly error: FileHandle;
   private readonly max: number;
+  /** A long import holds many seconds, and those do cost memory. */
+  private get spillAt() { return Math.min(this.max, 100_000); }
   private runnerId?: string;
   private gaugeSequence = 0;
   private readonly replayScopes = new Map<string,number>();
@@ -184,7 +186,7 @@ export class LdjsonWriter {
   private async spill(newest: number): Promise<void> {
     let before = newest - 60, held = this.buffered;
     for (const {second, samples} of [...this.pending.values()].sort((a,b) => a.second-b.second)) {
-      if (held < this.max || second >= newest) break;
+      if (held < this.spillAt || second >= newest) break;
       held -= samples;
       before = Math.max(before, second + 1);
     }
@@ -200,7 +202,7 @@ export class LdjsonWriter {
     if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
   }
   private mustSpill(observation: MeasuredObservation): boolean {
-    return this.buffered >= this.max && observation.executor === 'external-results-loader';
+    return this.buffered >= this.spillAt && observation.executor === 'external-results-loader';
   }
   add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<number> {
     if (this.closing) return Promise.reject(new Error('Writer is closed'));
