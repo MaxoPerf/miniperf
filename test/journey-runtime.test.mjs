@@ -206,6 +206,12 @@ test('a check may scroll to its evidence, and then still judges the page it sees
   assert.equal(await page.evaluate(()=>scrollY),7);
   assert.equal(new Set(seen).size,2);
   assert.equal(budget.remaining,2);
+  // A longer scroll than the viewport moves by one viewport.
+  await page.evaluate(()=>scrollTo(0,0));
+  let asked=0;
+  await evaluateRuntime(step('assert'),page,async(_,e)=>decision(e,asked++?{kind:'assertion',outcome:'pass'}
+    :{kind:'action',op:'scroll',distancePx:2048,direction:'down'}),new AbortController().signal,{budget:{remaining:2}});
+  assert.equal(await page.evaluate(()=>scrollY),await page.evaluate(()=>innerHeight));
   seen.length=0;
   await assert.rejects(evaluateRuntime(step('assert'),page,judge('fail'),new AbortController().signal,{budget}),{name:'AssertionError'});
   await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e)=>select(e,'Purchase'),new AbortController().signal,{budget:{remaining:1}}),/PROVIDER_UNAVAILABLE/);

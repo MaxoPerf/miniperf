@@ -512,10 +512,9 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             return;
           }
           if(result.op==='scroll'){
-            if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
             const release=options.acquire?.();
             try{
-              await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+              await page.evaluate(top=>scrollBy({top,behavior:'instant'}),Math.min(result.distancePx,viewport.height)*(result.direction==='down'?1:-1));
             }finally{release?.()}
             continue;
           }
