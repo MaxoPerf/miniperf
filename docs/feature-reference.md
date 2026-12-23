@@ -952,6 +952,7 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_VALUE_UNAVAILABLE` | `docs/errors.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
 | `comment_cut` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/error-docs.test.mjs` | both spellings of one YAML key are refused as conflicting_yaml_keys |
+| `criterion_target` | `docs/errors.md` | `test/journey-criteria.test.mjs` | every subject passes and fails a run |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
 | `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a failed deterministic key returns deterministic_precheck_failed |
 | `free_exhausted` | `docs/errors.md` | `test/free-api-runtime.test.mjs` | cancel insufficient admissions before returning a provider and offer reset and alternate provider |

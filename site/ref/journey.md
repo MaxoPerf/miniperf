@@ -46,7 +46,7 @@ Expect one completed iteration with two requests and three steps. Generate an ed
 
 ## Check a latency budget after warm-up
 
-This example requires a development build with journey schema 1.24.0. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
+This example requires a development build with journey schema 1.34.0 for rules written as text, or 1.24.0 for the mappings below. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
 
 Use the same library server as above. Save this file as `budget.yaml`. The two transaction names separate connection warm-up from the five measured lookups. The request anchor keeps the URL and checks identical.
 
@@ -84,7 +84,19 @@ miniperf inspect budget-results --tier=transaction --plain
 
 Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. The terminal names the step, file, line and cause. See [why did my run fail](../../docs/result-diagnosis.md#why-did-my-run-fail), including where response values are hidden. A failed `assert` condition shows the condition.
 
-Use mappings under a project-level `passfail` module in `reporting`. Native journeys evaluate cumulative transaction `p100`, `hits` and `fail` at completion. Use `stop: false`, leave `fail` true and omit time windows. Run the entire project on one worker. A missing label fails with exit 3 even when other labels have enough samples. Confirm worker compatibility before sharing a frozen bundle.
+Put rules under a project-level `passfail` module in `reporting`, as [criteria text](ref-results.html#passfail-rules) or as mappings:
+
+```yaml
+criteria:
+  - p95 of Get order > 500ms
+  - fail > 1%
+```
+
+Journeys accept `p0` to `p100`, `avg-rt`, `stdev-rt`, `hits`, `succ`, `fail` and `rc…`. Rules are checked once, at the end of the run: leave out `stop` and time windows. `bytes` and `avg-lt` are not measured. Run the entire project on one worker.
+
+A label names a transaction first, or the scenario when a step stands outside the transactions, then a request step by its `label` or `id`. Write `label` beside `request`, not inside it. `tier: request` selects the request when both have the name. `rc…` rules always read requests, and a request without an answer matches no code. A label that nothing in the file can carry stops the run before traffic.
+
+A `fail` rule is also an error budget. A step that fails in a sample such a rule counts ends the iteration, not the user: the user starts the next iteration, the run ends with `Completed 198 iterations, 2 failed within the limit`, and the rules decide the result. Without such a rule, the failed step ends that user and the run exits 1. A stop, the end of the data, a missing value, a hook error, a lost browser or a refusal by the AI provider always ends the run.
 
 ## Project and scenario keys
 

@@ -269,7 +269,7 @@
  },
  "examples/checkout/run.yml": {
   "source": "3d781ad4f9b2c675c1aa852b643857ed6cec6c850b7acba72b7af942d61c894b",
-  "plan": "2ad7663f87db12920e7f35863f9139ed8530bddaa7d8a853b39f1595bc4dfe00"
+  "plan": "98283dec27e745129e202a26537096ade641169a412b15eeb806b7410606f097"
  },
  "examples/ci-demo/green.yaml": {
   "source": "5cfbf0fd6bf5b7e3db70ae1318fb40937de938f5914bc3b832ce75fcffb0e879",
@@ -289,7 +289,7 @@
  },
  "examples/engines/load-lab/jmeter-assertions.yaml": {
   "source": "51e26a24df2e59a2bcd4f568189191771e165d9095acaea3e8a855e36b83ec56",
-  "plan": "2ad7663f87db12920e7f35863f9139ed8530bddaa7d8a853b39f1595bc4dfe00"
+  "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/engines/load-lab/jmeter-live.yaml": {
   "source": "bc800f0422def95645436a427dc84e317396271ff985486b8269133832e289bc",
@@ -561,7 +561,7 @@
  },
  "examples/load-lab/jmeter-assertions.yaml": {
   "source": "51e26a24df2e59a2bcd4f568189191771e165d9095acaea3e8a855e36b83ec56",
-  "plan": "2ad7663f87db12920e7f35863f9139ed8530bddaa7d8a853b39f1595bc4dfe00"
+  "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/load-lab/jmeter-live.yaml": {
   "source": "bc800f0422def95645436a427dc84e317396271ff985486b8269133832e289bc",
@@ -637,7 +637,7 @@
  },
  "examples/performance/checkout/run.yml": {
   "source": "3d781ad4f9b2c675c1aa852b643857ed6cec6c850b7acba72b7af942d61c894b",
-  "plan": "2ad7663f87db12920e7f35863f9139ed8530bddaa7d8a853b39f1595bc4dfe00"
+  "plan": "98283dec27e745129e202a26537096ade641169a412b15eeb806b7410606f097"
  },
  "examples/performance/functional-replay/replay.yml": {
   "source": "1a3b5ad2883379777fe54b58c493e5825faf72cf0d09fc8bb5c81dc6c1373d1e",
@@ -727,6 +727,10 @@
   "source": "566331d234f371d7c30d749447f0bcb14b2339b996ee210286b87d00530835ee",
   "plan": "842fbe5e909638d16dfae2080255e18af3cf64dcc8e28ea6686985a0eabe7827"
  },
+ "test/fixtures/invalid-journeys/comment-cut-short.yaml": {
+  "source": "250c60c04e9646f77880eac77168a44af370dd4f7e5698900f072c70e6cf4398",
+  "plan": "54f56db45e9b7b94ae63206fa507eaa4a4fb8bce902e32c7b7aa24a50eceef9f"
+ },
  "test/fixtures/invalid-journeys/comment-cut.yaml": {
   "source": "927c3712d81ca7dde4b90675ee95eb9c27462ec0184df03bceb447ea90eaa8e5",
   "plan": "e6be66e704032269aae0520eb6122179b9a70514e856c966111f2f918c8971ba"
@@ -756,8 +760,8 @@
   "plan": "118dc2be3ed561078adb42fbe7192caab79b7e37e354e063a99bf2751ba4f3fd"
  },
  "test/fixtures/invalid-journeys/request-string.yaml": {
-  "source": "567060dfb1076f2230c7019a39781a62ec1848dcc4fb5dd44e933a3da9f85ef2",
-  "plan": "7aed581b018de8ac47e8458b6433715d0fdc097be385bcee6f18ea9d772444fc"
+  "source": "1b8a1eac7fd38ad7918dcf4d4a33fdf60b82a1482e14a95c1033206681bed27d",
+  "plan": "10799fc6622ae8d7b678a400aee008c35577e4f78105a2e2616adf856c859371"
  },
  "test/fixtures/invalid-journeys/request-value.yaml": {
   "source": "29db6262cfeac9f0ec2968e4f698152cb774bde6d3eac481b6be1aade9c79ad4",

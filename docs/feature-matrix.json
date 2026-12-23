@@ -3351,6 +3351,10 @@
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
     },
+    "criterion_target": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria.test.mjs"
+    },
     "unknown_key": {
      "doc": "docs/errors.md",
      "test": "test/journey-validate.test.mjs"

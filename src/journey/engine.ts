@@ -20,7 +20,7 @@ import {apiAllow,compiledApiAssertion,evaluateApiRuntime,evaluateApiControl,type
 import {AssertionError} from 'node:assert';
 import {resolveJudgeSettings,type JudgeContext} from './judge.js';
 import {judgeResponse,splitJudge} from './judge-step.js';
-import {interruption,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
+import {interruption,isStepFailure,outcomeWriter,skipSteps,type JourneyOutcome} from './outcomes.js';
 import {RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop,withLoopScope} from './loops.js';
 import {aiAccount,budgetCounter,decisionClock,decisionsPerRun,decisionsPerStep} from './decision-budget.js';
@@ -43,6 +43,7 @@ import {isObject} from '../plan.js';
 import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {protocolRequest,type ProtocolKind} from './protocols.js';
 import {supportsControlEvidence,checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
+import {transactionOnly} from './criteria.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
@@ -104,6 +105,8 @@ interface RunOptions {
   onJourneyOutcome?:(event:JourneyOutcome)=>void;
   /** Virtual users running now, and those that ended early after a failed step. */
   onUsers?:(active:number,stopped:number)=>void;
+  /** True when a `fail` rule counts this sample. A step that fails inside one does not end its user. */
+  tolerates?:(sampleKind:'transaction'|'request',label:string)=>boolean;
   sample?:(sample:SampleObservation)=>void;
   /** A local run collects why its steps failed. */
   onStepFailure?:(event:import('./failures.js').FailureEvent)=>void;
@@ -334,10 +337,6 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',managedRuntime:!!assignment?.broker,
     apiEvaluator:!!assignment?.broker||typeof provider?.decideApi==='function',controlEvaluator:!!assignment?.broker||typeof provider?.decideControl==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
-  const transactionOnly=(steps:unknown[]):boolean=>steps.length>0 && steps.every(step=>{
-    const s=fields(step,'step'), kind=actions.get(s);
-    return kind==='transaction' || (kind==='loop' && typeof s.repeat==='number' && s.repeat>0 && transactionOnly(list(s.steps??s.do,'steps')));
-  });
   const explicitTransactions=new Set(plans.filter(plan=>transactionOnly(plan.steps)));
   // A connection the plan cannot use must stop the run before any browser in the matrix opens.
   if(options.browserEndpoint) for(const plan of browserUsers) for(const browser of plan.browsers)
@@ -376,7 +375,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     return createTools(project,root,toolSignal,options.tunnel,assignment?undefined:receipt=>
       appendFile(join(options.directory,run.id+'.tools.ldjson'),JSON.stringify({...origin(),...receipt})+'\n',{mode:0o600}),currentSignal);
   }
-  let failed=0,completed=0,cancelled=0,running=0;
+  let failed=0,completed=0,cancelled=0,running=0,failedIterations=0;
+  // Errors raised inside a sample that a `fail` rule counts.
+  const counted=new WeakSet<object>();
   // One error passes through its request, step and transaction samples. Report it once, where it began.
   const reported=new WeakSet<object>();
   let local:SharedOperations|undefined;
@@ -491,6 +492,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             message:interrupted==='uncertain'?'Journey outcome uncertain. Check effects before retrying.':
               interrupted==='timed_out'?(error as {safeMessage?:boolean}|undefined)?.safeMessage===true?(error as Error).message:'Journey action timed out':'Journey action failed'}}:{})
         };
+        if(error&&typeof error==='object'&&kind!=='step'&&options.tolerates?.(kind,kind==='request'?stepLabel??label:label))counted.add(error);
         const add=()=>writer.add(sample);
         await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
         if(preview)exchanges?.record(sample,preview);
@@ -1129,7 +1131,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     function resized(){if(retire?.reason==='resize')drain();}
     pacer.stopped.addEventListener('abort',drain,{once:true});
     retire?.addEventListener('abort',resized,{once:true});
-    let counted=false;
+    let active=false;
     try {
       if(!await pacer.admit(index,1,retire)) return;
       if(coordinator)await refresh();
@@ -1137,7 +1139,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       await hooks.phase('User',async()=>{
         // A reserved slot is active only once its data and setup hooks succeeded.
         started?.();
-        counted=true;
+        active=true;
         options.onUsers?.(++running,failed);
         for(let i=1;;i++) {
           userSignal.throwIfAborted();
@@ -1147,6 +1149,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(coordinator)await refresh();
             scope=iteration(i);
           }
+          const began=performance.now();
           try {
             await hooks.phase('Iteration',()=>hooks.phase('Scenario',()=>hooks.local(scenario.hooks,'scenario',async()=>{
               const headers=[project.headers,scenario.headers];
@@ -1155,6 +1158,15 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             })));
             completed++;
           } catch(error) {
+            // A stop or the end of the drain time is no failed step, although its error may look like one.
+            if(!userSignal.aborted&&!drained(error)&&counted.has(error as object)&&isStepFailure(error)&&!browser?.lost){
+              failedIterations++;
+              // A missed deadline closes the session. The next iteration opens a new one.
+              if(browser?.closed){await browser.close().catch(()=>{});browser=undefined;}
+              // A target that fails at once must not be called in a tight loop for the whole duration.
+              if(plan.pacing.durationMs!==null&&performance.now()-began<100)await delay(100,undefined,{signal:userSignal});
+              continue;
+            }
             if(!drained(error))failed++;
             throw error;
           }
@@ -1164,7 +1176,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       if(!drained(error))throw error;
       cancelled++;
     } finally {
-      if(counted)options.onUsers?.(--running,failed);
+      if(active)options.onUsers?.(--running,failed);
       clearTimeout(grace);
       pacer.stopped.removeEventListener('abort',drain);
       retire?.removeEventListener('abort',resized);
@@ -1273,7 +1285,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(participants?.signal.aborted)throw participantError;
         const rejected=results.find(r=>r.status==='rejected');
         if(rejected) throw rejected.reason;
-        return hooked('Report',()=>({users:localUsers,completed,failed,...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus,...(plans.some(plan=>plan.scenario.runtimeAi)||account.summary().aiDecisions.count?account.summary():{})}));
+        return hooked('Report',()=>({users:localUsers,completed,failed,...(failedIterations&&{failedIterations}),...(cancelled&&{cancelled}),directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{}),...mixedVus,...(plans.some(plan=>plan.scenario.runtimeAi)||account.summary().aiDecisions.count?account.summary():{})}));
       });} finally {
         if(plugins)try {await aggregate();} finally {await exportEvidence();}
       }

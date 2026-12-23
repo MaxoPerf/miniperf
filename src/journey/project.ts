@@ -1,5 +1,5 @@
 import {condition} from './conditions.js';
-import {journeyCriteria} from './criteria.js';
+import {journeyCriteria,resolveCriteria} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
@@ -18,7 +18,7 @@ import {parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
 import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
-import {isNode,LineCounter,parseDocument} from 'yaml';
+import {isMap,isNode,isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
@@ -350,6 +350,18 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   }
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   problems.push(...flowComments(plans));
+  // A label or response code rule that can match nothing fails every run, so say it before traffic.
+  if(criteria.length&&selected===undefined)for(const issue of resolveCriteria(criteria,plans).issues){
+    const places=(project.reporting as {criteria:unknown[]}[]).flatMap((entry,i)=>entry.criteria.map((_,j)=>['reporting',i,'criteria',j]));
+    let inside='';
+    if(issue.label)visit(doc,{Pair(_,pair){
+      if(!isScalar(pair.key)||pair.key.value!=='request'||!isMap(pair.value)||pair.value.get('label')!==issue.label)return;
+      const written=pair.value.items.find(item=>isScalar(item.key)&&item.key.value==='label')!;
+      inside=' '+basename(file)+':'+lines.linePos((written.key as {range:number[]}).range[0]!).line+' puts label "'+issue.label+'" inside request. Move it beside request.';
+    }});
+    problems.push({...locate(doc,lines,places[issue.index]!),severity:'error',code:'criterion_target',
+      message:issue.message+inside+' See https://miniperf.io/library/docs-failure-criteria.html'});
+  }
   return {project,root,plans,file,dependencies,problems:sorted(problems),...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
 }
 // Refusals that depend on the command line are reported here, before any row is planned.

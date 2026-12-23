@@ -9,7 +9,8 @@ import {promisify} from 'node:util';
 import {stringify} from 'yaml';
 import {CriteriaEvaluator} from '../dist/criteria.js';
 import {ResultAggregator} from '../dist/results.js';
-import {journeyCriteria} from '../dist/journey/criteria.js';
+import {journeyCriteria,resolveCriteria} from '../dist/journey/criteria.js';
+import {parseProject} from '../dist/journey/project.js';
 import {inspectFrozenPlan,runJourney} from '../dist/journey/api.js';
 import {previewJourneyBundle} from '../dist/journey/exchange.js';
 import {catalog,checkCompatibility,inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
@@ -59,9 +60,7 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
   for(const criterion of [
     ...['5000ms','5ms','5s','5%'].map(threshold=>({...exact,threshold})),
     {subject:'hits',condition:'!==',threshold:5,stop:false},
-    {subject:'hits',condition:'<',threshold:5},
     {subject:'hits',condition:'<',threshold:5,stop:true},
-    {subject:'hits',condition:'<',threshold:5,stop:false,tier:'request'},
     {subject:'hits',condition:'<',threshold:5,stop:false,extra:true},
     {subject:'hits',condition:'<',threshold:'invalid',stop:false},
     {subject:'hits',condition:'<',threshold:'5%',stop:false},
@@ -80,7 +79,8 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
 test('native run evaluates the final criterion verdict',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const server=createServer((req,res)=>res.end('ok'));
+  let seen=0;
+  const server=createServer((req,res)=>{seen++;res.end('ok');});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
@@ -102,26 +102,122 @@ test('native run evaluates the final criterion verdict',async t=>{
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,{directory:join(dir,'short'),signal:t.signal}),
     e=>e.exitCode===3&&e.position.rule===2&&/criterion 2.*Run list.*hits!=5/.test(e.message));
+  // A label nothing can carry is refused before traffic, not judged after the run.
   const cli=promisify(execFile);
-  for(const [condition,output,problem] of [
-    ['<','unavailable',/criterion 1.*absent.*has unavailable transaction evidence .*hits<5/],
-    ['!=','failed',/criterion 1.*absent.*failed .*hits!=5/],
-  ]){
-    project.reporting=[{module:'passfail',criteria:[
-      {subject:'hits',label:'absent',condition,threshold:5,stop:false},
-    ]}];
-    await writeFile(file,stringify(project));
-    await assert.rejects(runJourney(file,{directory:join(dir,output),signal:t.signal}),
-      e=>e.exitCode===3&&e.position.rule===1&&problem.test(e.message));
-    const saved=JSON.parse(await readFile(join(dir,output,'miniperf-verdict.json'),'utf8'));
-    assert.deepEqual(saved.verdict,{status:'failed',exit_code:3,reason:'criterion_failed',criterion:{rule:1}});
-    await assert.rejects(cli(process.execPath,[join(process.cwd(),'dist/cli.js'),'run',file,
-      '--frozen','--output',join(dir,'cli-'+output),'--json']),e=>{
-      assert.equal(e.code,3);
-      assert.match(JSON.parse(e.stdout).error,problem);
+  project.reporting=[{module:'passfail',criteria:[{subject:'hits',label:'absent',condition:'!=',threshold:5,stop:false}]}];
+  await writeFile(file,stringify(project));
+  for(const command of [['check'],['plan'],['compile'],['run','--frozen','--output',join(dir,'absent')]]){
+    const before=seen;
+    await assert.rejects(cli(process.execPath,[join(process.cwd(),'dist/cli.js'),...command,file]),e=>{
+      assert.equal(e.code,1,command.join(' '));
+      assert.match(e.stdout+e.stderr,/No step or transaction is named "absent"\. See https/,command.join(' '));
       return true;
-    });
+    },command.join(' '));
+    assert.equal(seen,before);
   }
+  // A managed run of a stored project is not stopped: it warns with the position only.
+  const warnings=[],manifestPath=join(dir,'manifest.json');
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}]}));
+  await assert.rejects(runJourney(file,{directory:join(dir,'managed'),signal:t.signal,frozen:true,
+    assignment:{runId:'run',runnerId:'worker',manifestPath},onWarning:message=>warnings.push(message)}),e=>e.exitCode===3);
+  assert.match(warnings[0],/^Project warning criterion_target at line \d+, column \d+\./);
+  assert.doesNotMatch(warnings.join(),/absent/);
+});
+
+// feature: errorCodes/criterion_target
+test('every subject passes and fails a run',async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const server=createServer((req,res)=>res.end('ok'));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const file=join(dir,'project.yaml');
+  const run=async(rule,name)=>{
+    await writeFile(file,stringify({version:1,execution:[{scenario:'shop',executor:'http',iterations:3}],
+      reporting:[{module:'passfail',criteria:[rule]}],
+      scenarios:{shop:{steps:[{label:'Get order',request:`http://127.0.0.1:${server.address().port}/`}]}}}));
+    try{await runJourney(file,{directory:join(dir,name),signal:t.signal,frozen:true});return 0;}
+    catch(error){return error.exitCode??error.message;}
+  };
+  for(const [index,[passing,failing]] of [
+    ['p0 > 1m','p0 >= 0ms'],['p99.9 of Get order > 1m','p99.9 of Get order >= 0ms'],['p100 > 1m','p100 >= 0ms'],
+    ['avg-rt > 1m','avg-rt >= 0ms'],['stdev-rt > 1m','stdev-rt >= 0ms'],['hits > 3','hits >= 3'],
+    ['succ < 100%, continue','succ >= 100%, continue as failed'],['fail > 1%','fail >= 0%'],
+    ['rc500 > 0','rc200 >= 3'],['rc5?? of Get order > 0','rc2?? of Get order > 2'],
+    ['slow: p95 of Get order > 1m',{subject:'hits',label:'Get order',tier:'request',condition:'>=',threshold:3}],
+    [{subject:'hits',tier:'transaction',condition:'>',threshold:3,fail:true},'hits of shop >= 3'],
+  ].entries()){
+    assert.equal(await run(passing,'pass'+index),0,JSON.stringify(passing));
+    assert.equal(await run(failing,'fail'+index),3,JSON.stringify(failing));
+  }
+});
+
+test('refused rules say what to do',()=>{
+  const refused=(rule,message)=>assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[rule]}]),message,JSON.stringify(rule));
+  refused('bytes > 1kb',/bytes is not measured in journeys\./);
+  refused('avg-lt > 1s',/avg-lt is not measured for every step in journeys\. Use avg-rt\./);
+  for(const rule of ['avg-ct > 1s','concurrency > 1'])refused(rule,/journey rules use p0 to p100/);
+  for(const rule of ['fail > 1%, stop','fail > 1%, stop as failed',{subject:'fail',condition:'>',threshold:'1%',stop:true}])
+    refused(rule,/Remove stop\./);
+  for(const rule of ['p95 > 1s for 10s',{subject:'p95',condition:'>',threshold:'1s',timeframe:10}])refused(rule,/Remove the time window\./);
+  for(const rule of ['fail > 1%, continue as non-failed',{subject:'fail',condition:'>',threshold:'1%',fail:false}])
+    refused(rule,/Remove as non-failed\./);
+  refused({subject:'hits',condition:'>',threshold:1,tier:'step'},/tier transaction or request/);
+  for(const rule of ['fail > 1%','fail > 1%, continue',{subject:'fail',condition:'>',threshold:'1%'},
+    {subject:'fail',condition:'>',threshold:'1%',fail:true}])
+    assert.equal(journeyCriteria([{module:'passfail',criteria:[rule]}]).length,1);
+});
+
+test('labels pick a transaction, then a request, and rc reads requests only',()=>{
+  const read=(steps,criteria)=>{
+    const plans=parseProject(stringify({version:1,scenarios:{shop:{steps}},reporting:[{module:'passfail',criteria}]}),'shop.yaml');
+    return {messages:plans.problems.map(problem=>problem.message.replace(/ See https\S+$/,'')),
+      tiers:resolveCriteria(plans.criteria,plans.plans).rules.map(rule=>rule.tier??'transaction')};
+  };
+  const url='http://localhost/';
+  const both=[{transaction:'Pay',steps:[{label:'Pay',request:url},{id:'ping',request:url}]}];
+  assert.deepEqual(read(both,['hits of Pay > 1','hits of ping > 1',{subject:'hits',label:'Pay',tier:'request',condition:'>',threshold:1}]),
+    {messages:[],tiers:['transaction','request','request']});
+  // Every top-level step is a transaction, so the scenario has no sample of its own.
+  assert.deepEqual(read(both,['hits of shop > 1']).messages,['No step or transaction is named "shop".']);
+  assert.deepEqual(read([...both,{request:url}],['hits of shop > 1']).messages,[]);
+  for(const rule of ['rc500 of Pay > 0',{subject:'rc500',tier:'transaction',condition:'>',threshold:0}]){
+    const steps=[{transaction:'Pay',steps:[{request:url}]}];
+    assert.deepEqual(read(steps,[rule]).messages,['rc500 works for requests only. Use the label of a request.']);
+  }
+  assert.deepEqual(read([{go:url}],['rc500 > 0']).messages,['rc500 needs a request step.']);
+  // English steps get their names when compiled.
+  assert.deepEqual(read([{label:'Buy',ai:'Buy the book'}],['hits of Buy > 0','hits of Buy.2 > 0','rc500 > 0']).messages,[]);
+  assert.deepEqual(read([{label:'Item ${n}',request:url}],['hits of Item 1 > 0']).messages,[]);
+});
+
+test('the documented file runs, and a label inside request is named',()=>{
+  const text=label=>`version: 1
+baseURL: http://localhost:3000
+scenarios:
+  shop:
+    steps:
+      - request: /health
+${label}
+execution:
+  - {scenario: shop, executor: http, concurrency: 10, duration: 30s}
+reporting:
+  - module: passfail
+    criteria:
+      - p95 of Get order > 500ms
+      - fail > 1%
+`;
+  const good=`      - label: Get order
+        request:
+          url: /orders/7
+          assertJsonpath: {$.state: confirmed}`;
+  assert.deepEqual(parseProject(text(good),'shop.yaml').problems,[]);
+  const bad=`      - request:
+          url: /orders/7
+          label: Get order`;
+  const [problem]=parseProject(text(bad),'shop.yaml').problems;
+  assert.match(problem.message,/No step or transaction is named "Get order"\. shop\.yaml:9 puts label "Get order" inside request\. Move it beside request\./);
 });
 
 test('only a new condition can gain a stricter threshold without changing old criteria',()=>{
