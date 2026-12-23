@@ -221,6 +221,8 @@ function readable(action:Record<string,unknown>){
   if(kind==='assertValue')return 'expect value "'+value.expected+'" in '+target(value);
   if(kind==='select')return 'select '+JSON.stringify(value.option)+' in '+target(value);
   if(kind==='hover')return 'hover '+target(value);
+  if(kind==='upload')return 'upload '+value.file+' to '+target(value);
+  if(kind==='drag')return 'drag '+target(value.source)+' to '+target(value.target);
   if(kind==='request')return value.method+' '+value.url+(value.headers?' with '+JSON.stringify(value.headers):'')+(value.json?' '+JSON.stringify(value.json):'')+(value.status?', expect '+value.status:'');
   if(kind==='httpAssert')return 'expect '+value.cases.map(checkText).join(', ');
   return kind+' '+JSON.stringify(value);

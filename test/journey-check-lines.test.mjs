@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {actsAndClaims,claimsOf,provesClaims,isCheckLine,proves,provesLine,stateWait,onlyAsks,spelled} from '../dist/journey/check-lines.js';
+import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -71,13 +71,14 @@ test('a compiled check has to carry the claim itself, not a word beside it',()=>
   const text=(expected,css='#s')=>({assertText:{css,expected}}),has=words=>({wait:{css:'p:has-text("'+words+'")',condition:'visible'}});
   for(const [action,line,name] of [
     [text('Paid'),'Check that order 7 is Paid'],[text('Not found'),'The page should say Not found'],[text('カート (2)'),'ヘッダーに「カート (2)」と表示されているはず'],
-    [text('$12'),'the price of the mug is $12'],[text('empty'),'Is the cart empty?'],[has('enamel mug'),'the enamel mug should be on this page'],
+    [text('$12'),'the price of the mug is $12'],[text('empty'),'Is the cart empty?'],[text('paid'),'The order is marked as paid'],[text('10'),'The total is 10 in the cart'],[has('enamel mug'),'the enamel mug should be on this page'],
     [wait('disabled','#x'),'Check that the "Send request" button is disabled','Send request'],[wait('checked','#sms'),'Check that SMS alerts are on','SMS'],
     [wait('hidden','#error-message'),'Check that the error message is absent'],[wait('disabled','button:text-is("09:00")'),'the 09:00 slot is disabled'],
   ])assert.equal(provesLine(action,line,name),true,line);
   for(const [action,line,name] of [
     [text('cart'),'Check that the cart is empty'],[text('Cancelled'),'Check that the order is not Cancelled'],[text('Draft'),'it no longer says Draft'],
     [has('error message'),'Check that the error message is absent'],[has('Delete account'),'Check that the Delete account button is missing'],
+    [text('Alice'),'The status of "Alice" is paid'],[text('items'),'The cart lists 3 items'],[wait('disabled','button:has-text("Save account")'),'The Delete account button is disabled'],
     [has('credit limit'),'Check that the balance is lower than the credit limit'],[has('the cart'),'Check that the cart is empty'],
     [wait('checked','#basic'),'Check that the selected plan is Pro','Basic'],[wait('enabled','#go'),'Check that 5 seats are available','Go'],
     [wait('disabled','button:text-is("09:00")'),'the 10:00 slot is disabled'],
@@ -85,10 +86,18 @@ test('a compiled check has to carry the claim itself, not a word beside it',()=>
 });
 
 test('an action with a claim is told from two actions',()=>{
-  for(const line of ['Click Buy, verify the receipt appears','Click Buy and check that it says Paid','Open the cart. Make sure it is empty','Click Buy and the receipt should be shown'])
+  const text=(expected,css='#s')=>({assertText:{css,expected}}),has=words=>({wait:{css:'p:has-text("'+words+'")',condition:'visible'}});
+  for(const line of ['Click Buy, verify the receipt appears','Click Buy and check that it says Paid','Open the cart. Make sure it is empty','Click Buy and the receipt should be shown',
+    'Click Buy and check the success banner appears','Click Save, then check the Saved message appears','Click Pay and see the receipt','Hit Save and the toast reads Done','Click Buy; the total must be 10'])
     assert.equal(actsAndClaims(line),true,line);
   for(const line of ['Fill in the form and check the terms box','Tick SMS, check the newsletter','Add the mug and check out','User should be able to open the menu','Click Buy'])
     assert.equal(actsAndClaims(line),false,line);
+  assert.equal(mayClaim('Click Save and check the total'),true);
+  assert.equal(mayClaim('Fill in the form and check the terms box'),false);
+  for(const [action,line,told] of [[text('Save'),'Click Save and check that it says Saved',false],[has('Save'),'Click Save and check that it says Saved',false],
+    [text('Saved'),'Click Save and check that it says Saved',true],[wait('visible','body'),'Click Save and the page says Saved',false],[wait('disabled','#x'),'Click Save and check that it is disabled',true]])
+    assert.equal(tells(action,line),told,line);
+  for(const line of ['A member should be able to easily see the Delete account button','Visitors should be able to review the order'])assert.equal(isCheckLine(line),true,line);
 });
 
 test('a check proves every word of its claim, and every claim of the sentence',()=>{

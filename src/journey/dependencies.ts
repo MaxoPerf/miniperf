@@ -47,6 +47,12 @@ export function uploadFiles(step:Record<string,unknown>) {
   return files as string[];
 }
 
+/** File names in a sentence, such as "upload avatar.png as my picture". */
+function sentenceFiles(step:Record<string,unknown>) {
+  const line=typeof step.ai==='string'?step.ai:(step.ai as {instruction?:unknown}|null|undefined)?.instruction;
+  return typeof line==='string'&&line.length<=2000?[...new Set(line.match(/(?<![\w./:@-])[\w-][\w./-]*\.[a-z]\w{0,7}(?![\w/@-])/gi)??[])]:[];
+}
+
 export function protoFiles(step:Record<string,unknown>):string[]|undefined {
   if(!Object.hasOwn(step,'grpc'))return;
   const proto=(step.grpc as {proto?:unknown}|null)?.proto;
@@ -76,7 +82,7 @@ export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,pa
     for(const [index,entry] of steps.entries()) {
       const path=parent+'['+index+']';
       const row=fields(entry,'step');
-      for(const file of [...uploadFiles(row)??[],...protoFiles(row)??[]]){
+      for(const file of [...uploadFiles(row)??[],...protoFiles(row)??[],...sentenceFiles(row).filter(file=>{try{localFile(root,file);return true;}catch{return false;}})]){
         const pair=filePin(root,file);
         pin(...pair);
         use?.(pair[0],path);

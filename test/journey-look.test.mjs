@@ -61,7 +61,7 @@ async function setup(t,{html,steps,replies=[],repeat=false,refuseImages=false,ex
   const compile=(options={})=>compileJourney(file,{signal,provider,allowGenerated:true,trustTools:true,...options});
   const lock=async()=>parse(await readFile(join(dir,'miniperf.lock.yaml'),'utf8')).scenarios.shop.steps;
   const actions=async()=>(await lock()).map(entry=>entry.actions);
-  const replay=()=>runJourney(file,{frozen:true,signal,trustTools:true,directory:join(dir,'out')});
+  const replay=(options={})=>runJourney(file,{frozen:true,signal,trustTools:true,directory:join(dir,'out'),...options});
   return {dir,file,url,hits,bodies,asked,images,prompts,compile,lock,actions,replay,provider,signal};
 }
 
@@ -107,7 +107,7 @@ live('click, select, seats, hover, a date and a check compile and replay without
   const value=parse(await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8'));
   assert.equal(minimumVersion('journey-lock',value),'1.5.0');
   assert.deepEqual(validate('journey-lock','1.5.0',value),[]);
-  assert.deepEqual(validate('journey-lock','1.4.0',value),['select, hover, assertValue, switchFrame and dialog require journey-lock 1.5.0']);
+  assert.deepEqual(validate('journey-lock','1.4.0',value),['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0']);
   const asked=s.asked.length,before=await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8');
   s.hits.length=0;
   await s.replay();
@@ -669,6 +669,29 @@ live('a line that acts and claims something ends with a check of it, however the
   assert.deepEqual((await s.actions())[0],[buy,{assertText:{css:'#s',expected:'Paid'}}]);
 });
 
+live('a sentence drags one item onto another and replays without a provider',async t=>{
+  const list='<!doctype html><ol id="order"><li draggable="true">Welcome</li><li draggable="true">Talk</li><li draggable="true">Coffee break</li></ol><script>'+
+    'let dragged;const list=document.querySelector("ol");list.ondragstart=e=>{dragged=e.target;};list.ondragover=e=>e.preventDefault();'+
+    'list.ondrop=e=>{e.preventDefault();e.target.closest("li").before(dragged);fetch("/first/"+list.children[0].textContent.split(" ")[0]);};</script>';
+  const s=await setup(t,{html:list,steps:()=>[{ai:'Drag "Coffee break" above "Welcome"'}],replies:[
+    data=>steps({drag:{from:{ref:ref(data,/Coffee break/)}}}),
+    data=>steps({drag:{from:{ref:ref(data,/Coffee break/)},to:{ref:ref(data,/Welcome/)}}})]});
+  await s.compile();
+  assert.match(s.asked[1].note,/drag needs "from" and "to"/);
+  const [action]=(await s.actions())[0];
+  assert.deepEqual(Object.keys(action.drag),['source','target']);
+  const asked=s.asked.length;s.hits.length=0;
+  await s.replay();
+  assert.equal(s.asked.length,asked);
+  assert.ok(s.hits.includes('/first/Coffee'),s.hits.join());
+
+  const checked=await setup(t,{html:list,steps:()=>[{ai:'Check that Coffee break comes first'}],replies:[
+    data=>({...steps({drag:{from:{ref:ref(data,/Coffee break/)},to:{ref:ref(data,/Welcome/)}}}),line:'check'}),{...steps({runtime:'assert'}),line:'check'}]});
+  await checked.compile();
+  assert.deepEqual((await checked.actions())[0],[{runtime:'assert'}]);
+  assert.ok(!checked.hits.includes('/first/Coffee'));
+});
+
 live('a check that passes on a page where the claim is false is not taken',async t=>{
   for(const [line,html,check] of [
     ['Check that the cart is empty','<p>Items in the cart: 3</p>',{wait:{css:'p:has-text("the cart")',condition:'visible'}}],
@@ -744,6 +767,11 @@ live('a day needs no year when the page shows the year',async t=>{
     const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[reply]});
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
   }
+  // A year that dates nothing on the page, or that the line states itself.
+  for(const [page,line] of [['© Acme 2019','move it to march 19'],['2015-2019 Acme','move it to march 19'],['Since 2019','move it to march 19'],['18 March 2019',"move it to 19 march '27"],['18 March 2019','move it to 19 March 27']]){
+    const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[data=>steps({type:{ref:ref(data,/New date/),value:'2019-03-19'}})]});
+    await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
+  }
 });
 
 live('a check that no fixed step proves after several tries is judged by AI on every run',async t=>{
@@ -762,6 +790,23 @@ live('a sentence after an upload step sees the page with the file, and the file 
   await assert.rejects(s.compile({trustTools:false}),/--trust-tools/);
   await s.compile({trustTools:true});
   assert.deepEqual(s.hits.filter(path=>path==='/sent'),['/sent']);
+  const give=(file='avatar.png')=>data=>steps({upload:{ref:ref(data,/file input/),file}},{click:{ref:ref(data,/button "Upload"/)}});
+  const said=await setup(t,{html,steps:()=>[{ai:'send avatar.png as my picture'}],repeat:true,replies:[give()]});
+  await assert.rejects(said.compile({trustTools:true}),/no file avatar\.png in the project folder/);
+  await writeFile(join(said.dir,'avatar.png'),'x');
+  await assert.rejects(said.compile({trustTools:false}),/--trust-tools/);
+  assert.ok(!said.hits.includes('/sent'));
+  await said.compile({trustTools:true});
+  assert.deepEqual((await said.actions())[0],[{upload:{css:'#f',file:'avatar.png'}},{click:{role:'button',name:'Upload'}}]);
+  await assert.rejects(said.replay({trustTools:false}),/--trust-tools/);
+  said.hits.length=0;
+  await said.replay();
+  assert.deepEqual(said.hits.filter(path=>path==='/sent'),['/sent']);
+  for(const [line,file] of [['send my picture','avatar.png'],['send ../plan.txt','plan.txt'],['send avatar.png.bak','avatar.png']]){
+    const s=await setup(t,{html,steps:()=>[{ai:line}],repeat:true,replies:[give(file)]});
+    await writeFile(join(s.dir,file),'x');
+    await assert.rejects(s.compile({trustTools:true}),/named in the line/,line);
+  }
   const out=await setup(t,{html,steps:()=>[{upload:{css:'#f',file:'../outside.png'}},{ai:'send the picture'}],replies:[click]});
   await assert.rejects(out.compile({trustTools:true}),/project-local|ENOENT/);
 });
@@ -780,9 +825,38 @@ live('an answer to a dialog is taken only after the page asked, and never waits 
   assert.ok(!early.hits.includes('/deleted'));
   // The page asked once, and the next action asks nothing: the answer is dropped.
   const unused=await setup(t,{html:asking,steps:()=>[{ai:'Click Show details, or else click Save'},{ai:'Click Show details again'}],replies:[data=>steps(press('Show details')(data)),
-    data=>steps({dialog:{mode:'accept'}},press('Save')(data)),data=>steps(press('Show details')(data)),{cannot:{reason:'it asks',instead:''}}]});
+    data=>steps({dialog:{mode:'accept'}},press('Save')(data)),data=>{assert.match(data.note,/directly before the action that asked it/);return steps(press('Save')(data));},
+    data=>steps(press('Show details')(data)),{cannot:{reason:'it asks',instead:''}}]});
   await assert.rejects(unused.compile(),/cannot be done/);
   assert.ok(!unused.hits.includes('/deleted'));
+});
+
+live('a yes goes only to the action that asked, once for each question, and a repeated click stops',async t=>{
+  const html=`<!doctype html><button onclick="confirm('Keep draft?')">Save</button><button onclick="if(confirm('Delete everything?'))fetch('/wiped')">Wipe</button>
+<button onclick="fetch('/tried');if(confirm('Delete?')&&confirm('Really?'))fetch('/gone')">Delete order</button>`;
+  const other=await setup(t,{html,steps:()=>[{ai:'Click Save'}],replies:[data=>steps(press('Save')(data)),data=>steps({dialog:{mode:'accept'}},press('Wipe')(data)),
+    data=>steps({dialog:{mode:'accept'}},press('Save')(data))]});
+  await other.compile();
+  assert.deepEqual((await other.actions())[0],[{dialog:{mode:'accept'}},{click:{role:'button',name:'Save'}}]);
+  assert.ok(!other.hits.includes('/wiped'));
+
+  const yes={dialog:{mode:'accept'}},order=press('Delete order');
+  const twice=await setup(t,{html,steps:()=>[{ai:'Click Delete order and confirm both questions'}],replies:[data=>steps(order(data)),data=>steps(yes,yes,order(data)),
+    data=>{assert.match(data.note,/give no more answers/);return steps(yes,order(data));},data=>{assert.match(data.note,/Really\?.*its 2 questions/);return steps(yes,yes,order(data));}]});
+  await twice.compile();
+  assert.deepEqual((await twice.actions())[0],[yes,yes,{click:{role:'button',name:'Delete order'}}]);
+  assert.equal(twice.hits.filter(path=>path==='/gone').length,1);
+  await twice.replay();
+  assert.equal(twice.hits.filter(path=>path==='/gone').length,2);
+
+  const again=await setup(t,{html,steps:()=>[{ai:'Click Delete order'}],repeat:true,replies:[data=>steps(order(data))]});
+  await assert.rejects(again.compile(),/asked "Delete\?" and got no answer/);
+  assert.equal(again.hits.filter(path=>path==='/tried').length,4);
+
+  const claim=await setup(t,{html,steps:()=>[{ai:'A member should be able to delete the order'}],replies:[data=>steps(order(data)),data=>steps(yes,order(data)),
+    data=>{assert.match(data.note,/does not say yes for it/);return {cannot:{reason:'it asks',instead:''}};}]});
+  await assert.rejects(claim.compile(),/cannot be done/);
+  assert.ok(!claim.hits.includes('/gone'));
 });
 
 live('a question that an authored step raised does not repeat the next click',async t=>{
@@ -803,6 +877,16 @@ live('being able to see something is a check, and a password goes only into a fi
   const bad=await setup(t,{html,steps:()=>[{ai:'Log in as ${secret.USER} with password ${secret.PASS}'}],repeat:true,replies:[data=>steps(type(/Public comment/,'PASS')(data),type(/"User"/,'USER')(data))]});
   await assert.rejects(bad.compile({secrets}),/only into a field for one/);
   assert.ok(!bad.hits.some(path=>path.includes('zz-secret-9')));
+  for(const [field,name,line] of [['Public comment','PW','Fill in the password field with ${secret.PW}'],['Public comment','ADMIN','Enter ${secret.ADMIN} as the password'],
+    ['Search keyword','PASS','Type ${secret.PASS} into the password field'],['Passenger name','PASS','Type ${secret.PASS} into the password field'],['Public comment','API_KEY','Use ${secret.API_KEY}']]){
+    const s=await setup(t,{html:html.replace('Public comment',field),steps:()=>[{ai:line}],repeat:true,replies:[data=>steps(type(new RegExp(field),name)(data))]});
+    await assert.rejects(s.compile({secrets:{[name]:'zz-secret-9'}}),/only into a field for one/,line);
+    assert.ok(!s.hits.some(path=>path.includes('zz-secret-9')),line);
+  }
+  for(const [field,name,line] of [['Username','KEYCLOAK_USER','Type ${secret.KEYCLOAK_USER} into the username field'],['Coupon code','COUPON','Enter ${secret.COUPON}'],['Coupon','COUPON','Enter ${secret.COUPON}'],['API key','STRIPE','Enter ${secret.STRIPE} as the API key']]){
+    const s=await setup(t,{html:html.replace('Public comment',field),steps:()=>[{ai:line}],replies:[data=>steps(type(new RegExp(field),name)(data))]});
+    await s.compile({secrets:{[name]:'abc'}});
+  }
   const good=await setup(t,{html,steps:()=>[{ai:'Log in as ${secret.USER} with password ${secret.PASS}'}],replies:[data=>steps(type(/"User"/,'USER')(data),type(/"Password"/,'PASS')(data))]});
   await good.compile({secrets});
 });

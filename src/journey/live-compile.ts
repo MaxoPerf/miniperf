@@ -534,7 +534,7 @@ export function liveDriver(bundle:Project,options:Settings){
     // and requires exactly one element on the live page, so nothing is sent otherwise.
     /** The frame that the last target is in. */
     frame:undefined as string|undefined,
-    /** Takes back an answer that no question used. */
+    /** Takes back the answers that no question used, and says how many. */
     async disarm(){return (await session()).disarm();},
     /** Questions that the browser asked and that nobody answered. */
     async asked(){return (await session()).asked().map(text=>text.slice(0,300));},
@@ -543,6 +543,25 @@ export function liveDriver(bundle:Project,options:Settings){
       if('dialog' in action)return action;
       const [kind,value]=Object.entries(action)[0]??[];
       if(Object.keys(action).length!==1||!value||typeof value!=='object'||Array.isArray(value))return action;
+      if(kind==='drag'){
+        const {from,to,...more}=value as {from?:unknown;to?:unknown};
+        if(!from||!to||Object.keys(more).length)throw Error('drag needs "from" and "to", each with a ref or a css selector');
+        const end=async(item:unknown)=>({at:(await looks.target({hover:item},sentence,checking)).hover,frame:looks.frame});
+        const [source,target]=[await end(from),await end(to)];
+        if(source.frame!==target.frame)throw Error('both ends of a drag have to be in the same frame');
+        return {drag:{source:source.at,target:target.at}};
+      }
+      if(kind==='upload'){
+        const {file,...rest}=value as Fields;
+        if(typeof file!=='string'||!new RegExp('(?<![\\w./-])'+file.replace(/[^\w]/g,'\\$&')+'(?![\\w/-])').test(sentence))throw Error('the file has to be named in the line');
+        const {hover:field}=await looks.target({hover:rest},sentence,checking) as {hover:{css:string}};
+        const top=await opened(),frame=looks.frame?top.frameLocator('css='+looks.frame):top;
+        const stop=(text:string)=>Object.assign(Error(text),{final:true});
+        if(!await frame.locator('css='+field.css).evaluate(node=>node instanceof HTMLInputElement&&node.type==='file',undefined,{timeout:2000}))throw Error('upload needs the file input of the page');
+        try{localFile(root,file);}catch{throw stop('There is no file '+file+' in the project folder');}
+        if(!options.trustTools)throw stop('This line sends the file '+file+' to the page. Review it, then add --trust-tools');
+        return {upload:{css:field.css,file}};
+      }
       const {ref,css,role,name,...rest}=value as Fields;
       let page:Page|Frame=await opened();
       noValueSelector(css);
@@ -550,11 +569,14 @@ export function liveDriver(bundle:Project,options:Settings){
       const oneLine=async(selector:string)=>{
         const fields=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>node instanceof HTMLInputElement?{hidden:node.type==='password',
           words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
-        const text=String(rest.value),passwordLike=/pass|pwd|pin(?![a-z])|token|secret|otp|code|key/i;
-        const secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'',before=sentence.slice(0,Math.max(0,sentence.indexOf(text))).toLowerCase();
-        // A password goes only where a password belongs. A user name or an address may go into any one-line field.
-        const strict=passwordLike.test(secret)||/(?:password|passwort|contraseña|mot de passe|\bpin|token|code)\W*(?:is|of|with|ist|es|est)?\W*$/.test(before);
-        if(fields.some(field=>!field||strict&&!field.hidden&&!passwordLike.test(field.words)))throw Error(secretField);
+        const text=String(rest.value),secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'';
+        const parts=(value:string):string[]=>(value.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[\p{L}]+/gu)??[]);
+        const passwordWord=/^(?:pass|pwd|pin|otp|token|secret|code|key|cvc|cvv|contraseña|senha|has[łl]o|пароль|parola|wachtwoord|kennwort)$|(?:password|passwd|passwort|passcode|passphrase|pwd|token|apikey)$/;
+        const at=sentence.indexOf(text),around=sentence.slice(Math.max(0,at-40),at+text.length+30).toLowerCase();
+        // A user name or an address may go into any one-line field. Anything else goes where a password or a thing of its name belongs.
+        const open=parts(secret).some(part=>/^(?:users?|username|login|e?mail|name|account|phone|tel|address|id|city|company)$/.test(part))&&!parts(secret).some(part=>passwordWord.test(part))&&
+          !/(?:password|passwort|\bpin|token)\W*(?:is|of|with|to|:)?\W*$/.test(around.slice(0,around.indexOf(text.toLowerCase())))&&!/as (?:the |my )?(?:password|pin|token)/.test(around);
+        if(fields.some(field=>!field||!open&&!field.hidden&&!parts(field.words).some(word=>passwordWord.test(word)||word.length>2&&parts(secret).includes(word))))throw Error(secretField);
       };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{

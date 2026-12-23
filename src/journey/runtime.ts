@@ -198,8 +198,6 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     predicateComplete:!document.querySelector('iframe,frame') && !Array.from(document.querySelectorAll('*')).some(e=>e.shadowRoot||e.localName.includes('-')) && candidates.length===elements.length && !masks.length && !hidden.size && !secretPaintSelectors.length && elements.every(e=>e.name.length<128&&!e.name.includes('[REDACTED]'))}};
 }
 
-// Only the texts may differ, and only by their digits. A moved element is another picture.
-const withoutDigits=(value:unknown)=>JSON.stringify(value,(key,item)=>['name','predicateText'].includes(key)&&typeof item==='string'?item.replace(/\d+/g,'0'):item);
 export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
   return a.targets.length===b.targets.length &&
     a.targets.every((el,i)=>el===b.targets[i] && a.destinations[i]===b.destinations[i]);
@@ -411,7 +409,6 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
       signal.throwIfAborted();
     }
-    let ticking:string|undefined;
     // A page can change in the middle of a picture. A check sent nothing, so it takes another one.
     const still=async()=>{
       for(let left=mode==='assert'?3:0;;left--)
@@ -511,15 +508,9 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         try {
           if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
             !await before.handle.evaluate(sameTargets,fresh.handle)){
-            // A check did nothing to the page, so it can look again. One old verdict is never used.
-            const verdict=result.kind==='assertion'?result.outcome:undefined;
-            // A clock or a counter never stands still. Two looks in a row with the same verdict settle it.
-            const ticks=verdict!==undefined&&withoutDigits(fresh.metadata)===withoutDigits(before.metadata)&&await before.handle.evaluate(sameTargets,fresh.handle);
-            if(!ticks||verdict!==ticking){
-              ticking=ticks?verdict:undefined;
-              if(mode==='assert'&&decisions<decisionsPerStep)continue;
-              throw new RuntimeFailure('TARGET_CHANGED');
-            }
+            // A check did nothing to the page, so it can look again. The old verdict is never used.
+            if(mode==='assert'&&decisions<decisionsPerStep)continue;
+            throw new RuntimeFailure('TARGET_CHANGED');
           }
           signal.throwIfAborted();
           checkSource();

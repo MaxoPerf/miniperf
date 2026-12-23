@@ -456,7 +456,7 @@ Changes:
 - 1.2.0: Allow a compiler to defer one visual assertion to a runtime evaluator. Migrating from 1.1.0: check the value of `#__schema1.actions`.
 - 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
 - 1.4.0: Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules. Migrating from 1.3.0: check the value of `#__schema1.actions`.
-- 1.5.0: Lock a choice in a list (select), a hover, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer. Migrating from 1.4.0: check the value of `#__schema1.actions`.
+- 1.5.0: Lock a choice in a list (select), a hover, a drag, an upload, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer. Migrating from 1.4.0: check the value of `#__schema1.actions`.
 
 ## `journey-native-control-map`
 
@@ -629,7 +629,7 @@ Changes:
 - 1.31.0: Select a cloud browser provider with browser.provider, capabilities and credentialsRef. Migrating from 1.30.0: no declared field was removed, newly required or retyped.
 - 1.32.0: Add bounded AI decision, branch and loop controls. Migrating from 1.31.0: check the value of `execution`, `#step`.
 - 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
-- 1.34.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, switchFrame and dialog in ai.compiled. Migrating from 1.33.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
+- 1.34.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled. Migrating from 1.33.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
 
 ## `journey-run-result`
 

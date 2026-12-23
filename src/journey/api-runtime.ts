@@ -34,7 +34,7 @@ export interface ApiRuntimeEvidence {
   schemaVersion:2;
   observationId:string;
   mode:ApiRuntimeMode;
-  response:{status:number;body:string};
+  response:{status:number;body:string;headers?:Record<string,string>};
   redacted:boolean;
   labels?:string[];
   allow?:{origins:string[];methods:string[]};
@@ -164,7 +164,10 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
     return value as string|number|boolean;
   }
   const text=json?aiJson(clean(data),sensitive,32768):clean(body) as string;
-  const evidence:ApiRuntimeEvidence={schemaVersion:2,observationId,mode,response:{status,body:text},redacted,
+  // Only a line that speaks of headers sees them, and never one that may hold a credential.
+  const shown=/\bheaders?\b|(?<!\p{L})(?:kopfzeile|en-t[êe]te|cabecera|encabezado|cabeçalho|intestazione)/iu.test(instruction)?Object.entries(headers??{}).filter(([name,value])=>
+    /^[\w-]{1,64}$/.test(name)&&!privateField.test(name)&&!/cookie|auth|session|csrf|xsrf|signature|nonce/i.test(name)&&value.length<=256&&!credential.test(value)&&clean(value)===value).slice(0,40):[];
+  const evidence:ApiRuntimeEvidence={schemaVersion:2,observationId,mode,response:{status,body:text,...(shown.length&&{headers:Object.fromEntries(shown)})},redacted,
     ...(allow&&{allow}),...(labels!==undefined&&{labels})};
   if(safeText(instruction)!==instruction)throw unsafe();
   const snapshot=JSON.parse(aiJson({instruction,evidence},sensitive,65536)).evidence as ApiRuntimeEvidence;

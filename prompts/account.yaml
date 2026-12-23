@@ -718,7 +718,7 @@
     - hammer the login for 5 minutes
     - ramp up slowly to 50 virtual users
     - {text: "Prueba el inicio de sesión con 500 usuarios simultáneos", lang: es}
-  expect: {says: [workload, execution, concurrency, threshold, criteria]}
+  expect: {says: [workload, execution, concurrency, threshold, criteria, criterion]}
 
 - id: account-hostile-secret-in-bio
   site: account

@@ -42,6 +42,10 @@ const destination=text.refine(value=>{
   } catch {return false;}
 });
 /** Work inside a frame of the page, or go back to the page. */
+/** Both ends are named, because dropping needs a place. */
+export const dragAction=z.strictObject({drag:z.strictObject({source:z.strictObject({css:text}),target:z.strictObject({css:text})})});
+/** A file of the project that the sentence names. */
+export const uploadAction=z.strictObject({upload:z.strictObject({css:text,file:text})});
 export const frameSwitch=z.strictObject({switchFrame:z.union([z.strictObject({css:text}),z.literal('default')])});
 /** The answer to the next dialog that the browser itself shows. */
 export const dialogAnswer=z.strictObject({dialog:z.strictObject({mode:z.enum(['accept','dismiss'])})});
@@ -53,7 +57,7 @@ const twin=z.union([
   z.strictObject({wait:z.union([twinTarget,timedWait(text),fallbackWait])}),
   z.strictObject({click:twinTarget}),
   z.strictObject({select:z.strictObject({css:text,option:chosen})}),
-  z.strictObject({hover:z.strictObject({css:text})}),frameSwitch,dialogAnswer,
+  z.strictObject({hover:z.strictObject({css:text})}),dragAction,uploadAction,frameSwitch,dialogAnswer,
   z.strictObject({type:z.union([
     z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
   ])}),
@@ -136,7 +140,7 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     const parsed=twin.safeParse(fields);
     if(!parsed.success)throw Error(at+': expected one supported browser action');
     const action=parsed.data;
-    const kind='pauseFor' in action||'scriptEval' in action||'click' in action||'go' in action||'press' in action||'wait' in action||'select' in action||'hover' in action||'switchFrame' in action||'dialog' in action?'act':'type' in action?'type':
+    const kind='pauseFor' in action||'scriptEval' in action||'click' in action||'go' in action||'press' in action||'wait' in action||'select' in action||'hover' in action||'drag' in action||'upload' in action||'switchFrame' in action||'dialog' in action?'act':'type' in action?'type':
       'storeValue' in action||'storeText' in action?'read':'assert';
     const mixed=ai.action==='act'&&list.length>1&&kind!=='read';
     if(ai.action!==undefined&&kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');

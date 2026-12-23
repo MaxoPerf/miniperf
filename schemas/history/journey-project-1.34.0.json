@@ -11074,6 +11074,16 @@
                           },
                           {
                             "required": [
+                              "drag"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "upload"
+                            ]
+                          },
+                          {
+                            "required": [
                               "switchFrame"
                             ]
                           },
@@ -12609,7 +12619,7 @@
         }
       ]
     },
-    "digest": "sha256:31b01291bf2ac5ca98b576389b5b653755af503af8ed3928c307e1d63055e087",
-    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, switchFrame and dialog in ai.compiled."
+    "digest": "sha256:61b78c375e98cda64015d717e44538398dbb3cf62f5d8f824fd128d604e10321",
+    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled."
   }
 ]

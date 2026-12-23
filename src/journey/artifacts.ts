@@ -1,4 +1,4 @@
-import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,frameSwitch,dialogAnswer} from './twin.js';
+import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,dragAction,uploadAction,frameSwitch,dialogAnswer} from './twin.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
 import {predicateSchema,httpTest} from './predicate.js';
@@ -57,13 +57,13 @@ const priorActions = z.union([actions, z.tuple([scheduled])]);
 export const deferredActions = z.union([...priorActions.options, deferredAssertion]);
 // A stated pause is compiled locally and is always the only action of its step.
 export const pauseActions = z.tuple([pauseAction]);
-// Lock 1.5.0 adds choosing in a list, hovering and checking what a field holds, which a provider asks for by element,
+// Lock 1.5.0 adds choosing in a list, hovering, dragging, giving a file and checking what a field holds, which a provider asks for by element,
 // steps inside a frame and the answer to a dialog of the browser.
 const pointerActions=[
   z.strictObject({select:z.strictObject({css:text,option:chosen})}),
   z.strictObject({hover:z.strictObject({css:text})}),
   z.strictObject({assertValue:z.strictObject({css:text,expected:text})}),
-  frameSwitch,dialogAnswer,
+  dragAction,uploadAction,frameSwitch,dialogAnswer,
 ] as const;
 const currentActions=z.array(z.union([...action.options,...pointerActions])).min(1).max(maxCompiledActions);
 export const compiledActions = z.union([currentActions, pauseActions]);

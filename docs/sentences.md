@@ -72,14 +72,13 @@ For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASS
 
 A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed.
 
-## Uploads
+## Files and dragging
 
-A sentence cannot upload a file yet. Write an [`upload`](https://miniperf.io/library/ref-browser.html) step and run with `--trust-tools`.
+- `Upload floorplan.txt as the floor plan`
+- `Change my photo to avatar.png`
+- `Move "Coffee break" to the top of the running order`
 
-```yaml
-# part of a file
-- upload: {css: "#floorPlan", file: floorplan.txt}
-```
+Name the file as it lies in your project folder. Compile and run need `--trust-tools`, because the page gets the file. The AI gets only its name.
 
 ## Dialogs and frames
 
@@ -118,6 +117,9 @@ In a scenario with `executor: http` a sentence can ask your API. See [HTTP sente
 - `List only the kitchen products`
 - `Delete order 9`
 - `Add the note "Leave at the door" to order 7`
+- `Check that the response header x-api-version is 2`
+
+AI checks a line about headers on every run. It never sees cookies, tokens or keys.
 
 ## Unclear sentences
 
@@ -148,5 +150,4 @@ Other limits:
 
 - A drawing on a canvas has no elements that a sentence can name.
 - A sentence cannot repeat an HTTP request until the answer changes.
-- MiniPerf does not check headers of an HTTP answer yet.
 - One line cannot send a request and let AI judge the answer. Write two lines.

@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {actsAndClaims,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,tells,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -366,7 +366,7 @@ function plainCookie(text:string){
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
     !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
-    [...text.matchAll(/\bcookie ([a-z]+)/gi)].every(([,next])=>plainWords.has(next.toLowerCase()));
+    [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>plainWords.has(next.toLowerCase()));
 }
 /** A sentence that mentions a password in plain words and holds no literal that could be one. */
 function plainPassword(marked:string){
@@ -386,7 +386,7 @@ const valueLike=(text:string)=>/=\s*\S/.test(text)||(text.match(/[^\s"'“”(),
 const afterPassword=/^(?:$|[.,;!?)]|["']?\s*(?:$|[.,;!?)]|(?:and|then|again|twice|both|field|box|input|button|link|page|form|screen|dialog|reset|recovery|request|message|error|hint|rules?|for|in|on|at|as|please|by|via|when|if|because|before|after|too|now|must|should|has|have|does|do|cannot|can|can't|doesn't|don't|mail|email|settings|section|visible|appears?|shows?|comes|pops|gets|or)\b|(?:is|was|are|were|be) (?:(?:not|too|now|still) )*(?:wrong|incorrect|invalid|rejected|refused|missing|required|short|long|weak|forgotten|lost|reset|updated|changed|empty|visible|shown|hidden|masked)\b))/;
 // The word for a password in other languages, and what may follow it without a value.
 const foreignPassword=/(?<!\p{L})(?:passwort|kennwort|contraseña|mot de passe|senha|wachtwoord|hasło|пароль)(?!\p{L})/giu;
-const afterForeign=/^["']?\s*(?:$|[.,;!?)\u0001]|(?:["']?\u0001|vergessen|zurück|änder|wiederhol|erneut|eingeben|ein|und|mit|zur|wird|muss|ist (?:falsch|zu)|feld|olvidad|y|para|es (?:incorrecta|obligatoria)|de|e|et|oublié|est (?:incorrect|obligatoire)|incorrect|errad|esquecid|da|do|em|en|vergeten|en|wijzig|zapomni|i|не|и|забы)(?!\p{L}))/iu;
+const afterForeign=/^["']?\s*(?:$|[.,;!?)\u0001]|(?:["']?\u0001|fields?|input|box|link|button|page|is (?:visible|shown|wrong|required|empty)|anzeig\p{L}*|sichtbar|vergessen|zurück\p{L}*|änder\p{L}*|wiederhol\p{L}*|erneut|eingeben|ein|und|mit|zur|wird|muss|ist (?:falsch|zu)|feld|olvidad|y|para|es (?:incorrecta|obligatoria)|de|e|et|oublié|est (?:incorrect|obligatoire)|incorrect|errad|esquecid|da|do|em|en|vergeten|en|wijzig\p{L}*|zapomni|i|не|и|забы)(?!\p{L}))/iu;
 function foreignLiteral(marked:string){
   return [...marked.matchAll(foreignPassword)].some(row=>{
     const rest=marked.slice(row.index+row[0].length);
@@ -400,7 +400,7 @@ function unsafeInstruction(text:string){
   if(foreignLiteral(referenced))return true;
   const marked=referenced.replace(cookieChoice,'it');
   // "Accept the cookie, then set it to abc123": the choice names no value, the rest does.
-  if(marked!==referenced&&(valueLike(marked)||/\b(?:set it|its value|the value|equals)\b/i.test(marked)))return true;
+  if(marked!==referenced&&(/=\s*\S|\bsid\b|\bsession\s*(?:is|:)/i.test(marked)||/\b(?:set it|its value|the value is)\b/i.test(marked)&&valueLike(marked)))return true;
   if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked)||plainCookie(marked))return false;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
     sensitiveSentence.lastIndex=at;
@@ -545,8 +545,14 @@ const statedDate=(instruction:string,value:string)=>{
     new RegExp('(?<![\\w-])'+ordinals[Number(day)-1]?.replace('-','[- ]')+'(?!\\w)','i').test(instruction));
 };
 
-const withYears=(instruction:string,years:Iterable<string>)=>
-  /(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d/.test(instruction)?instruction:[instruction,...years].join(' ');
+// The names of the months in the languages that sentences are tested in.
+const months=[...new Set(['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).flatMap(month=>
+  Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'')))))].join('|');
+const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])`,'i');
+/** Years that stand in a date. A year alone, as in "© 2019", dates nothing. */
+const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L})(?:${months})\.?,?(?: \d{1,2}(?:st|nd|rd|th)?,?)? (?:de )?(20\d\d)(?!\d)|(?<!\d)(20\d\d)[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.](20\d\d)(?!\d)`,'giu'))]
+  .map(row=>row[1]??row[2]??row[3]);
+const withYears=(instruction:string,years:Iterable<string>)=>yearStated.test(instruction)?instruction:[instruction,...years].join(' ');
 
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
@@ -573,7 +579,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     const spec = Object.values(step)[0];
     const fields = typeof spec === 'string' ? [spec] : Object.entries(spec).flatMap(([key,field])=>{
       if('type' in step&&key==='value'&&field===input)return [];
-      return Array.isArray(field)?field.map(item=>typeof item==='string'?item:item.value as string):[field as string];
+      return Array.isArray(field)?field.map(item=>typeof item==='string'?item:item.value as string):
+        'drag' in step?[(field as {css:string}).css]:[field as string];
     });
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
@@ -620,7 +627,7 @@ const expects=(action:object)=>{
   const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>;
   return (assertText??assertValue)?.expected;
 };
-const acting=['click','type','select','press','go'];
+const acting=['click','type','select','press','go','drag','upload'];
 
 type Fields=Record<string,unknown>;
 type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
@@ -638,7 +645,7 @@ function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:
   }
   if(kind==='wait')return !states.includes(String(target.condition))||
     (raw.wait as Fields|undefined)?.condition===target.condition&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
-  const same=!miss.ran?acting:kind==='type'||kind==='go'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
+  const same=!miss.ran?acting:kind==='type'||kind==='go'||kind==='drag'||kind==='upload'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
   return same.some(name=>name in action);
 }
 
@@ -727,7 +734,9 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
 const meansBoolean=(instruction:string,path:string,value:boolean)=>{
   if(new RegExp('(?<![\\w])'+value+'(?!\\w)','i').test(instruction))return true;
   const words=(path.split('.').at(-1)??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z]{3,}/g)??[],line=instruction.toLowerCase();
-  return words.some(word=>line.includes(word)&&new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(line))&&value!==negated.test(line);
+  // "The active user is banned" claims "banned". What stands before the verb only names who.
+  const claim=line.split(/\b(?:is|are|was|were|be)\b/).at(-1)!;
+  return words.some(word=>new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(claim))&&value!==negated.test(line);
 };
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
@@ -1838,7 +1847,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // A check ran and its claim was false. No other form of the check takes that back.
               let refuted=false;
               // The answer to a dialog waits for the action that asks, and only after the page asked once.
-              let question=false,answer:Entry['actions'][number]|undefined;
+              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false;
               for(const text of await looking.looks.asked())
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
@@ -1865,7 +1874,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
                 const view=await looking.looks.view(look?8192:16384);
-                for(const [year] of (view as {elements:string[]}).elements.join(' ').matchAll(/(?<!\d|(?:since|©|copyright|est\.?|seit|depuis|desde) )20\d\d(?!\d)/gi))years.add(year);
+                for(const year of datedYears((view as {elements:string[]}).elements.join('\n')))years.add(year);
                 let reply:unknown[];
                 try{
                   reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
@@ -1926,6 +1935,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 let broken=false;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
                 if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
+                  if(refuted)options.onWarning?.((options.locate?.(pathId)??where)+': a fixed check of this line ran and was false. AI checks the line on every run instead');
                   done.splice(0,Infinity,...validateResult(fresh) as typeof done);
                   explored.length=0;
                 }else for(const raw of fresh){
@@ -1941,7 +1951,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
                     if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
-                    if('dialog' in raw&&!question)throw Error('the browser asked nothing yet. Do the action first. When the page asks, a note tells you');
+                    if('dialog' in raw&&answers.length>=questions)throw Error(questions?'the browser asked '+questions+' time(s), so give no more answers':'the browser asked nothing yet. Do the action first. When the page asks, a note tells you');
+                    if('dialog' in raw&&(raw.dialog as Fields|undefined)?.mode==='accept'&&/\bshould\b/i.test(instruction)&&!orders(instruction))
+                      throw Error('the line says what should be possible, so MiniPerf does not say yes for it. When it is meant, write - dialog: accept as a step before it');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
                     const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
@@ -1957,11 +1969,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+expected);
                   }catch(error){
+                    if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);
                     // What the wait was for is gone already, and the line does not speak of it.
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
-                  if('dialog' in action){answer=action;continue;}
+                  if('dialog' in action){answers.push(action);continue;}
+                  if(answers.length&&!isDeepStrictEqual(action,asker)){
+                    answers=[];
+                    failed(Error('an answer to a question belongs directly before the action that asked it: '+JSON.stringify(asker)),{raw});broken=true;break;
+                  }
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1971,7 +1988,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const frame=looking.looks.frame;
                   if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
                   try{
-                    if(answer)await looking.execute({...metadata,...answer},pathId,true,true,true);
+                    for(const answer of answers)await looking.execute({...metadata,...answer},pathId,true,true,true);
                     if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
                     try{await looking.execute({...metadata,...action},pathId,true,true,true);}
                     finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
@@ -1983,14 +2000,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   unmet=unmet.filter(miss=>!replaces(raw,action,miss));
                   // An answer that no question took must not wait for a later, different one.
-                  const taken=answer&&!await looking.looks.disarm()?answer:undefined;
-                  answer=undefined;
+                  const taken=answers.slice(0,answers.length-(answers.length?await looking.looks.disarm():0));
+                  answers=[];
                   // The browser asked something and was told no, so nothing happened yet.
                   const asked=(await looking.looks.asked()).map(clean);
                   if(asked.length){
-                    question=true;
+                    // The action ran each time, so it is not repeated without end.
+                    if(++failures>3)throw Error(where+': the page asked "'+asked[0]+'" and got no answer');
+                    if(!isDeepStrictEqual(action,asker))questions=0;
+                    asker=action;
+                    questions=Math.max(questions,taken.length)+1;
                     note='The page asked "'+asked[0]+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
-                      '{"dialog":{"mode":"accept"}} directly before the same action. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
+                      '{"dialog":{"mode":"accept"}} directly before the same action'+(questions>1?', one for each of its '+questions+' questions':'')+'. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
                     broken=true;break;
                   }
                   if(frame){
@@ -1999,14 +2020,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(open,{switchFrame:{css:frame}}))done.pop();
                     else done.push({switchFrame:{css:frame}});
                   }
-                  if(taken){done.push(taken);question=false;}
+                  if(taken.length){done.push(...taken);questions=0;asker=undefined;}
                   if(more)explored.push(done.length);
                   done.push(action);
                   names.set(action,chosen);
                   if(frame)done.push({switchFrame:'default'});
                   executed=true;
                 }
-                if(broken)continue;
+                if(broken){
+                  answers=[];
+                  if(++round>20)throw Error(where+': the line is not finished after 20 answers');
+                  continue;
+                }
                 if(!more){
                   if(left!.length)throw notDone(left!);
                   const last=done.findLast(action=>!framed(action));
@@ -2019,7 +2044,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     continue;
                   }
                   if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
-                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||tells(action))){
+                  if(!checking&&!unsure&&mayClaim(instruction)&&!done.some(action=>'runtime' in action||tells(action,instruction))){
+                    unsure=true;
+                    note='The steps so far were done. "check" in this line can mean to look at something or to tick a box. When it means to look, only add an assertText with words of the line. '+
+                      'When it means to tick and that is done, answer {"steps":[{"done":true,"left":[]}]}';
+                    continue;
+                  }
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||tells(action,instruction))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result');
                     continue;
                   }

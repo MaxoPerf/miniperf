@@ -21,6 +21,22 @@
                   }
                 },
                 {
+                  "drag": {
+                    "source": {
+                      "css": "#coffee"
+                    },
+                    "target": {
+                      "css": "#welcome"
+                    }
+                  }
+                },
+                {
+                  "upload": {
+                    "css": "#picture",
+                    "file": "avatar.png"
+                  }
+                },
+                {
                   "select": {
                     "css": "#country",
                     "option": "France"

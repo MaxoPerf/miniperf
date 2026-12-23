@@ -264,3 +264,12 @@ test('rejects invalid policies and unusable counters without partially charging 
     assert.equal(opts.budget.remaining,1);
   }
 });
+
+test('a line about headers sees them, without any that may hold a credential',async()=>{
+  const seen=[],signal=new AbortController().signal;
+  const provider={decideApi:async(_,evidence)=>{seen.push(evidence.response.headers);return {schemaVersion:2,observationId:evidence.observationId,decision:{kind:'assertion',outcome:'pass'}};}};
+  const response={status:200,body:'{"ok":true}',headers:{'x-api-version':'2','Content-Type':'application/json','set-cookie':'sid=hidden',authorization:'Bearer hidden','x-session-id':'hidden','x-csrf':'hidden','x-api-key':'hidden','x-ref':'hidden-reference'}};
+  for(const line of ['The API version header should be 2','The service should be healthy'])
+    await evaluateApiRuntime(line,response,{provider,signal,allowRuntime:true,budget:{remaining:2},secrets:['hidden-reference']});
+  assert.deepEqual(seen,[{'x-api-version':'2','Content-Type':'application/json'},undefined]);
+});

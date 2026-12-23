@@ -85,13 +85,13 @@ Other text on the page is sent as it is shown, and it may hold personal data. Ad
 
 ### What the AI does
 
-It can click, type, choose from a list, press a key, hover, wait, check a text or the value of a field, and open a URL that your sentence names. It may open a menu or a tab to find a target. Each action is checked first and stays on the addresses your file names. What it used is saved in the lock and repeated on each run. A line may take at most 40 actions.
+It can click, type, choose from a list, press a key, hover, drag, give a file that your sentence names, wait, check a text or the value of a field, and open a URL that your sentence names. It may open a menu or a tab to find a target. Each action is checked first and stays on the addresses your file names. What it used is saved in the lock and repeated on each run. A line may take at most 40 actions.
 
-It has no upload or drag action. Write an [`upload`](https://miniperf.io/library/ref-browser.html) step for a file.
+A sentence such as `upload avatar.png as my picture` takes the file from the project folder. It needs `--trust-tools`, as an [`upload`](https://miniperf.io/library/ref-browser.html) step does. The AI gets the name of the file, never its content.
 
 It never sees the value of a field. MiniPerf compares it on your machine. A password field cannot be checked.
 
-An older MiniPerf refuses a lock that holds `select`, `hover`, `assertValue`, `switchFrame` or `dialog`.
+An older MiniPerf refuses a lock that holds `select`, `hover`, `drag`, `upload`, `assertValue`, `switchFrame` or `dialog`.
 
 ### When it asks, or says it cannot
 

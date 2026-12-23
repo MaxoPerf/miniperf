@@ -1998,6 +1998,82 @@
                       {
                         "type": "object",
                         "properties": {
+                          "drag": {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "object",
+                                "properties": {
+                                  "css": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "css"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "target": {
+                                "type": "object",
+                                "properties": {
+                                  "css": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "css"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "target"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "drag"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "upload": {
+                            "type": "object",
+                            "properties": {
+                              "css": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "css",
+                              "file"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "upload"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
                           "switchFrame": {
                             "anyOf": [
                               {
@@ -2671,7 +2747,7 @@
       "$id": "urn:miniperf:journey-lock:1.5.0",
       "title": "MiniPerf compilation lock"
     },
-    "digest": "sha256:f898a368089365118f798a6d183958f4642430dbe3dc99105c50d39bfc1c2913",
-    "changes": "Lock a choice in a list (select), a hover, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer."
+    "digest": "sha256:5ec57b53cbcd576ac0f7d2ee6444f59e8facf12e836b80d41af8942a7d16c0db",
+    "changes": "Lock a choice in a list (select), a hover, a drag, an upload, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer."
   }
 ]

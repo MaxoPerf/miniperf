@@ -1,6 +1,7 @@
 // A plain HTTP sentence that also checks the answer, or only claims something about it.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {sentenceMethods} from '../dist/journey/api-destinations.js';
 import {execFile,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -343,4 +344,13 @@ test('a line that claims success, a true value or a price cannot pass on the opp
     assert.notEqual((await s.run(run)).code,0,line);
     assert.ok(!s.hits.some(hit=>hit.includes('/graphql')),line);
   }
+});
+
+test('only an order names a write method, not a word that looks like one',()=>{
+  for(const [line,methods] of [
+    ['Get the latest post from https://x.test/a','GET'],['Check the post count at https://x.test/a','GET'],['Show how to get rid of the account at https://x.test/a','GET'],
+    ['List the items I can delete at https://x.test/a','GET'],['Read the patch notes at https://x.test/a','GET'],['Show the last update at https://x.test/a','GET'],
+    ['Create an order at https://x.test/a','GET POST'],['Please delete order 7','GET DELETE'],['I want to get rid of order 7','GET DELETE'],['At https://x.test/a, update the status to paid','GET PUT'],
+    ['Get order 7, then remove it','GET DELETE'],['Send a POST to /orders','GET POST'],['Send a post request to /orders','GET POST'],['A customer creates an order','GET POST'],['Quickly add two mugs','GET POST'],
+  ])assert.equal(sentenceMethods(line).join(' '),methods,line);
 });

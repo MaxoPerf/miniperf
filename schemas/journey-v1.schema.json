@@ -11060,6 +11060,16 @@
                       },
                       {
                         "required": [
+                          "drag"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "upload"
+                        ]
+                      },
+                      {
+                        "required": [
                           "switchFrame"
                         ]
                       },
