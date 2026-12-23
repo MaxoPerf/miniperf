@@ -249,8 +249,21 @@ function describeFailure(error: Error): string {
   return message;
 }
 
+/** Aborts when the file has not grown for `budgetMs`; any new bytes (or a restart after a failed attempt) reset the clock. */
+function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(): void} {
+  const controller = new AbortController();
+  let size = -2, since = Date.now();
+  const timer = setInterval(() => {
+    void stat(file).then(info => info.size, () => -1).then(now => {
+      if (now !== size) { size = now; since = Date.now(); }
+      else if (Date.now() - since >= budgetMs) controller.abort(new DOMException('The download made no progress.', 'TimeoutError'));
+    });
+  }, Math.max(50, Math.min(1000, budgetMs / 4))).unref();
+  return {signal: controller.signal, stop: () => clearInterval(timer)};
+}
+
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
-export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'>): Promise<string> {
+export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
   checkAbort(opts.signal);
   if (!validDigest(opts.sha256)) throw new PrerequisiteError('Invalid package SHA-256');
   const pin = opts.sha256.toLowerCase();
@@ -274,9 +287,15 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
-    for (const url of opts.urls) {
+    for (const [index, url] of opts.urls.entries()) {
+      // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
+      const last = index === opts.urls.length - 1;
+      // A slow host that keeps delivering bytes keeps its place; only a host that makes no progress is abandoned.
+      // The last host is only watched when the caller asks for it by passing a stall budget.
+      const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
+      const signal = stall ? AbortSignal.any([stall.signal, ...(opts.signal ? [opts.signal] : [])]) : opts.signal;
       try {
-        await download(url, pending, opts);
+        await download(url, pending, {...opts, signal});
         checkAbort(opts.signal);
         await rename(pending, file);
         return file;
@@ -284,7 +303,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
         checkAbort(opts.signal);
         cause = error;
         await rm(pending, {force:true});
-      }
+      } finally { stall?.stop(); }
     }
     throw new PrerequisiteError('Could not download and verify package file' + (cause instanceof Error ? ': ' + describeFailure(cause) : ''), {cause});
   } finally {

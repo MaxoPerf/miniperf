@@ -22,9 +22,17 @@ export const candidates = {
 };
 
 const run = (binary, ...args) => execFileSync(binary, args, {encoding:'utf8', timeout:120000});
-const fetchFile = (dir, url, sha256) => cachedPackageFile(join(dir, sha256), {
-  urls:[url], sha256, signal:AbortSignal.timeout(600000),
-});
+// A host that accepts the connection and never answers must not hold the job for
+// the whole budget: bounded attempts, Maven Central files also try Google's mirror. A cache directory
+// outside the temp dir (restored by the workflow) lets a later run skip the download entirely.
+const fetchFile = async (dir, url, sha256) => {
+  const urls = url.startsWith('https://repo.maven.apache.org/maven2/')
+    ? [url, url.replace('https://repo.maven.apache.org/maven2/','https://maven-central.storage-download.googleapis.com/maven2/')] : [url];
+  for (let attempt = 1;; attempt++) {
+    try { return await cachedPackageFile(join(process.env.MINIPERF_CONTROL_DOWNLOADS ?? dir, sha256), {urls, sha256, hostBudgetMs:45000, signal:AbortSignal.timeout(600000)}); }
+    catch (error) { if (attempt === 3 || /SHA-256 mismatch/.test(String(error?.cause?.message ?? error?.message))) throw error; }
+  }
+};
 
 async function loadTool(dir, name, version) {
   // JMeter 5.6.2 is an explicitly installed API driver only. The general

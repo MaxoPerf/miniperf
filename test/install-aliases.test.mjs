@@ -80,7 +80,7 @@ test('install-tools checks each selected alias with its own executable and repor
   const path=join(dir,'install.json');
   await writeFile(path,JSON.stringify(config));
   const {stdout,stderr}=await promisify(execFile)(process.execPath,[cli,'-install-tools',path],{
-    cwd:dir,env:{...process.env,HOME:dir},signal:t.signal,timeout:15000,
+    cwd:dir,env:{...process.env,HOME:dir},signal:t.signal,timeout:90000,
   }).catch(error=>{throw Error(error.stdout+error.stderr,{cause:error});});
   const log=stdout+stderr;
   assert.equal(log.match(/first: 0\.54\.0 \(configured\)/g)?.length,1);

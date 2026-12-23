@@ -11,11 +11,13 @@ const run=promisify(execFile);
 const json=async path=>JSON.parse(await readFile(path,'utf8'));
 const script=resolve('scripts/locked-runtime.mjs');
 
+// The registry is deliberately unreachable: the workflow-level npm fetch retries would turn a refused connection into minutes of backoff.
+const deadRegistry=()=>{const env={...process.env};for(const key of Object.keys(env))if(/^npm_config_fetch_retr/i.test(key))delete env[key];return {...env,npm_config_registry:'http://127.0.0.1:9',npm_config_fetch_retries:'0'};};
 test('offline runtime installs the packed CLI and SDK with only pinned production dependencies',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'locked-runtime-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const target=join(dir,'private worker');
-  const install=()=>run(process.execPath,[script,target],{env:{...process.env,npm_config_registry:'http://127.0.0.1:9'}});
+  const install=()=>run(process.execPath,[script,target],{env:deadRegistry()});
   await install();
   if(process.platform!=='win32') {
     const {stat}=await import('node:fs/promises');
