@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {once} from 'node:events';
+import {getEventListeners,once} from 'node:events';
 import {checkedRequest} from '../dist/journey/http.js';
 
 const retry={attempts:3,delayMs:10,statuses:[429,502,503,504]};
@@ -88,4 +88,22 @@ test('retries after a cross-origin redirect never restore credentials or tracing
   assert.equal(source.seen.length,1);
   assert.equal(headers.length,2);
   for(const received of headers)for(const key of Object.keys(ctx.headers))assert.equal(received[key.toLowerCase()],undefined);
+});
+
+test('a finished request leaves nothing behind on the signal of the run',async t=>{
+  const {url}=await fixture(t,res=>res.end('{}'));
+  const run=new AbortController(),ctx={...context(),signal:run.signal};
+  for(let i=0;i<20;i++)await checkedRequest({url},ctx);
+  assert.equal(getEventListeners(run.signal,'abort').length,0);
+  // Signals made by AbortSignal.any stay in this list until a full garbage collection, which then scans it once for each.
+  const linked=Object.getOwnPropertySymbols(run.signal).map(key=>run.signal[key]).filter(value=>typeof value?.size==='number');
+  assert.deepEqual(linked.map(set=>set.size).filter(Boolean),[]);
+});
+
+test('a request still ends at its time limit and when the run stops',async t=>{
+  const {url}=await fixture(t,()=>{});
+  await assert.rejects(checkedRequest({url,timeout:'50ms'},context()),{name:'TimeoutError'});
+  const run=new AbortController(),reason=Error('stopped');
+  setTimeout(()=>run.abort(reason),50);
+  await assert.rejects(checkedRequest({url},{...context(),signal:run.signal}),error=>error===reason);
 });

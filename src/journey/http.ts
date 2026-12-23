@@ -496,8 +496,26 @@ async function fetchHop(url:URL,options:Parameters<typeof fetch>[1] & {method:st
   }
 }
 
+/** One signal for a request: the run's, and a time limit. AbortSignal.any would leave a link on the run's signal for
+ *  every request. Node removes those only at a full garbage collection, each with a scan of all of them, so a fast
+ *  run stood still after some 30,000 requests. */
+function requestLimit(run:AbortSignal){
+  const own=new AbortController(),stop=()=>own.abort(run.reason);
+  let timer:NodeJS.Timeout|undefined;
+  run.addEventListener('abort',stop,{once:true});
+  return {signal:own.signal,
+    expireAfter(ms:number){timer=setTimeout(()=>own.abort(new DOMException('The operation was aborted due to timeout','TimeoutError')),ms);},
+    release(){clearTimeout(timer);run.removeEventListener('abort',stop);}};
+}
+
 async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
   ctx.signal.throwIfAborted();
+  const limit=requestLimit(ctx.signal);
+  try{return await sendRequest(input,ctx,limit,browser,capture);}
+  finally{limit.release();}
+}
+
+async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:ReturnType<typeof requestLimit>,browser?:BrowserContext,capture?:Capture) {
   validateRetry(input);
   const result = schema.safeParse(input);
   if (!result.success) {
@@ -525,7 +543,8 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     throw Error('Location extraction requires a redirect status and cannot follow redirects');
   const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
   if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
-  const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
+  const {signal} = limit;
+  limit.expireAfter(Math.ceil(timeout));
   let url = httpUrl(spec.url);
   for (const [key,v] of parameters) url.searchParams.append(key,String(v));
   let method = spec.method.toUpperCase();
