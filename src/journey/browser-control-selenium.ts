@@ -48,12 +48,15 @@ function targetChanged(where:string,detail:string[]) {
   return Error('RUNTIME_AI_TARGET_CHANGED');
 }
 
+const exited='WebDriver exited';
+
 /** One ChromeDriver session per user and iteration, launched after the v3 handshake. */
 export async function startSeleniumDriver(origin:string,secrets:string[],stop:AbortSignal,browser:'chrome'|'chromium'='chrome') {
   if(browser!=='chrome'&&browser!=='chromium')throw Error('Unsupported reviewed browser');
   stop.throwIfAborted();
   const driverPath=browser==='chromium'?process.env.MINIPERF_CHROMIUM_DRIVER_PATH??'chromedriver':'chromedriver';
-  const driver=spawn(driverPath,['--port=0'],{stdio:['ignore','pipe','ignore']});
+  const launch=()=>spawn(driverPath,['--port=0'],{stdio:['ignore','pipe','ignore']});
+  let driver=launch();
   let session='',base='';
   let observer:Browser|undefined,guard:CDPSession|undefined;
   async function command(signal:AbortSignal,method:string,path:string,body?:unknown):Promise<any>{
@@ -76,10 +79,10 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
     }
   }
   try {
-    const driverPort=await new Promise<number>((resolve,reject)=>{
+    const ready=()=>new Promise<number>((resolve,reject)=>{
       let text='';const timer=setTimeout(()=>reject(Error('WebDriver startup timed out')),10000);
       driver.once('error',error=>{clearTimeout(timer);reject(error);});
-      driver.once('exit',()=>{clearTimeout(timer);reject(Error('WebDriver exited'));});
+      driver.once('exit',()=>{clearTimeout(timer);reject(Error(exited));});
       driver.stdout.on('data',chunk=>{
         text+=String(chunk);
         const match=/ChromeDriver was started successfully on port (\d+)\./.exec(text);
@@ -87,6 +90,16 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         else if(text.length>16384){clearTimeout(timer);reject(Error('Invalid WebDriver startup'));}
       });
     });
+    // ChromeDriver takes a free IPv4 port, then exits when the same IPv6 port is in use. No browser is open yet.
+    let driverPort=0;
+    for(let attempt=1;!driverPort;attempt++){
+      try{driverPort=await ready();}
+      catch(error){
+        if(attempt===3||(error as Error).message!==exited)throw error;
+        stop.throwIfAborted();
+        driver=launch();
+      }
+    }
     base='http://127.0.0.1:'+driverPort;
     const chrome=process.env.MINIPERF_TEST_CHROME??(process.platform==='linux'?'/opt/google/chrome/chrome':
       process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':

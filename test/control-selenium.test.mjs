@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {delimiter,join} from 'node:path';
 import {startControlHost} from './fixtures/control-host.mjs';
 import {seleniumControlExport} from '../dist/executors/functional/selenium-control-export.js';
 
@@ -225,3 +225,27 @@ test('Selenium refuses to dispatch pixels from a boxless redaction wrapper',{ski
   }finally{await driver.close();}
   assert.equal(dispatches,0);
 });
+
+// ChromeDriver exits when the port it was given on IPv4 is in use on IPv6.
+for(const [exits,error,starts] of [[1,/WebDriver session failed/,2],[9,/WebDriver exited/,3]])
+  test(`Selenium starts ChromeDriver again after ${exits} early exit${exits>1?'s':''}`,{skip:process.platform==='win32',timeout:30000},async t=>{
+    const {startSeleniumDriver}=await import(runtimeModule);
+    const dir=await mkdtemp(join(tmpdir(),'chromedriver-'));
+    const env={PATH:process.env.PATH,MINIPERF_TEST_CHROME:process.env.MINIPERF_TEST_CHROME};
+    t.after(async()=>{
+      for(const [name,value] of Object.entries(env))if(value===undefined)delete process.env[name];else process.env[name]=value;
+      await rm(dir,{recursive:true,force:true});
+    });
+    await writeFile(join(dir,'package.json'),'{"type":"commonjs"}');
+    await writeFile(join(dir,'chromedriver'),`#!${process.execPath}
+const fs=require('node:fs'),log=${JSON.stringify(join(dir,'starts'))};
+fs.appendFileSync(log,'x');
+if(fs.readFileSync(log,'utf8').length<=${exits})process.exit(1);
+const server=require('node:http').createServer((req,res)=>res.end('{"value":{}}')).listen(0,'127.0.0.1',()=>
+  console.log('ChromeDriver was started successfully on port '+server.address().port+'.'));
+`,{mode:0o755});
+    process.env.PATH=dir+delimiter+env.PATH;
+    process.env.MINIPERF_TEST_CHROME=process.execPath;
+    await assert.rejects(startSeleniumDriver('http://127.0.0.1:1',[],t.signal),error);
+    assert.equal((await readFile(join(dir,'starts'),'utf8')).length,starts);
+  });
