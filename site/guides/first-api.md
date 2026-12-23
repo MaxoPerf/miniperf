@@ -1,7 +1,9 @@
 # Run your first API test
 <!-- navigation {"group":"setup","short":"First API test"} -->
 
-Load a URL, turn the run into a file, then check that the Books API returns book 17 first. Everything runs on your own machine. You need Node.js 22.12 or later and npm. You can leave Chrome closed and skip account setup## Start with a URL
+Load a URL, turn the run into a file, then check that the Books API returns book 17 first. Everything runs on your own machine. You can leave Chrome closed and skip account setup.
+
+## Start with a URL
 
 You need Node.js 22.12 or later and npm. Start the [Books server](#start-the-books-server) from the download below, or use an app you may load test.
 
