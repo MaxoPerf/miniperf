@@ -110,7 +110,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `scenarios` | Project | Required map from scenario name to scenario definition. |
 | `reporting` | Project | [Check a latency budget after warm-up](#check-a-latency-budget-after-warm-up) with cumulative transaction failure criteria. |
 | `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
-| `baseURL` | Project | Scheme, host and port, without a path, put in front of `request`, `websocket` and `go` addresses that start with `/`. `browser.baseURL` wins for `go`. A value that is only a reference, such as `${tunnel.app}`, cannot serve a relative `websocket` address. |
+| `baseURL` | Project | Scheme, host and port, without a path, put in front of `request`, `refresh`, `websocket` and `go` addresses that start with `/`, also when a `request` address comes from a reference. A written `request` address must end up as an http or https address without credentials. `browser.baseURL` wins for `go`. A value that is only a reference, such as `${tunnel.app}`, cannot serve a relative `websocket` address. |
 | `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
 | `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
 | `driverVersion` | Project | Exact engine version a native API run requires. |
