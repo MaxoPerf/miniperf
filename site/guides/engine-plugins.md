@@ -456,7 +456,7 @@ MINIPERF_PLUGIN_TRUSTED_KEYS=burst.pub.pem miniperf run packaged.yaml
 Plugins: burst
 ```
 
-Sign again after every change. [Plugin trust](../ref/operator.md#plugin-trust) lists the other ways to trust a key.
+Sign again after every change. [Plugin trust](https://miniperf.io/library/ref-operator.html#plugin-trust) lists the other ways to trust a key.
 
 ## Limits
 
