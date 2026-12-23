@@ -252210,6 +252210,58 @@
     "changes": "Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one."
   },
   {
+    "id": "journey-run-result",
+    "version": "1.3.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-run-result:1.3.0",
+      "title": "Finished journey run",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        },
+        "failedIterations": {
+          "type": "integer",
+          "minimum": 1,
+          "x-since": "1.2.0"
+        },
+        "cores": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "x-since": "1.3.0"
+        },
+        "coresReason": {
+          "type": "string",
+          "x-since": "1.3.0"
+        }
+      },
+      "required": [
+        "completed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:5068671527bbe8287c1b7a21ffb65973f7319ce82c1e1c54f2e78e28b7cccdb9",
+    "changes": "Add the number of worker threads of a local run and why it used one."
+  },
+  {
     "id": "cloud-review-file",
     "version": "1.1.0",
     "owner": "miniperf",

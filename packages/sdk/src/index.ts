@@ -59,7 +59,7 @@ export interface Reporter extends Partial<LifecycleInstance> {
 export interface SampleConsumerInstance extends Partial<LifecycleInstance> {
   onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>;
 }
-/** A journey calls `create` once for each `outputs` entry, in each MiniPerf process. All users share the instance. */
+/** A journey calls `create` once for each `outputs` entry, in the process that writes the results. All users share the instance. */
 export interface SampleConsumerModule {
   /** JSON Schema for `with`. Without it the manifest `configSchema` applies. */
   schema?: Record<string, unknown>;

@@ -23,8 +23,9 @@ async function run(t,steps,answers,options={}) {
     navigations.push(req.url);
     if(options.redirect&&req.url==='/')return res.writeHead(302,{location:'/other'}).end();
     res.setHeader('content-type','text/html');
+    // A blocking request arrives before the click ends, so closing the browser cannot lose it.
     res.end((options.frame&&req.url==='/'?'<iframe src="/embedded"></iframe>':'')+'<h1>'+req.url+'</h1><input value="private">'+
-      ['next','stop','save'].map(id=>'<button id="'+id+'" onclick="fetch(\'/event/'+id+'\',{keepalive:true})">'+id+'</button>').join(''));
+      ['next','stop','save'].map(id=>'<button id="'+id+'" onclick="const x=new XMLHttpRequest();x.open(\'GET\',\'/event/'+id+'\',false);x.send()">'+id+'</button>').join(''));
   });
   page.listen(0,'127.0.0.1');
   await once(page,'listening');
