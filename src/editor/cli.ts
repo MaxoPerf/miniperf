@@ -16,8 +16,12 @@ export async function checkCommand(argv:string[]):Promise<number>{
   const file=resolve(positionals[0]??'miniperf.yaml');
   const {diagnoseProject}=await import('./project.js');
   const source=readFileSync(file,'utf8');
-  const found=diagnoseProject(source,file)
-    .map(item=>({line:item.range.start.line+1,column:item.range.start.character+1,message:item.message}));
+  const workload=await workloadCheck(source,file,!!values.json);
+  if(workload!==undefined)return workload;
+  const diagnosed=diagnoseProject(source,file);
+  const place=(item:(typeof diagnosed)[number]):{line:number;column:number;message:string;file?:string}=>
+    item.at??{line:item.range.start.line+1,column:item.range.start.character+1,message:item.message};
+  const found=diagnosed.filter(item=>item.severity!==2).map(place),warnings=diagnosed.filter(item=>item.severity===2).map(place);
   // Dataset capacity, as `project_validate` checks it. The LSP does not.
   if(!found.length)try{
     const {parseProject}=await import('../journey/project.js');
@@ -25,15 +29,51 @@ export async function checkCommand(argv:string[]):Promise<number>{
     const bundle=parseProject(source,file);
     prepareDatasets(bundle.project,bundle.root,bundle.plans);
   }catch(error){found.push({line:1,column:1,message:(error as Error).message});}
+  // Only a report that holds a warning or a flow position needs the newer shape, so other output stays readable by 1.0.0 consumers.
+  const report=warnings.length||found.some(item=>item.file)?{schemaVersion:'1.1.0',diagnostics:[
+    ...found.map(item=>({...item,severity:'error'})),...warnings.map(item=>({...item,severity:'warning'}))]}:
+    {schemaVersion:'1.0.0',diagnostics:found};
   if(values.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('editor-check',
-    {schemaVersion:'1.0.0',file,valid:!found.length,diagnostics:found})));
-  else if(!found.length)console.log('OK '+file);
+    {file,valid:!found.length,...report})));
   else{
-    const {checkReport}=await import('../terminal/check.js');
-    const {detectLook}=await import('../terminal/chart.js');
-    process.stdout.write(checkReport(file,readFileSync(file,'utf8'),found,detectLook(process.stdout)));
+    if(!found.length)console.log('OK '+file);
+    if(found.length||warnings.length){
+      const {checkReport}=await import('../terminal/check.js');
+      const {detectLook}=await import('../terminal/chart.js');
+      process.stdout.write(checkReport(file,source,[...found,...warnings],detectLook(process.stdout),found.length?'problem':'warning'));
+    }
   }
   return found.length?1:0;
+}
+
+/** A workload file has no journey schema, so it gets the workload lint. Undefined for a journey. */
+async function workloadCheck(source:string,file:string,json:boolean):Promise<number|undefined>{
+  const {LineCounter,parseDocument}=await import('yaml');
+  const lines=new LineCounter(),doc=parseDocument(source,{lineCounter:lines,prettyErrors:false});
+  if(doc.errors.length)return;
+  const root=doc.toJS({maxAliasCount:50}) as Record<string,any>|null;
+  // `version` or a scenario with steps under it is a journey. `execution` or a scripted scenario is a workload.
+  if(!root||typeof root!=='object'||root.version!==undefined)return;
+  const scenarios=Object.values(root.scenarios??{}) as unknown[];
+  const has=(key:string)=>scenarios.some(row=>!!row&&typeof row==='object'&&Object.hasOwn(row,key));
+  if(has('steps')||!(root.execution!==undefined||has('requests')||has('script')))return;
+  const {loadConfig}=await import('../config.js');
+  const {lintConfig}=await import('../lint.js');
+  const {locate}=await import('../journey/validate.js');
+  let found:{line:number;column:number;message:string;severity:string}[];
+  try{
+    found=lintConfig(await loadConfig([file])).problems.map(item=>({...locate(doc,lines,item.path),
+      message:item.identifier+' '+item.path.join('.')+': '+item.message,severity:item.severity.toLowerCase()}));
+  }catch(error){found=[{line:1,column:1,message:(error as Error).message,severity:'error'}];}
+  // The linter's own exit code is set only on request, so the findings decide.
+  const valid=!found.some(item=>item.severity==='error');
+  if(json)console.log(JSON.stringify((await import('../schemas/index.js')).published('editor-check',
+    {schemaVersion:found.length?'1.1.0':'1.0.0',file,valid,diagnostics:found})));
+  else{
+    console.log((valid?'OK ':'')+file+' is a workload file. Checked with the workload lint.');
+    for(const item of found)console.log(file+':'+item.line+':'+item.column+' '+item.message);
+  }
+  return valid?0:1;
 }
 
 export async function watchCommand(argv:string[]):Promise<number>{

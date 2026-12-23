@@ -1,3 +1,4 @@
+import {noteFailure} from './failures.js';
 import {addAbortListener} from 'node:events';
 import {AssertionError} from 'node:assert';
 import {pipeline,Transform} from 'node:stream';
@@ -195,8 +196,10 @@ export function until<T>(call:()=>T|PromiseLike<T>,signal:AbortSignal):Promise<T
 /** A plugin's error, naming the plugin, the call and the place, and masked. The original is dropped, since it can hold
  *  secrets. `at` is ` at <path> (<file:line>)`, built only when a part fails. */
 export function pluginError(error:unknown,name:string,call:string,at:string,redact:(text:string)=>string):Error {
-  const message=name+' '+call+'() failed'+at+': '+redact(String(error instanceof Error?error.message:error));
-  return error instanceof Error&&error.name==='AssertionError'?new AssertionError({message}):Error(message);
+  const reason=name+' '+call+'() failed',actual=redact(String(error instanceof Error?error.message:error));
+  const message=reason+at+': '+actual;
+  // The plugin's own words stay on the terminal of a local run. The saved summary keeps the fixed reason.
+  return noteFailure(error instanceof Error&&error.name==='AssertionError'?new AssertionError({message}):Error(message),{reason,actual});
 }
 
 const credentialHeaders=new Set(['cookie','set-cookie','authorization','proxy-authorization']);

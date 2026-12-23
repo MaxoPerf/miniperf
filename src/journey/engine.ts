@@ -38,6 +38,7 @@ import {appendFile,mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
+import {noteFailure} from './failures.js';
 import {isObject} from '../plan.js';
 import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {createRequestParts,pluginSteps,protocolRequest,type ProtocolKind} from './protocols.js';
@@ -140,6 +141,8 @@ interface RunOptions {
   runId?:string;
   /** Time limit of one plugin call. */
   pluginTimeoutMs?:number;
+  /** A local run collects why its steps failed. */
+  onStepFailure?:(event:import('./failures.js').FailureEvent)=>void;
 }
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
@@ -538,6 +541,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       appendFile(join(options.directory,run.id+'.tools.ldjson'),JSON.stringify({...origin(),...receipt})+'\n',{mode:0o600}),currentSignal);
   }
   let failed=0,completed=0,cancelled=0,running=0;
+  // One error passes through its request, step and transaction samples. Report it once, where it began.
+  const reported=new WeakSet<object>();
   let local:SharedOperations|undefined;
   const participants=sharedSteps.size||assignment?.shared?new AbortController():undefined;
   let participantError:unknown;
@@ -582,6 +587,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     const resolve=(value:unknown)=>interpolate(value,scope);
     let iterationNumber=1;
     let opening=false;
+    let authoredStep:Fields|undefined;
     // AI inference, tool and driver time so far. Response times leave it out.
     let overheadMs=0;
     async function brokerTime<T>(work:()=>Promise<T>){
@@ -655,6 +661,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(preview)exchanges?.record(sample,preview);
         if(interrupted)await record(sample.sampleKind,position,interrupted,sample.timestampMs);
         options.sample?.(sample);
+        if(options.onStepFailure&&authoredStep&&kind!=='transaction'&&error&&typeof error==='object'&&
+          !userSignal.aborted&&!reported.has(error)){
+          reported.add(error);
+          options.onStepFailure({error,scenario:name,step:authoredStep,label:stepLabel??label,elapsedMs:Number(sample.elapsedMs),
+            ...(Number(code)>=100&&{status:Number(code)}),
+            secrets:()=>[...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]]});
+        }
       }
     }
 
@@ -938,7 +951,15 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         async assert(s) {
           const predicate=predicates.get(s);
           if(predicate) {
-            if(!predicate(scope)) throw Object.assign(Error('Assertion failed'),{name:'AssertionError'});
+            if(!predicate(scope)) {
+              const names:string[]=[];
+              condition(s.assert,name=>names.push(name));
+              const values=Object.fromEntries(names.map(name=>[name,
+                // The condition may stop before a name that has no value.
+                (()=>{try{return interpolate('${'+name+'}',scope);}catch{return;}})()]));
+              throw noteFailure(Object.assign(Error('Assertion failed'),{name:'AssertionError'}),
+                {reason:'condition is false',...(names.length&&{actual:values})});
+            }
           } else {
             const {css,text}=fields(resolve(s.assert),'assert');
             await (await session()).execute({assertText:{css,expected:text}});
@@ -1016,6 +1037,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         if(plan.mixed)mixed.sync(scope);
         scope.step={};
         const s=fields(raw,'step');
+        authoredStep=s;
         const kind=actions.get(s);
         if(!kind)throw Error('Missing checked journey action');
         const control=controlNodes.get(s);

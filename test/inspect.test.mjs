@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFile, cp, mkdtemp, readFile, rename, stat, truncate, writeFile, rm, readdir } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, rename, stat, truncate, writeFile, rm, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -176,4 +176,105 @@ test('help and saved inspection do not initialize the run engine',async t=>{
   const help=run(['--help']);assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/Usage: miniperf/);
   const saved=run(['inspect',dir]);assert.equal(saved.status,0,saved.stderr);assert.equal(JSON.parse(saved.stdout).summary.count,2);
   const invalid=run(['--help','--unknown']);assert.equal(invalid.status,2);assert.match(invalid.stderr,/unknown/i);
+});
+
+const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+const kpi=(second,sample_kind,step_label,outcome,count,ms)=>({...row(outcome,count,ms),timestamp:second,sample_kind,step_label});
+/** One run folder: a scenario total and one named request. */
+async function saved(root,name,{ms=40,failed=0,request='Get order',summary,project='shop',at='09:40'}={}){
+  const dir=join(root,name);await mkdir(dir,{recursive:true});
+  const rows=['transaction','request'].flatMap(kind=>{const step=kind==='request'?request:'';
+    return [kpi(1000,kind,step,'all',500,ms),kpi(1000,kind,step,'passed',500-failed,ms),
+      ...(failed?[kpi(1000,kind,step,'failed_assertion',failed,ms)]:[])];});
+  await writeFile(join(dir,'maxoperf-kpis.ldjson'),rows.map(JSON.stringify).join('\n')+'\n');
+  await writeFile(join(dir,'run-summary.json'),typeof summary==='string'?summary:JSON.stringify(summary??{schemaVersion:'1.0.0',project,
+    startedAt:'2026-12-22T'+at+':00.000Z',durationMs:1000,
+    criteria:[{rule:'fail > 1%',position:{rule:1},status:failed?'failed':'ok',actual:failed/5,unit:'%'}],
+    failures:failed?Array.from({length:12},(_,i)=>({step:'Step '+i,path:'scenarios.s.steps.'+i,file:'shop.yaml',line:i+1,scenario:'s',
+      action:'GET http://x/'+i,status:200,elapsedMs:3,subject:'$.state',reason:'JSON value differs',expected:'confirmed',count:1})):[]}));
+  return dir;
+}
+async function workspace(t){
+  const root=await mkdtemp(join(tmpdir(),'inspect last-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const run=(...args)=>spawnSync(process.execPath,[cli,'inspect',...args],{cwd:root,encoding:'utf8'});
+  const last=async(...dirs)=>{await mkdir(join(root,'.miniperf'),{recursive:true});await writeFile(join(root,'.miniperf/last-run'),dirs.join('\n')+'\n');};
+  return {root,run,last};
+}
+const missing='No run found here. Run a test first, or give a results folder: miniperf inspect PATH\n';
+
+test('bare inspect opens the last run, and says when there is none or its folder is gone',async t=>{
+  const {root,run,last}=await workspace(t);
+  let result=run();assert.equal(result.status,2,result.stderr);assert.equal(result.stderr,missing);
+  await last(join(root,'gone'));result=run();assert.equal(result.status,2);assert.equal(result.stderr,missing);
+  const old=await saved(root,'old'),now=await saved(root,'now',{failed:12});
+  await last(now,old);
+  result=run();assert.equal(result.status,0,result.stderr);
+  const output=JSON.parse(result.stdout);
+  assert.equal(output.run.failures.length,12);assert.equal(output.summary.knownFailures,12);
+  assert.deepEqual(validate('inspect-summary','1.4.0',output),[]);
+  result=run('--plain');assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout.match(/^✗ Step \d+ +shop\.yaml:\d+$/gm).length,12);
+  assert.match(result.stdout,/\$\.state {2}expected "confirmed"\n/);
+  assert.match(result.stdout,/Failure criteria\n {2}Result +Fails when +Actual\n {2}FAILED +fail > 1% +2\.4 %/);
+  assert.doesNotMatch(result.stdout,/got |more failed/);
+});
+
+test('a folder without a readable run summary opens as before',async t=>{
+  const {root,run}=await workspace(t);
+  for(const summary of ['{"schemaVersion":"9.0.0"}','not json']){
+    const dir=await saved(root,'bad',{summary});
+    const result=run(dir);assert.equal(result.status,0,result.stderr);
+    assert.equal(JSON.parse(result.stdout).run,undefined);
+    assert.match(result.stderr,/The run summary could not be read\./);
+    assert.match(run(dir,'--plain').stdout,/The run summary could not be read\./);
+  }
+  await rm(join(root,'bad','run-summary.json'));
+  const result=run('bad','--plain');assert.equal(result.status,0,result.stderr);
+  assert.doesNotMatch(result.stdout,/summary|Failure criteria|✗/);
+});
+
+test('--compare prints the change per label and keeps exit 0',async t=>{
+  const {root,run,last}=await workspace(t);
+  const old=await saved(root,'old'),now=await saved(root,'now',{ms:120,failed:12,at:'10:00'});
+  await last(now,old);
+  const result=run('--compare');assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/^before +old +2026-12-22 09:40 UTC\nnow +now +2026-12-22 10:00 UTC\n\n +before +now +change\n/);
+  assert.match(result.stdout,/\ncount +500 +500\nfailed +0 % +2\.4 % +\+2\.4 points\n/);
+  for(const name of ['average','p50','p95','p99'])assert.match(result.stdout,new RegExp('\\n'+name+' Get order +40 ms +120 ms +\\+80 ms \\(\\+200 %\\)\\n'));
+  assert.equal(run(now,'--compare').stdout,result.stdout);
+  assert.equal(run('--compare',old).stdout,result.stdout);
+  assert.equal(run('now','--compare','old').status,0);
+  const request='GET https://u:pw1@h.test/a?token=SECRET1';
+  await saved(root,'x',{request});await saved(root,'y',{request});
+  const masked=run('y','--compare','x').stdout;
+  assert.match(masked,/p95 GET https/);assert.doesNotMatch(masked,/pw1|SECRET1/);
+});
+
+test('--compare names missing labels, other projects and zero values',async t=>{
+  const {root,run}=await workspace(t);
+  await saved(root,'a',{ms:0});await saved(root,'b',{ms:5,project:'search',request:'Find'});
+  let result=run('b','--compare','a');assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/^Different projects: shop and search\.\n/);
+  assert.match(result.stdout,/\np95 Find +— +5 ms\n/);assert.match(result.stdout,/\np95 Get order +0 ms +—\n/);
+  assert.match(result.stdout,/\np95 checkout +0 ms +5 ms +\+5 ms\n/);
+  const only=await saved(root,'c',{request:'Other'});
+  await writeFile(join(only,'maxoperf-kpis.ldjson'),[{...row('all',1,1),label:'elsewhere'}].map(JSON.stringify).join('\n')+'\n');
+  result=run('c','--compare','a');assert.match(result.stdout,/These runs share no label\./);
+  assert.doesNotMatch(result.stdout,/p95/);assert.match(result.stdout,/\ncount +500 +1 /);
+});
+
+test('--compare refuses what it cannot answer',async t=>{
+  const {root,run,last}=await workspace(t);
+  const old=await saved(root,'old'),now=await saved(root,'now');
+  const named='Name the earlier run: miniperf inspect DIR --compare EARLIER_DIR\n';
+  assert.equal(run('--compare').stderr,missing);
+  await last(now);
+  let result=run('--compare');assert.equal(result.status,1);assert.equal(result.stderr,'No earlier run to compare with.\n');
+  await last(now,join(root,'gone'));assert.equal(run('--compare').status,1);
+  await last(now,old);
+  for(const args of [['old','--compare'],['now','--compare','now']]){
+    result=run(...args);assert.equal(result.status,2,args.join(' '));assert.equal(result.stderr,named);
+  }
+  result=run('--compare','--html','x.html');assert.equal(result.status,2);assert.equal(result.stderr,'Use --compare or --html, not both.\n');
 });

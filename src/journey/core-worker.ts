@@ -7,10 +7,11 @@ import type {SampleObservation} from '../results.js';
 import {dataSources,loadParts} from './api.js';
 import type {CoreStart,Pool,ToParent,ToWorker} from './cores.js';
 import {executeProject,type Core} from './engine.js';
+import {collectFailures} from './failures.js';
 import type {JourneyOutcome} from './outcomes.js';
 import {pacerControls} from './pacing.js';
 import {defaultPartLimitMs} from './part-limits.js';
-import type {Project} from './project.js';
+import {countSteps,type Project} from './project.js';
 import {prepareDatasets} from './variables.js';
 
 const port=parentPort!;
@@ -146,6 +147,7 @@ port.on('message',async(message:ToWorker)=>{
 const masked=(error:unknown)=>Object.values(options.secrets??{}).filter(Boolean)
   .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Journey failed');
 const warn=(message:string)=>post({type:'warning',message});
+const failures=collectFailures();
 let totals={users:0,completed:0,failed:0,cancelled:0};
 try {
   const {project,root,plans}=bundle;
@@ -156,7 +158,7 @@ try {
     limit:options.pluginTimeoutMs??defaultPartLimitMs});
   await data.create();
   const report=await executeProject(bundle as Project,{...options,directory:'',signal:abort.signal,drainSignal:drain.signal,
-    controls,core,parts,runId,onWarning:warn,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
+    controls,core,parts,runId,onWarning:warn,onStepFailure:failures.add,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
     prepareDatasets(project,root,plans,partition,data.sources));
   totals={users:report.users,completed:report.completed,failed:report.failed,cancelled:'cancelled' in report?Number(report.cancelled):0};
 } catch(error) {
@@ -167,4 +169,8 @@ try {
 }
 clearInterval(timer);
 flush();
+const paths=new Map<unknown,string>();
+for(const plan of bundle.plans)countSteps(plan.steps,(row,_,path)=>paths.set(row,path));
+const listed=failures.list((_,step)=>({path:paths.get(step)??'steps',file:''}));
+if(listed.length)post({type:'failures',rows:listed});
 post({type:'done',...totals});

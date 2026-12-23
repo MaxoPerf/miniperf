@@ -21,7 +21,9 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Call one declared tool method | `project tools try NAMESPACE.METHOD --args JSON --trust-tools` |
 | Declare a tool | `project tools add NAMESPACE --module FILE --function NAME` |
 | Run affected files in CI | `miniperf ci --since origin/main --format junit,sarif` ([guide](../../docs/ci.md)) |
-| Read results | `inspect DIR` |
+| Read results | `inspect` for the last run, or `inspect DIR` |
+| Compare two runs | `inspect --compare [DIR]` |
+| Write a report page | `inspect --html FILE` |
 | List result readers | `inspect --formats --plain` for a terminal or `inspect --formats --json` for scripts |
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
 | Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
@@ -42,7 +44,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf tool` | Run a command contributed by a plugin. |
 | `miniperf plugin` | Find, install, update and remove signed plugins from the [registry](#plugin-registry-commands). |
 | `miniperf judge` | Score a labelled corpus of responses with the judge and report where it disagrees. |
-| `miniperf inspect` | Read saved results and evidence. |
+| `miniperf inspect` | Read saved results and evidence. [Options](#inspect-options). |
 | `miniperf assistant` | Explain saved results locally or with an installed agent. |
 | `miniperf mcp` | Serve the MCP tools over standard input and output. |
 | `miniperf plan` | Show what a project would do without sending requests. |
@@ -165,6 +167,15 @@ Look for two transactions with zero known failures and both book names in the se
 | `--exclude-failed-transactions` | | Set the console filter to passed without changing the saved verdict. |
 | `--allow-unsigned-plugin` | | Opt in to running trusted local unsigned code. Review [plugin trust](operator.md#plugin-trust) first. Use the double dash. |
 | `--` | | Treat remaining workload arguments as filenames. |
+
+## Inspect options
+
+- `miniperf inspect` opens the local run with saved results that ended last from the current folder.
+- `miniperf inspect DIR --plain` prints text with failed steps and criteria. Redirected output without `--plain` is JSON.
+- `miniperf inspect --compare` shows count, failure rate, average, p50, p95 and p99 per label against the run before. `--compare DIR` names the other run. The exit code does not change.
+- `miniperf inspect --html report.html` writes one offline page with no scripts. Add `--force` to replace the file.
+
+`miniperf check` exits 1 for any error, including a lint error in a workload file, and 0 when a file has warnings only. A problem inside a flow names the flow file and line.
 
 ## Additional command options
 

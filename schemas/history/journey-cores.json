@@ -1,0 +1,49 @@
+[
+  {
+    "id": "journey-run-result",
+    "version": "1.2.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-run-result:1.2.0",
+      "title": "Finished journey run",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        },
+        "cores": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "x-since": "1.2.0"
+        },
+        "coresReason": {
+          "type": "string",
+          "x-since": "1.2.0"
+        }
+      },
+      "required": [
+        "completed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:55cda7aefcabba501cdcc56a1cd851ffdd3f478794373b0e2790e528eb32f1b5",
+    "changes": "Add the number of worker threads of a local run and why it used one."
+  }
+]

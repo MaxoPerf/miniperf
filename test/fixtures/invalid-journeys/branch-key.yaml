@@ -1,0 +1,8 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - if: "'a' == 'a'"
+        than: []
+        then:
+          - request: {url: http://127.0.0.1:9/}

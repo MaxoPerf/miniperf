@@ -1,6 +1,65 @@
 # Diagnose a result: filtered percentiles, replayed LDJSON and failed exchanges
 
-This guide connects three result features that are described in detail in [Reading a local run](results.md). Each section ends with a command whose outcome you can check. None of the replay commands contact the original application.
+This guide starts with a failed run and then covers three result features that are described in detail in [Reading a local run](results.md). Each section ends with a command whose outcome you can check. None of the replay commands contact the original application.
+
+## Why did my run fail?
+
+Read the block that starts with `✗`. It names the step, the file and line, the request and the cause. Start a service that answers `{"state":"pending"}` on port 3000 in one terminal:
+
+```sh
+node -e "require('http').createServer((q,r)=>r.end('{\"state\":\"pending\"}')).listen(3000,'127.0.0.1')"
+```
+
+Save this as `orders.yaml`:
+
+```yaml
+scenarios:
+  shop:
+    steps:
+      - label: Get order
+        request:
+          url: http://127.0.0.1:3000/orders/7
+          assertJsonpath:
+            - {jsonpath: $.state, expectedValue: confirmed}
+reporting:
+  - module: passfail
+    criteria:
+      - {subject: fail, condition: ">", threshold: 0, stop: false}
+```
+
+```sh
+miniperf run orders.yaml
+```
+
+The run exits 1 and prints, between the live rows and the summary:
+
+```text
+✗ Get order   orders.yaml:4
+  GET http://127.0.0.1:3000/orders/7 → 200 in 30 ms
+  $.state  expected "confirmed", got "pending"
+
+Failure criteria
+  Result  Fails when  Actual
+  FAILED  fail > 0    1
+```
+
+A wrong status, missing text, a missing element, a refused connection and a timeout are reported the same way. A failed `assert` condition prints `condition is false` with the condition. A repeated failure is printed once with a count, and after 10 blocks MiniPerf prints how many more there are.
+
+The criteria table lists every rule with its value and `ok`, `FAILED` or `no data`, also when a step failed. Under 20 samples the summary leaves out percentiles and the histogram. `miniperf inspect --plain` then prints the average.
+
+### Open the run again
+
+```sh
+miniperf inspect --plain
+miniperf inspect --compare
+miniperf inspect --html report.html
+```
+
+Without a folder, `inspect` opens the local run with saved results that ended last from the current folder. It shows the failed steps and criteria in the terminal view, in plain text and in JSON. `--compare` needs a second run and shows the change from the run before, and `--compare DIR` from the run in that folder: count, failure rate, average, p50, p95 and p99 per label. It never changes the exit code. `--html FILE` writes one page with no scripts and no network requests: verdict, target, criteria, failed steps, a table per label and two charts over time. Add `--force` to replace an existing file.
+
+### Where response values are hidden
+
+The value found, such as `got "pending"`, is printed only by a local run outside CI and never with `--json`. In CI the line reads `expected "confirmed", value hidden in CI`. Declared secrets, `sensitive` values and values under a credential-like name show as `[redacted]`, and query values in addresses are masked. `run-summary.json`, JUnit, SARIF, annotations, the HTML report and managed logs never hold a value found in a response. `inspect` therefore shows the expected value only. See [run summary](results.md#run-summary).
 
 ## Read a filtered percentile
 

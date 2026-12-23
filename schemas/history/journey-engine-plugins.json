@@ -12578,16 +12578,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "cores": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 64,
-          "x-since": "1.1.0"
-        },
-        "coresReason": {
-          "type": "string",
-          "x-since": "1.1.0"
-        },
         "plugins": {
           "type": "array",
           "items": {
@@ -12601,7 +12591,7 @@
       ],
       "additionalProperties": true
     },
-    "digest": "sha256:5469933dc6c4b9596d4961cb5eee846f9f4e82a017c7f4c46a6065a27b85fcf2",
-    "changes": "Add the number of worker threads of a local run, why it used one, and the plugins it loaded."
+    "digest": "sha256:0249dfd288ce4dc3cd3506e6fc2902708adea7cdb7c009855e5aa3626d67b4b9",
+    "changes": "List the plugins a run loaded in the optional plugins field."
   }
 ]

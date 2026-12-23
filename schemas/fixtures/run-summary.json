@@ -1,0 +1,23 @@
+[
+  {
+    "id": "run-summary",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "project": "shop",
+      "target": "http://localhost:3000",
+      "users": 10,
+      "startedAt": "2026-12-22T10:00:00Z",
+      "durationMs": 30000,
+      "criteria": [
+        {"rule": "p95 of Get order > 500ms", "position": {"rule": 1}, "status": "ok", "actual": 0.012, "unit": "s"},
+        {"rule": "fail > 1%", "position": {"rule": 2, "execution": 1}, "status": "failed", "actual": 4.2, "unit": "%"}
+      ],
+      "failures": [
+        {"step": "Get order", "path": "scenarios.shop.steps[2]", "file": "shop.yaml", "line": 12, "scenario": "shop",
+         "action": "GET http://localhost:3000/orders/7", "status": 200, "elapsedMs": 12, "subject": "$.state",
+         "reason": "JSON value differs", "expected": "confirmed", "count": 1}
+      ]
+    }
+  }
+]

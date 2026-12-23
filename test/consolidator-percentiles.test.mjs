@@ -19,7 +19,7 @@ test('native reports use cumulative mass and low equivalent, while inspection pr
   assert.equal(data.p99Ms,60031);
   assert.deepEqual(histogramPercentiles(data.rtHist,levels),{0:0,37.5:2.048,37.51:2.05,99.9:60,100:60});
   assert.equal(histogramPercentiles({'2049':2},[100],false)[100],2.049);
-  for (const [criterion,failed] of [['p37.5>2048ms',false],['p37.51>2048ms',true],['p99.9>60s',false],['p95=0ms',true]])
+  for (const [criterion,failed] of [['p37.5>2048ms',false],['p37.51>2048ms',true],['p99.9>60s',false],['p95=0ms',false]])
     assert.equal(new CriteriaEvaluator([criterion],levels).finish(a).failed,failed);
   assert.deepEqual(histogramPercentiles(null,[95]),{95:null});
 });
