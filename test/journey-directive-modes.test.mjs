@@ -117,7 +117,7 @@ test('the compiler transport sends selector guidance and keeps input bindings lo
     requests.push(JSON.parse(raw));
     const action=requests.length===1?{type:{css:'#password',value:'__MINIPERF_LOCAL_INPUT__'}}:{storeText:{css:'output'}};
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{
-      finish_reason:'stop',message:{content:JSON.stringify({steps:[action]})}
+      finish_reason:'stop',message:{content:JSON.stringify({steps:[action],...(requests.length===1&&{left:[]})})}
     }]}));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

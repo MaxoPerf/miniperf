@@ -27,10 +27,11 @@ async function connect(t,approve){
   await writeFile(join(workspace,path),source);
   let model=0;
   const provider=await listen(t,async(req,res)=>{
-    for await(const _ of req);
+    let body='';
+    for await(const chunk of req)body+=chunk;
     model++;
     res.setHeader('content-type','application/json');
-    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:[{click:{css:'#buy'}}]})},finish_reason:'stop'}]}));
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:[{click:{css:'#buy'}},...body.includes('\\"view\\"')?[{done:true,left:[]}]:[]],left:[]})},finish_reason:'stop'}]}));
   });
   const target=await listen(t,(_,res)=>res.end('{}'));
   const server=await createMcpServer({workspace,allowWrites:!!approve,allowLocalRun:target,httpAi:{origin:provider,model:'fixture'}});

@@ -20,7 +20,7 @@ async function fake(t){
     let model;
     try{model=JSON.parse(body).model;}catch{/* not a model request */}
     seen.push({url:req.url,model,auth:req.headers.authorization,gateway:req.headers['x-gateway']});
-    const content=body.includes('candidates')?{ids:[]}:{steps:[{request:{method:'GET',url:origin+'/items'}}]};
+    const content=body.includes('candidates')?{ids:[]}:{steps:[{request:{method:'GET',url:origin+'/items'}}],left:[]};
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(content)},finish_reason:'stop'}]}));
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));

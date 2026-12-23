@@ -188,7 +188,7 @@ test('--share-page changes nothing and run accepts --no-share-page',async t=>{
 
 test('compile --live of an HTTP step with allow works without a sharing option',async t=>{
   let request;
-  const s=await setup(t,{saved:true,reply:()=>({steps:[{request}]}),steps:url=>{
+  const s=await setup(t,{saved:true,reply:()=>({steps:[{request}],left:[]}),steps:url=>{
     request={method:'GET',url:url+'/items',status:200,followRedirects:false};
     return [{ai:{instruction:'GET '+url+'/items and expect 200',allow:{origins:[url],methods:['GET']}}}];}});
   const result=await s.run(['compile','shop.yaml','--live','--allow-generated']);
