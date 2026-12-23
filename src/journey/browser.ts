@@ -748,7 +748,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       try {
         if(trial) {
           // Playwright skips actionability when the control is already in the requested state.
-          if((action==='check'||action==='uncheck')&&await el.isChecked(probe()).catch(()=>undefined)===(action==='check')) return;
+          if(action==='check'||action==='uncheck') {
+            // A page too busy to answer one probe is not a control in the wrong state: ask again instead of waiting in the visibility gate.
+            const checked=await el.isChecked(probe()).catch(error=>error instanceof errors.TimeoutError?'busy':undefined);
+            if(checked===(action==='check')) return;
+            if(checked==='busy') throw new errors.TimeoutError('state not readable');
+          }
           if(enabled&&!await el.isEnabled(probe())) throw new errors.TimeoutError('disabled');
           // The stability check needs a few animation frames, which a busy page delivers slowly.
           await el.hover({timeout:Math.max(250,remaining(deadline)),trial:true});
