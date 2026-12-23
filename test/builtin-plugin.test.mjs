@@ -9,6 +9,7 @@ import {parse} from 'yaml';
 import {builtinClassNames, canonicalNames} from '../dist/builtin-modules.js';
 import {builtinPlugin} from '../dist/builtin-plugin.js';
 import {loadPlugins, lookup} from '../dist/plugins.js';
+import {newLoadState, registeredParts, registerPlugin} from '../dist/plugin-register.js';
 import {compileConfig, loadConfig} from '../dist/config.js';
 import {compilePlan} from '../dist/plan.js';
 import {builtinExecutors, resolveBuiltinPlan, runSession} from '../dist/session.js';
@@ -131,6 +132,24 @@ for (const host of [false, true]) test(`the id miniperf is refused for a ${host 
     ? {projectDir: dir, packages: [], files: [{name: './taken.mjs', load: async () => ({manifest: {...manifest('miniperf'), packageVersion: '0.0.0'}, contributions: {executors: {jmeter: {}}}})}]}
     : {projectDir: dir, packages: ['taken']}),
   {message: `Plugin ${host ? './taken.mjs' : 'taken'} cannot use the reserved ID miniperf`});
+});
+
+test('only the built-in plugin can provide a host part', async t => {
+  const dir = await temporary(t);
+  const state = newLoadState(), part = {load: () => 'reader'};
+  const source = contributions => ({name: 'miniperf', version: '0.0.0', host: true, loaded: {manifest: {...manifest('miniperf'), packageVersion: '0.0.0'}, contributions}});
+  registerPlugin(state, source({readers: {csv: part}, browserSessions: {installed: part}}));
+  assert.equal(state.registry.host.get('readers/miniperf:csv'), part);
+  assert.equal(state.registry.readers.size, 0);
+  assert.deepEqual(registeredParts(state.registry), [{kind: 'readers', id: 'miniperf:csv'}, {kind: 'browserSessions', id: 'miniperf:installed'}]);
+  assert.throws(() => registerPlugin(newLoadState(), source({browserSessions: {installed: {create() {}}}})), /Invalid contribution kind browserSessions/);
+  // For any other plugin, load() is an ordinary unknown member.
+  const load = async contributions => (await loadPlugins({projectDir: dir, packages: [], files: [{name: './x.mjs', load: async () => ({manifest: {...manifest('x'), packageVersion: '0.0.0'}, contributions})}]})).registry;
+  const registry = await load({readers: {csv: {load() {}, create() {}}}});
+  assert.ok(registry.readers.has('x:csv'));
+  assert.ok(![...registry.host.keys()].some(key => key.includes('/x:')));
+  await assert.rejects(load({readers: {csv: part}}), /requires create\(\)/);
+  await assert.rejects(load({browserSessions: {installed: part}}), /Invalid contribution kind browserSessions/);
 });
 
 test('an external service receives no host access, a slow built-in has no plugin timeout', async t => {

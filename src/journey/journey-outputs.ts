@@ -1,6 +1,6 @@
 // The life of the `outputs` of a journey: create, prepare, startup, every sample in order, shutdown, postProcess.
 import type {LifecycleContext,PluginRef,SampleConsumerInstance,SampleConsumerModule} from '@maxoperf/miniperf-sdk';
-import {boundPlugin} from '../plugins.js';
+import {boundPlugin} from '../plugin-register.js';
 import type {SampleObservation} from '../results.js';
 import {whereIs,type EngineParts} from './engine-parts.js';
 import {bounded} from './part-limits.js';

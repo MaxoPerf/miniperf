@@ -11,6 +11,7 @@ import { longOption } from './cli-options.js';
 import { resolvePluginTrust, verifyPluginSignature, pluginSignatureFile } from './plugin-trust.js';
 import { validate } from './schemas/index.js';
 import { loadPlugins } from './plugins.js';
+import { registeredParts } from './plugin-register.js';
 
 export interface RegistryEntry { name: string; package: string; publisher: string; summary: string;
   kinds: readonly string[]; capabilities: readonly string[]; compatible: string; homepage?: string;
@@ -232,7 +233,7 @@ export async function runPluginCommand(argv: string[], projectDir: string, env: 
   }
   if (sub === 'list' && flags.has('--built-in')) {
     const { registry } = await loadPlugins({ projectDir, packages: [] });
-    const parts = Object.entries(registry).flatMap(([kind, map]) => [...map.keys()].map(id => ({ kind, id })));
+    const parts = registeredParts(registry);
     // Code point order, so the list is the same under every locale.
     const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
     parts.sort((a, b) => order(a.kind, b.kind) || order(a.id, b.id));
