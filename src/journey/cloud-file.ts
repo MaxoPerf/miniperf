@@ -52,7 +52,8 @@ const follow=(v:FileOptions,key:string,action:string,...more:string[])=>['minipe
   ...(['origin','token-env'] as const).flatMap(name=>v[name]===undefined?[]:['--'+name,v[name]!])].map(shellQuote).join(' ');
 
 /** What a refusal may claim. With a key given, an earlier call may have started the run. */
-const untouched=(v:FileOptions)=>v.key===undefined?[nothing]:
+const untouched=(v:FileOptions)=>v.key===undefined?[nothing]:!existsSync(savedPath(v.key))?
+  ['This call uploaded and started nothing. This folder has no record of a start with this key. If you used the key in another folder, run the status command there.']:
   ['This call uploaded and started nothing, but an earlier attempt with this key may have started. Check it:','  '+follow(v,v.key,'status')];
 
 function changedSince(path:string,v:FileOptions,region:string){
@@ -347,8 +348,8 @@ async function start(p:Preview,path:string,v:FileOptions,key:string){
     const reason=service??(error as Error).message;
     if(code===401||code===403)throw new Stop([p.denied,...next]);
     if(stage==='upload'&&code===409)throw new Stop(changed);
-    // A conflict, or a quota that an earlier attempt may have used up, does not say that no run exists.
-    if(stage==='start'&&(!refused||code===409||earlier&&(code===402||code===429)))throw new Stop(unconfirmed);
+    // A conflict does not say that no run exists. Nor does any refusal of a repeat: the first answer may have been lost.
+    if(stage==='start'&&(!refused||code===409||earlier))throw new Stop(unconfirmed);
     if(code===402||code===429)throw new Stop(['Not started: '+reason,...next]);
     const region=refused&&/region/i.test(reason)?['Regions look like us-east-1 or eu-west-1. Choose another with --region.']:[];
     if(stage==='start')throw new Stop(['Not started: '+reason,...region,...next]);

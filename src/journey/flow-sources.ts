@@ -107,7 +107,7 @@ type Grants=Record<string,string>;
 function token(name:string,origin:string,grants:Grants){
   if(!Object.hasOwn(grants,name)||URL.parse(grants[name])?.origin!==origin)
     throw Error('Allow '+name+' for this source with --allow-token '+name+'='+origin);
-  const value=process.env[name];
+  const value=process.env[name]?.trim();
   if(!value||!/^[\x21-\x7e]+$/.test(value))throw Error('Set the bearer token in '+name);
   return value;
 }

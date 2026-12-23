@@ -288,7 +288,7 @@ export function bindingLines({bindings,missingLocalBindings}:ReturnType<typeof m
 function isJourney(path:string){
   const yaml=/\.ya?ml$/i.test(path);
   try{
-    const content=parseYaml(readFileSync(path,'utf8')) as Record<string,unknown>;
+    const content=parseYaml(readFileSync(path,'utf8'),{logLevel:'error'}) as Record<string,unknown>;
     if(content.schemaVersion!==undefined&&content.destination!==undefined)return false;
     return yaml||'execution' in content||'scenarios' in content;
   }catch{return yaml;}

@@ -129,7 +129,7 @@ test('every changed input refuses the old hash, and a used key refuses another r
   const changed=async(line)=>{
     const result=await paste(line);
     assert.equal(result.code,1,result.stdout+result.stderr);
-    assert.match(result.stderr,/Something changed since the review\. This call uploaded and started nothing, but an earlier attempt with this key may have started\. Check it:\n  miniperf cloud status [\s\S]*Review it again: miniperf cloud run shop\.yaml /);
+    assert.match(result.stderr,/Something changed since the review\. This call uploaded and started nothing\. This folder has no record of a start with this key\. [\s\S]*Review it again: miniperf cloud run shop\.yaml /);
     assert.doesNotMatch(result.stderr,/Review it again:.*--(base|key|confirm)/);
   };
   for(const line of [
@@ -512,7 +512,7 @@ test('a repeat after a lost answer never says that nothing was started',async t=
   assert.match(first.stderr,/^Nothing was uploaded or started\.$/m);
 });
 
-test('a conflict, and a quota refusal of a repeat, leave the start unconfirmed',async t=>{
+test('a conflict, and any refusal of a repeat, leave the start unconfirmed',async t=>{
   const {state,paste,review}=await fixture(t);
   const command=await review();
   const answers=async(status,message)=>{
@@ -526,7 +526,23 @@ test('a conflict, and a quota refusal of a repeat, leave the start unconfirmed',
   await answers(409,unconfirmed);
   // The review is saved now, so an earlier attempt may have started before this refusal.
   await answers(429,unconfirmed);
-  await answers(402,unconfirmed);
+  for(const status of [402,400,404,422])await answers(status,unconfirmed);
+});
+
+test('without a record of the key no status command is printed',async t=>{
+  const {paste,review}=await fixture(t);
+  const changed=await paste((await review()).replace('eu-west-1','us-east-1'));
+  assert.equal(changed.code,1,changed.stdout+changed.stderr);
+  assert.match(changed.stderr,/This call uploaded and started nothing\. This folder has no record/);
+  assert.doesNotMatch(changed.stderr,/cloud status/);
+});
+
+test('a YAML warning does not print the file',async t=>{
+  const {run,save}=await fixture(t);
+  await save('shop.yaml',shop({extra:'x: !zz "a\u001b[2Jb"\n'}));
+  const result=await run(['run','shop.yaml']);
+  assert.notEqual(result.code,0);
+  assert.ok(!(result.stdout+result.stderr).includes('\u001b[2J'),JSON.stringify(result.stderr));
 });
 
 test('literal variables and config are shown and checked as addresses; only open values say set by',async t=>{
