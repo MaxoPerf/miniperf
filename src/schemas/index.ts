@@ -418,6 +418,11 @@ for(const format of dataFormats){
   allowed.properties.failedIterations={type:'integer',minimum:1,'x-since':'1.2.0'};
   entries.push({...prior,version:'1.2.0',schema:allowed,digest:'sha256:'+createHash('sha256').update(JSON.stringify(allowed)).digest('hex'),
     changes:'Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one.'});
+  const cores=structuredClone(allowed);
+  cores.$id='urn:miniperf:journey-run-result:1.3.0';
+  Object.assign(cores.properties,{cores:{type:'integer',minimum:1,maximum:64,'x-since':'1.3.0'},coresReason:{type:'string','x-since':'1.3.0'}});
+  entries.push({...prior,version:'1.3.0',schema:cores,digest:'sha256:'+createHash('sha256').update(JSON.stringify(cores)).digest('hex'),
+    changes:'Add the number of worker threads of a local run and why it used one.'});
 }
 {
   const prior=entries.find(e=>e.id==='cloud-review-file')!;
@@ -848,7 +853,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if ((id === 'scenario-kpi' || id === 'scenario-error') && value && typeof value === 'object' &&
       'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
-  if (id === 'journey-run-result') return record(value) && value.failedIterations !== undefined ? '1.2.0' : record(value) && Object.hasOwn(value,'plugins') ? '1.1.0' : '1.0.0';
+  if (id === 'journey-run-result') return record(value) && Object.hasOwn(value,'cores') ? '1.3.0' : record(value) && value.failedIterations !== undefined ? '1.2.0' : record(value) && Object.hasOwn(value,'plugins') ? '1.1.0' : '1.0.0';
   if (id === 'monitor-recording') {
     const events = (value as {events?: unknown} | null)?.events;
     const gaps = Array.isArray(events) ? events.flatMap(item => item && typeof item === 'object' && 'gap' in item && item.gap && typeof item.gap === 'object' ? [item.gap as {reason?: unknown}] : []) : [];

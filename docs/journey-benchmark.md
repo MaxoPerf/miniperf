@@ -37,11 +37,11 @@ Repeat the run several times on an otherwise idle machine. Record the revision, 
 node scripts/benchmark-http-engine.mjs --base ../miniperf-base --head . --workload get --rounds 5
 ```
 
-The `get` workload sends one GET with a status check. The `flow` workload logs in with a JSON POST, extracts a token, receives a cookie, sends a GET with a templated header and query, then a POST with a templated body. Both use 64 users against a loopback server in a separate process that answers after 5 ms. Rounds alternate between the builds and swap their order, because load on a shared host drifts. `--duration` sets the length of each run in milliseconds (4000 by default, so five rounds take about a minute).
+The `get` workload sends one GET with a status check. The `flow` workload logs in with a JSON POST, extracts a token, receives a cookie, sends a GET with a templated header and query, then a POST with a templated body. Both use 64 users (`--users` changes the number) against a loopback server in a separate process that answers after 5 ms. Rounds alternate between the builds and swap their order, because load on a shared host drifts. `--duration` sets the length of each run in milliseconds (4000 by default, so five rounds take about a minute).
 
 The script prints one JSON document. `cpuUsPerRequest` lists user plus system CPU time in microseconds per request for each round, counted from the start of execution. `ratio` is the head median divided by the base median: 0.5 means half the CPU per request. Compare a build with itself first to see the noise on your host, and do not read a smaller difference as a change.
 
-The script exits with status 1 when a checkout is not built, a request fails or the server count differs from the saved samples. It sets no speed threshold. `--cores 1,2,4` runs only `--head` and reports requests per second for each value. It needs a build whose runner accepts a core count and otherwise stops with a message.
+The script exits with status 1 when a checkout is not built, a request fails or the server count differs from the saved samples. It sets no speed threshold. `--cores 1,2,4` runs only `--head` and reports requests per second for each value. Add `--users 256` to compare cores: each user waits for its response, so 64 users limit the rate before four cores do. It needs a build whose runner accepts a core count and otherwise stops with a message.
 
 ### Check that behavior is unchanged
 

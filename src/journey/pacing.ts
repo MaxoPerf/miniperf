@@ -44,9 +44,15 @@ export function parsePacing(input: Record<string,unknown>) {
     ...(initial===undefined?{}:{initialConcurrency:initial}),rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
 }
 
+export const pacerControls:NativeControlRegistration['capabilities']=[{kind:'pause'},{kind:'resume'},{kind:'stop'}];
+/** The live control actor of one execution. Execution rows can repeat a scenario, so it is unique and filesystem-safe. */
+export const journeyActor=(plan:{scenarioId?:string},index:number)=>'journey-'+(plan.scenarioId??'local-'+(index+1));
+
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
 export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
-  group?:{start:number;first:number;stride:number;total:number},
+  group?:{start:number;first:number;stride:number;total:number;
+    /** Threads of one local run share one arrival grid: the next free slot, and how many users wait in all of them. */ slots?:BigInt64Array;
+    /** The common start time of those threads. */ atUnixMs?:number},
   /** Decides when users start, instead of ramp and arrival waits. `fail` records the failure and returns it. */
   scheduler?:{part:Scheduler;fail:(call:string,error:unknown)=>Error}) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
@@ -79,7 +85,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     else if(Number.isFinite(left)) timer=setTimeout(expire,Math.min(2147483647,Math.ceil(left)));
   }
   const snapshot=()=>({paused,stopped:stopped.aborted,admitted,waiting:pending.size,users});
-  const startsAtMs=Date.now()+(start-performance.now());
+  const startsAtMs=group?.atUnixMs??Date.now()+(start-performance.now());
   // A scheduler may wait for ever. The deadline then ends its call.
   const due=scheduler&&new AbortController();
   const dueSignal=due&&AbortSignal.any([signal,due.signal]);
@@ -91,7 +97,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   }
   if(due)arm();
   const host:NativeControlRegistration={
-    capabilities:[{kind:'pause'},{kind:'resume'},{kind:'stop'}],
+    capabilities:pacerControls,
     snapshot,
     apply(command,request){
       if(request.aborted||signal.aborted||performance.now()>=deadline)
@@ -114,6 +120,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   };
   const control=scheduler?.part.control?withSchedulerControl(host,scheduler.part.control,snapshot,
     request=>request.aborted||signal.aborted||performance.now()>=deadline):host;
+  const shared=interval?group?.slots:undefined;
   let next=start+(group?.first??0)*interval;
   let queue=Promise.resolve();
 
@@ -139,18 +146,19 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     // Catch-up rule: slots that fell due while a user was already asking (a stalled loop) are admitted
     // back to back (another user was already waiting). Slots that fell due before anyone asked, or while
     // paused, are idle time and are skipped.
-    if(!group&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/interval)*interval;}
+    const local=!group;
+    if(local&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
     for(;;){
       // Keep each worker on the shared grid after a late start or pause. Allow
       // timer jitter at the boundary without replaying a backlog of missed slots.
       const late=performance.now()-next-Math.min(100,interval/4);
-      if(group&&late>0)next+=Math.ceil(late/period)*period;
+      if(!local&&late>0)next+=Math.ceil(late/period)*period;
       await waitUntil(Math.min(next,deadline),signal);
       signal.throwIfAborted();
       if(!gate)break;
       while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
       signal.throwIfAborted();
-      if(!group){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/interval)*interval;}
+      if(local){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
       if(!group||performance.now()>=deadline)break;
     }
     const now=performance.now();
@@ -159,6 +167,32 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     next+=period;
     admitted++;
     return true;
+  }
+
+  /** The same rules on the grid that the threads share, so a free user in any thread takes the next slot. */
+  async function takeShared(slots:BigInt64Array,signal:AbortSignal,asked:number) {
+    const slack=Math.min(100,interval/4);
+    let idle=Atomics.load(slots,1)<2n;
+    for(;;){
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      let slot:bigint,free:bigint;
+      do {
+        slot=free=Atomics.load(slots,0);
+        const late=idle?asked-(start+Number(slot)*interval)-slack:0;
+        if(late>0)slot+=BigInt(Math.ceil(late/interval));
+      } while(Atomics.compareExchange(slots,0,free,slot+1n)!==free);
+      const at=start+Number(slot)*interval;
+      await waitUntil(Math.min(at,deadline),signal);
+      const held=!!gate;
+      while(gate)await gate;
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      // A slot that passed during a pause is idle time.
+      if(!held||performance.now()-at<=slack){admitted++;return true;}
+      idle=true;
+      asked=performance.now();
+    }
   }
 
   const sessionSignals=new WeakMap<AbortSignal,AbortSignal>();
@@ -185,6 +219,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(expired()) return false;
     if(pending.has(userIndex)) throw Error('Admission already pending for user '+userIndex);
     pending.add(userIndex);
+    if(shared)Atomics.add(shared,1,1n);
     try {
       if(iteration===1 && (group||settings.rampMs)){
         const globalIndex=(group?.first??0)+userIndex*stride;
@@ -232,13 +267,16 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       }
       // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
       const asked=performance.now();
-      const admission=queue.then(()=>takeSlot(signal,asked));
+      const admission=queue.then(()=>shared?takeShared(shared,signal,asked):takeSlot(signal,asked));
       queue=admission.then(()=>{},()=>{});
       return await (retire?interruptible(admission,signal):admission);
     } catch(error) {
       if((stopped.aborted||retire?.aborted)&&!parent.aborted) return false;
       throw error;
-    } finally {pending.delete(userIndex);}
+    } finally {
+      pending.delete(userIndex);
+      if(shared)Atomics.sub(shared,1,1n);
+    }
   }
   return {admit,control,snapshot,signal,stopped,deadline,dispose(){clearTimeout(dueTimer);release();}};
 }

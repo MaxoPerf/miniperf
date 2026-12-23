@@ -5,7 +5,7 @@ import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {CriteriaEvaluator,parseCriterion} from '../criteria.js';
-import {resolveCriteria} from './criteria.js';
+import {resolveCriteria,toleratedBy} from './criteria.js';
 import {liveWindowMs,ResultAggregator,type SampleObservation} from '../results.js';
 import {existsSync} from 'node:fs';
 import {nativeProjection} from './native-projection.js';
@@ -44,6 +44,7 @@ import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
+import {chooseCores,runOnCores,type Cores} from './cores.js';
 import {beginSavedVerdict} from '../saved-verdict.js';
 import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
@@ -277,8 +278,9 @@ export async function loadParts(bundle:Project,options:Pick<CompileSettings,'plu
 }
 
 /** The data sources of a run. They exist before the datasets, so before the engine. */
-function dataSources(bundle:Project,parts:EngineParts|undefined,
-  {signal,runId,limit,warn}:{signal:AbortSignal;runId:string;limit:number;warn:(message:string)=>void}) {
+export function dataSources(bundle:Project,parts:EngineParts|undefined,
+  {signal,runId,limit,warn,partition={index:0,count:1}}:{signal:AbortSignal;runId:string;limit:number;warn:(message:string)=>void;
+    partition?:{index:number;count:number}}) {
   const sources=new Map<string,DataSource>();
   const failed=(plugin:string,call:string,path:string,error:unknown)=>{
     const at=' at '+path+' ('+whereIs(bundle,path)+')';
@@ -294,7 +296,7 @@ function dataSources(bundle:Project,parts:EngineParts|undefined,
         const factory=parts!.get('dataSources',ref,path) as DataSourceFactory;
         const settings=parts!.options('dataSources',ref,path);
         try {
-          const source=await bounded(()=>factory.create(settings,{signal,runId,scenario:'',partition:{index:0,count:1}}),
+          const source=await bounded(()=>factory.create(settings,{signal,runId,scenario:'',partition}),
             limit,signal,ref.plugin+' create()');
           if(source?.close)closers.push(async()=>{
             try {await bounded(()=>source.close!(),limit,undefined,ref.plugin+' close()');}
@@ -856,7 +858,9 @@ function targetOrigin(bundle:Project){
   }
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'|'core'|'spread'> & {
+  /** Worker threads for the virtual users of a local HTTP journey. Without it, the run uses one and reports nothing. */
+  cores?:Cores;
   /** Require frozen execution without live inference, including dormant arms. */
   strictReplay?:boolean;
   /** Require the loaded journey to declare this exact native driver. */
@@ -1072,11 +1076,17 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
+  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment,
+    // Only plugins that bring hooks keep a run on one core.
+    pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug,
+    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'});
+  const several=!!cores&&cores.count>1;
   // Data sources get the run id, so it is chosen before the engine starts.
   const runId=assignment?undefined:options.controls?.runId??randomUUID();
   await using data=dataSources(bundle,engine?.parts,{signal:signal??new AbortController().signal,runId:runId??'',
     limit:options.pluginTimeoutMs??defaultPartLimitMs,warn:options.onWarning??(message=>process.emitWarning(message))});
-  await data.create();
+  // On several cores each thread creates its own, and a plugin dataset stays a placeholder here.
+  if(!several)await data.create();
   const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition,data.sources));
   if(revision!==undefined){
     if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
@@ -1116,7 +1126,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     issue.message+' See https://miniperf.io/library/docs-failure-criteria.html').join('\n'));
   const requestRules=!!target?.rules.some(rule=>rule.tier==='request');
   const failRules=(target?.rules??[]).map(rule=>parseCriterion(rule)).filter(rule=>rule.subject.startsWith('fail'));
-  const tolerates=failRules.length?(kind:string,label:string)=>failRules.some(rule=>rule.tier===kind&&(!rule.label||rule.label===label)):undefined;
+  const tolerated=failRules.map(({tier,label})=>({tier,label})),tolerates=toleratedBy(tolerated);
   const observations=rules?new ResultAggregator():undefined;
   if(observations) observations.liveWindowMs=liveWindowMs;
   let samples=0;
@@ -1159,7 +1169,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     }));
     const failures=collected?.list((scenario,step)=>{
       const {paths,source}=places.get(scenario)!;
-      const path=paths.get(step)??'steps';
+      const path=typeof step==='string'?step:paths.get(step)??'steps';
       const found=source(path);
       return {path:'scenarios.'+scenario+'.'+path,file:found?.file??basename(bundle.file),...(found?.line!==undefined&&{line:found.line}),...(found?.sentence&&{sentence:found.sentence})};
     })??[];
@@ -1188,7 +1198,19 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
         ruleOffset:rules?.length});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,onStepFailure:collected?.add,
+      const spread=several?{count:cores.count,run:(host:Parameters<NonNullable<Runtime['spread']>['run']>[0])=>
+        runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
+          settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
+            maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
+            pluginDir:options.pluginDir},
+          plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
+          onWarning:options.onWarning,sample,onFailures:collected?.merge,
+          tolerated,
+          // Threads read plugin files and datasets again.
+          ...(revision!==undefined&&{verify(){
+            if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
+          }})},host)}:undefined;
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,spread,onStepFailure:collected?.add,
         parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
@@ -1221,7 +1243,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         throw new CriteriaExit(3,`Failure criterion ${index+1}${label} ${problem} (${description})${detail}`,{rule:index+1});
       }
     }
-    return {...report,...(engine?.plugins.length?{plugins:engine.plugins}:{})};
+    return {...report,...(cores&&{cores:cores.count,...(cores.reason&&{coresReason:cores.reason})}),
+      ...(engine?.plugins.length&&{plugins:engine.plugins})};
     } finally {
       // Also after a failed step. A summary that cannot be written never replaces the run's own error.
       if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));

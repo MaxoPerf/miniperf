@@ -99,7 +99,7 @@ EXTENSION = ['npm init -y >/dev/null', 'npm install --ignore-scripts --install-l
 
 # Clips whose real command drives a third-party program that is not installed here (set by the first failed run).
 NEEDS_EXTERNAL_TOOL = set()   # every clip can be recorded once the programs are prepared (see record_tools.py)
-JOURNEY_RUNS = {'example-api-first-run-books-yaml', 'run-datasets', 'run-retry', 'run-state', 'replay-project'}
+JOURNEY_RUNS = {'example-api-first-run-books-yaml', 'run-datasets', 'run-cores', 'run-retry', 'run-state', 'replay-project'}
 API = lambda: fence('native-api.md', 'Save this as `api.yaml`')
 JTL = "timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,25,checkout,200,OK,true\n"
 STORE = lambda: fence('correlation.md', 'Save the following as `store.mjs`')
