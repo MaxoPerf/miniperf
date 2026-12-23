@@ -1,0 +1,16 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  policy:
+    sourceHash: sha256:7599f5fc3189ac29a2eafcfb8b4e49872e62ea259a45c22d92c818d0f22ccc5e
+    steps:
+      - id: steps[2]
+        sourceHash: sha256:f3b58e4edec9f634313f5a02c86aca465a7b4ecf3b5d3aa67737f4dca665ac51
+        outputHash: sha256:b0285ef94e99cb99d3a7838713b0e749ed014b2e96189e0132900fd2457a594d
+        provider: native
+        actions:
+          - call: inventory.policy
+            with: {}
+    dependencyHashes:
+      "@tool/inventory": 7b3cfe3d20e66cee2b20f6e9c97bd7fbf35f73b5f6401246a6e7491af97b4921
+      warehouse.mjs: 30c5840886578e64285ecbdf6a634097940535a0249d7e53ff0ec5a7c905e7d1

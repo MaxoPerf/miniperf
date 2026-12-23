@@ -24,20 +24,28 @@
   "plan": "3d314e24832756ae051813ddb1605a796d9c9707d9e2a8c19e549a3f50c90c9f"
  },
  "examples/api-load/shop.yaml": {
-  "source": "66c34d442499d513ce6e3f0357bda17e4f040518e1ff2d673e6561673e5c4d22",
+  "source": "75e39b6f61addae5a52d153efb5cab9097122a19c40481ad830750e64efcf53c",
   "plan": "9ed8223948451dcb73b27563b3c2bc43cf850c6bcf3cb05555b43fecb313141d"
  },
  "examples/api/first-run/books.yaml": {
   "source": "52a7ed45cc7e363326cbc4e08323b82717f63f10d6234a6ac8598e324926c1aa",
   "plan": "0a52895df91b84c205a599565a1c88f4a785407b6befde36ee54fdaed91851b0"
  },
+ "examples/api/journey/browse.lock.yaml": {
+  "source": "41f5ebfe0c15c8c1ba3e8c479c7f83b664e02d839e93a61270ee98b8c831dbb9",
+  "plan": "c1c802310c9aad76217bc583b48216e7a69bf7b63e6be5af6970e83380b419f8"
+ },
  "examples/api/journey/browse.yaml": {
   "source": "88409fb317391a6dfcb2b204f0c26a85ab91e0408cc3a6e4512bc43f0af3074b",
-  "plan": "4d139021004f0e5743c31b2f3e442d8ec7fbef02e8c4d7fdc70c1a1923c9cd49"
+  "plan": "cecd3fc68328cbba2e61fe4bcda5f719fe6cce3e3a5df7081734f7640b20d48a"
  },
  "examples/api/journey/browsers.yaml": {
   "source": "bc59a076e2ff19e79430f32605bb25d7b96c7256d5469642c23f4232b46df8e3",
   "plan": "3de01e8974ec5c25b94629578c96a8c271c8592bb037a757e5fced1795f4c1ee"
+ },
+ "examples/api/journey/checkout.lock.yaml": {
+  "source": "529c4a4df39fb04cf110fcd83400cdad127659c274df9015360f736d4b572dec",
+  "plan": "1283010d05d3f21f191f4137f9d5a865968f53974988af1b6436718127889f8d"
  },
  "examples/api/journey/checkout.yaml": {
   "source": "55d9a70a34502f238199d0410ed6c459f849f3fe451c108f9a3bc01f9dcc9aa4",
@@ -53,11 +61,11 @@
  },
  "examples/api/journey/cloud-provider.yaml": {
   "source": "a0080fd974c589705a0d3f4cb43492fc1a58fb432722c1154c3f8b7addb3b8c6",
-  "plan": "f51c8ec061dba0d05ba5c6fa1f0811b1b200d181312481fa4b7e00c818cb51a5"
+  "plan": "0cbc6199a807e37fb7145358fb8d4e28506c1e4ed3fedee236ac24460d115154"
  },
  "examples/api/journey/compile-on-run.yaml": {
-  "source": "f017526033c0376837f73e14c3cc0c2f7781669200179670782ac68da3cc89ed",
-  "plan": "beba9469643a807882e732ddd917f2e2de3e3504c2c5e2bbb9544f085373370b"
+  "source": "b2b4a542f4a7fa260aa038f8ecd4117ffc902fe594f35756dd863e1383bafaf8",
+  "plan": "65f88822700ae86836cc5bb965965f6e2991e6509686a26d91916a49bfc2b635"
  },
  "examples/api/journey/counter.yaml": {
   "source": "84ddca151dad477f0bd84c641b9b4cd5e92b7027ec50ed89d48a9cf8b431d43d",
@@ -104,8 +112,8 @@
   "plan": "dce2b567650cb35be6956ce1e63d43aa660ecb807c0b2e22252bdec2feba9c3d"
  },
  "examples/api/journey/judge.yaml": {
-  "source": "69a9f7ba9edaa03d5ca118118b8b13784f54eba6776d3a47e5720eaa2e7a4e5b",
-  "plan": "988d9b6711772b25916890a59408f48dc533dd445ecfb7537031f9a843e44e40"
+  "source": "97ccb260cdcb0f50b8ab5c50c33ae2ff9b85b33ce4d4b85b2d8eb007ebb2c4f7",
+  "plan": "4ff3fbdeba3a422f40cfb87f1ec1cf40b6d11c45a886baf7b98dcf917e53ad00"
  },
  "examples/api/journey/live-loop.yaml": {
   "source": "103026d35d917600a9c5de3893994094658a83140267254d6753f22bc933324f",
@@ -187,9 +195,13 @@
   "source": "ebbdf0bab4ea0a146c9091abb69a7ce54ea1a1698507ba59557429e139bda712",
   "plan": "ce314aa5a9b8ee6a8b1b4669c65d9308f520cad614cc0e0c3372d1c949e92f5c"
  },
+ "examples/api/journey/sign-in.lock.yaml": {
+  "source": "e653756e032d8853d19a114f5606c4daddd86845b855c1bbf8dd7033001f7276",
+  "plan": "8ad18c352ac34cac610f3e5135f3f12772d1ab060db3043bcebb1b3431d37c50"
+ },
  "examples/api/journey/sign-in.yaml": {
   "source": "1243dbfd49be165d44f5aa0892ffc636f5b9e8648e4aae927524fd5c2161ce02",
-  "plan": "9032513c24df348d59077458f61f0152f78700f3b8a0085188660a7569fe89be"
+  "plan": "6392d723f468a78a872a38be994f2c351a639782072844ff93cf62323229b70f"
  },
  "examples/api/journey/state.yaml": {
   "source": "79a4c74a84ff0441455c73f29ca155a9e081c4403b20c79767459a45da326f1b",
@@ -331,6 +343,10 @@
   "source": "2e58e2174b3d4d50fd3f6257f6b5ad4590b04a322a61484da68d0c9f4ef0acae",
   "plan": "9de9a0fdd2c70829229bfab908b7e6a962abdb150ed9d91cb1fc1e247c23cc27"
  },
+ "examples/extensions/engine-plugin/journey.yaml": {
+  "source": "16fefbc4e9dba6642b3f6f73bac67f27ae3a59469c374c2d59c5d8e5566e3402",
+  "plan": "876c9f8c620ab27a246281585685a687c9dd364fa7db56cf3b8aa4351218c876"
+ },
  "examples/extensions/extension/journey.yaml": {
   "source": "dcb481ef061329b04d16ddc4b538e730ed3b81db341d24b7e8e07db96c8d38b8",
   "plan": "e76742cf75b28178118ff1f79949692d916da6ae730d347b4725a3d550311e44"
@@ -364,8 +380,8 @@
   "plan": "abba64d5cdefab255ec1f1d1063322db86f678203988fe88a837be4f10b5dfc8"
  },
  "examples/hero/checkout-ramp.yaml": {
-  "source": "8aacf665095704c80fe38ac7c6abc430e7c29d44374e75aae2d83590da6991ea",
-  "plan": "f35b31dc05505287c3e666dd61f80ae94fc19dff1ded8bec1f6c3be44c9fb893"
+  "source": "4070abcb569483666513739e704948e0d772372ebd842825bc4bb03fa0bc45bb",
+  "plan": "a3369a92e7fa37fbd8af5e824e829f0643d9617586193d2f08dad039be97cbfe"
  },
  "examples/http-runtime/shop.yaml": {
   "source": "0afad4bad11698608492f3b5f55a6b2caf6c8ef593f0721a2a1e55b3ecf328a5",
@@ -389,7 +405,7 @@
  },
  "examples/journey/browse.yaml": {
   "source": "88409fb317391a6dfcb2b204f0c26a85ab91e0408cc3a6e4512bc43f0af3074b",
-  "plan": "8317401cca076f6980209d032b69893baba9fa2b811463634ac6f8e07d0184b9"
+  "plan": "8218fd76fbd4ff90bc4a089b2a0ee9e6d9cf8b9c752b1e7b38f085f56b42e848"
  },
  "examples/journey/browsers.yaml": {
   "source": "bc59a076e2ff19e79430f32605bb25d7b96c7256d5469642c23f4232b46df8e3",
@@ -408,8 +424,8 @@
   "plan": "9adb8980652751b35bdb593dbdbf03ae050d5679a19cc37d38cb53e0329957a4"
  },
  "examples/journey/compile-on-run.yaml": {
-  "source": "f017526033c0376837f73e14c3cc0c2f7781669200179670782ac68da3cc89ed",
-  "plan": "6b5d2f524b5bfa60053333ddbd186163b4fb4c2ac375a0749a9d40255364d480"
+  "source": "b2b4a542f4a7fa260aa038f8ecd4117ffc902fe594f35756dd863e1383bafaf8",
+  "plan": "f7e08bdf76c032cc5cbd11822c4f3cd2bb610041c072aaca6f6418aae47c2903"
  },
  "examples/journey/counter.yaml": {
   "source": "84ddca151dad477f0bd84c641b9b4cd5e92b7027ec50ed89d48a9cf8b431d43d",
@@ -537,7 +553,7 @@
  },
  "examples/journey/sign-in.yaml": {
   "source": "1243dbfd49be165d44f5aa0892ffc636f5b9e8648e4aae927524fd5c2161ce02",
-  "plan": "62d7a5c7303e428f2169a0e4ca6aa8c2fb53fe0b795964ec1fe5876043dad069"
+  "plan": "999fec36ae4788e2b615a511122f3f94fb0d1962b54243f4625a867a43e52df3"
  },
  "examples/journey/state.yaml": {
   "source": "79a4c74a84ff0441455c73f29ca155a9e081c4403b20c79767459a45da326f1b",
@@ -632,7 +648,7 @@
   "plan": "08f31d06255bd1e7392458b2e1538cb0792050866bfe70e918f646241d45d9e4"
  },
  "examples/performance/api-load/shop.yaml": {
-  "source": "66c34d442499d513ce6e3f0357bda17e4f040518e1ff2d673e6561673e5c4d22",
+  "source": "75e39b6f61addae5a52d153efb5cab9097122a19c40481ad830750e64efcf53c",
   "plan": "6d6adf98e778262af6fdf7bd3000ee2e916389a310106d0b3e4ad9d8c6b6312a"
  },
  "examples/performance/checkout/run.yml": {
@@ -684,8 +700,8 @@
   "plan": "521ab18a76e276f8cf69802ef366e0e7eb757252845a4df4776c9eb679fb4d07"
  },
  "examples/starter/hero/checkout-ramp.yaml": {
-  "source": "8aacf665095704c80fe38ac7c6abc430e7c29d44374e75aae2d83590da6991ea",
-  "plan": "e1fdd026620d5f692c5eba39b1b921d6c3a4b28eed4745b5e61b1075296412fe"
+  "source": "4070abcb569483666513739e704948e0d772372ebd842825bc4bb03fa0bc45bb",
+  "plan": "3f21f45c5608203b30b0edcd9d9e6e36896a15256029243ba059f45fdb27dedc"
  },
  "test/fixtures/apiritif-expressions.yml": {
   "source": "e78bbe1ff8b8253a2aa07df9542b2272d8c9ce152d3245c616cd21fea84e45fe",

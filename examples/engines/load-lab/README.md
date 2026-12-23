@@ -52,6 +52,12 @@ Look for `atlas` and `novel` in the server log and two transactions with zero kn
 
 [Watch k6 HTTP run both CSV rows](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-load-lab-k6-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-load-lab-k6-yaml.png)
 
+The clip runs:
+
+```sh
+miniperf k6.yaml
+```
+
 ## Compare the seven targets
 
 Select a setup guide in the first column. For the linked YAML files, replace `k6.yaml` in the [k6 HTTP command](#k6-http) with the chosen filename and use a fresh results directory. The table lists the versions used for local testing and the expected results. Each example uses the loopback server. A managed worker needs an authorized target it can reach and a compatible deployment. [Check packaging and worker limits](https://miniperf.io/library/guide-cloud-scale.html#which-other-examples-can-i-upload) before transferring any files.

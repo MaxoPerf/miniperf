@@ -32,6 +32,12 @@ Expect `"completed":1` and `"failed":0`. The YAML checks HTTP 200 and verifies t
 
 [Watch the Books request pass](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-api-first-run-books-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-api-first-run-books-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf run examples/api/first-run/books.yaml
+```
+
 ## Project files
 
 - [Run your first Books request](books.yaml)

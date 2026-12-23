@@ -1,0 +1,17 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  stock:
+    sourceHash: sha256:a72d3665960cc43438d8d4d483d0778aedaa8cdb0727d52e769efa59739bc812
+    steps:
+      - id: steps[2]
+        sourceHash: sha256:96f24e4aca13b4d0228236fec5e96343a08a58e73fb79d6730d8403eca7a3add
+        outputHash: sha256:96334b469da83ca4b82de9a908a4a200b510a3c6f2c034f0ccab0307635f8871
+        provider: native
+        actions:
+          - call: inventory.lookup
+            with:
+              sku: book
+    dependencyHashes:
+      "@tool/inventory": c3e1571208d8c29c159f0f2a0cfd3710fdff3dfd41fda97e32fadce1c3412a3d
+      warehouse.mjs: 30c5840886578e64285ecbdf6a634097940535a0249d7e53ff0ec5a7c905e7d1

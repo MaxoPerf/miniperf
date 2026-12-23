@@ -145,6 +145,12 @@ cat reviewed/api.yaml
 Compare the new mappings with `direct.yaml`. The generated file keeps your load settings. The new directory also contains `correlation.lock.json` with the selected IDs, digest of both inputs and SHA-256 of the resulting project. Protect the YAML like any test source. A run executes the file’s current contents. Compare the hash before relying on an earlier review. Choose a new directory for the next approval.
 
 ```sh
+miniperf run reviewed/api.yaml
+```
+
+Watch the six reservations in the live dashboard. To run the same project on k6, check the plan and run it:
+
+```sh
 miniperf plan reviewed/api.yaml --executor k6
 miniperf run reviewed/api.yaml --executor k6 --allow-generated
 ```
@@ -564,7 +570,7 @@ The file [`shop.yaml`](../../examples/performance/api-load/shop.yaml):
 # Compile sends real POST and GET probes and writes a local lock. Each frozen run
 # creates orders, calls AI per user and saves results under .miniperf/results/.
 # Start the target: node examples/performance/api-load/server.mjs
-# Compile: miniperf compile examples/performance/api-load/shop.yaml
+# Compile: miniperf compile examples/performance/api-load/shop.yaml --correlate
 # Review shop.lock.yaml before running the one-user test.
 # Run: miniperf run examples/performance/api-load/shop.yaml --frozen
 version: 1

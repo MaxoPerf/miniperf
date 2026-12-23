@@ -48,6 +48,12 @@ Look for a 450 ms delay window followed by recovery to about 80 ms. Restart the 
 
 [Watch the monitored bookstore run](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-monitoring-books-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-monitoring-books-yaml.png)
 
+The clip runs:
+
+```sh
+miniperf books.yaml
+```
+
 ## Project files
 
 - [Correlate a slow request with target metrics](books.yaml)

@@ -8,10 +8,10 @@ The file [`checkout-ramp.yaml`](checkout-ramp.yaml):
 ```yaml
 # Start 25 users over 20 seconds and watch the MaxoMart checkout fail
 # The local checkout confirms every order at low load. As users climb it slows down and returns
-# errors. A user stops after a failed step, so far fewer than 25 are active at once (about 11)
-# and this ramp shows 503. status and assert also turn a 500 or a declined payment into a
-# failed sample.
+# errors. status and assert turn a 503, a 500 or a declined payment into a failed sample,
+# and, because of the fail rule below, the user goes on to the next order.
 # Start the target first: node examples/starter/hero/checkout-server.mjs
+version: 1
 execution:
   - executor: http
     scenario: checkout
@@ -36,9 +36,47 @@ reporting:
 miniperf run examples/starter/hero/checkout-ramp.yaml
 ```
 
-The target injects errors. Expect the run to fail as users ramp up. If it cannot connect, check port 8794. Press `q` after the run. Stop the server with Ctrl+C and remove the disposable results.
+The target injects errors. Because of the `fail` rule, a failed step does not stop its user: it counts against the [error budget](../../../docs/failure-criteria.md#error-budget). Expect the run to fail as users ramp up. If it cannot connect, check port 8794. Press `q` after the run. Stop the server with Ctrl+C and remove the disposable results.
 
 [Watch the load ramp and the recorded browser checkout](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/hero.png)
+
+The recording runs these commands, with `node site/record-inference.mjs` as a stand-in for the model:
+
+<!-- file: examples/starter/hero/checkout-ai.yaml -->
+```yaml
+# Guide a visible Chrome through the MaxoMart guest checkout
+# Same journey as examples/api/journey/checkout.yaml, with the recorded lock beside it, so each
+# plain-language ai line replays as reviewed actions. The photo line (runtime) asks a model to
+# look at the screenshot, so pass --runtime-provider, --runtime-model, --runtime-endpoint and
+# --runtime-api-key-env, with --frozen to replay the reviewed lock.
+# headless: false opens a real Chrome window. Add --break 1 --break 2 --break 4 --break 6 to pause
+# before those steps (3 and 5 hold several actions) and press c to continue.
+version: 1
+name: MaxoMart guest checkout
+browser: {name: chrome, headless: false, timeout: 15s, viewport: {width: 1280, height: 800}}
+scenarios:
+  guest:
+    directives: [{file: maxomart.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
+          instruction: Perform checkout
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+      - storeText: {css: '[data-testid="order-id"]'}
+        save: orderId
+```
+
+```sh
+export AI_PROVIDER=local
+export AI_MODEL=lake
+export AI_ENDPOINT=http://127.0.0.1:41417/v1
+miniperf run examples/starter/hero/checkout-ramp.yaml
+miniperf run examples/starter/hero/checkout-ai.yaml --frozen --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" --runtime-endpoint "$AI_ENDPOINT" --break 1 --break 2 --break 3.1 --break 4 --break 5.1 --break 6
+```
 
 ## Inspect the browser checkout offline
 

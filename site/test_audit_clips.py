@@ -33,8 +33,48 @@ class Audit(unittest.TestCase):
         h = lambda e: hashlib.sha256((self.assets / f'{key}.{e}').read_bytes()).hexdigest()
         return dict(command='miniperf version', output='0.1.0', exit=0, gif=h('gif'), png=h('png'), size=list(size), build=self.later)
 
-    def run_audit(self, rows, req=None):
-        return A.audit(rows, req or self.base, folder=lambda k: self.assets, repo=self.t)
+    def run_audit(self, rows, req=None, pages=None):
+        return A.audit(rows, req or self.base, folder=lambda k: self.assets, repo=self.t, pages=pages)
+
+    def ran(self, key, command='miniperf run a.yaml'):
+        return dict(self.clip(key), command=command, view='dashboard', output='Results: .miniperf/results/1\n')
+
+    def test_a_run_in_the_dashboard_is_accepted(self):
+        self.assertEqual(self.run_audit({'k': self.ran('k')}, pages={'k': {'p.html': 'miniperf run a.yaml'}}), {})
+
+    def test_plan_only_clip_is_refused(self):
+        for command in ('miniperf plan a.yaml --explain', 'miniperf compile a.yaml'):
+            row = dict(self.clip('k'), command=command, output='plan')
+            self.assertIn('no finished run', ' '.join(self.run_audit({'k': row})['k']))
+
+    def test_filtered_run_is_refused(self):
+        row = dict(self.ran('k'), view=None)
+        self.assertIn('no finished run', ' '.join(self.run_audit({'k': row})['k']))
+
+    def test_commands_without_a_test_run_need_none(self):
+        for command in ('miniperf doctor a.yaml --json', 'miniperf init --output a.yaml', 'miniperf ai use codex'):
+            self.assertEqual(self.run_audit({'k': dict(self.clip('k'), command=command)}), {}, command)
+
+    def test_clip_from_another_build_is_refused(self):
+        other = dict(self.clip('c'), build=self.old)
+        found = self.run_audit({'a': self.clip('a'), 'b': self.clip('b'), 'c': other}, self.old)
+        self.assertEqual(list(found), ['c'])
+        self.assertIn('differs from the build of the other clips', found['c'][0])
+
+    def test_clip_with_another_command_than_its_page_is_refused(self):
+        found = self.run_audit({'k': self.ran('k')}, pages={'k': {'p.html': 'miniperf run a.yaml --json', 'q.md': 'miniperf run a.yaml'}})
+        self.assertEqual(found, {'k': ['command is not shown on p.html']})
+
+    def test_real_agent_check_is_refused(self):
+        for text in ('No AI provider chosen yet. Checking codex, claude (one small request each)',
+                     'AI provider: claude (detected on PATH as claude). Save it with'):
+            row = dict(self.clip('k'), output=text)
+            self.assertIn('real agent', ' '.join(self.run_audit({'k': row})['k']))
+
+    def test_page_code_leaves_the_transcript_out(self):
+        html = ('<figure><img data-motion="../assets/tours/k"><details class="transcript"><pre><code>miniperf run a.yaml</code></pre></details></figure>'
+                '<pre><code><span>miniperf</span> run b.yaml &amp;&amp; true</code></pre>')
+        self.assertEqual(A.page_code(html), 'miniperf run b.yaml && true')
 
     def test_clean(self):
         self.assertEqual(self.run_audit({'k': self.clip('k')}), {})

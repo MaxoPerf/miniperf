@@ -10,6 +10,33 @@ Expect two passing checks. Rejected cookies and wrong tool answers must fail the
 
 [Watch the session cross the browser boundary](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-guided-session-transfer-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-guided-session-transfer-yaml.png)
 
+The clip runs:
+
+<!-- file: examples/browser/guided/session-transfer.yaml -->
+```yaml
+# Sign in over HTTP, hand the cookie to the browser, then send the browser cookies with an API call.
+# The server address comes from SHOP_URL.
+version: 1
+browser: chrome
+scenarios:
+  visit:
+    steps:
+      - request: {url: "${env.SHOP_URL}/login", method: POST, cookieTransfer: to-browser}
+      - go: ${env.SHOP_URL}/account
+      - assertText: {locators: [{by: css, value: h1}], expected: Signed in}
+      - request: {url: "${env.SHOP_URL}/whoami", cookieTransfer: from-browser}
+execution:
+  - scenario: visit
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+```sh
+SHOP_URL=http://127.0.0.1:41418 miniperf run session-transfer.yaml --env SHOP_URL
+```
+
 ## Project files
 
 - [Hand a session cookie between HTTP and the browser](session-transfer.yaml)

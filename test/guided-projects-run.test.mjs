@@ -155,6 +155,10 @@ for (const [executor, edits, hits] of [
     block = block.replace(from, to);
   }
   await cp(join(root, 'examples/engines/load-lab/server.mjs'), join(dir, 'examples/engines/load-lab/server.mjs'));
+  // A guide may ask the reader to save a script beside the project.
+  const page = JSON.parse(await readFile(join(root, 'site/ref/executors.json'), 'utf8'))[executor];
+  const script = String(page).match(/```js\n([\s\S]*?)```/);
+  if (executor === 'external') await writeFile(join(dir, 'probe.mjs'), script[1]);
   await writeFile(join(dir, 'project.yaml'), block);
   const result = await cli(['project.yaml'], dir);
   assert.equal(result.code, 0, result.output);

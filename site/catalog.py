@@ -6,6 +6,8 @@ from urllib.parse import unquote
 import markdown
 from reference import document_entries,references
 from syntax import highlight,LANGUAGES
+from recordings import show_commands
+import previews
 from recordings import clip,inline,lookup,topics,guides as guide_clips,captures,hero_text,hero_clip
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 
@@ -340,6 +342,11 @@ def render(out,mp,tracked,pages,revision,latest):
             other=''.join(f'\n`{path}`\n\n```yaml\n{(mp/path).read_text().rstrip()}\n```\n'
                           for path in dict.fromkeys(re.findall(r'[\w./-]+\.ya?ml',item['command']))
                           if path in links and path!=name and not path.endswith('.lock.yaml'))
+            check=item['verify']
+            if '--runtime-model fixture' in item['command'] or '--runtime-model reader' in item['command'] or '--judge-model fixture' in item['command']:
+                check+=(' The recording answers with a scripted stand-in on 127.0.0.1, not a model: give your own provider, model and endpoint.')
+            if 'miniperf run examples/api/journey/' in item['command'] and ':41417' in text:
+                check+=' Start `node examples/api/journey/server.mjs` in another terminal first.'
             md=f"""# {title}
 
 {item['why']}
@@ -358,7 +365,7 @@ def render(out,mp,tracked,pages,revision,latest):
 {other}
 ## Check the result
 
-{item['verify']}
+{check}
 
 ```sh
 {item['command']}
@@ -374,7 +381,7 @@ def render(out,mp,tracked,pages,revision,latest):
             if '/ai/flow-control/' in name:caption=captures[tour]['caption']
             meta={k:item[k] for k in (*facets,'project','entrypoint') if k in item}
             old=remap(name,legacy)
-            if old!=name:
+            if old!=name and old.split('/')[1]+'/' in captures.get(tour,{}).get('command',old.split('/')[1]+'/'):
                 note=f'The recording uses the original project layout. Open {name} in the current download.'
                 body+='<p>'+esc(note)+'</p>'
                 md+='\n'+note+'\n'
@@ -461,7 +468,7 @@ def render(out,mp,tracked,pages,revision,latest):
         position=next((i for i,r in enumerate(chain) if r['href']==path),-1)
         previous=chain[position-1] if position>0 else None
         following=chain[position+1] if position+1<len(chain) and (position>=0 or path==navigation['destinations'][active]) else None
-        body,outline=headings(body)
+        body,outline=headings(previews.show(body))
         canonical=origin+path.replace('library/index.html','library/')
         indexable=kind!='Source' and not row.get('supporting')
         if indexable:sitemap.append(canonical)
@@ -476,7 +483,7 @@ def render(out,mp,tracked,pages,revision,latest):
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
             versions=version_targets(latest,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
             reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
-            title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
+            title=title,group=group,kind=kind,body=highlight(show_commands(body)),desc=desc,lead=lead,
             markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
     for article in content.values():

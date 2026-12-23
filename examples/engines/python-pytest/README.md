@@ -28,6 +28,12 @@ Expect two passing transactions. Set `MINIPERF_EXAMPLE_FAIL=1` for one failed ca
 
 [Watch both pytest transactions](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-python-pytest-run-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-python-pytest-run-yaml.png)
 
+The clip runs:
+
+```sh
+miniperf run.yaml
+```
+
 ## Project files
 
 - [Run a pytest suite as a load step](run.yaml)

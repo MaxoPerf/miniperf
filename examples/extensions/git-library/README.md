@@ -11,6 +11,22 @@ The greeting should match Ada. A changed expectation must fail. Review remote so
 
 [Watch the library preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-project-add-library.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-project-add-library.png)
 
+The clip runs:
+
+<!-- file: miniperf.yaml -->
+```yaml
+version: 1
+scenarios:
+  main:
+    steps:
+      - go: http://127.0.0.1:41417/record
+```
+
+```sh
+miniperf project add-library auth --git "file://$PWD/repo" --commit "$(git -C repo rev-parse HEAD)" --path pages
+miniperf run miniperf.yaml
+```
+
 Commit the `library` folder to a Git repository. In your project, preview the files at a full commit hash, then apply the revision the preview printed.
 
 Save this as `run.yaml`.

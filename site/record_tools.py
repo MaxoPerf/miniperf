@@ -215,7 +215,8 @@ def recipes():
         'executor-molotov': lab('executor-molotov', {'load.py': MOLOTOV}),
         'executor-grinder': lab('executor-grinder', {'workload.py': GRINDER}),
         'executor-mocha': lab('executor-mocha', {'books.test.cjs': MOCHA}, use_modules()),
-        'executor-newman': lab('executor-newman', {'books.postman_collection.json': NEWMAN}, use_modules()),
+        'executor-newman': lab('executor-newman', {'books.postman_collection.json': NEWMAN}, [
+            'mkdir -p "$XDG_CACHE_HOME/miniperf/tools"; cp -R "$MINIPERF_NPM_CACHE" "$XDG_CACHE_HOME/miniperf/tools/npm"'], env={'XDG_CACHE_HOME': '/tmp/mp/lab/cache'}),
         'executor-playwright': lab('executor-playwright', {'books.spec.cjs': lambda: example('load-lab/books.spec.cjs')}, use_modules('npm-pw')),
         'executor-selenium': lab('executor-selenium', {'test_books.py': lambda: example('load-lab/test_books.py')}, [f'ln -s {t}/venv .venv']),
         'executor-wdio': lab('executor-wdio', {'wdio.conf.mjs': WDIO_CONF, 'wdio.spec.mjs': WDIO_SPEC}, use_modules()),

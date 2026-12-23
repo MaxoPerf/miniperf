@@ -81,6 +81,12 @@ Expect one completed iteration, then a Reserve transaction. For HTTP 401, restor
 
 [Watch the reservation plan](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-journey-miniperf-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-journey-miniperf-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf run examples/api/journey/miniperf.yaml --trust-tools
+```
+
 Other files can launch Chrome, run code or send inputs to a model. Review the project before granting tool access. Planning the public shop examples is safe offline. Live checkout, login and browsing can submit data to a public store and incur charges. Use an authorized test environment.
 
 ## Project files

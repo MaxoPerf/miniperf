@@ -1,6 +1,6 @@
 // What a run prints when there is no dashboard: rows while it runs, then a sectioned summary.
 import {withErrorLink} from '../error-docs.js';
-import {percentileOf, type ResultAggregator, type ResultSummary, type SampleOutcome} from '../results.js';
+import {measuredTier, percentileOf, type ResultAggregator, type ResultSummary, type SampleOutcome} from '../results.js';
 import {Canvas, clock, fitColumns, hbar, num, percent, safe, spark, tableRow, width, pad, wrapWords, type Column, type Look} from './chart.js';
 import {distribution} from './views.js';
 
@@ -95,9 +95,11 @@ const earliest = (aggregate: ResultAggregator) => {
 /** The closing report: verdict, figures over the run, one table per scenario, latency spread and errors. */
 export function runSummary(aggregate: ResultAggregator, options: ReportOptions, end: {outcome?: ReportOutcome; exitCode?: number; directory?: string}): string {
   const filter = options.filter ?? 'all';
-  const whole = aggregate.snapshot({outcome:filter});
-  const seconds = [...aggregate.groups({outcome:filter}, scope => scope.timestampMs)].sort(([a], [b]) => a - b);
-  const {latestMs, observedSeconds} = aggregate.scopeIndex('transaction');
+  // Some tools report requests only, for example a Locust script without its own transactions.
+  const sampleKind = measuredTier(aggregate), rate = sampleKind === 'request' ? 'req/s' : 'tx/s';
+  const whole = aggregate.snapshot({outcome:filter, sampleKind});
+  const seconds = [...aggregate.groups({outcome:filter, sampleKind}, scope => scope.timestampMs)].sort(([a], [b]) => a - b);
+  const {latestMs, observedSeconds} = aggregate.scopeIndex(sampleKind);
   const lasted = seconds.length ? latestMs! - seconds[0]![0] + 1000 : 0;
   // A long live run folds its older seconds into totals; only the kept ones can be charted.
   const kept = seconds.filter(([atMs]) => atMs >= (observedSeconds[0] ?? Infinity));
@@ -110,8 +112,8 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
   if (outcome?.notice) text += paragraph(options, outcome.notice, failed ? 'rd' : '');
   if (!whole.count) return text + paragraph(options, 'No transactions were measured.') + saved(options, directory);
   const users = options.meta?.users;
-  text += paragraph(options, [`${num(whole.count)} transaction${whole.count === 1 ? '' : 's'} in ${clock(lasted/1000)}`,
-    `${num(Math.round(whole.count / (lasted/1000) * 10) / 10)} tx/s avg`, users ? vus(users) : '',
+  text += paragraph(options, [`${num(whole.count)} ${sampleKind}${whole.count === 1 ? '' : 's'} in ${clock(lasted/1000)}`,
+    `${num(Math.round(whole.count / (lasted/1000) * 10) / 10)} ${rate} avg`, users ? vus(users) : '',
     `${num(whole.knownFailures)} failed (${percent(whole.knownFailures, whole.count)})`].filter(Boolean).join(' · '));
 
   // Under 20 samples a percentile or a histogram says nothing.
@@ -126,7 +128,7 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
       Array.from({length:slots}, (_, i) => { const found = at.get(first + Math.round(i*step)*1000); return found ? read(found) : empty; });
     const room = Math.max(10, Math.min(options.columns - 26, 80));
     text += '\n' + rule(options, 'Over the run');
-    for (const [name, style, series] of [['tx/s', 'cy', values(s => s.count, 0)], ['p95 ms', 'ye', values(s => s.p95Ms, null)],
+    for (const [name, style, series] of [[rate, 'cy', values(s => s.count, 0)], ['p95 ms', 'ye', values(s => s.p95Ms, null)],
       ['failed/s', 'rd', values(s => s.knownFailures, 0)]] as const) {
       if (few && name.startsWith('p')) continue;
       const top = Math.max(0, ...series.filter((v): v is number => v !== null));
@@ -135,9 +137,9 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
     text += line(options, ' '.repeat(9), [clock(from/1000) + ' '.repeat(Math.max(1, room - 10)) + clock(lasted/1000), 'dim']);
   }
 
-  const index = aggregate.sampleIndex('transaction', filter);
+  const index = aggregate.sampleIndex(sampleKind, filter);
   const rows = [...index.scenarios].sort(([a], [b]) => a.localeCompare(b)).map(([id, scenario]) =>
-    ({name:safe(scenario.scenarioRef ?? id), stats:aggregate.snapshot({outcome:filter, scenarioId:id})}));
+    ({name:safe(scenario.scenarioRef ?? id), stats:aggregate.snapshot({outcome:filter, sampleKind, scenarioId:id})}));
   const worst = Math.max(1, ...rows.map(row => row.stats.p95Ms ?? 0));
   if (rows.length > 1) rows.push({name:'all', stats:whole});
   type Cell = Column & {value: (row: typeof rows[number]) => [string,string] | string};
@@ -156,7 +158,7 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
     {head:'p95', width:14, priority:7, left:true, value:row => row.name === 'all' ? '' : [hbar(row.stats.p95Ms ?? 0, worst, 14, options.look), 'ye']},
   ];
   const chosen = fitColumns(few ? table.filter(column => !column.head.startsWith('p')) : table, options.columns);
-  text += '\n' + rule(options, 'Transactions');
+  text += '\n' + rule(options, sampleKind === 'request' ? 'Requests' : 'Transactions');
   text += span(rows.length + 1, options, canvas => {
     tableRow(canvas, 0, 0, chosen, column => [column.head, 'dim']);
     rows.forEach((row, i) => tableRow(canvas, 0, i + 1, chosen, column => column.value(row)));
@@ -165,12 +167,12 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
   const buckets = few ? [] : distribution(whole, 8);
   if (buckets.length) {
     const most = Math.max(...buckets.map(item => item.n)), labels = Math.max(...buckets.map(item => width(item.label)));
-    text += '\n' + rule(options, 'Latency distribution · ms · all transactions');
+    text += '\n' + rule(options, `Latency distribution · ms · all ${sampleKind}s`);
     for (const item of buckets) text += line(options, ' '.repeat(labels - width(item.label)) + item.label + ' ',
       [hbar(item.n, most, Math.max(10, Math.min(60, options.columns - labels - 12)), options.look), 'gr'], ' ' + num(item.n));
   }
 
-  const groups = aggregate.failureGroups({outcome:filter}).sort((a, b) => b.count - a.count);
+  const groups = aggregate.failureGroups({outcome:filter, sampleKind}).sort((a, b) => b.count - a.count);
   if (groups.length) {
     text += '\n' + rule(options, 'Errors');
     for (const group of groups.slice(0, 4)) text += paragraph(options,

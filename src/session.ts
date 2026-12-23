@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util';
+import {defaults} from './defaults.js';
 import {monitorTimeline} from './monitor-criteria.js';
 import {writeFile} from 'node:fs/promises';
 import {monitorRecording} from './monitor-recording.js';
@@ -78,7 +80,9 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,wa
         const alias=String(item.__sourceModule);
         const first=single.get(alias);
         if(first){
-          if (item.module==='monitoring' && (first.replay===true)!==(item.replay===true))
+          // Only the built-in local monitor may follow the project's setting: it reads this machine's own counters.
+          const builtIn=isDeepStrictEqual(first.local,defaults.services[0].local) && Object.keys(first).every(key=>['module','local','__sourceModule'].includes(key));
+          if (item.module==='monitoring' && !builtIn && (first.replay===true)!==(item.replay===true))
             throw Error('All monitor instances in a service must agree on replay');
           merge(first,item);
           warning?.(`Merged repeated ${item.module} declarations for one configured alias in ${role}`);

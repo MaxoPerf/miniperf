@@ -1,3 +1,4 @@
+import html
 """Verify the reference advertised to readers and agents after a site build."""
 from pathlib import Path
 import json,re,subprocess,sys,zipfile
@@ -16,11 +17,13 @@ class Page(HTMLParser):
         self.links=[]
         self.headings=set()
         self.canonicals=[]
+        self.text=[]
         self.feed(path.read_text())
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         if tag=='pre':self.languages.append(attrs.get('data-language'))
         if tag=='span' and attrs.get('class','').startswith('syn-'):self.tokens+=1
+        if 'data-capture' in attrs:self.text.append(attrs['data-capture'])
         if 'data-motion' in attrs:
             assert attrs.get('alt','').strip(),attrs
             self.motion.append(attrs['data-motion'])
@@ -86,6 +89,12 @@ for name,links in navigation['splits'].items():
         assert anchor in pages[path.with_suffix('.html')].ids,(name,anchor)
         assert ']('+target+')' in path.with_suffix('.md').read_text(),(name,target)
 
+# A page that runs an example shows its YAML file in color.
+from previews import missing
+for path in [site/'docs.html',*(site/'library').glob('*.html')]:
+    hidden=[name for _,name in missing(path.read_text())]
+    assert not hidden,f'{path.name} runs {hidden} without showing it'
+
 # Read the engine inventory separately from the rendered catalog.
 api=json.loads(subprocess.check_output(['node','options.mjs'],cwd='site',text=True))
 engines={name for group in api['executors'].values() for name in group}
@@ -105,7 +114,8 @@ for row in primary.values():
         key='compiled-order-replay' if row['source'].endswith('/compiled-branch.yaml') else 'example-'+re.sub('[^a-z0-9]+','-',row['source'].removeprefix('examples/'))
         caption=escape(captures[key]['caption'])
         body=path.read_text()
-        assert f'alt="{caption}"' in body and f'<figcaption>{caption} ' in body,path
+        if captures[key].get('view')=='text':assert key in pages[path].text and f'<figcaption>{caption} ' in body,path
+        else:assert f'alt="{caption}"' in body and f'<figcaption>{caption} ' in body,path
         if row['source'].split('/')[-1].startswith('browser-'):
             for target in ('examples-ai-flow-control-README.html#review-a-larger-project','ref-intent.html#runtime-actions-and-evidence'):
                 assert target in pages[path].links and ']('+target+')' in path.with_suffix('.md').read_text(),(path,target)
@@ -183,7 +193,7 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
             recording='example-'+re.sub('[^a-z0-9]+','-',old[9:].lower())
             if old=='examples/journey/stock.yaml':recording='cmd-project-import-mcp'
             if old=='examples/ai/flow-control/compiled-branch.yaml':recording='compiled-order-replay'
-            assert '../assets/tours/'+recording in pages[path].motion,name
+            assert '../assets/tours/'+recording in pages[path].motion or recording in pages[path].text,name
 for page in site.glob('library/guide-*.md'):
     text=page.read_text().lower()
     for stale in ('preview cli','preview archive','miniperf preview','install the preview','maxoperf-miniperf-0.1.1.tgz'):
@@ -200,7 +210,7 @@ for path,page in pages.items():
     if path.parent!=site/'library':continue
     assert all(page.languages) and page.tokens>=len(page.languages),path
     if path.name.startswith(('guide-','topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
-        assert page.motion and '<article><figure>' not in path.read_text(),path
+        assert (page.motion or page.text) and '<article><figure>' not in path.read_text(),path
     for base in page.motion:
         for ext in ('.gif','.png'):
             assert (path.parent/(base+ext)).is_file(),(path,base)
@@ -210,7 +220,10 @@ sys.path.insert(0,'site')
 from check_hero import hero_problems
 assert not hero_problems(captures['hero'],Path('site/assets/tours')),hero_problems(captures['hero'],Path('site/assets/tours'))
 assert 'hero' not in shown
-assert shown==set(captures)-{'compile','hero'},shown.symmetric_difference(set(captures)-{'compile','hero'})
+text={key for key,row in captures.items() if row.get('view')=='text'}
+assert shown==set(captures)-{'compile','hero'}-text,shown.symmetric_difference(set(captures)-{'compile','hero'}-text)
+typed={key for page in pages.values() for key in page.text}
+assert typed==text,typed.symmetric_difference(text)
 for path,page in pages.items():
     if path.name.startswith('ref-executor-'):
         engine=path.stem.removeprefix('ref-executor-')
@@ -218,7 +231,15 @@ for path,page in pages.items():
     if path.name.startswith('ref-cli-'):
         command=path.stem.removeprefix('ref-cli-').replace('-',' ',1)
         if command!='plan compile-run':
-            assert any('miniperf '+command in captures[Path(name).name]['command'] for name in page.motion),path
+            assert any('miniperf '+command in captures[Path(name).name]['command'] for name in [*page.motion,*page.text]),path
+# The command a clip runs is a command the page shows (the clip's own transcript does not count).
+def lines(text):return {' '.join(line.split()) for line in re.sub(r'\\\n',' ',text).split('\n') if line.strip()}
+for path,page in pages.items():
+    body=re.sub(r'<details class="transcript">.*?</details>','',path.read_text(),flags=re.S)
+    shown_code=lines('\n'.join(html.unescape(re.sub(r'<[^>]+>','',block)) for block in re.findall(r'<pre[^>]*>(.*?)</pre>',body,re.S)))
+    for name in page.motion:
+        missing=lines(captures[Path(name).name]['command'])-shown_code
+        assert not missing,(str(path),Path(name).name,sorted(missing))
 print('Verified',len(captures),'recordings and reference command associations')
 print('Highlighted',sum(len(p.languages) for p in pages.values()),'code blocks')
 errors=set()

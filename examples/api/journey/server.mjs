@@ -45,6 +45,12 @@ export function libraryRequest(req,res){
       <output>Available</output>`);
     return;
   }
+  if(req.url==='/api/orders/A1') {
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+      order:'A1',summary:'Order A1: two field guides for 24.00 USD, arriving on Friday.'
+    }));
+    return;
+  }
   const reader=req.url==='/record-reader';
   if(!reader && req.url!=='/record' && !req.headers['x-reader']) {res.writeHead(401).end();return;}
   if(req.url==='/api/catalog') {

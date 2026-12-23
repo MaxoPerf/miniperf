@@ -11,4 +11,10 @@ Expect an over-budget flag for a measured latency above budget. A missing p95 gi
 
 [Watch an MCP exchange](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/mcp-api.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/mcp-api.png)
 
+The clip runs:
+
+```sh
+miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.content[]?.text' | jq .
+```
+
 [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) · [All examples](../../README.md)

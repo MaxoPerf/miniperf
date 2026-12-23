@@ -283,7 +283,7 @@ scenarios:
         ai:
           mode: compile-on-run
           action: [click, assertText, assertText]
-          instruction: Reserve a book and check the reservation status and button label
+          instruction: Reserve the book and check that the status says Reserved and the button says Reserve book
           directives: [Check both controls]
 ```
 
@@ -514,12 +514,12 @@ A valid shape cannot prove that action hashes match, that a tool call came from 
 
 ## Check the example
 
-Inspect the plan for [reviewed-form.yaml](../../examples/api/journey/reviewed-form.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [reviewed-form.yaml](../../examples/api/journey/reviewed-form.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/reviewed-form.yaml --explain
+miniperf run examples/api/journey/reviewed-form.yaml
 ```
 
-Inspect the execution plan for reviewed-form.yaml.
+Run reviewed-form.yaml from the folder above.
 
 [Intent YAML reference](https://miniperf.io/library/ref-intent.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

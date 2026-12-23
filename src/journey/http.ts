@@ -162,9 +162,7 @@ export function checkRequest(input:unknown):{path:(string|number)[];unknown?:tru
   const templated=(value:unknown)=>JSON.stringify(value)?.includes('${')??false;
   if(typeof input==='string'&&templated(input))return [];
   if(!input||typeof input!=='object'||Array.isArray(input))return [{path:[],message:'request must be a mapping with url'}];
-  const {judge,...spec}=input as Record<string,unknown>;
-  // A judged step may spell assert-jsonpath as {path, equals}. That is left to the send path, as before.
-  if(judge!==undefined)delete spec['assert-jsonpath'];
+  const {judge:_,...spec}=input as Record<string,unknown>;
   const found:ReturnType<typeof checkRequest>=[];
   if(['json','body','form','multipart'].filter(key=>spec[key]!==undefined).length>1)
     found.push({path:[],message:'HTTP request accepts only one of json, body, form or multipart'});

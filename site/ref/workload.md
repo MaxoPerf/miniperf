@@ -77,7 +77,7 @@ On an interactive terminal, press `f` to change the displayed outcome population
 | `provisioning` | Provider ID | Defaults to `local`. The classic `cloud` provider has its own integration. Use `miniperf cloud` commands to interact with MaxoPerf. |
 | `locations`, `locationsWeighted` | Provider configuration | Select placement for a supporting provider. These keys do not distribute a local run. |
 | `services` | List | Each entry is an ID or a mapping with `module`. The bundled list enables local monitoring. |
-| `reporting` | List | Same entry shape as services. Bundled reporters are `final-stats` and `console`. Add `passfail` with `criteria` to enforce thresholds. |
+| `reporting` | List | Same entry shape as services. Bundled reporters are `final-stats` and `console`. Add `passfail` with `criteria` for failure criteria. |
 | `includedConfigs` | List of paths or URLs | Load additional documents after the positional inputs. |
 | `cliAliases` | Name to mapping | Define reusable configuration patches selected with the workload file, such as `-smoke` or `--smoke`. |
 | `cli.linter` | Mapping | Place `linter` under `cli`. Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |

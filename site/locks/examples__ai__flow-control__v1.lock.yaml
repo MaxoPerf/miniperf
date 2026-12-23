@@ -1,0 +1,9 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:19d4959477e7e12cee6e42fcab4fc0450463dc19ca663c3c4861962d69374098
+    steps: []
+    dependencyHashes:
+      nested-v1.yaml: e4e3d8904be6bf538d0793310944018d7664c9b79301d6797df940cab064da1a
+      status-v1.yaml: 00a3560e10d32db10aeb2e56d4b9a9eefb7624b6965992bc400b0063e7fc5d9f

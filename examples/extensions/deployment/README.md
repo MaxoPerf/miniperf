@@ -11,6 +11,36 @@ Expect a successful upgrade and rollback on an incompatible SDK version. For man
 
 [Watch SDK validation](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/sdk-check.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/sdk-check.png)
 
+The clip runs:
+
+<!-- file: examples/extension/run.yaml -->
+```yaml
+# Measure local file reads with a custom executor
+# The plugins list names the installed npm package. The executor name combines the
+# manifest ID stock with the contribution lookup. The params select atlas and request
+# three reads.
+settings:
+  # Name of the installed npm package.
+  plugins: [local-stock-probe]
+  artifactsDir: results
+execution:
+  # Manifest ID and executor ID.
+  - executor: stock:lookup
+    scenario: books
+    params: {sku: atlas, reads: 3}
+scenarios:
+  books: {requests: []} # Local file reads only.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+```sh
+miniperf sdk check node_modules/local-stock-probe/index.mjs --invalid invalid.json
+miniperf run run.yaml --allow-unsigned-plugin
+```
+
 ```sh
 node deploy.mjs plugin /srv/miniperf-runner
 ```

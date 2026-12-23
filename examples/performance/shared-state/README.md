@@ -46,6 +46,12 @@ Expect two completed iterations and zero failures. If the barrier times out, che
 
 [Watch the handoff complete](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-shared-state-handoff-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-shared-state-handoff-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf run examples/performance/shared-state/handoff.yaml
+```
+
 ## Project files
 
 - [Hand an order from one virtual user to another](handoff.yaml)

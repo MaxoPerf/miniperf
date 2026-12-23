@@ -197,12 +197,12 @@ The coordinator does not poll idle workers. If a lease is revoked, have the supe
 
 ## Check the example
 
-Inspect the plan for [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/shared-workers.yaml --explain
+miniperf run examples/api/journey/shared-workers.yaml --frozen
 ```
 
-Inspect the execution plan for shared-workers.yaml.
+Run shared-workers.yaml from the folder above.
 
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

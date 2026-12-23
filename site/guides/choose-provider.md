@@ -266,12 +266,32 @@ if (!result.ok) process.exitCode = 1;
 
 ## Check the example
 
-Inspect the plan for [providers.yaml](../../examples/api/journey/providers.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [providers.yaml](../../examples/api/journey/providers.yaml) from the directory containing `examples/`.
 
-```sh
-miniperf plan examples/api/journey/providers.yaml --explain
+<!-- file: examples/journey/providers.yaml -->
+```yaml
+# Use different models for compilation and evaluation
+# The button instruction uses automatic routing. A native text check verifies
+# Reserved. The last AI step explicitly requests a runtime assertion. The companion
+# providers.mjs connects separate writer and reader endpoints.
+version: 1
+browser: {name: chrome}
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - ai: Find and press the button named "Reserve book"
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the reservation status reads Reserved
 ```
 
-Inspect the execution plan for providers.yaml.
+```sh
+miniperf run examples/journey/providers.yaml --runtime-provider local --runtime-model reader --runtime-endpoint http://127.0.0.1:8081/v1
+```
+
+Run providers.yaml from the folder above.
 
 [Intent YAML reference](https://miniperf.io/library/ref-intent.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

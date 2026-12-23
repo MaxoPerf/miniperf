@@ -69,7 +69,7 @@ test('monitor extension guide installs the documented plugin and enforces a stri
 
   function execute(block, code) {
     const [, QUEUE, args, dir] = block.match(
-      /^QUEUE=(orders|returns|unknown) miniperf (-n --allow-unsigned-plugin (?:--allow-monitor lag-reader:file )?-o settings\.artifactsDir=(\w+) run\.yaml)\n/,
+      /^QUEUE=(orders|returns|unknown) miniperf ((?:-n )?--allow-unsigned-plugin (?:--allow-monitor lag-reader:file )?-o settings\.artifactsDir=(\w+) run\.yaml)\n/,
     );
     const result = spawnSync(process.execPath, [cli, ...args.split(' ')], {
       cwd, env: { ...env, QUEUE }, encoding: 'utf8', timeout: 15000,

@@ -198,12 +198,12 @@ Each origin must include the scheme and optional port. Omit paths, wildcards and
 
 ## Check the example
 
-Inspect the plan for [managed-reservation.yaml](../../examples/api/journey/managed-reservation.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [managed-reservation.yaml](../../examples/api/journey/managed-reservation.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/managed-reservation.yaml --explain
+SITE=http://127.0.0.1:41417 READER=demo miniperf run examples/api/journey/managed-reservation.yaml --env SITE --env READER --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000
 ```
 
-Inspect the execution plan for managed-reservation.yaml.
+Run managed-reservation.yaml from the folder above.
 
 [Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

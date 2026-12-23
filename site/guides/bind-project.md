@@ -378,7 +378,7 @@ The SDK waits up to 20 seconds for each handle, then shares its origin across th
 
 ## Check the example
 
-Inspect the plan for [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
 
@@ -417,9 +417,8 @@ scenarios:
 ```
 
 ```sh
-miniperf plan examples/api/journey/mcp-tunnel.yaml --explain
+miniperf run examples/api/journey/mcp-tunnel.yaml --trust-tools --tunnel stock=STOCK
 ```
 
-Inspect the execution plan for mcp-tunnel.yaml.
 
 [Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

@@ -2,40 +2,39 @@ version: 1
 compiler: 1.0.0
 scenarios:
   browse:
-    sourceHash: sha256:460c09de5374a3ef6674c318218585c07b4531323c2a991881f029422d95bfbe
+    sourceHash: sha256:0b4df3fc6a07111caa088ae351d75b28f033ebefb03dc6a898baee8901f07f89
     steps:
       - id: steps[1]
-        sourceHash: sha256:c92d0df0814e7711e693037eb5ce28d62a99dc90fa2f64e0089b447ebb7edbc8
+        sourceHash: sha256:3a99207109ce93b841d20cba622eb5f43f9f4bc9aa5f472e7c7f8feb3e54d14c
         outputHash: sha256:10ba048afe64f5b0bd1fbad32288cdc1358c69e62dca94e7df0fb650354e16fe
-        provider: codex
+        provider: claude
         actions:
           - click:
               role: button
               name: Books (26)
       - id: steps[2]
-        sourceHash: sha256:1d6eb42de24074fd8253b12c4dd971880bcad8bd72ba8a2800faa2b64dbd4db5
-        outputHash: sha256:4c592f9269c251acd2d3ab5ff2868e221e3137265fba9c75bdc2940cc1572ca0
-        provider: codex
+        sourceHash: sha256:7301581b8b8760c0207123d549d2468926daac108f9df5bcaf4742596f879583
+        outputHash: sha256:a4cf4f25466918aa202a1f28c5ae112863cd942649c52fb371c40cfcc61f0679
+        provider: claude
         actions:
           - assertText:
-              css: h1
+              css: h1:text-is("Books")
               expected: Books
       - id: steps[4]
-        sourceHash: sha256:9c115ab11af24e30f075c8bc46ffc733b8eb2d1804e73b9c4f4c24fcbf199527
-        outputHash: sha256:4109b3bf581bff3c973525a75a0bb0dc5eb101c46f5742764a0ec951712c55cb
-        provider: codex
+        sourceHash: sha256:1004e9606ae22c5124962df15020055324b3651b6573829607006e41384d5241
+        outputHash: sha256:ae57185c701ab7e8ae0104baa909d75a33d4653738f9cb5167cd4044ca390645
+        provider: claude
         actions:
           - click:
-              css: '[data-testid^="product-card-"]:first-child a:not([aria-hidden])'
+              role: link
+              name: Advanced Novel
       - id: steps[5]
-        sourceHash: sha256:84952af288e9e67e5619cd7249ef1a2ce749957c8fb25f7a0e532a0174ca7a2e
-        outputHash: sha256:86756cb4b1698764925e72fec23f5fe84a84c73b1f42992861f8a482b6bd2a73
-        provider: codex
+        sourceHash: sha256:aceec5de3206243b40add100d3e5859d81ccfaac235be18dcec9e9e389e4e564
+        outputHash: sha256:1c7f011e072604c939e51e664b155fe04ac1664a337c48c25094df98e9cb10fb
+        provider: claude
         actions:
           - assertText:
-              locators:
-                - by: css
-                  value: h1
+              css: h1:text-is("Advanced Novel")
               expected: Advanced Novel
     dependencyHashes:
-      maxomart-shop.md: 2ee43f1a3edaf68e89ae0acd74edabc598185f24855e066128f82ba33449eacf
+      maxomart-shop.md: 3cb1dbcfa7c14072494ce81d8861dd4c41e6b00a30fbbdb18e9f3c97f7aae5b8

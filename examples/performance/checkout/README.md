@@ -29,6 +29,12 @@ Expect exit 3. Of 20 HTTP 200 responses, one said pending. Inspect it with `mini
 
 [Watch the failed assertion change the verdict](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-checkout-run-yml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-checkout-run-yml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf examples/performance/checkout/run.yml
+```
+
 ## Project files
 
 - [Catch a checkout failure hidden behind HTTP 200](run.yml)

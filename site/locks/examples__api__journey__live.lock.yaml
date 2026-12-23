@@ -1,0 +1,13 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  reserve:
+    sourceHash: sha256:a7e5d7e0828e14c2e3a144f3dfa7e19711020e3e8367607a6adbc9cde2621fca
+    steps:
+      - id: reserve
+        sourceHash: sha256:f560a0c55468be5ca64a0a5b101191e3a6f748b49757903e4b727291d0c4897b
+        outputHash: sha256:e8c7bbee5bb09e9768e65548418449a971bf94c8f011ec04e3327521e659e71d
+        provider: claude
+        actions:
+          - click:
+              css: "#reserve"

@@ -223,12 +223,12 @@ An automatic wait ends after five seconds at most. A runtime action may have les
 
 ## Check the example
 
-Inspect the plan for [named-twins.yaml](../../examples/api/journey/named-twins.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [named-twins.yaml](../../examples/api/journey/named-twins.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/named-twins.yaml --explain
+miniperf run examples/api/journey/named-twins.yaml
 ```
 
-Inspect the execution plan for named-twins.yaml.
+Run named-twins.yaml from the folder above.
 
 [MiniPerf browser reference](https://miniperf.io/library/ref-browser.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

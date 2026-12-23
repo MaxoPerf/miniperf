@@ -1,4 +1,6 @@
 import {AssertionError} from 'node:assert';
+import {z} from 'zod';
+import {responseChecks} from './http.js';
 import {runJudge,type JudgeContext} from './judge.js';
 import {compareBaseline,judgeScoreRow,readPriorScore,type BaselineKey} from './judge-baseline.js';
 import {runJudgePrecheck,type PrecheckSpec} from './judge-precheck.js';
@@ -32,8 +34,10 @@ export async function judgeResponse(spec:Record<string,unknown>,judge:ReturnType
     if(!base.ok)throw new AssertionError({message:base.code+': score dropped by '+base.drop.toFixed(3)});
   }
 }
+// The step's checks are still as written here. Read them with the schema the request itself uses.
+const checks=z.object(responseChecks);
 function pick(spec:Record<string,unknown>):PrecheckSpec {
-  const out:Record<string,unknown>={};
-  for(const k of ['status','assert','assert-jsonpath','schema'])if(spec[k]!==undefined)out[k]=spec[k];
+  const out:Record<string,unknown>=checks.parse(spec);
+  for(const k of ['status','schema'])if(spec[k]!==undefined)out[k]=spec[k];
   return out as PrecheckSpec;
 }

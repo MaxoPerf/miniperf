@@ -11,4 +11,28 @@ The authorized assert-cart-ready step prints a receipt. Without the host inputs 
 
 [Watch a related runtime evaluation](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/runtime-eval.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/runtime-eval.png)
 
+The clip runs, from the folder that holds `examples`:
+
+<!-- file: examples/api/journey/forest.yaml -->
+```yaml
+# Check the artwork on a book cover
+# Chrome opens the local /forest page. The folded YAML text forms a single runtime
+# instruction. With no action specified, the evaluator checks the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover
+```
+
+```sh
+miniperf run examples/api/journey/forest.yaml
+```
+
 [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) · [All examples](../../README.md)

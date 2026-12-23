@@ -1,0 +1,8 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  browse:
+    sourceHash: sha256:216b36cdefe327debb1f99d6071ffe8627442d51c6e8839355441248b16d61ba
+    steps: []
+    dependencyHashes:
+      flows/Read with identity.yaml: 17d14e8adf549ea5dfbaa2d5a31319acc74db2f6b8d80fcb8c9421d17faf5830

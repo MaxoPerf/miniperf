@@ -86,7 +86,7 @@ Selective recompile applies to request intents (`ai: {action: request, instructi
 
 ## Check the example
 
-Inspect the plan for [quoted-fields.yaml](../../examples/api/journey/quoted-fields.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [quoted-fields.yaml](../../examples/api/journey/quoted-fields.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 The file [`quoted-fields.yaml`](../../examples/api/journey/quoted-fields.yaml):
 
@@ -119,9 +119,8 @@ scenarios:
 ```
 
 ```sh
-miniperf plan examples/api/journey/quoted-fields.yaml --explain
+miniperf run examples/api/journey/quoted-fields.yaml
 ```
 
-Inspect the execution plan for quoted-fields.yaml.
 
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

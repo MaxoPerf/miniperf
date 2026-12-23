@@ -352,10 +352,32 @@ Expect one completed iteration with three successful requests. The final request
 
 ## Check the example
 
-Inspect the plan for [guidance.yaml](../../examples/api/journey/guidance.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [guidance.yaml](../../examples/api/journey/guidance.yaml) from the directory containing `examples/`.
+
+<!-- file: examples/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
 
 ```sh
-miniperf plan examples/api/journey/guidance.yaml --explain --show-guidance
+miniperf run examples/journey/guidance.yaml --frozen
 ```
 
 The reservation inherits five directives, ending with the instruction to reserve one copy.

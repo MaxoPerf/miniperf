@@ -1,0 +1,14 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  reserve:
+    sourceHash: sha256:81b7c8cf77ca521e32b97956926fb31445ad464e4a27a8b48a63159a0b43998b
+    steps:
+      - id: reserve
+        sourceHash: sha256:26906212abbef2085a19699023d8a86f887e01a02c8b351cb94264e9285bd673
+        outputHash: sha256:2b9ed7424d070b07634f859ae0377e3bffa53277b3e51e5a850f23be03e68cf1
+        provider: claude
+        actions:
+          - click:
+              role: button
+              name: Reserve book

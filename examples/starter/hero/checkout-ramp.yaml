@@ -1,9 +1,9 @@
 # Start 25 users over 20 seconds and watch the MaxoMart checkout fail
 # The local checkout confirms every order at low load. As users climb it slows down and returns
-# errors. A user stops after a failed step, so far fewer than 25 are active at once (about 11)
-# and this ramp shows 503. status and assert also turn a 500 or a declined payment into a
-# failed sample.
+# errors. status and assert turn a 503, a 500 or a declined payment into a failed sample,
+# and, because of the fail rule below, the user goes on to the next order.
 # Start the target first: node examples/starter/hero/checkout-server.mjs
+version: 1
 execution:
   - executor: http
     scenario: checkout
