@@ -2,9 +2,27 @@
 
 Revision `78037837`, built with `npm run build`, measured on 2026-12-23 with Node 22.22.0 on a shared Linux 7.0 virtual machine with 16 AMD EPYC-Rome virtual CPUs. Other work kept the load average between 15 and 25, above the number of CPUs for most runs. No test of this change ran during a measurement. `docs/journey-benchmark.md` describes the workloads.
 
-## Scaling: target not met on this host
+## Scaling: target met with 256 users, not with 64
 
-The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. This host was not idle. The measured factor was 1.98 to 2.13, and 2.08 in a later run at load 15 (3,678, 6,118 and 7,661 requests per second), so the target is **not met** here and stays unproven on an idle host.
+The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs.
+
+The first measurement used 64 users and gave a factor of 1.98 to 2.13. Each user waits for its response, and the server answers after 5 ms, so 64 users can send at most 12,800 requests per second, and 7,000 when a response takes 9 ms. That run measures response time as much as cores. With 256 users the cores are the limit, and the factor is 3.25 to 3.68.
+
+One core is slower with 256 users than with 64, which raises the factor. The last column therefore divides by the best rate of one core with 64 users, 3,678 requests per second. It also reaches the target, by a small margin. The host was not idle, so an idle one can give other numbers.
+
+`node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --users 256 --duration 6000`, three runs in a row:
+
+| Load average | 1 core, requests/s | 2 cores | 4 cores | 4 cores to 1 | 4 cores to the best 1 core |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 13.8 | 2,911 | 5,031 | 10,721 | 3.68 | 2.91 |
+| 15.2 | 2,900 | 4,608 | 9,436 | 3.25 | 2.57 |
+| 18.6 | 2,778 | 5,022 | 9,249 | 3.33 | 2.51 |
+
+No request failed.
+
+### With 64 users
+
+A later run at load 15 gave 3,678, 6,118 and 7,661 requests per second, a factor of 2.08.
 
 `node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --duration 6000`, three runs in a row. The load average is that of the minute before each run.
 
