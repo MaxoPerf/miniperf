@@ -638,6 +638,7 @@ export type SourceVerdictV1_0_0 = { "schema_version": "1.0.0"; "artifact_id": st
 export type RunErrorV1_0_0 = { "schemaVersion": "1.0.0"; "error": string;  };
 export type EditorCheckV1_0_0 = { "schemaVersion": "1.0.0"; "file": string; "valid": boolean; "diagnostics": Array<{ "line": number; "column": number; "message": string;  }>;  };
 export type EditorCheckV1_1_0 = { "schemaVersion": "1.0.0" | "1.1.0"; "file": string; "valid": boolean; "diagnostics": Array<{ "line": number; "column": number; "message": string; "severity"?: "error" | "warning"; "file"?: string;  }>;  };
+export type InitResultV1_1_0 = { "file": string; "type": "api" | "browser" | "login" | "load"; [key: string]: unknown; };
 export type EditorFlowExtractV1_0_0 = { "schemaVersion": "1.0.0"; "written": boolean; "flow": string; "content": string; "project": string;  };
 export type ProjectFlowFetchV1_0_0 = { "scenario": string; "acquired": number; "files": Array<{ "path": string; "sha256": string; [key: string]: unknown; }>; "updates"?: Array<{  [key: string]: unknown; }>; [key: string]: unknown; };
 export type ProjectFlowPinV1_0_0 = { "scenario": string; "snapshot": string; "revision": string; "added": Array<string>; "removed": Array<string>; "changed": Array<string>; "sources"?: Array<{ "path": string; [key: string]: unknown; }>; [key: string]: unknown; };

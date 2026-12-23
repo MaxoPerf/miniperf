@@ -235112,6 +235112,45 @@
     "changes": "Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either."
   },
   {
+    "id": "init-result",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "init --json CLI"
+    ],
+    "consumers": [
+      "editors",
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:init-result:1.1.0",
+      "title": "Starter project result",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "api",
+            "browser",
+            "login",
+            "load"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "type"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:d9eece6aeb447733079516f75dd83edbc0efda831429b767b4bd7421ec282b02",
+    "changes": "Add the login and load types. Printed for those two."
+  },
+  {
     "id": "editor-flow-extract",
     "version": "1.0.0",
     "owner": "miniperf",
