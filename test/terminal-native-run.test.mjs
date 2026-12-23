@@ -9,7 +9,6 @@ import {join,resolve} from 'node:path';
 
 const skip=process.platform!=='linux'||!process.env.MINIPERF_K6_PATH;
 
-// feature: cliFlags/executor cliFlags/allow-generated
 test('run --executor keeps the live dashboard of a script run open until q',{skip,timeout:60000},async t=>{
   const server=createServer((req,res)=>res.end('ok'));
   server.listen(0,'127.0.0.1');await once(server,'listening');

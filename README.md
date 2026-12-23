@@ -171,14 +171,10 @@ reporting:
 **Terminal B** · Open the same extracted folder. [books.yaml](https://github.com/MaxoPerf/miniperf/blob/main/examples/api/first-run/books.yaml) sends `X-Reader: guest` to `/api/books`. It expects HTTP 200 and checks that `$.books[0].id` equals **17**.
 
 ```sh
-miniperf run examples/api/first-run/books.yaml --json
+miniperf run examples/api/first-run/books.yaml
 ```
 
-One iteration completed and none failed. The ID check happens inside the test. The summary gives the path to the saved evidence, shortened here.
-
-```json
-{"users":1,"completed":1,"failed":0,"directory":"…"}
-```
+The dashboard shows one transaction and no failures. The ID check happens inside the test. Press **Q** to close it. The path to the saved results stays in the terminal.
 
 To see a failure, remove both `headers:` and `X-Reader: guest` from the YAML and run again. The server returns **401**, the `fail > 0%` criterion fails and the run exits 3. Restore both lines with their original indentation and rerun. Press **Ctrl+C** in terminal A and remove the disposable download and extracted folder when you have finished with the results.
 

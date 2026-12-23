@@ -33,7 +33,7 @@ guides = {
     'choose-provider': ('example-journey-providers-yaml', 'miniperf run examples/journey/providers.yaml --runtime-provider local --runtime-model reader --runtime-endpoint http://127.0.0.1:8081/v1', 'Run providers.yaml'),
     'page-map': ('example-journey-named-twins-yaml', 'miniperf run examples/api/journey/named-twins.yaml', 'Run named-twins.yaml'),
     'loop-items': ('example-journey-counter-yaml', 'miniperf run examples/api/journey/counter.yaml --frozen --output counter-results', 'Run counter.yaml'),
-    'first-api': ('example-api-first-run-books-yaml', 'miniperf run examples/api/first-run/books.yaml --json', 'One local Books request completes with zero failures. The recording hides the results path with jq.'),
+    'first-api': ('example-api-first-run-books-yaml', 'miniperf run examples/api/first-run/books.yaml', 'One local Books request completes with zero failures.'),
     'correlation': ('correlation','miniperf plan shop.yaml', 'Discover a changing ID from two visits'),
     'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
     'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
