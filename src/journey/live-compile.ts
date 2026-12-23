@@ -438,14 +438,15 @@ export function liveDriver(bundle:Project,options:Settings){
   }
   // Everything a provider may see: no query, values, heading text or hidden fields.
   const moved=()=>Error('Invalid or changed live target. Review the current page.');
+  // A move during a read destroys the page context. Say so rather than surface the browser error.
+  const settled=<T>(current:{page:Page;url:string},reading:Promise<T>)=>reading.catch((error):never=>{
+    if(!current.page.isClosed()&&(bare(current.page.url())!==bare(current.url)||
+      error instanceof Error&&error.message.includes('Execution context was destroyed')))throw moved();
+    throw error;
+  });
   async function look(){
     const current=await observe();
-    // A move during the read destroys the page context. Say so rather than surface the browser error.
-    return read(current).catch(error=>{
-      if(!current.page.isClosed()&&(bare(current.page.url())!==bare(current.url)||
-        error instanceof Error&&error.message.includes('Execution context was destroyed')))throw moved();
-      throw error;
-    });
+    return settled(current,read(current));
   }
   async function read(current:Awaited<ReturnType<typeof observe>>){
     // Runtime visibility is per viewport. Page through the document so lower targets are evidence too,
@@ -716,9 +717,10 @@ export function liveDriver(bundle:Project,options:Settings){
       await forget();
       const seen=await look();
       for(const {role,name} of seen.targets){
-        const elements=await seen.page.getByRole(role,{name,exact:true}).elementHandles();
-        if(elements.length!==1) throw Error('Ambiguous or changed live target');
-        handles.push(elements[0]);
+        await settled(seen,seen.page.getByRole(role,{name,exact:true}).elementHandles().then(elements=>{
+          handles.push(...elements);
+          if(elements.length!==1) throw Error('Ambiguous or changed live target');
+        }));
       }
       pending=seen;
       return structuredClone({...seen.packet,...(done&&{done})});
