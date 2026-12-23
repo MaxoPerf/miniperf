@@ -1633,9 +1633,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const fresh=reply.slice(0,-1);
                 if(!more&&!left||more&&!fresh.length)throw invalid();
                 let broken=false;
-                if(!done.length&&!more&&deferredAssertion.safeParse(fresh).success)
-                  done.push(...validateResult(fresh) as typeof done);
-                else for(const raw of fresh){
+                // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
+                if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
+                  done.splice(0,Infinity,...validateResult(fresh) as typeof done);
+                  explored.length=0;
+                }else for(const raw of fresh){
                   signal.throwIfAborted();
                   session.checkSource();
                   if(!isMap(raw)||'continue' in raw||'done' in raw||'runtime' in raw)throw invalid();

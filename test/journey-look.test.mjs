@@ -425,3 +425,12 @@ live('no selector reads a field value, however it is spelled',async t=>{
   assert.deepEqual(await s.actions(),[[{click:{css:'#go'}}]]);
   for(const data of s.asked)assert.equal(data.look,undefined,'no look was answered');
 });
+
+live('a check that waits first and then needs the run keeps only the check for the run',async t=>{
+  const s=await setup(t,{html:'<title>Fares</title><p id="price">89</p>',steps:()=>[{ai:'Check that the lowest price is 89'}],replies:[
+    {steps:[{wait:{css:'#price',condition:'visible'}},{continue:true}]},
+    steps({runtime:'assert'}),
+  ]});
+  await s.compile();
+  assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
+});
