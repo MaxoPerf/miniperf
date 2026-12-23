@@ -210,3 +210,14 @@ test('compile --preview --step shows the reviewed entry of a compiled line',asyn
   assert.equal(s.asked.length,1);
   assert.equal(await readFile(s.lock,'utf8'),before);
 });
+
+test('the commands printed without a terminal work from the folder they were printed in',async t=>{
+  const s=await setup(t);
+  await mkdir(join(s.dir,'tests'));
+  await writeFile(join(s.dir,'tests','e.yaml'),await readFile(s.file,'utf8'));
+  const run=await s.run(['run','tests/e.yaml']);
+  assert.match(run.output,/Compile first: miniperf compile tests\/e\.yaml, then commit tests\/e\.lock\.yaml/);
+  const bare=await setup(t,{saved:false});
+  for(const args of [['compile','shop.yaml'],['run','shop.yaml','--allow-generated']])
+    assert.match((await bare.run(args)).output,/Set one up once: miniperf ai use codex \(or claude, cursor, agy\), or with a key: /);
+});

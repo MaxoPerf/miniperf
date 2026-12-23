@@ -23,7 +23,7 @@ import {attachPlainTerminal} from '../terminal/plain.js';
 import {closingLines,criteriaTable,failureBlocks,shellQuote,writeLastRun} from './failures.js';
 import {liveWindowMs,ResultAggregator} from '../results.js';
 import {parseArgs} from '../cli-options.js';
-import {resolve,dirname,join,basename} from 'node:path';
+import {resolve,relative,dirname,join,basename} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
 import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
@@ -45,7 +45,7 @@ import {resolveJudgeSettings} from './judge.js';
 import {applyAiDefaults,chooseProvider,expandProfile,onTerminal,resolveAi,withChoiceHint} from './provider-defaults.js';
 import {gateMessage,NeedsPage,ProviderRequired,type GateRow,type OpenLine} from './gate.js';
 import {deterministic} from './deterministic.js';
-import {isAddress,loadFlags,quickNotice,saveQuickFile} from './quick.js';
+import {isAddress,missingProject,loadFlags,quickNotice,saveQuickFile} from './quick.js';
 
 // Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
 function sameProject(a:string,b:string){
@@ -237,13 +237,13 @@ function explainLines(rows:(CompiledLine&GateRow)[]){
     'compiled ('+(row.reason==='dependency'?'dependency changed: '+row.dependency:'this or an earlier step changed')+')':
     row.result==='compiled'?'compiled (new)':row.result)).join('\n');
 }
-/** No, Ctrl+C and end of input are all no. */
+/** No is false. Ctrl+C and end of input are no answer: undefined. */
 async function yes(question:string){
-  if(process.stdin.readableEnded||process.stdin.destroyed)return false;
+  if(process.stdin.readableEnded||process.stdin.destroyed)return;
   const io=createInterface({input:process.stdin,output:process.stderr,terminal:true});
-  const closed=new Promise<string>(done=>{io.once('close',()=>done(''));io.once('SIGINT',()=>done(''));});
-  try{return /^y(es)?$/i.test((await Promise.race([io.question(question),closed])).trim());}
-  catch{return false;}
+  const closed=new Promise<undefined>(done=>{io.once('close',()=>done(undefined));io.once('SIGINT',()=>done(undefined));});
+  try{const answer=await Promise.race([io.question(question),closed]);return answer===undefined?answer:/^y(es)?$/i.test(answer.trim());}
+  catch{return;}
   finally{io.close();}
 }
 
@@ -300,6 +300,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   const urls=command==='run'&&positionals.some(isAddress)&&positionals.every(isAddress)?positionals:undefined;
   if(positionals.length>1&&!urls) throw Error('Expected one project file');
   let file=resolve(positionals[0]??'miniperf.yaml');
+  const missing=!urls&&missingProject(positionals[0]);
+  if(missing)throw missing;
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
   if((flags||urls)&&(assignment||v['project-revision']!==undefined||v.executor!==undefined))throw Error(flags
@@ -677,17 +679,19 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools']});
         }catch{/* the command reports an invalid project */}
       }
-      const named=v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)['compile-'+name]!==undefined);
-      if(openLines.length&&!named){
-        // A saved or installed agent is not called for a run nobody watches unless its actions were allowed.
-        if(command==='run'&&!terminal&&!v['allow-generated'])throw Error(gateMessage(openLines,
-          'Compile first: miniperf compile '+shellQuote(basename(file))+', then commit '+shellQuote(basename(file).replace(/\.ya?ml$/i,'')+'.lock.yaml')));
-        if(terminal&&!resolveAi({role:'compile',needed:true,managed:false,flags:{}})){
-          try{await chooseProvider();}
-          catch(error){throw Error((error as Error).message+'\n'+gateMessage(openLines));}
-        }
-        applyAiDefaults(v,{role:'compile',needed:true,managed:false,detect:true});
+      const named=(role:'compile'|'runtime')=>v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)[role+'-'+name]!==undefined);
+      const unset=(role:'compile'|'runtime')=>!named(role)&&!resolveAi({role,needed:true,managed:false,flags:{}});
+      const compiles=openLines.length>0&&!named('compile');
+      // A saved or installed agent is not called for a run nobody watches unless its actions were allowed.
+      if(compiles&&command==='run'&&!terminal&&!v['allow-generated']){
+        const from=(path:string)=>shellQuote(relative(process.cwd(),path));
+        throw Error(gateMessage(openLines,'Compile first: miniperf compile '+from(file)+', then commit '+from(compiledLock(file))));
       }
+      if(terminal&&(compiles&&unset('compile')||runtimeAi&&!v['strict-replay']&&unset('runtime'))){
+        try{await chooseProvider();}
+        catch(error){throw Error((error as Error).message+'\n'+gateMessage(openLines));}
+      }
+      if(compiles)applyAiDefaults(v,{role:'compile',needed:true,managed:false,detect:true});
       applyAiDefaults(v,{role:'runtime',needed:runtimeAi,managed:false,detect:true});
     }
   }
@@ -845,7 +849,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
           return true;
         }
-        return terminal&&await yes('MiniPerf can read from '+from+' to find the path, and send what it reads to '+providerName+'. Continue? [y/N] ');
+        if(!terminal)return false;
+        const answer=await yes('MiniPerf can read from '+from+' to find the path, and send what it reads to '+providerName+'. Continue? [y/N] ');
+        if(answer===undefined)throw new Declined('Cancelled. Nothing was written.');
+        return answer;
       })(),
       // On a terminal a line that needs the page is asked about once; --allow-generated answers in advance.
       confirmPage:!terminal||v.live||v.frozen||v.preview||command==='compile'&&v['allow-generated']?undefined:

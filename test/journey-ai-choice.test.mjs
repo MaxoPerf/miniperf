@@ -84,7 +84,7 @@ test('the first compile with nothing saved chooses once; the next command sends 
   const s=await setup(t,{agents:['claude']});
   const first=await s.terminal(['compile','shop.yaml']);
   assert.equal(first.code,0,first.output);
-  assert.match(first.output,/AI provider: claude \(saved\)/);
+  assert.match(first.output,/AI provider: claude \(saved for compile and run\)/);
   assert.equal(await s.savedProvider(),'claude');
   assert.equal(await s.probes(),1);
   await s.edit(addCheck);

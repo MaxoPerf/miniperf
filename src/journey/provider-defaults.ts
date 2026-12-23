@@ -225,7 +225,8 @@ function probeReason(status:string,timeoutMs:number){
  * for compile and run. Only call it on a terminal (`onTerminal()`): it sends requests and reads answers.
  * Throws, saving nothing, when nothing works or the user gives no answer.
  */
-export async function chooseProvider({env=process.env,timeoutMs=30000}:{env?:NodeJS.ProcessEnv;timeoutMs?:number}={}):Promise<AiSettings>{
+export async function chooseProvider({env=process.env,timeoutMs=30000,replace=false}:{env?:NodeJS.ProcessEnv;timeoutMs?:number;
+    /** Bare `ai use` replaces both roles; otherwise a role with a saved default keeps it. */replace?:boolean}={}):Promise<AiSettings>{
   const agents=detectOrder.filter(name=>onPath(agentCommands.get(name)!,env));
   const keys=keyProviders.filter(([,variable])=>env[variable]?.trim());
   if(!agents.length&&!keys.length)throw Error('No AI agent found. Install codex, claude, cursor or agy, or use a key: '+keyUse);
@@ -286,9 +287,11 @@ export async function chooseProvider({env=process.env,timeoutMs=30000}:{env?:Nod
       }
     }
     const config=readConfig(env);
-    for(const role of roles)config[role]={...chosen};
+    const saved=roles.filter(role=>replace||!config[role]);
+    for(const role of saved)config[role]={...chosen};
     writeConfig(env,config);
-    console.log('AI provider: '+chosen.provider+' (saved). Change it with: miniperf ai use');
+    console.log('AI provider: '+chosen.provider+' ('+(saved.length?'saved for '+saved.map(role=>role==='runtime'?'run':role).join(' and '):
+      'not saved, compile and run already have a default')+'). Change it with: miniperf ai use');
     return chosen;
   }finally{
     process.off('SIGINT',abort);
@@ -312,7 +315,7 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     provider:{type:'string'},model:{type:'string'},endpoint:{type:'string'},'api-key-env':{type:'string'},'api-key-header':{type:'string'},stream:{type:'boolean'},
     'compile-only':{type:'boolean'},'runtime-only':{type:'boolean'},show:{type:'boolean'},reset:{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   if(values.help){console.log(usage);return 0;}
-  if(!args.length&&onTerminal({},env)){await chooseProvider({env});return 0;}
+  if(!args.length&&onTerminal({},env)){await chooseProvider({env,replace:true});return 0;}
   const file=configPath(env);
   const print=async(result:object,text:string)=>console.log(values.json?JSON.stringify((await import('../schemas/index.js')).published('ai-settings',result)):text);
   const [name,...extra]=positionals;

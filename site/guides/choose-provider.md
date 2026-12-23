@@ -17,6 +17,8 @@ miniperf ai use
 
 MiniPerf checks every installed agent (`codex`, `claude`, `cursor-agent`, `agy`) with one small real request each, at the same time, waiting at most 30 seconds. The request is a fixed test sentence and holds nothing from your project. It can count against your plan or bill. If exactly one agent answers and no key is set, it is saved at once. Otherwise MiniPerf asks. Enter takes the first row. A row for `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` asks for a model name, checks it with one request, and saves the name of the variable, never the key. Ctrl+C or end of input saves nothing. Run the same command again to change the choice.
 
+`compile` and `run` on a terminal ask the same way when a step needs a provider and its phase has none, also for a `mode: runtime` step alone. That automatic choice saves only the phase that has no saved default, and the message names what it saved. Only bare `miniperf ai use` replaces both.
+
 Outside a terminal, with `--json`, when `CI` is set and in managed runs, nothing is checked, asked or saved, and bare `ai use` prints its usage. `miniperf ci`, the assistant, MCP and the SDK never choose for you. In CI, name the provider with a flag or `MINIPERF_AI_PROVIDER`. A saved or detected provider that does not start or is not logged in during compilation is not replaced: the error names `miniperf ai use`.
 
 ### Save settings under a name

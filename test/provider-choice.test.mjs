@@ -71,7 +71,7 @@ test('one working agent is used and saved without a question',async t=>{
   const box=await sandbox(t,{codex:'logged-out',claude:'works'});
   const screen=await terminal(box,[{expect:['Change it with: miniperf ai use']}]);
   assert.match(screen,/No AI provider chosen yet\. Checking codex, claude \(one small request each\)…/);
-  assert.match(screen,/AI provider: claude \(saved\)/);
+  assert.match(screen,/AI provider: claude \(saved for compile and run\)/);
   assert.doesNotMatch(screen,/Use which one/);
   assert.deepEqual(await box.saved(),{compile:{provider:'claude'},runtime:{provider:'claude'}});
   const requests=await box.requests();
@@ -90,13 +90,13 @@ test('one working agent is used and saved without a question',async t=>{
 
 test('several working agents are offered in order and the answer is saved and used',async t=>{
   const box=await sandbox(t,{codex:'works',claude:'works',cursor:'logged-out'});
-  const screen=await terminal(box,[{expect:['Use which one? [1]']},{key:'2\r',expect:['(saved)']}]);
+  const screen=await terminal(box,[{expect:['Use which one? [1]']},{key:'2\r',expect:['saved for compile and run']}]);
   assert.match(screen,/1  codex\s+2  claude\s+-  cursor +not logged in/);
   assert.equal((await box.saved()).compile.provider,'claude');
   const {resolveAi}=await import(library);
   assert.equal(resolveAi({role:'compile',flags:{},needed:true,managed:false,detect:true,env:box.env}).settings.provider,'claude');
   // Bare `ai use` asks again although something is saved. Enter takes the first.
-  await terminal(box,[{expect:['Use which one? [1]']},{key:'\r',expect:['(saved)']}]);
+  await terminal(box,[{expect:['Use which one? [1]']},{key:'\r',expect:['saved for compile and run']}]);
   assert.equal((await box.saved()).compile.provider,'codex');
 });
 
@@ -113,7 +113,7 @@ test('Ctrl+C and end of input at the question save nothing',async t=>{
 test('a key asks for a model, probes it and saves the variable name only',async t=>{
   const box=await sandbox(t,{},{OPENAI_API_KEY:KEY});
   await fakeApi(box);
-  const screen=await terminal(box,[{expect:['Use which one? [1]']},{key:'\r',expect:['Model name:']},{key:'m1\r',expect:['(saved)']}]);
+  const screen=await terminal(box,[{expect:['Use which one? [1]']},{key:'\r',expect:['Model name:']},{key:'m1\r',expect:['saved for compile and run']}]);
   assert.match(screen,/1  openai +key found in OPENAI_API_KEY, asks for a model/);
   assert.doesNotMatch(screen,/Checking codex/);
   assert.ok(!screen.includes(KEY));
@@ -124,7 +124,7 @@ test('a key asks for a model, probes it and saves the variable name only',async 
 
 test('a key is offered beside one working agent',async t=>{
   const box=await sandbox(t,{codex:'works'},{ANTHROPIC_API_KEY:KEY});
-  await terminal(box,[{expect:['1  codex','2  anthropic','Use which one? [1]']},{key:'\r',expect:['(saved)']}]);
+  await terminal(box,[{expect:['1  codex','2  anthropic','Use which one? [1]']},{key:'\r',expect:['saved for compile and run']}]);
   assert.equal((await box.saved()).compile.provider,'codex');
 });
 
@@ -200,4 +200,30 @@ scenarios:
   await terminal(box,[{expect:['ci: 1 selected']}],{args:['ci','--tests','project.yaml'],exitCode:1});
   assert.equal(await box.saved(),undefined);
   assert.ok((await box.requests()).every(row=>!row.input.includes('#probe-')));
+});
+
+test('the automatic choice keeps a saved default and says what it saved; bare ai use replaces both',async t=>{
+  const box=await sandbox(t,{codex:'works'});
+  assert.equal((await run(process.execPath,[cli,'ai','use','maxoperf','--runtime-only'],{cwd:box.dir,env:box.env})).code,0);
+  const automatic=await choose(box);
+  assert.equal(automatic.code,0,automatic.stderr);
+  assert.match(automatic.stdout,/AI provider: codex \(saved for compile\)/);
+  assert.deepEqual(await box.saved(),{runtime:{provider:'maxoperf'},compile:{provider:'codex'}});
+  await terminal(box,[{expect:['saved for compile and run']}]);
+  assert.deepEqual(await box.saved(),{runtime:{provider:'codex'},compile:{provider:'codex'}});
+});
+
+test('on a terminal a run that only needs AI while it runs asks which provider, and Ctrl+C saves nothing',async t=>{
+  const box=await sandbox(t,{codex:'works',claude:'works'});
+  await writeFile(join(box.dir,'project.yaml'),`version: 1
+execution:
+  - scenario: shop
+scenarios:
+  shop:
+    steps:
+      - go: http://127.0.0.1:1/
+      - ai: {mode: runtime, instruction: Check six items show}
+`);
+  await terminal(box,[{expect:['Use which one? [1]']},{key:'\x03',expect:['No AI provider was saved.']}],{args:['run','project.yaml','--plain'],exitCode:1});
+  assert.equal(await box.saved(),undefined);
 });
