@@ -5,16 +5,18 @@ import {cpSync,mkdtempSync,appendFileSync,readFileSync,existsSync,rmSync} from '
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {readerEnv} from './helpers-reader.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const cli=join(root,'dist/cli.js');
 const doc=readFileSync(join(root,'docs/ai-negative-journeys.md'),'utf8');
 
-test('a stale lock stops a frozen run offline and recompiling fixes it',()=>{
+test('a stale lock stops a frozen run offline and recompiling fixes it',async t=>{
+  const {env}=await readerEnv(t);
   const work=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'stale-lock-'));
   try{
     for(const f of ['guidance.yaml','reserve.yaml','style.md'])cpSync(join(root,'examples/api/journey',f),join(work,f));
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:work,encoding:'utf8'});
+    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:work,encoding:'utf8',env});
     const compiled=run('compile','guidance.yaml');
     assert.equal(compiled.status,0,compiled.stderr);
     assert.match(compiled.stdout,/Compiled 3 steps/);
