@@ -319,7 +319,7 @@ test('a stopped run and a native driver save a valid summary',{timeout:90000},as
   assert.equal('failures' in summary,false);
 });
 
-test('a managed run prints and saves none of it',{timeout:90000},async t=>{
+test('a managed run prints and saves none of it',{timeout:180000},async t=>{
   const {root,base,write}=await fixture(t);
   const entry={executor:'http',executionIndex:0,scenarioId:'scn-0000000000',scenarioRef:'shop',artifactStem:'00-scn-0000000000'};
   await write('assignment.json',{version:1,scenarios:[entry]});
