@@ -42,7 +42,8 @@ function plans(file,text){
 test('old projects keep byte-identical plans',()=>{
   const current={};
   for(const file of [...files('examples'),...files('test/fixtures')].sort()){
-    const text=readFileSync(file,'utf8');
+    // The benchmark fills this address in before it reads its projects.
+    const text=readFileSync(file,'utf8').replaceAll('__BASE__','http://127.0.0.1:8765');
     if(!parseDocument(text,{prettyErrors:false}).has?.('scenarios'))continue;
     current[file]={source:sha(text),plan:plans(file,text)};
   }

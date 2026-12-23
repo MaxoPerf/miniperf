@@ -1,4 +1,4 @@
-import {requestValue,startsWithOneSlash} from './yaml-keys.js';
+import {basedURL,requestValue} from './yaml-keys.js';
 import {controlEffects} from './owner-review.js';
 import {compiledOperation} from './compile.js';
 import {managedOperations} from './managed-operations.js';
@@ -599,8 +599,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         },
         async request(s,position,label) {
           const {rest:spec,judge}=splitJudge(fields(requestValue(resolve(s.request)),'request'));
-          // A referenced address is only known now, so it gets the base here.
-          if(project.baseURL!==undefined&&startsWithOneSlash(spec.url))spec.url=String(resolve(project.baseURL)).replace(/\/$/,'')+spec.url;
+          spec.url=basedURL(spec.url,resolve(project.baseURL));
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;

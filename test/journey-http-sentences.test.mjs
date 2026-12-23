@@ -7,6 +7,7 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {parse,stringify} from 'yaml';
+import {compileJourney} from '../dist/journey/api.js';
 import {validate} from '../dist/schemas/index.js';
 
 const cli=resolve('dist/cli.js'),pty=resolve('test/fixtures/ai-gate-pty.py');
@@ -58,7 +59,7 @@ async function setup(t,{line,answer,first}){
     child.stdin.end(JSON.stringify({argv:[process.execPath,cli,...args],cwd:dir,env,answers}));
   });
   const lock=async()=>parse(await readFile(join(dir,'shop.lock.yaml'),'utf8'));
-  return {url,hits,asked,state,run,terminal,lock};
+  return {dir,url,hits,asked,state,run,terminal,lock};
 }
 const run=['run','shop.yaml','--plain','--trust-tools','--allow-generated'];
 const frozen=['run','shop.yaml','--plain','--trust-tools','--frozen'];
@@ -169,4 +170,31 @@ test('a claim no fixed test can prove is left to the run',{timeout:100000},async
   const result=await s.run(['compile','shop.yaml','--trust-tools','--allow-generated']);
   assert.equal(result.code,0,result.output);
   assert.deepEqual((await s.lock()).scenarios.shop.steps[0].actions,[{runtime:'assert'}]);
+});
+
+test('a saved secret in an answer that is read does not reach the provider',{timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'sentences '));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const secret='zebra-quartz-71',url=await listen(t,(req,res)=>res.end(JSON.stringify({note:'value is '+secret})));
+  const file=join(dir,'shop.yaml'),seen=[];
+  await writeFile(file,stringify({version:1,baseURL:url,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:[{ai:'Read the account notes'}]}}}));
+  await compileJourney(file,{signal:t.signal,allowGenerated:true,secretSource:async()=>({KEY:secret}),provider:{replies:2,
+    compilePredicate(){throw Error('unused');},
+    async compile(...args){
+      seen.push(JSON.stringify(args.slice(0,3)));
+      return seen.length===1?[{look:{get:'/me'}}]:[{request:{method:'GET',url:url+'/me'}},{done:true,left:[]}];
+    }}});
+  assert.equal(seen.length,2);
+  assert.ok(seen[1].includes('value is '),seen[1]);
+  assert.ok(!seen.join().includes(secret),seen[1]);
+});
+
+test('every address that is read is named once, also the one of a second scenario',{timeout:60000},async t=>{
+  const s=await setup(t,{line:'Get order 7',answer:(data,url)=>reply([{request:{method:'GET',url:(data.allow?.origins[0]??url)+'/api/health'}}])});
+  const other=await listen(t,(req,res)=>res.end('{}'));
+  await writeFile(join(s.dir,'shop.yaml'),stringify({execution:['a','b','c'].map(scenario=>({executor:'http',scenario})),
+    scenarios:Object.fromEntries([['a',s.url],['b',other],['c',other]].map(([name,at])=>[name,{steps:[{request:{url:at+'/x'}},{ai:'Get the health of '+name}]}]))}));
+  const result=await s.run(['compile','shop.yaml','--allow-generated']);
+  assert.equal(result.code,0,result.output);
+  assert.deepEqual([...result.output.matchAll(/may read GET addresses of (\S+) and/g)].map(row=>row[1]),[s.url,other]);
 });

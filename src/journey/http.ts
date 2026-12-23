@@ -168,9 +168,8 @@ export function checkRequest(input:unknown):{path:(string|number)[];unknown?:tru
       found.push({path,message:'Invalid HTTP request at '+path.join('.')+': '+issueMessage(issue)});
   }
   // A written address is sent as it is, after baseURL went in front of one that starts with /.
-  // The benchmark projects hold __BASE__, which their harness fills in before they are read.
   const {url}=spec;
-  if(typeof url==='string'&&url&&!url.includes('${')&&!url.startsWith('__BASE__')){
+  if(typeof url==='string'&&url&&!url.includes('${')){
     const parsed=URL.parse(url);
     if(!parsed||!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password){
       const method=/^\s*([a-z]+)\s+\S/i.exec(url)?.[1];

@@ -150,6 +150,8 @@ export function projectBaseURL(value:unknown):string|undefined {
 }
 
 export const startsWithOneSlash=(value:unknown):value is string=>typeof value==='string'&&/^\/(?!\/)/.test(value);
+/** A referenced address is only known when it is sent, so it gets the base there. */
+export const basedURL=(url:unknown,base:unknown)=>base!==undefined&&startsWithOneSlash(url)?String(base).replace(/\/$/,'')+url:url;
 
 /** Put the base in front of every address that starts with one slash. Steps without one are returned as they are.
  * `inPlace` keeps the identity of compiled steps, which carry their reviewed bindings. */

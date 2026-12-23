@@ -834,8 +834,18 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     // What the question about the page and, without a terminal, the line on stderr say.
     const sent='send what the page shows, as text and if needed as a screenshot, to '+providerName+'. Passwords and field values are left out.';
     const tries='It may also try menus and buttons to find a target; what it uses is saved and repeated on each run.';
-    let reading:Promise<boolean>|undefined;
+    const reads=new Map<string,Promise<boolean>>();
     const warn=(message:string)=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message);
+    const ask=async(from:string)=>{
+      if(v['allow-generated']){
+        warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
+        return true;
+      }
+      if(!terminal)return false;
+      const answer=await yes('MiniPerf can read from '+from+' to find the path, and send what it reads to '+providerName+'. Continue? [y/N] ');
+      if(answer===undefined)throw new Declined('Cancelled. Nothing was written.');
+      return answer;
+    };
     const sharing={
       sharePage:v['no-share-page']?false:v['share-page']||undefined,
       onPageShare:()=>{
@@ -843,18 +853,12 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       },
       // A question about an unclear sentence needs no option on a terminal.
       askUser:terminal&&!v.frozen&&!v.preview?terminalQuestions(!!v.json):undefined,
-      // Asked once per command, before the first read of an HTTP address.
-      confirmHttpLook:(origins:string[])=>reading??=(async()=>{
-        const from=safe(origins.join(', '));
-        if(v['allow-generated']){
-          warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
-          return true;
-        }
-        if(!terminal)return false;
-        const answer=await yes('MiniPerf can read from '+from+' to find the path, and send what it reads to '+providerName+'. Continue? [y/N] ');
-        if(answer===undefined)throw new Declined('Cancelled. Nothing was written.');
-        return answer;
-      })(),
+      // Asked once for each origin of a command, before the first read from it.
+      confirmHttpLook:async(origins:string[])=>{
+        const fresh=origins.filter(origin=>!reads.has(origin)),answer=fresh.length?ask(safe(fresh.join(', '))):undefined;
+        if(answer)for(const origin of fresh)reads.set(origin,answer);
+        return (await Promise.all(origins.map(origin=>reads.get(origin)))).every(Boolean);
+      },
       // On a terminal a line that needs the page is asked about once; --allow-generated answers in advance.
       confirmPage:!terminal||v.live||v.frozen||v.preview||command==='compile'&&v['allow-generated']?undefined:
         async(open:(OpenLine&GateRow)[],compiled:CompiledLine[])=>{

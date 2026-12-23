@@ -339,6 +339,12 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
   const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
+  /** Read before anything of the site is sent to a provider, so that their values can be left out. */
+  const readSecrets=async()=>{
+    if(!options.secretSource||secrets!==options.secrets)return;
+    secrets=await options.secretSource();
+    sensitive.push(...Object.values(secrets));
+  };
   const compile=({plans,inputs}:NonNullable<ReturnType<typeof targets.get>>,precheck?:boolean,nodes=new Map<object,ReturnType<typeof runtimeNode>>())=>{
     const [plan]=plans;
     signal.throwIfAborted();
@@ -363,8 +369,12 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         return at?.line===undefined?undefined:basename(at.file||bundle.file)+':'+at.line;
       },
       httpLook:origins.length?{origins,
-        allowed:async()=>!precheck&&!!compiler?.compile&&options.sharePage!==false&&
-          (options.confirmHttpLook?options.confirmHttpLook(origins):!!options.allowGenerated),
+        allowed:async()=>{
+          if(precheck||!compiler?.compile||options.sharePage===false||
+            !await(options.confirmHttpLook?options.confirmHttpLook(origins):options.allowGenerated))return false;
+          await readSecrets();
+          return true;
+        },
         earlier:step=>writtenRequests(plan.steps,step,options.env??{}),
         get:(method,path,step)=>readForProvider(origins,method,path,
           [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
@@ -395,8 +405,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
           // Secrets are asked for only once a browser pass is known to be possible and needed.
           if(options.secretSource&&secrets===options.secrets){
             await probe.close();
-            secrets=await options.secretSource();
-            sensitive.push(...Object.values(secrets));
+            await readSecrets();
             drivers.set(name,driver(plan));
           }else drivers.set(name,probe);
         }
