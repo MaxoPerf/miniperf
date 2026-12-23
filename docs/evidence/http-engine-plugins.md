@@ -27,3 +27,38 @@ No request failed. The goal of 350 µs per `get` request was not reached.
 {"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":5,"base":{"cpuUsPerRequest":[868,834,899,787,844],"median":844,"requestsPerSecond":1511},"head":{"cpuUsPerRequest":[400,409,398,393,372],"median":398,"requestsPerSecond":3047},"ratio":0.47,"failedRequests":0}
 {"schemaVersion":1,"node":"v22.22.0","workload":"flow","users":64,"rounds":5,"base":{"cpuUsPerRequest":[1227,1210,1186,1250,1210],"median":1210,"requestsPerSecond":1085},"head":{"cpuUsPerRequest":[550,569,561,559,548],"median":559,"requestsPerSecond":2226},"ratio":0.46,"failedRequests":0}
 ```
+
+## CPU per request with an empty request hook
+
+A hook whose `beforeRequest` and `afterResponse` do nothing raises `get` from 352 to 424 µs per request, a ratio of 1.20. Medians of 7 alternating runs of 6 seconds with 64 users on the same shared host, 2026-12-23. No request failed.
+
+| Hook | CPU per request, µs, sorted |
+| --- | --- |
+| none | 322, 324, 338, 352, 365, 374, 380 |
+| empty | 412, 414, 417, 424, 424, 432, 434 |
+
+## Feature parity
+
+| Interface | Status | Evidence or reason |
+| --- | --- | --- |
+| Shared engine and YAML | changed | `test/engine-plugin-load.test.mjs`, `test/engine-plugin-request.test.mjs`. Journeys without plugins: `test/http-golden.test.mjs` |
+| CLI, JSON and exit codes | changed | `--plugin`, `--trust-tools` for plugins and the `Plugins:` line, `test/engine-acceptance.test.mjs` |
+| Library and extension SDK | changed | S08 and S09, from the packed library |
+| Local MCP and assistant | refused | "entry points that cannot load engine plugins refuse a journey that names them" in `test/engine-plugin-load.test.mjs` |
+| TUI | verified unchanged | The screens have no plugin controls |
+| Documentation, help and examples | changed | The guide runs as written in S16. `examples/extensions/engine-plugin/verify.test.mjs` runs the example |
+| Managed workers | refused | S17 |
+
+## Executor targets
+
+Engine plugins act inside the MiniPerf engine. A native program sends its own requests, so each refusal happens before any request and before a plugin is imported.
+
+| Target | Status | Evidence |
+| --- | --- | --- |
+| JMeter | gap, refused | S17 |
+| k6 HTTP | gap, refused | S17 |
+| k6 browser | gap, refused | S17 |
+| Gatling | gap, refused | S17 |
+| Locust | gap, refused | S17 |
+| Selenium | gap, refused | S17 |
+| Playwright | changed | A browser journey uses a scheduler, data, a step, an extractor, a check, an output and hooks (S08). It refuses `transport` and `requestHooks` (S17), which would not see page traffic |
