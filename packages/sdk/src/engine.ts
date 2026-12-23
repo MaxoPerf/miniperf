@@ -50,8 +50,8 @@ export interface TransportResponse {
 }
 /** Sends one request. The host owns redirects, cookies, retries, signing and timeouts. */
 export interface Transport { send(request: TransportRequest): Promise<TransportResponse>; close?(): void | PromiseLike<void> }
-/** An error with `notSent: true` says the request never left the process. A write that fails with any other error counts as delivery unknown. */
-/** `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
+/** An error with `notSent: true` says the request never left the process. A write that fails with any other error counts as delivery unknown.
+ *  `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
 export interface TransportFactory extends Part { create(options: Options, context: EngineContext): Awaitable<Transport> }
 
 export interface RequestHook {
@@ -64,8 +64,8 @@ export interface RequestHook {
 /** `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
 export interface RequestHookFactory extends Part { create(options: Options, context: EngineContext): Awaitable<RequestHook> }
 
-/** `headers` are keyed by lowercase name. Repeated `set-cookie` values are joined with a newline, here and in `afterResponse`. */
-/** `status`, `headers`, the `body` as text and the `url` of one response. */
+/** `status`, `headers`, the `body` as text and the `url` of one response. `headers` are keyed by lowercase name.
+ *  Repeated `set-cookie` values are joined with a newline, here and in `afterResponse`. */
 export interface ResponseView { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly url: string }
 /** Undefined means the value is missing and fails the step. */
 export interface Extractor extends Part { extract(response: ResponseView, options: Options): unknown }
