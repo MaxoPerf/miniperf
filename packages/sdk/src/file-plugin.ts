@@ -3,6 +3,13 @@ import type {PluginContributions,PluginManifest} from './index.js';
 
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 
+/** Whether `module` is a one-file project plugin and not the entry of a package. Only a package states its versions. */
+export function isProjectFile(module:Record<string,unknown>):boolean {
+  const manifest=record(module.default)?module.default.manifest:undefined;
+  if(record(manifest)&&(manifest.sdkVersion!==undefined||manifest.packageVersion!==undefined))return false;
+  return [module,module.default].some(item=>record(item)&&record(item.contributions));
+}
+
 /**
  * The plugin a one-file project module stands for. `module` is the imported file.
  * Throws the rename message or `Expected an exported contributions object`.

@@ -199,8 +199,8 @@ async function check(file, options) {
   if (/\.[cm]?ts$/.test(file) && !process.features.typescript)
     throw new Error('TypeScript plugin files need Node.js 22.18 or later. Upgrade Node.js or point plugins at compiled JavaScript.');
   const module = await import(pathToFileURL(resolve(file)).href);
-  // A one-file project plugin has contributions and no manifest of its own in the default export.
-  const projectFile = !module.default?.manifest && !!(module.contributions ?? module.default?.contributions);
+  const {isProjectFile} = await import('../dist/file-plugin.js');
+  const projectFile = isProjectFile(module);
   let plugin = module.default;
   if (projectFile) {
     const {filePlugin, SDK_VERSION} = await import('../dist/index.js');

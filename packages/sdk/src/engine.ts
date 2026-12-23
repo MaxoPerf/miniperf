@@ -60,6 +60,7 @@ export interface RequestHook {
 }
 export interface RequestHookFactory extends Part { create(options: Options, context: EngineContext): Awaitable<RequestHook> }
 
+/** `headers` are keyed by lowercase name. Repeated `set-cookie` values are joined with a newline, here and in `afterResponse`. */
 export interface ResponseView { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly url: string }
 /** Undefined means the value is missing and fails the step. */
 export interface Extractor extends Part { extract(response: ResponseView, options: Options): unknown }

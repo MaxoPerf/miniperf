@@ -91,21 +91,21 @@ test('a hook gets a copy of multipart bytes',async()=>{
 });
 
 test('a hook cannot change the origin or method, or add a body',async()=>{
-  const cannot=message('h:0 cannot change the method or add a body.');
-  const moved=message('h:0 changed the request origin. Set the address in the journey.');
+  const cannot=message('h:0 beforeRequest() failed: it cannot change the method or add a body.');
+  const moved=message('h:0 beforeRequest() failed: it changed the request origin. Set the address in the journey.');
   for(const url of [other+'/','https://127.0.0.1/','nonsense',origin.replace('//','//u:p@')+'/'])
     await quiet({},hooks({beforeRequest(req){req.url=url;}}),moved);
   await quiet({},hooks({beforeRequest(req){req.method='POST';}}),cannot);
   await quiet({},hooks({beforeRequest(req){req.body='x';}}),cannot);
   await quiet({method:'POST'},hooks({beforeRequest(req){req.body='x';}}),cannot);
-  await quiet({method:'POST',body:'a'},hooks({beforeRequest(req){req.body={};}}),message('h:0 set a request body that is not text or bytes.'));
+  await quiet({method:'POST',body:'a'},hooks({beforeRequest(req){req.body={};}}),message('h:0 beforeRequest() failed: it set a request body that is not text or bytes.'));
   for(const value of [1,'a\r\nb: c'])
-    await quiet({},hooks({beforeRequest(req){req.headers.x=value;}}),message('h:0 set an invalid HTTP header name or value.'));
+    await quiet({},hooks({beforeRequest(req){req.headers.x=value;}}),message('h:0 beforeRequest() failed: it set an invalid HTTP header name or value.'));
 });
 
 test('a throwing hook is named and masked, and nothing is sent',async()=>{
-  await quiet({},hooks({beforeRequest(){throw Error('no key hunter2-secret');}}),message('h:0 failed: no key [REDACTED]'));
-  await quiet({},hooks({beforeRequest(){assert.fail('stale');}}),{name:'AssertionError',message:'h:0: stale'});
+  await quiet({},hooks({beforeRequest(){throw Error('no key hunter2-secret');}}),message('h:0 beforeRequest() failed: no key [REDACTED]'));
+  await quiet({},hooks({beforeRequest(){assert.fail('stale');}}),{name:'AssertionError',message:'h:0 beforeRequest() failed: stale'});
 });
 
 test('a hook that ignores its signal ends with the request timeout or the user signal',async()=>{
@@ -139,7 +139,7 @@ test('a hook cannot turn a retried GET into a write',async()=>{
   seen.length=0;
   let attempt=0;
   await assert.rejects(send({url:origin+'/retry',retry:{attempts:2,delayMs:1,statuses:[503]}},
-    hooks({beforeRequest(req){if(++attempt===2)req.method='POST';}})),message('h:0 cannot change the method or add a body.'));
+    hooks({beforeRequest(req){if(++attempt===2)req.method='POST';}})),message('h:0 beforeRequest() failed: it cannot change the method or add a body.'));
   assert.deepEqual(seen.map(row=>row.method),['GET']);
 });
 
@@ -150,8 +150,8 @@ test('afterResponse changes what extraction and checks see',async()=>{
   assert.deepEqual(result.extracted,{id:'changed',added:'t-1',first:'1'});
   assert.equal(result.body,'{"id":"changed"}');
   await assert.rejects(send({},hooks({afterResponse(){throw Error('bad hunter2-secret');}})),
-    {message:'h:0 failed: bad [REDACTED]',status:200});
-  await assert.rejects(send({},hooks({afterResponse(res){res.body=1;}})),/^Error: h:0 failed: afterResponse must keep/);
+    {message:'h:0 afterResponse() failed: bad [REDACTED]',status:200});
+  await assert.rejects(send({},hooks({afterResponse(res){res.body=1;}})),/^Error: h:0 afterResponse\(\) failed: afterResponse must keep/);
 });
 
 test('evidence masks the headers and body that a hook changed',async()=>{
@@ -181,8 +181,8 @@ test('an unknown delivery of a plugin write is uncertain and sent once, notSent 
   for(const [method,thrown,expected] of [
     ['POST',Error('reset'),uncertain],
     ['DELETE',Object.assign(Error('reset'),{notSent:'yes'}),uncertain],
-    ['POST',Object.assign(Error('down hunter2-secret'),{notSent:true}),{name:'Error',message:'t:x failed: down [REDACTED]'}],
-    ['GET',Error('reset'),{name:'Error',message:'t:x failed: reset'}],
+    ['POST',Object.assign(Error('down hunter2-secret'),{notSent:true}),{name:'Error',message:'t:x send() failed: down [REDACTED]'}],
+    ['GET',Error('reset'),{name:'Error',message:'t:x send() failed: reset'}],
   ]){
     let calls=0;
     await assert.rejects(send({method},transport(async()=>{calls++;throw thrown;})),expected,method);
@@ -210,14 +210,14 @@ test('the size limit and the timeout hold for any body a plugin returns',async()
   await assert.rejects(send({timeout:'100ms'},answer(stuck)),{name:'TimeoutError'});
   await sleep(10);
   assert.equal(released,4);
-  await assert.rejects(send({},answer(['text']),{maxResponseBytes:1}),message('t:x failed: t:x returned a body chunk that is not bytes'));
+  await assert.rejects(send({},answer(['text']),{maxResponseBytes:1}),message('t:x send() failed: t:x returned a body chunk that is not bytes'));
   const broken={async *[Symbol.asyncIterator](){throw Error('cut hunter2-secret');}};
-  await assert.rejects(send({},answer(broken)),message('t:x failed: cut [REDACTED]'));
+  await assert.rejects(send({},answer(broken)),message('t:x send() failed: cut [REDACTED]'));
 });
 
 test('an invalid transport response is refused',async()=>{
   for(const response of [undefined,{},{status:'200',headers:{},body:[]},{status:200,body:[]},{status:200,headers:{}}])
-    await assert.rejects(send({},transport(async()=>response)),message('t:x failed: t:x returned an invalid response'));
+    await assert.rejects(send({},transport(async()=>response)),message('t:x send() failed: t:x returned an invalid response'));
 });
 
 // Real parts, loaded from a project file as a run loads them.
@@ -323,15 +323,16 @@ test('extractors and checks read the response, with options checked once for a f
 test('extractor and check failures name the plugin and are masked',async t=>{
   const {parts}=await loaded(t);
   const inspect=pluginsOf(parts);
+  const at=key=>' at '+path+'.'+key;
   const check=extra=>send({assert:[{plugin:'burst:c',with:extra}]},inspect);
   const extract=extra=>send({extract:{order:{plugin:'burst:e',with:extra}}},inspect);
   await assert.rejects(check({min:5}),{name:'AssertionError',message:'HTTP assertion failed: burst:c: only 3 [REDACTED]',status:200});
-  await assert.rejects(check({mode:'throw'}),message('burst:c failed: check [REDACTED]'));
-  await assert.rejects(check({mode:'promise'}),message('burst:c must return a value, not a promise.'));
-  await assert.rejects(check({mode:'false'}),message('burst:c must return true or a reason.'));
+  await assert.rejects(check({mode:'throw'}),message('burst:c check() failed'+at('assert[0]')+': check [REDACTED]'));
+  await assert.rejects(check({mode:'promise'}),message('burst:c check() failed'+at('assert[0]')+': it must return a value, not a promise.'));
+  await assert.rejects(check({mode:'false'}),message('burst:c check() failed'+at('assert[0]')+': it must return true or a reason.'));
   await assert.rejects(extract({field:'absent'}),{name:'AssertionError',message:'HTTP assertion failed: missing extraction for order'});
-  await assert.rejects(extract({mode:'promise'}),message('burst:e must return a value, not a promise.'));
-  await assert.rejects(extract({mode:'throw'}),/^Error: burst:e failed: no \{/);
+  await assert.rejects(extract({mode:'promise'}),message('burst:e extract() failed'+at('extract.order')+': it must return a value, not a promise.'));
+  await assert.rejects(extract({mode:'throw'}),/^Error: burst:e extract\(\) failed at \S+\.extract\.order: no \{/);
   await assert.rejects(extract({field:7}),message('Invalid options for burst:e at '+path+'.extract.order (buy.yaml:8): /field must be string'));
   await assert.rejects(check({min:'2'}),/Invalid options for burst:c at scenarios\.buy\.steps\[0\]\.request\.assert\[0\]/);
   await assert.rejects(send({assert:{plugin:'burst:gone'}},inspect),/^Error: Unknown check "burst:gone" at scenarios\.buy\.steps\[0\]\.request\.assert /);
@@ -385,14 +386,15 @@ test('a failing or stuck create names the plugin, masks secrets and closes what 
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'throw',key:'${secret.KEY}'}}}),
     message('burst:t create failed at scenarios.buy.transport (scenarios.buy.transport): bad key [REDACTED]'));
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'nothing'}}}),/it returned no usable transport/);
-  await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'hang'}}}),message('Plugin burst:t create() did not finish within 100 ms'));
+  await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'hang'}}}),message('Plugin burst:t create() did not finish within 100 ms at scenarios.buy.transport (scenarios.buy.transport)'));
   const cancel=new AbortController();
   setTimeout(()=>cancel.abort(Error('stopped')),10);
   await assert.rejects(make({transport:{plugin:'burst:t',with:{mode:'hang'}}},cancel.signal),message('stopped'));
   const stuck=await make({transport:{plugin:'burst:t',with:{mode:'stuck'}}});
-  await assert.rejects(stuck.close(),/^Error: burst:t close failed: Plugin burst:t close\(\) did not finish within 100 ms$/);
+  await assert.rejects(stuck.close(),/^Error: burst:t close\(\) failed at scenarios\.buy\.transport \(scenarios\.buy\.transport\): Plugin burst:t close\(\) did not finish within 100 ms$/);
 });
 
+const stepAt=' at scenarios.buy.steps[0]';
 function stepRun(parts,sensitive=[]){
   const marked=[];
   const steps=pluginSteps(parts,{runId:'r',partition:{index:0,count:1}},100);
@@ -422,15 +424,15 @@ test('a plugin step fails like a tool call, masked and bounded',async t=>{
   const {parts}=await loaded(t);
   const {steps,call}=stepRun(parts);
   const run=(mode,extra={},at={})=>steps.run({plugin:'burst:publish',with:{mode,message:'hunter2-secret'},...extra},call(at));
-  await assert.rejects(run('throw'),message('burst:publish failed: broker refused [REDACTED]'));
-  await assert.rejects(run('assert'),{name:'AssertionError',message:'burst:publish: wrong [REDACTED]'});
+  await assert.rejects(run('throw'),message('burst:publish run() failed'+stepAt+': broker refused [REDACTED]'));
+  await assert.rejects(run('assert'),{name:'AssertionError',message:'burst:publish run() failed'+stepAt+': wrong [REDACTED]'});
   await assert.rejects(run('hang',{timeout:'50ms'}),{name:'TimeoutError',uncertain:true,
-    message:'burst:publish did not finish within 50 ms'});
+    message:'burst:publish run() did not finish within 50 ms'+stepAt});
   const cancel=new AbortController();
   setTimeout(()=>cancel.abort(),10);
   await assert.rejects(run('hang',{},{signal:cancel.signal}),{name:'UncertainError'});
   await steps.run({plugin:'burst:idle'},call());
-  await assert.rejects(steps.close(),/^Error: burst:idle close failed: Plugin burst:idle close\(\) did not finish/);
+  await assert.rejects(steps.close(),/^Error: burst:idle close\(\) failed at \S+: Plugin burst:idle close\(\) did not finish/);
 });
 
 const parsed=yaml=>parseProject(yaml,join(tmpdir(),'buy.yaml'));
@@ -592,7 +594,7 @@ test('failures of parts keep secrets out of errors and result files',async t=>{
   writeFileSync(join(root,'buy.yaml'),every(site.url).replace('message: "${order}"','message: "${token}", fail: true'));
   rmSync(join(root,'out'),{recursive:true,force:true});
   log.length=0;
-  await assert.rejects(run(),error=>/all:publish failed: broker refused \[REDACTED\]/.test(error.message));
+  await assert.rejects(run(),error=>/all:publish run\(\) failed at [^:]+ \([^)]+\): broker refused \[REDACTED\]/.test(error.message));
   assert.doesNotMatch(files(join(root,'out')),/tok-private-9|hunter2-secret/);
   for(const name of ['close wire','close stamp','close publish'])assert.equal(closed(log,name),1,name);
 });

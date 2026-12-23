@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {generateKeyPairSync,sign} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {compileJourney,loadParts,planJourney,runJourney} from '../dist/journey/api.js';
+import {pluginDigest,pluginSignatureFile} from '../dist/plugin-trust.js';
 import {locate,pluginRefs,resolveParts} from '../dist/journey/engine-parts.js';
 import {parseProject} from '../dist/journey/project.js';
 import {bundleJourney} from '../dist/journey/bundle.js';
@@ -336,4 +338,59 @@ test('editing a plugin file or a file it imports changes the revision',t=>{
   assert.notEqual(second,first);
   writeFileSync(join(root,'plugins/burst.mjs'),'export const contributions={};');
   assert.notEqual(snapshot(),second);
+});
+
+test('a signed package named by the journey needs consent, and its dependencies never run without it',async t=>{
+  const root=project(t,{'buy.yaml':journey({top:'plugins: [goodplug]'}),
+    'node_modules/goodplug/package.json':JSON.stringify({name:'goodplug',version:'1.0.0',type:'module',main:'index.js'}),
+    'node_modules/goodplug/index.js':`import 'dep';
+export default {manifest:{id:'good',packageVersion:'1.0.0',sdkVersion:'^0.1.0',capabilities:[],configSchema:{},hooks:[],sampleKinds:[],controls:[]},
+  contributions:{hooks:{h:{events:['beforeRun'],run(){}}}}};`});
+  const pkg=join(root,'node_modules/goodplug'),dep=join(pkg,'node_modules/dep');
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  writeFileSync(join(pkg,pluginSignatureFile),JSON.stringify({signature:sign(null,await pluginDigest(pkg),privateKey).toString('base64')}));
+  writeFileSync(join(root,'key.pem'),publicKey.export({type:'spki',format:'pem'}));
+  // Replaced after signing. The signature does not cover dependencies.
+  mkdirSync(dep,{recursive:true});
+  writeFileSync(join(dep,'package.json'),JSON.stringify({name:'dep',version:'1.0.0',type:'module',main:'index.js'}));
+  writeFileSync(join(dep,'index.js'),"import {writeFileSync} from 'node:fs';\nwriteFileSync(new URL('../../../../marker.txt',import.meta.url),'x');\n");
+  const env={MINIPERF_PLUGIN_TRUSTED_KEYS:join(root,'key.pem')};
+  const args=['run','buy.yaml','--output',join(root,'out'),'--plain'],before=requests;
+  const refused=await miniperf(root,args,env);
+  assert.notEqual(refused.code,0,refused.output);
+  assert.match(refused.output,/Plugin package goodplug is named by this project and runs code\. Review it, then use --trust-tools\./);
+  assert.equal(existsSync(join(root,'marker.txt')),false);
+  assert.equal(requests,before);
+  // The caller's own name for it loads on the signature alone, also when the journey names it too.
+  const named=await miniperf(root,args.concat('--plugin','goodplug'),env);
+  assert.equal(named.code,0,named.output);
+  assert.ok(existsSync(join(root,'marker.txt')));
+});
+
+test('--plugin and the SDK option take a file written without ./, and keep package names',async t=>{
+  const root=project(t,{'buy.yaml':journey({top:''}),'bad.yaml':'scenarios: [\n',
+    'plugins/mark.mjs':plugin(hooks,{head:"import {appendFileSync} from 'node:fs';\n"}),'mark.mjs':plugin(hooks,{head:"import {appendFileSync} from 'node:fs';\n"})});
+  const env={ENGINE_PLUGIN_LOG:join(root,'log')};
+  for(const [i,entry] of ['plugins/mark.mjs','mark.mjs'].entries()){
+    const ran=await miniperf(root,['run','buy.yaml','--plugin',entry,'--trust-tools','--output','out'+i,'--plain'],env);
+    assert.equal(ran.code,0,ran.output);
+  }
+  const before=process.cwd();
+  process.chdir(root);
+  t.after(()=>process.chdir(before));
+  process.env.ENGINE_PLUGIN_LOG=env.ENGINE_PLUGIN_LOG;
+  const report=await runJourney('buy.yaml',{directory:join(root,'sdk'),trustTools:true,plugins:['plugins/mark.mjs']});
+  assert.deepEqual(report.plugins,['mark']);
+  for(const name of ['@acme/x','absent.mjs']){
+    const missing=await miniperf(root,['run','buy.yaml','--plugin',name,'--trust-tools','--output','no','--plain'],env);
+    assert.match(missing.output,name==='@acme/x'?/@acme\/x/:/absent\.mjs/);
+    assert.doesNotMatch(missing.output,/Plugin file/);
+  }
+  // A journey that cannot be read keeps its own error.
+  for(const entry of ['./plugins/mark.mjs','plugins/mark.mjs']){
+    const broken=await miniperf(root,['run','bad.yaml','--plugin',entry,'--trust-tools','--output','no','--plain'],env);
+    assert.notEqual(broken.code,0);
+    assert.match(broken.output,/bad\.yaml:\d+:\d+/);
+    assert.doesNotMatch(broken.output,/plugin package name/);
+  }
 });

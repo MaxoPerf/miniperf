@@ -125,6 +125,16 @@ function found({project,plans}:Bundle):{kind:EngineKind;value:Fields;path:string
   return result;
 }
 
+/** `transport` and `requestHooks` change HTTP `request` steps only. Names each scenario that also sends other traffic. */
+export function skippedPartWarnings({plans}:Pick<Bundle,'plans'>):string[] {
+  const other=(steps:unknown[]):boolean=>steps.some(value=>record(value)&&(
+    [value,...record(value.ai)?[value.ai.compiled].flat().filter(record):[]].some(step=>step.websocket!==undefined||step.grpc!==undefined)||
+    childSlots(value).some(slot=>other(slot.steps))));
+  return [...new Set(plans.filter(({scenario,steps})=>
+    (scenario.transport!==undefined||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
+    .map(name=>'Scenario '+name+': transport and requestHooks apply to HTTP request steps only, not to websocket or grpc steps.');
+}
+
 const scriptDrivers=['k6','jmeter','locust','gatling','selenium','k6-browser'];
 export const nativeRefusal=(driver:unknown,path:string,at:string)=>
   new InvalidJourney('Engine plugins need the built-in engine. Remove driver: '+driver+' or '+path+' ('+at+').');

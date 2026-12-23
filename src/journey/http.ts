@@ -16,7 +16,7 @@ import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest,
-  afterResponse,beforeRequest,pluginError,pluginSend,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
+  afterResponse,beforeRequest,pluginError,pluginHeaders,pluginSend,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
 
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
@@ -275,14 +275,13 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
   // Without its loaded part, a plugin row would match nothing and pass.
   function plugged(kind:'extractors'|'checks',row:PluginRow,key:string) {
     if(!plugin)throw Error('Plugin '+(kind==='checks'?'check ':'extractor ')+row.plugin+' is not available here');
-    return plugin(kind,row,key,{status,headers:Object.fromEntries(headers),body,url:producerUrl});
+    return plugin(kind,row,key,{status,headers:pluginHeaders(headers),body,url:producerUrl});
   }
   if (spec.status !== undefined && spec.status !== status) fail('status '+status);
   for (const [index,check] of (Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []).entries()) {
     if ('plugin' in check) {
       const result=plugged('checks',check,'assert'+(Array.isArray(spec.assert)?'['+index+']':''));
       if(typeof result==='string')fail(check.plugin+': '+result);
-      if(result!==true)throw Error(check.plugin+' must return true or a reason.');
       continue;
     }
     if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status);
@@ -476,10 +475,11 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
     // A plugin transport says `notSent` when the request never left. Any other error leaves delivery unknown.
     const unknown=plugin?handed&&(thrown as {notSent?:unknown}|undefined)?.notSent!==true:
       signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT';
+    const failure=plugin&&!signal.aborted?pluginError(thrown,plugin.name,'send',plugin.at?.()??'',parts.redact):undefined;
     if(!['GET','HEAD','OPTIONS','TRACE'].includes(method)&&unknown)
-      throw new DOMException('HTTP delivery uncertain. Check effects before retrying.','UncertainError');
+      throw new DOMException('HTTP delivery uncertain. Check effects before retrying.'+(failure?' '+failure.message:''),'UncertainError');
     signal.throwIfAborted();
-    throw plugin?pluginError(thrown,plugin.name,parts.redact):error;
+    throw failure??error;
   }
 }
 
@@ -703,7 +703,8 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
           }
         } catch(error) {
           signal.throwIfAborted();
-          if(ctx.parts?.transport)throw pluginError(error,ctx.parts.transport.name,ctx.parts.redact);
+          const plugin=ctx.parts?.transport;
+          if(plugin)throw pluginError(error,plugin.name,'send',plugin.at?.()??'',ctx.parts!.redact);
           throw new TypeError('terminated',{cause:error});
         }
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');

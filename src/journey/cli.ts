@@ -119,7 +119,7 @@ const help = `miniperf plan|compile|run [project.yaml]
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
   --allow-generated      Authorize native programs or model-generated actions
-  --trust-tools         Allow the project's tools, hooks and plugin files to execute
+  --trust-tools         Allow the project's tools, hooks and plugins to execute
   --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors

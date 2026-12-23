@@ -195,3 +195,11 @@ test('a broken engine part of each kind fails the check and names the problem', 
     }
   }));
 });
+
+test('a project file whose default export sets its own id is checked as a project file, as a run loads it', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'shop.mjs'), `export default {manifest:{id:'my-id'}, contributions:{checks:{ok:{check:()=>true}}}};`);
+  const result = await checkFile(dir, 'shop.mjs');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /my-id:ok/);
+});
