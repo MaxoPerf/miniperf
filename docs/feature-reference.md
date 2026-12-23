@@ -782,6 +782,7 @@ Failure recovery: `docs/errors.md`.
 | `digest` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | report preview and upload pin approved project and content, excluding private local evidence |
 | `direction` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | historical reads bind the selected revision and never silently use the latest project |
 | `directive` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | workspace defaults and explicit step overrides are explained and invalid inputs fail before inference |
+| `duration` | `docs/journeys.md` | `test/quick-run.test.mjs` | --users and --duration replace the load of a file |
 | `element` | `site/guides/page-map.md` | `test/journey-flow-snapshots.test.mjs` | repair one referenced element inside a nested flow without adopting unrelated locator or page changes |
 | `endpoint` | `site/guides/compile-review.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `env` | `site/guides/bind-project.md` | `test/journey-public-env.test.mjs` | managed frozen CLI binds only assigned values and refuses conflicting runtime sources before traffic |
@@ -896,6 +897,7 @@ Failure recovery: `docs/errors.md`.
 | `until` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
 | `update-baseline` | `README.md` | `test/journey-deterministic-network.test.mjs` | --deterministic needs a browser scenario and its companions need --deterministic |
 | `url` | `docs/journeys.md` | `test/journey-cli.test.mjs` | a positional v1 step project uses the native run path and accepts run flags |
+| `users` | `docs/journeys.md` | `test/quick-run.test.mjs` | --users and --duration replace the load of a file |
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
 | `webdriver` | `site/guides/browser-sessions.md` | `test/journey-session-local.test.mjs` | a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it |
 | `worker-groups` | `site/guides/k6.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |

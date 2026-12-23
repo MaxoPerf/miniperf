@@ -300,16 +300,17 @@ Changes:
 
 ## `init-result`
 
-Version 1.0.0, owner miniperf. Extra fields are allowed.
+Version 1.1.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `file` | string | yes | none |  |
-| `type` | `"api"` or `"browser"` | yes | none |  |
+| `type` | `"api"` or `"browser"` or `"login"` or `"load"` | yes | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the init --json output.
+- 1.1.0: Add the login and load types. Printed for those two. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `inspect-summary`
 

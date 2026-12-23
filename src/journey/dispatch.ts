@@ -1,5 +1,5 @@
 import {readFileSync,statSync} from 'node:fs';
-import {parseAllDocuments} from 'yaml';
+import {parseAllDocuments,parseDocument} from 'yaml';
 
 type Row = Record<string,unknown>;
 const mapping=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -22,4 +22,42 @@ export function isJourneyFile(path:string):boolean{
 export function isJourneyDocument(root:unknown):boolean{
   return mapping(root)&&Object.hasOwn(root,'version')&&mapping(root.scenarios)&&
     Object.values(root.scenarios).some(s=>mapping(s)&&Object.hasOwn(s,'steps'));
+}
+
+/** What a project file is, for `run`, `check` and `ci`. A scenario with steps is a journey. Without `version`,
+ * `execution` or a scripted scenario is a workload. Undefined: another file, or one the reader has to report. */
+export function projectKind(source:string):'journey'|'workload'|undefined{
+  try{
+    const doc=parseDocument(source,{prettyErrors:false});
+    if(doc.errors.length)return;
+    const root:unknown=doc.toJS({maxAliasCount:50});
+    if(!mapping(root))return;
+    const scenarios=mapping(root.scenarios)?Object.values(root.scenarios):[];
+    const has=(key:string)=>scenarios.some(row=>mapping(row)&&Object.hasOwn(row,key));
+    if(has('steps'))return 'journey';
+    if(root.version===undefined&&(root.execution!==undefined||has('requests')||has('script')))return 'workload';
+  }catch{/* the reader of the file reports it */}
+}
+
+/** Journey options that a workload file has no use for, with the key that does the same there. */
+const journeyOptions:Record<string,string|undefined>={users:'execution.concurrency',duration:'execution.hold-for',
+  scenario:'execution.scenario',executor:'execution.executor',output:'settings.artifacts-dir',env:'settings.env',
+  ...Object.fromEntries(['frozen','sample','json','plain','progress','profile','browsers','directive','secret','allow-generated',
+    'trust-tools','strict-replay','deterministic','baseline','update-baseline','break','tunnel','tunnel-token','expose',
+    'browser-endpoint','browser-cdp','worker-partition','project-revision','runtime-budget','provider','model','endpoint',
+    'api-key-env','api-key-header','stream','compile-provider','compile-model','compile-endpoint','compile-api-key-env',
+    'compile-api-key-header','compile-stream','runtime-provider','runtime-model','runtime-endpoint','runtime-api-key-env',
+    'runtime-api-key-header','runtime-stream','judge-provider','judge-model','judge-endpoint','judge-api-key-env',
+    'no-share-page','share-page'].map(name=>[name,undefined]))};
+
+/** Refused before anything starts: the workload reader would take such an option for a configuration alias. */
+export function refuseJourneyOptions(args:readonly string[],file:string){
+  for(const arg of args){
+    if(arg==='--')return;
+    const name=/^--([a-z-]+)(?:=|$)/.exec(arg)?.[1];
+    if(name===undefined||!Object.hasOwn(journeyOptions,name))continue;
+    const key=journeyOptions[name];
+    throw Error('--'+name+' works only with journeys. '+file+' is a workload file: '+
+      (key?'set '+key+' in it.':'remove --'+name+'.'));
+  }
 }

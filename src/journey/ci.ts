@@ -1,4 +1,4 @@
-import {existsSync,globSync,readFileSync,realpathSync} from 'node:fs';
+import {existsSync,globSync,readFileSync,realpathSync,statSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
 import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
@@ -18,21 +18,17 @@ type Code=CiFileResult['exitCode'];
 const ignored=/(^|\/)(\.miniperf|node_modules|\.git)(\/|$)|\.lock\.ya?ml$/;
 const posix=(path:string)=>path.split(sep).join('/');
 
-/** An `execution` list without a journey: `ci` does not run it, and says so. */
-async function isWorkloadFile(path:string){
-  const {parseDocument}=await import('yaml');
-  try{return Array.isArray((parseDocument(readFileSync(path,'utf8')).toJS({maxAliasCount:50}) as {execution?:unknown}|null)?.execution);}
-  catch{return false;}
-}
-
 async function discover(root:string,tests:string){
-  const {isJourneyFile}=await import('./dispatch.js');
+  const {projectKind}=await import('./dispatch.js');
   const files:string[]=[],workloads:CiSelection['skipped']=[];
   for(const file of globSync(tests,{cwd:root}).map(posix).filter(file=>!ignored.test(file)).sort()){
-    if(isJourneyFile(resolve(root,file)))files.push(file);
-    else if(/\.(?:ya?ml|json)$/i.test(file)&&await isWorkloadFile(resolve(root,file)))workloads.push({file,reason:'workload file'});
+    if(!/\.(?:ya?ml|json)$/i.test(file)||!statSync(resolve(root,file)).isFile())continue;
+    const kind=projectKind(readFileSync(resolve(root,file),'utf8'));
+    if(kind==='journey')files.push(file);
+    else if(kind==='workload')workloads.push({file,reason:'workload file'});
   }
-  if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests);
+  if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests+(workloads.length?
+    '. Left out as workload files, which ci does not run: '+workloads.map(row=>row.file).join(', ')+'. Run one with miniperf run FILE.':''));
   return {files,workloads};
 }
 

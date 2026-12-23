@@ -30,6 +30,7 @@ import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,tak
 import {describeAction,describeControl,loadProfile,stepTree} from '../terminal/plan.js';
 import {detectLook,safe,transliterate} from '../terminal/chart.js';
 import {pausable} from './breakpoints.js';
+import {profileValues} from './variables.js';
 import {countSteps,fields,isBrowserDriver,readProject,stepSources,summarizeControls,browserConfiguration} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
 import {nativeControlExport} from './native-control-export.js';
@@ -44,6 +45,7 @@ import {resolveJudgeSettings} from './judge.js';
 import {applyAiDefaults,chooseProvider,expandProfile,onTerminal,resolveAi,withChoiceHint} from './provider-defaults.js';
 import {gateMessage,NeedsPage,ProviderRequired,type GateRow,type OpenLine} from './gate.js';
 import {deterministic} from './deterministic.js';
+import {isAddress,loadFlags,quickNotice,saveQuickFile} from './quick.js';
 
 // Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
 function sameProject(a:string,b:string){
@@ -51,6 +53,9 @@ function sameProject(a:string,b:string){
 }
 
 const help = `miniperf plan|compile|run [project.yaml]
+       miniperf run URL... [--users N] [--duration D]
+  --users N             With run: users at once, for a URL or a file with one execution row
+  --duration D          With run: how long to run, for example 30s. A URL without either sends one request
   --executor NAME       Plan, compile or run k6, jmeter, locust, gatling, playwright, selenium or k6-browser
                         For AI control journeys, match execution.driver. Compile and review the lock first
                         Export with compile --frozen --executor NAME --output DIR
@@ -165,6 +170,21 @@ export async function journeyCommand(command:string,args:string[],call:{interact
 /** The user answered no. Nothing ran and no lock was written. */
 class Declined extends Error{}
 
+const localLoadOnly='--users and --duration work only with a local journey that uses the built-in engine. Change the file instead.';
+
+/** --users and --duration change one execution row. Say what to do when a file has more. */
+function requireOneRow(file:string,selected:string|undefined){
+  const {project,criteria}=readProject(file,selected);
+  const rows=(project.execution??Object.keys(project.scenarios as object).map(scenario=>({scenario}))) as {scenario:string;driver?:unknown}[];
+  const chosen=rows.filter(row=>selected===undefined||row.scenario===selected);
+  // Native API drivers are refused where the file is read.
+  if(chosen.some(row=>isBrowserDriver(row.driver)))throw Error(localLoadOnly);
+  if(chosen.length<2)return;
+  const choose=!criteria&&new Set(chosen.map(row=>row.scenario)).size===chosen.length;
+  throw Error(basename(file)+' has '+chosen.length+' execution rows'+(criteria?' and failure criteria':'')+'. '+
+    (choose?'Choose one with --scenario NAME.':'Change concurrency and duration in the file.'));
+}
+
 /** File and line of compiled or open lines, when the project can be read. */
 function located<T extends OpenLine>(file:string,lines:T[]):(T&GateRow)[]{
   let plans:ReturnType<typeof readProject>['plans']=[],source='';
@@ -244,7 +264,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
+    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -273,10 +293,22 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
-  if(positionals.length>1) throw Error('Expected one project file');
-  const file=resolve(positionals[0]??'miniperf.yaml');
+  const flags=loadFlags(v.users,v.duration);
+  if(flags&&command!=='run') throw Error('--users and --duration work only with run.');
+  const urls=command==='run'&&positionals.some(isAddress)&&positionals.every(isAddress)?positionals:undefined;
+  if(positionals.length>1&&!urls) throw Error('Expected one project file');
+  let file=resolve(positionals[0]??'miniperf.yaml');
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
+  if((flags||urls)&&(assignment||v['project-revision']!==undefined||v.executor!==undefined))throw Error(flags
+    ?localLoadOnly
+    :'A URL runs on your machine with the built-in engine. Remove --executor and --project-revision.');
+  // Users and duration of a URL go into its file. For a file they replace the load while it is read.
+  if(urls){
+    const saved=await saveQuickFile(urls,flags??{},process.cwd());
+    (v.json?console.error:console.log)(quickNotice(urls,flags??{},saved));
+    file=resolve(saved);
+  }else if(flags)requireOneRow(file,v.scenario);
   if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
   if(assignment?.captureErrorBodies||resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&(v.tunnel||v['tunnel-token']))){
     // Public bindings and broker grants are reviewed together. Permit output
@@ -603,7 +635,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(remote!==undefined&&cdp!==undefined)throw Error('Choose one remote browser transport');
   }
   if((v.tunnel||v.expose)&&command!=='run'&&!v.live&&!(command==='compile'&&v.tunnel&&!v.expose&&v['trust-tools']))throw Error('Use tunnel bindings with run or compile --live');
-  const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
+  const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(','),load:urls?undefined:flags};
   const selected=v.step!==undefined||v.until!==undefined;
   if(command!=='run'&&v.break) throw Error('Use --break with run');
   if(command==='plan'&&v.progress)throw Error('Use --progress with compile or run');
@@ -632,7 +664,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     // Settings from the environment, `miniperf ai use` or an installed agent apply only when a step needs them.
     let runtimeAi=false;
     try{
-      const plans=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans;
+      const plans=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives,selection.load).plans;
       const modes=plans.flatMap(plan=>plan.resolution.map(row=>row.mode));
       // A legacy assertion must not silently authorize a decision in the same project.
       runtimeAi=!plans.some(plan=>plan.controls?.length)&&modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
@@ -670,6 +702,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:freeCheckOrigin()}),...runtimeDemand(estimates)}
       :undefined;
+    const bundle=readProject(resolve(file),selection.scenario,selection.browsers,selection.directives);
+    // A scenario without browser steps opens no browser, whatever its executor says.
+    let browserless=new Set<string>();
+    try{
+      const {browserUsers}=checkProject(bundle,{trustTools:true,evaluator:true,apiEvaluator:true,controlEvaluator:true,workers:1});
+      browserless=new Set(bundle.plans.filter(plan=>!browserUsers.has(plan)).map(plan=>plan.name));
+    }catch{/* plan shows the configured browsers; run reports why it cannot start */}
+    const isHttp=(index:number)=>engines[index]==='http'||browserless.has(summary[index]!.name);
     const look=detectLook(process.stdout),columns=Math.max(60,Math.min(process.stdout.columns||100,120));
     if(!v.json&&!look.unicode){ // plan prose carries middle dots, multiplication signs and arrows; keep ASCII terminals ASCII
       const write=console.log.bind(console);
@@ -677,12 +717,12 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }
     if(!v.json){
       console.log('Plan only. No request is sent to the target.');
-      process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:engines[index]==='http'})),look,columns));
+      process.stdout.write(loadProfile(summary.map((s,index)=>({...s,http:isHttp(index)})),look,columns));
       console.log('\nScenarios');
     }
     if(v.json) console.log(JSON.stringify({schemaVersion:modes?'1.2.0':hasControls?'1.1.0':'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
-      const http=engines[index]==='http';
+      const http=isHttp(index);
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
       console.log(safe(s.name)+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
       (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
@@ -720,8 +760,13 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(!v.json){
       console.log('\nSteps');
       const seen=new Set<string>();
-      for(const plan of readProject(resolve(file),selection.scenario,selection.browsers,selection.directives).plans)
-        if(!seen.has(plan.name)){seen.add(plan.name);process.stdout.write(stepTree(plan.name,pausable(plan.steps),look));}
+      // Addresses built from config read as they will be called. Secrets and other names stay references.
+      const {raw}=profileValues(bundle.project,selection.profile);
+      const fill=(text:string,depth=0):string=>depth>4?text:text.replace(/(?<!\$)\$\{config\.(\w+)\}/g,(all,name)=>
+        ['string','number','boolean'].includes(typeof raw[name])?fill(String(raw[name]),depth+1):all);
+      for(const plan of bundle.plans)
+        if(!seen.has(plan.name)){seen.add(plan.name);process.stdout.write(stepTree(plan.name,pausable(plan.steps).map(step=>
+          step.action.includes('${config.')?{...step,action:fill(step.action).replace(/\/\/[^\/@\s]*@/,'//').split('?')[0]!}:step),look));}
     }
     const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
@@ -792,7 +837,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           const before=located(file,compiled.filter(line=>line.result==='compiled'));
           let url:unknown;
           try{
-            const bundle=readProject(file,selection.scenario),[plan]=bundle.plans;
+            const bundle=readProject(file,selection.scenario,undefined,undefined,selection.load),[plan]=bundle.plans;
             url=browserConfiguration(bundle.project,plan.scenario).options.baseURL??(plan.steps as {go?:string}[]).find(step=>step.go)?.go;
           }catch{/* named below */}
           url??=before.flatMap(line=>(line.actions??[]) as {go?:string}[]).map(action=>action.go).find(Boolean);
@@ -858,7 +903,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }
     let deterministic:import('./deterministic-replay.js').DeterministicRun|undefined;
     if(v.deterministic){
-      if(!checkProject(readProject(file,selection.scenario,selection.browsers,selection.directives),{trustTools:true,evaluator:true,apiEvaluator:true,workers:1}).browserUsers.size)
+      if(!checkProject(readProject(file,selection.scenario,selection.browsers,selection.directives,selection.load),{trustTools:true,evaluator:true,apiEvaluator:true,workers:1}).browserUsers.size)
         throw Error('--deterministic needs a browser scenario. This project only sends HTTP requests.');
       const text=await readFile(file,'utf8');
       const recorded=await loadRecordedResponses(file,text);
@@ -866,7 +911,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const name=v.baseline??(v['update-baseline']?'default':undefined);
       deterministic=newDeterministicRun(seedFor(text),recorded,name===undefined?undefined:{name,store:fileStore(dirname(file),name),update:!!v['update-baseline']});
     }
-    const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
+    const directory=resolve(v.output??join(urls?process.cwd():dirname(file),'.miniperf','results',randomUUID()));
     const interactive=!v.break&&!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
     const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
       store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):

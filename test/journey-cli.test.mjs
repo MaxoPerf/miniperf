@@ -182,7 +182,7 @@ test('init generates an executable browser or API starter without replacing a fi
   await cli('run','--json');
   assert.equal(traffic.length,1);
   await cli('init','--type','browser','--url',base+'/product','--output','page.yaml');
-  assert.equal(JSON.parse((await cli('plan','page.yaml','--json')).stdout).scenarios[0].steps,1);
+  assert.equal(JSON.parse((await cli('plan','page.yaml','--json')).stdout).scenarios[0].steps,3);
   await assert.rejects(cli('init','--url','https://user:pass@example.test','--output','bad.yaml'),/credentials/);
 });
 

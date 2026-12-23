@@ -43,7 +43,7 @@ import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
-import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
+import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type LoadOverride,type Project} from './project.js';
 import {projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
@@ -69,7 +69,9 @@ function generatedOperation(step:object){
   return grant?runtimeOperationBinding('request',grant.request):runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments);
 }
 
-type Selection={scenario?:string;browsers?:string[];directives?:string[]};
+type Selection={scenario?:string;browsers?:string[];directives?:string[];
+  /** Users and duration that replace those of the one execution row. */
+  load?:LoadOverride};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & Partial<Pick<ReturnType<typeof import('./provider.js').createProvider>,'compilePredicate'>> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
@@ -112,7 +114,7 @@ export function planJourney(path:string,options:PlanOptions & {explain:true}):Re
 export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'|'pageUses'|'config'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
-  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
   if(!options.lenient)requireValid(bundle,options.onWarning);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   if(options.profile!==undefined)profileValues(bundle.project,options.profile);
@@ -249,8 +251,8 @@ async function openInTargets(bundle:Project,targets:ReturnType<typeof compilatio
 }
 
 /** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
-export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean}){
-  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;load?:LoadOverride}){
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
   const {targets,batch}=compilationSession(bundle);
   return openInTargets(bundle,targets,batch,options);
 }
@@ -376,7 +378,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   }
   // Live compilation can already have side effects. Check again before publishing the lock.
   if((compiler||browsed)&&!preview&&!frozen){
-    const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
+    const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives,options.load);
     for(const plan of fresh.plans){
       if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(targets.get(plan.name)?.inputs))
         throw Error('Dependencies changed during compilation. Review and recompile first.');
@@ -634,7 +636,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const {pluginHooks,onQuestion}=options;
   if(pluginHooks&&onQuestion) options={...options,onQuestion:(question,signal)=>
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
-  const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
   if(!options.lenient)requireValid(bundle,options.onWarning);
   checkAuthoredDrivers(bundle,options.trustTools);
@@ -736,7 +738,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=await hooked('Load',()=>{
-    try{return readProject(resolve(path),options.scenario,options.browsers,options.directives);}
+    try{return readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);}
     catch(error){throw options.assignment?withoutAuthoredText(error):error;}
   });
   // A local run stops before traffic on errors. A saved cloud test must not break on a runner update.

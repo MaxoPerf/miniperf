@@ -21,7 +21,7 @@ for (const file of files) {
     if (match) commands.push({file, group: match[1], flags: [...match[2].matchAll(/(?:^|\s)(--[a-z][a-z0-9-]*)/g)].map(flag => flag[1])});
   }
 }
-const root = help() ?? '';
+const root = help('--all') ?? '';
 const all = [root];
 const groups = new Map();
 const failures = [];

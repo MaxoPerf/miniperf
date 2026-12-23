@@ -172,6 +172,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | editor-check | 1.0.0 | miniperf | `sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9` | Initial version of the project diagnostics report. |
 | editor-check | 1.1.0 | miniperf | `sha256:c21d32aa535c981103ff3fa65b0538f2cd70f5ad83f3b3b8ec0c621ce49c81e1` | Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either. |
 | journey-run-result | 1.1.0 | miniperf | `sha256:a34c5cdc0f32eb17ca5bdab421967c5cd4796542dc1f842b8267f0130eafdabe` | Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one. |
+| init-result | 1.1.0 | miniperf | `sha256:d9eece6aeb447733079516f75dd83edbc0efda831429b767b4bd7421ec282b02` | Add the login and load types. Printed for those two. |
 | editor-flow-extract | 1.0.0 | miniperf | `sha256:2b4953c169e524cf84f6dac741f790cae53171c02787652e1c25aa7ff5a7248c` | Initial version of the flow extraction preview and write result. |
 | project-flow-fetch | 1.0.0 | miniperf | `sha256:f7d75eabbcb9de715d767a6df905f5171c1d8cec244baa7c653308c71dcf6794` | Initial version of the project fetch-flows --json output. |
 | project-flow-pin | 1.0.0 | miniperf | `sha256:525347130f6c69fabdf251922627b0366ebd8096c93da0a66632379cf31340f5` | Initial version of the project pin-flows --json output. |

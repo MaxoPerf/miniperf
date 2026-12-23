@@ -455,7 +455,7 @@ function entryFor(id: string, version: string) {
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
   const wire=JSON.parse(JSON.stringify(value));
-  const version=id==='editor-check'||id==='journey-run-result'||Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
+  const version=id==='editor-check'||id==='journey-run-result'||id==='init-result'||Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
   const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
@@ -753,7 +753,7 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
   if (id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
-  if (id === 'inference-request' || id === 'editor-check' || id === 'journey-run-result') return minimumVersion(id,value);
+  if (id === 'inference-request' || id === 'editor-check' || id === 'journey-run-result' || id === 'init-result') return minimumVersion(id,value);
   if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -775,6 +775,7 @@ function modeOutputVersion(id:string,value:unknown){
 export function minimumVersion(id: string, value: unknown): Version {
   if(id==='journey-run-result')return record(value)&&value.failedIterations!==undefined?'1.1.0':'1.0.0';
   if(id==='editor-check')return record(value)&&value.schemaVersion==='1.1.0'?'1.1.0':'1.0.0';
+  if(id==='init-result')return record(value)&&(value.type==='login'||value.type==='load')?'1.1.0':'1.0.0';
   if(Object.hasOwn(journeyOutputs,id)){
     if(id==='journey-compile'&&record(value)&&value.schemaVersion==='1.2.0')return '1.2.0';
     const modes=modeOutputVersion(id,value);

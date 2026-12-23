@@ -12,6 +12,9 @@ out.mkdir(parents=True,exist_ok=False)
 os.chdir(site)
 shutil.copytree('assets',out/'assets')
 shutil.copytree('signal',out/'signal')
+# Editors load the journey schema from this address: `init` and `run URL` write it into each file.
+(out/'schemas').mkdir()
+shutil.copy(mp/'schemas/journey-v1.schema.json',out/'schemas/journey-v1.json')
 # The selected Signal prototype and canonical homepage share one source.
 lab=out/'signal/playground.html'
 revision=hashlib.sha256(lab.read_bytes()+b''.join(f.read_bytes() for f in [Path('assets/checkout.json'),*sorted(Path('assets/flows').glob('*.json'))])).hexdigest()[:12]
