@@ -4,7 +4,6 @@ version: 1
 plugins: [./plugins/shop.ts]
 execution:
   - scenario: buy
-    executor: http
     concurrency: 4
     duration: 3s
     scheduler: {plugin: "shop:waves", with: {everyMs: 500, size: 2}}

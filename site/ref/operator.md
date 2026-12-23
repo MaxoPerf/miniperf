@@ -132,10 +132,11 @@ Supply a new directory name. The default template is a JavaScript executor.
 | --- | --- |
 | `--monitor` | Create a [queue reader](../guides/monitor-extension.md). |
 | `--typescript` | Use TypeScript for either template. |
+| `--kind KIND` | Write one TypeScript [engine plugin](../guides/engine-plugins.md) file instead of a package. Takes a new `.ts` path and no other flag. |
 
 ### miniperf sdk check
 
-Supply the built plugin entry file. This loads and runs JavaScript. Check only a trusted plugin.
+Supply the built plugin entry file, or a one-file [engine plugin](../guides/engine-plugins.md). This loads and runs JavaScript. Check only a trusted plugin.
 
 | Flag | Effect |
 | --- | --- |
