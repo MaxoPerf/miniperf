@@ -117,7 +117,7 @@ miniperf sdk check ./plugins/burst.ts
 
 `close` must release every timer and connection. `miniperf ci` has no `--trust-tools`, so it runs only installed packages. A CLI older than these contracts answers `Invalid contribution kind`.
 
-The [engine plugin example](https://github.com/MaxoPerf/miniperf/tree/main/examples/extensions/engine-plugin) has one part of every kind.
+The [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md) starts with one file. The [engine plugin example](https://github.com/MaxoPerf/miniperf/tree/main/examples/extensions/engine-plugin) has one part of every kind.
 
 ## Hooks
 

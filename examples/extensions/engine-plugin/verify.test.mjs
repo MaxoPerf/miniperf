@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,4 +69,42 @@ test('the response check fails orders that are out of stock', { skip: !process.f
   assert.match(run.output, /shop:in-stock: out of stock/);
   assert.equal(run.receipts.length, 0);
   assert.deepEqual(run.csv, run.orders.map(() => '"Create order",failed_assertion'));
+});
+
+const guide = readFileSync(new URL('../../../site/guides/engine-plugins.md', import.meta.url), 'utf8');
+const trimmed = text => text.split('\n').map(line => line.trim()).join('\n');
+
+test('every guide snippet runs or is part of this example', { skip: !process.features.typescript }, async t => {
+  const blocks = [...guide.matchAll(/(?:<!-- (file: \S+|excerpt: \S+|run(?: exit=\d)?|serve|output) -->\n)?^```(\w+)\n([\s\S]*?)^```$/gm)];
+  assert.equal(blocks.length, guide.match(/^```\w/gm).length);
+  const folder = mkdtempSync(join(tmpdir(), 'engine-guide-'));
+  let server, output = '';
+  t.after(() => { server?.kill(); rmSync(folder, { recursive: true, force: true }); });
+  const port = await new Promise(done => {
+    const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)); });
+  });
+  const local = text => text.replaceAll('4173', String(port));
+  for (const [, marker, language, body] of blocks) {
+    assert.ok(marker, `a ${language} block has no test marker:\n${body}`);
+    const [kind, value] = marker.split(/:? /);
+    if (kind === 'file') writeFileSync(join(folder, value), local(body));
+    else if (kind === 'excerpt') {
+      const source = trimmed(readFileSync(join(here, value), 'utf8'));
+      // A YAML excerpt can join lines from several places of the journey.
+      const pieces = language === 'yaml' ? body.trim().split('\n') : [body.trim()];
+      for (const piece of pieces) assert.ok(source.includes(trimmed(piece)), `not in ${value}:\n${piece}`);
+    } else if (kind === 'serve') {
+      server = spawn(process.execPath, ['server.mjs'], { cwd: folder, stdio: 'ignore' });
+      for (let ready = false; !ready; await sleep(50)) ready = await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false);
+    } else if (kind === 'run') {
+      const expected = Number(value?.split('=')[1] ?? 0);
+      for (const line of body.trim().split('\n')) {
+        const script = `miniperf() { if [ "$1" = sdk ]; then shift; node "${sdk}" "$@"; else node "${cli}" "$@"; fi; }\n${line}`;
+        const result = await new Promise(done => execFile('bash', ['-c', script], { cwd: folder, timeout: 60_000 },
+          (error, stdout, stderr) => done({ code: error?.code ?? 0, output: stdout + stderr })));
+        assert.equal(result.code, expected, `${line}\n${result.output}`);
+        output = result.output;
+      }
+    } else for (const line of body.trim().split('\n')) assert.ok(output.includes(line), `missing "${line}" in:\n${output}`);
+  }
 });

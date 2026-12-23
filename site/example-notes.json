@@ -1487,5 +1487,6 @@
       "Cloud"
     ],
     "format": "Journey YAML"
-  }
+  },
+  "examples/extensions/engine-plugin/journey.yaml": {"title": "Run one plugin part of every kind", "why": "One project file replaces or extends the scheduler, transport, request signature, step, extraction, check, data and output of the HTTP engine.", "read": "Each `{plugin: \"shop:NAME\"}` entry names a part of `plugins/shop.ts`. Each iteration posts a signed order, turns the order ID into a message and sends it back.", "verify": "Start `node server.mjs` in another terminal and allow the reviewed plugin with `--trust-tools`. Expect no failures. `orders.csv` has one line for each request the shop logs.", "command": "miniperf run journey.yaml --trust-tools", "entrypoint": "examples/extensions/engine-plugin/journey.yaml", "project": "examples/extensions/engine-plugin", "testType": "Extension", "executor": "MiniPerf SDK", "difficulty": "Advanced", "requires": ["Node.js"], "location": "Local", "format": "YAML"}
 }

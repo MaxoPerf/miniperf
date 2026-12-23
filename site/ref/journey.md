@@ -113,6 +113,10 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `pages` | Project | Named page map files for reusable browser targets. |
 | `workspace` | Project | Portable defaults for `ai.mode`, `directives` and `instructions`. |
 | `ai`, `directives`, `instructions` | Project or scenario | Set `ai.mode` here. Place shared guidance alongside `ai`. |
+| `plugins` | Project | Installed packages or project files such as `./plugins/burst.ts`, whose parts the journey can name. Preview. See [Engine plugins](../guides/engine-plugins.md). |
+| `outputs` | Project | List of `{plugin, with}` entries that receive every sample. MiniPerf still writes its own result files. |
+| `transport` | Scenario | `{plugin, with}` that sends this scenario's HTTP requests. |
+| `requestHooks` | Scenario | List of `{plugin, with}` entries that change each request and response. |
 | `flowSnapshot` | Scenario | Digest of a reviewed dependency snapshot written by `project pin-flows`. |
 
 ## Execution and pacing
@@ -133,6 +137,7 @@ Each schedule selects one scenario. Use `--scenario browse` to select entries fo
 | `duration` | Total admission time including ramp. Choose either this or `holdFor`. In-flight work may finish after the deadline. |
 | `rampWorkers` | Optional integer from 1 through `concurrency`. Split the `http` ramp into groups matching the worker count. Omit for one shared ramp. |
 | `browser` | Select one browser by name for this execution. |
+| `scheduler` | `{plugin, with}` that decides when users start. Needs `duration` or `holdFor`, and replaces `rampUp`, `rampWorkers`, `arrivalRate` and `initialConcurrency`. |
 | `arrivalRate` | Positive iteration starts per second shared across users and browsers in this execution. Slow visits can reduce throughput. |
 | `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. |
 
@@ -196,6 +201,17 @@ datasets:
 | `exhaustion` | `error` by default. `reuse` wraps finite records and can assign the same identity concurrently. |
 
 Fixed schedules reserve blocks in execution order, then assign each round in global user order. Count every browser. Timed schedules consume rows as sessions or visits start. A worker can exhaust its slice while another still has rows. Budget for replacement users when resizing.
+
+## Engine plugin parts
+
+These keys are in preview. They run in local MiniPerf only, and a project file needs `--trust-tools`. Every part is written `{plugin: "id:name", with: {...}}`. [Engine plugins](../guides/engine-plugins.md) shows each one.
+
+| Place | Syntax |
+| --- | --- |
+| Step | `- plugin: id:name` with optional `with`, `save`, `label` and `timeout` |
+| Dataset | `datasets.users: {plugin: "id:name", with: {...}}`, with optional `allocation` and `exhaustion` |
+| Extraction | `extract: {token: {plugin: "id:name"}}`, with optional `sensitive: true` |
+| Check | `assert: [{plugin: "id:name"}]` |
 
 ## HTTP request keys
 
