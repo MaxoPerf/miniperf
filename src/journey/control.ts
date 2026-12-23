@@ -55,6 +55,8 @@ export const controlDestinationPattern=new RegExp(String.raw`^${writableRoot}${w
 export function isControlDestination(value:string){
   return value.length<=2000&&controlDestinationPattern.test(value)&&!credentialLiteral.test(value);
 }
+/** A mistyped expression must not become a question to AI, so the message says how to ask one. */
+export const askHint=' To ask AI, write a question that ends with ?';
 export function isQuestion(value:unknown):boolean {return mapping(value)&&Object.hasOwn(value,'ai');}
 function duration(value:unknown,path:string):number {
   let n=typeof value==='number'?value:NaN;
@@ -88,7 +90,7 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
     throw Error(path+': expected a static control ID of up to 512 characters');
   for(const key of Object.keys(row))if(!controlFields.common.includes(key)&&!controlFields[kind].includes(key))throw Error(path+': unsupported '+kind+' option '+key);
   const raw=kind==='until'?row.until:row[kind];
-  if(!mapping(raw)||typeof raw.ai!=='string'||!raw.ai.trim()||raw.ai.length>2000||raw.ai.includes('${'))throw Error(path+': expected a static AI question');
+  if(!mapping(raw)||typeof raw.ai!=='string'||!raw.ai.trim()||raw.ai.length>2000||raw.ai.includes('${'))throw Error(path+': expected a static AI question'+(typeof raw==='string'?'.'+askHint:''));
   const allowed=kind==='decide'?controlFields.classifyQuestion:kind==='waitFor'?controlFields.waitQuestion:controlFields.question;
   for(const key of Object.keys(raw))if(!allowed.includes(key))throw Error(path+': unsupported question option '+key);
   const modes=['auto','compiled','compile-on-run','runtime'];

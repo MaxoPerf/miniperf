@@ -956,6 +956,7 @@ function shortFormSchema(){
   describe(schema.properties,'execution','Which scenarios run, with how many users and for how long.');
   let step=schema.$defs.step;
   while(!step.anyOf)step=step.else as Shape;
+  (step.anyOf as Shape[]).push({type:'string',maxLength:2000,pattern:'\\S',description:'Any sentence is a step in the author\'s words.'});
   const mapping=(step.anyOf as Shape[])[1].properties as Record<string,Shape>;
   describe(mapping,'label','Name of the step in results and failure criteria.');
   mapping.request={description:'An address sends GET. A mapping sets the method, headers, checks and extractions; assertJsonpath may map a path to its expected value.',
@@ -981,7 +982,7 @@ function shortFormSchema(){
 export const journeyContracts = [
   {
     kind:'project', version:'1.34.0' as const,
-    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria and an optional stop.',
+    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step.',
     schema:shortFormSchema(),
   },
   {

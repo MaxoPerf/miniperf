@@ -20,7 +20,7 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
-import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
+import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -196,7 +196,9 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
   };
   closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','baseURL'],'project',[]);
-  const criteria=journeyCriteria(project.reporting);
+  let criteria:ReturnType<typeof journeyCriteria>;
+  try{criteria=journeyCriteria(project.reporting);}
+  catch(error){throw Object.assign(error as Error,{message:(error as Error).message+' See https://miniperf.io/library/docs-failure-criteria.html'});}
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
   const addressed=<T>(apply:()=>T):T=>{
@@ -262,7 +264,9 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const evidenceOrigins=new Map<string,string>();
     const controls=controlTree(steps,executor,sources,(path,message)=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
-      throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
+      // The advice stays at the end, behind the position.
+      const hint=message.endsWith(askHint)?askHint:'';
+      throw new InvalidJourney(name+'.'+message.slice(0,message.length-hint.length)+(where?' ('+where+')':'')+hint);
     },evidenceOrigins);
     const invalid=(path:string,reason:string):never=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
@@ -286,8 +290,9 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       for(const {at,...problem} of stepProblems(row,kind))problems.push({...problem,...position(path,at)});
       if(kind==='branch'&&!isQuestion(row.if)||
           kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
-        try {condition(kind==='branch'?row.if:row.assert);}
-        catch(error){invalid(path,(error as Error).message);}
+        const expression=kind==='branch'?row.if:row.assert;
+        try {condition(expression);}
+        catch(error){invalid(path,(error as Error).message+(typeof expression==='string'?'.'+askHint:''));}
       }
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');

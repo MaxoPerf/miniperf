@@ -8,7 +8,7 @@ import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {journeyOutputs,controlJourneyOutputs,modeJourneyOutputs,compileLinesOutput} from './journey-output.js';
 import {childSlots,controlNode,isQuestion} from '../journey/control.js';
-import {isPromptQuestion,normalizePromptStep} from '../journey/prompt-source.js';
+import {formerSentence,isPromptQuestion,normalizePromptStep} from '../journey/prompt-source.js';
 import {runtimeSequence} from '../journey/runtime-sequence.js';
 import {actionSequence,runtimeAction} from '../journey/twin.js';
 import {apiIntentRequest,runtimeRequestGrant} from '../journey/api-request-intent.js';
@@ -485,7 +485,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
     return ['Invalid control summary'];
   const prompts=version==='1.33.0'||version==='1.34.0';
   if(id==='journey-project'&&version!=='1.34.0'&&hasJourneyFeature(value,'release134'))
-    return ['baseURL, short forms and text criteria require journey-project 1.34.0'];
+    return ['baseURL, short forms, text criteria and any sentence as a step require journey-project 1.34.0'];
   if(id==='journey-project'&&!prompts&&hasJourneyFeature(value,'release133'))
     return ['AI modes and prompt shorthand require journey-project 1.33.0'];
   if(id==='journey-project'&&(prompts||version==='1.32.0'&&hasJourneyFeature(value,'release132'))){
@@ -697,7 +697,10 @@ function hasJourneyFeature(project:unknown,field:'release134'|'release133'|'rele
   function visit(steps:unknown,scope:Scope):boolean {
     const {inherited,guidance,http}=scope;
     return Array.isArray(steps)&&steps.some(step=>{
-      if(!record(step))return field==='release133'&&typeof step==='string'&&!/^\s*use\s+\S/i.test(step);
+      if(!record(step)){
+        const line=typeof step==='string'&&!/^\s*use\s+\S/i.test(step)?step:undefined;
+        return line!==undefined&&(field==='release133'||field==='release134'&&!formerSentence(line));
+      }
       if(field==='release133'){
         const runtime=(aiMode(step)??step.mode??inherited)==='runtime';
         if(record(step.ai)){

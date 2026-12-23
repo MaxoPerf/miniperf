@@ -18138,6 +18138,12 @@
                                       "maxLength": 2000,
                                       "pattern": "^\\s*\\S+\\s+[\\s\\S]*\\S",
                                       "description": "A natural instruction. Use an explicit ai mapping for options."
+                                    },
+                                    {
+                                      "type": "string",
+                                      "maxLength": 2000,
+                                      "pattern": "\\S",
+                                      "description": "Any sentence is a step in the author's words."
                                     }
                                   ]
                                 }
@@ -24260,8 +24266,8 @@
         }
       ]
     },
-    "digest": "sha256:02bfafcc3f5feb0d3437bb27f5d8cdf0f1e74eb959b90c29eddf025c31f32073",
-    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria and an optional stop."
+    "digest": "sha256:d1f96f9276cf0f2a73e3860cf6710a27153675084122c89c9f074f7d5fac1de4",
+    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step."
   },
   {
     "id": "journey-project",

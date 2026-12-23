@@ -1,4 +1,5 @@
 import {runtimeRequestGrant,type RequestGrant} from './api-request-intent.js';
+import {certainFlowCall} from './prompt-source.js';
 import {runtimeNode} from './runtime-step.js';
 import {validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
 import {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
@@ -459,7 +460,7 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
 
 function runtimeCheck(step:Fields,where:string,reviewed:Predicate|undefined,...defaults:unknown[]):Omit<ApiNativeCheck,'id'> {
   only(step,['id','mode','ai','save'],where);
-  if(typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai))
+  if(typeof step.ai==='string'&&certainFlowCall(step.ai))
     throw Error(where+': flow shorthand is unsupported. Use ai.instruction for literal text.');
   const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,where+'.ai');
   only(ai,['mode','action','instruction','allow','input','tools','directives'],where+'.ai');

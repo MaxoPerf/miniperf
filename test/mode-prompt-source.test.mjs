@@ -34,27 +34,27 @@ test('recognizes conventional and unambiguous multilingual instructions',()=>{
     assert.deepEqual(normalize({assert:text},'step'),{ai:{instruction:text,action:'assert'}});
   for(const text of ['Tap #submit', 'Remove .item', 'Search for [invalid', 'Click the button ==', 'Click ${broken']) {
     if(text.includes('${broken')) assert.throws(()=>normalize(text,'step'),/invalid interpolation/);
-    else assert.equal(normalize(text,'step'),text);
+    else assert.deepEqual(normalize(text,'step'),{ai:text});
   }
 });
 
-// Bug: a code fragment could be promoted to an implicit model instruction.
-// Fix: leave code to native validation, including in natural questions.
-test('call expressions, template literals and script URLs never trigger shorthand',()=>{
+// A step line is a sentence whatever it holds. In a condition, code stays with native validation.
+test('code in a step is a sentence, and in a condition it never becomes a question',()=>{
   for(const fragment of ['run()', '`code`', 'javascript:void(0)', 'data:text/plain,value']) {
     const action='Verify '+fragment;
-    assert.equal(normalize(action,'step'),action);
+    assert.deepEqual(normalize(action,'step'),{ai:action});
     const question={if:'Is '+fragment+' ready?'};
     assert.equal(normalize(question,'step'),question);
   }
   assert.deepEqual(normalize('Verify "run()"','step'),{ai:'Verify "run()"'});
 });
 
-// Bug: command-shaped steps ending in a question mark became model prompts.
-// Fix: keep command precedence local to the executable step slot.
-test('reserved command prefixes stay native without blocking question operands',()=>{
-  for(const text of ['Use Checkout?', 'If ready?', 'Repeat until done?', 'Otherwise proceed?', 'Switch which state?', 'WaitFor ready?', 'Decide next?', 'While ready?', 'Until ready?', '@runtime Is it ready?'])
+// Only a flow call and an imported mode prefix are not sentences.
+test('flow calls and mode prefixes stay native without blocking question operands',()=>{
+  for(const text of ['Use Checkout?', '@runtime Is it ready?'])
     assert.equal(normalize(text,'step'),text);
+  for(const text of ['If ready?', 'Repeat until done?', 'Otherwise proceed?', 'Switch which state?', 'WaitFor ready?', 'Decide next?', 'While ready?', 'Until ready?'])
+    assert.deepEqual(normalize(text,'step'),{ai:text});
   const question='If it is ready, should I continue?';
   assert.deepEqual(normalize({if:question},'step'),{if:{ai:question}});
   assert.deepEqual(normalize('Is the order ready?','step'),{ai:'Is the order ready?'});

@@ -6435,6 +6435,12 @@
                                   "maxLength": 2000,
                                   "pattern": "^\\s*\\S+\\s+[\\s\\S]*\\S",
                                   "description": "A natural instruction. Use an explicit ai mapping for options."
+                                },
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000,
+                                  "pattern": "\\S",
+                                  "description": "Any sentence is a step in the author's words."
                                 }
                               ]
                             }
