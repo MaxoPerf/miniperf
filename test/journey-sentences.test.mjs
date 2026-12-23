@@ -47,10 +47,10 @@ test('a schema accepts the same sentences, in the new version only',()=>{
   for(const sentence of sentences){
     const file=project([sentence]);
     const version=minimumVersion('journey-project',file);
-    assert.deepEqual(validate('journey-project','1.34.0',file),[],sentence);
+    assert.deepEqual(validate('journey-project','1.35.0',file),[],sentence);
     // A `use` line can also name a flow, so it does not raise the version: an older runner stops at the missing flow.
     if(/^use\s/i.test(sentence))continue;
-    assert.equal(version,'1.34.0',sentence);
+    assert.equal(version,'1.35.0',sentence);
     assert.notDeepEqual(validate('journey-project','1.33.0',file),[],sentence);
   }
   assert.equal(minimumVersion('journey-project',project(['Click the button','use login'])),'1.33.0');

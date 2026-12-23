@@ -1,0 +1,29 @@
+import { request as plain } from 'node:http';
+import { request as secure } from 'node:https';
+import type { PluginContributions, TransportResponse } from '@maxoperf/miniperf-sdk';
+
+/** Sends requests with the Node HTTP client. The body stays as received. */
+export const contributions: PluginContributions = {
+  transports: {
+    node: {
+      create() {
+        return {
+          send({ url, method, headers, body, signal }) {
+            return new Promise<TransportResponse>((resolve, reject) => {
+              const open = url.startsWith('https:') ? secure : plain;
+              const outgoing = open(url, { method, headers: { ...headers }, signal }, response => {
+                response.on('error', () => {});
+                resolve({ status: response.statusCode!, headers: response.headers as TransportResponse['headers'],
+                  body: response, discard: () => { response.destroy(); } });
+              });
+              // `notSent` tells the host that a write is safe to report as failed, not as unknown.
+              outgoing.on('error', (error: NodeJS.ErrnoException) =>
+                reject(error.code === 'ECONNREFUSED' ? Object.assign(error, { notSent: true }) : error));
+              outgoing.end(body);
+            });
+          },
+        };
+      },
+    },
+  },
+};

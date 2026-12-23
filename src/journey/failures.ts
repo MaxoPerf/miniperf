@@ -111,6 +111,7 @@ function authored(step:Fields,detail:Detail|undefined){
   if(test?.kind==='text')return {action:'ai',subject:'body',expected:test.contains};
   const name=typeof step.action==='string'?step.action:Object.keys(step).find(key=>browserActions.includes(key as never));
   if(name===undefined){
+    if(typeof step.plugin==='string')return {action:step.plugin,subject:undefined,expected:undefined};
     const kind=['call','ai','assert'].find(key=>Object.hasOwn(step,key));
     return {action:kind??'step',subject:undefined,expected:undefined};
   }

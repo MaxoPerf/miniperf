@@ -217,6 +217,7 @@ export const controlHandlers = {
   'for-each': 'loop',
   use: 'flow',
   call: 'call',
+  plugin: 'plugin',
   ai: 'ai',
   request: 'request',
   websocket: 'websocket',

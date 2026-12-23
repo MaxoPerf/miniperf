@@ -41,9 +41,10 @@ test('natural sentences that name a secret reach the provider with the reference
     ['Enter ${secret.PASS} into the Contraseña field',[pass]],['Fill the "Passwort" field with ${secret.PASS}',[pass]],
   ])await s.compile(sentence,actions);
   assert.equal(s.asked.length,24);
-  for(const sentence of ['Accept cookies and search for iPhone14','that cookie thing: set it to abc12345','Accept cookies and type SAVE2024 into the coupon field','Accept cookies and check that the total equals 10',
+  for(const sentence of ['Accept cookies and search for iPhone14','Accept cookies and type SAVE2024 into the coupon field','Accept cookies and check that the total equals 10',
     'Accept cookies, then set it to dark mode','Accept cookies and open flight AB1234','Reject cookies and set the value of the slider to 5',
     'Check that the Passwort field is visible','Click the Passwort anzeigen link'])assertSafePrompt(sentence,'x');
+  assert.throws(()=>assertSafePrompt('that cookie thing: set it to abc12345','x'),/secret reference/);
 });
 
 test('a literal beside a reference is refused before any provider call',async t=>{

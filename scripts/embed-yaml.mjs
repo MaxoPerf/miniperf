@@ -112,7 +112,7 @@ export function checkPage(page,source,read,names=[]){
     if(block.file){
       shown.push(block.file);
       const content=read(block.file);
-      if(!isYaml(block))fail(block.commentLine,'put a fenced yaml block under the comment for '+block.file);
+      if(!isYaml(block)&&/\.ya?ml$/.test(block.file))fail(block.commentLine,'put a fenced yaml block under the comment for '+block.file);
       else if(content===null){
         if(/^(examples|site|docs|agent-skill)\//.test(block.file))fail(block.commentLine,block.file+' is not a tracked file; correct the path in the comment');
       } else if(block.text.trimEnd()!==content.trimEnd()){

@@ -1,0 +1,92 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.34.0",
+    "value": {
+      "version": 1,
+      "plugins": [
+        "./plugins/burst.ts"
+      ],
+      "datasets": {
+        "users": {
+          "plugin": "burst:users",
+          "with": {
+            "count": 10
+          }
+        }
+      },
+      "outputs": [
+        {
+          "plugin": "burst:csv",
+          "with": {
+            "file": "samples.csv"
+          }
+        }
+      ],
+      "execution": [
+        {
+          "scenario": "buy",
+          "duration": "1m",
+          "scheduler": {
+            "plugin": "burst:waves",
+            "with": {
+              "size": 50
+            }
+          }
+        }
+      ],
+      "scenarios": {
+        "buy": {
+          "transport": {
+            "plugin": "burst:http"
+          },
+          "requestHooks": [
+            {
+              "plugin": "signing:v4",
+              "with": {
+                "region": "eu-west-1"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "request": {
+                "url": "https://shop.example/orders",
+                "method": "POST",
+                "extract": {
+                  "order": {
+                    "plugin": "burst:order-id"
+                  }
+                },
+                "assert": [
+                  {
+                    "plugin": "burst:in-stock"
+                  }
+                ]
+              }
+            },
+            {
+              "plugin": "burst:publish",
+              "with": {
+                "topic": "orders",
+                "message": "${order}"
+              },
+              "save": "receipt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "journey-run-result",
+    "version": "1.1.0",
+    "value": {
+      "completed": 1,
+      "plugins": [
+        "burst",
+        "signing"
+      ]
+    }
+  }
+]

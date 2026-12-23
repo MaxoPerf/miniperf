@@ -3,6 +3,7 @@ import {existsSync, readFileSync, statSync} from 'node:fs';
 import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
+import {enginePluginsRan} from './journey/part-limits.js';
 
 const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','judge','lsp','mcp','monitor','plan','plugin','project','record','run','runtime','sdk','secret','tool','watch'];
 
@@ -190,3 +191,5 @@ try {
   const usageError = error instanceof CliArgumentError || String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS');
   process.exitCode = usageError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
 }
+// Only now, after every file of the command ran. It fires only if something still keeps the process open.
+if (enginePluginsRan) setTimeout(() => { process.stderr.write('A plugin left work running. Closing.\n'); process.exit(); }, 5000).unref();

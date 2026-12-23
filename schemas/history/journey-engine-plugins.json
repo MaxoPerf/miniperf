@@ -304,15 +304,14 @@
               "maxItems": 1
             }
           ],
-          "description": "Which scenarios run, with how many users and for how long."
+          "description": "Use one HTTP execution with fixed iterations to run a native API driver."
         },
         "scenarios": {
           "type": "object",
           "minProperties": 1,
           "additionalProperties": {
             "$ref": "#/$defs/scenario"
-          },
-          "description": "Named journeys. Each has a list of steps."
+          }
         },
         "headerRules": {
           "type": "object",
@@ -413,215 +412,133 @@
                 "type": "array",
                 "minItems": 1,
                 "items": {
-                  "description": "A rule as text, like p95 of Get order > 500ms, or as a mapping. Rules are checked when the run ends.",
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "subject": {
-                          "type": "string",
-                          "enum": [
-                            "p100",
-                            "hits",
-                            "fail"
-                          ]
-                        },
-                        "condition": {
-                          "type": "string",
-                          "enum": [
-                            "=",
-                            "==",
-                            "<",
-                            ">",
-                            "<=",
-                            ">=",
-                            "!="
-                          ]
-                        },
-                        "threshold": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$",
-                              "maxLength": 128
-                            },
-                            {
-                              "type": "number",
-                              "minimum": 0
-                            }
-                          ]
-                        },
-                        "tier": {
-                          "const": "transaction"
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "logic": {
-                          "type": "string",
-                          "enum": [
-                            "for",
-                            "within",
-                            "over"
-                          ]
-                        },
-                        "timeframe": {
-                          "const": 0
-                        },
-                        "stop": {
-                          "const": false
-                        },
-                        "fail": {
-                          "const": true
-                        },
-                        "message": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      },
-                      "required": [
-                        "subject",
-                        "condition",
-                        "threshold",
-                        "stop"
-                      ],
-                      "additionalProperties": false,
-                      "allOf": [
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "enum": [
+                        "p100",
+                        "hits",
+                        "fail"
+                      ]
+                    },
+                    "condition": {
+                      "type": "string",
+                      "enum": [
+                        "=",
+                        "==",
+                        "<",
+                        ">",
+                        "<=",
+                        ">=",
+                        "!="
+                      ]
+                    },
+                    "threshold": {
+                      "anyOf": [
                         {
-                          "if": {
-                            "properties": {
-                              "subject": {
-                                "enum": [
-                                  "p100",
-                                  "hits"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "subject"
-                            ]
-                          },
-                          "then": {
-                            "properties": {
-                              "threshold": {
-                                "not": {
-                                  "type": "string",
-                                  "pattern": "%$"
-                                }
-                              }
-                            }
-                          }
+                          "type": "string",
+                          "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$",
+                          "maxLength": 128
                         },
                         {
-                          "if": {
-                            "properties": {
-                              "subject": {
-                                "const": "hits"
-                              },
-                              "condition": {
-                                "const": "!="
-                              }
-                            },
-                            "required": [
-                              "subject",
-                              "condition"
-                            ]
-                          },
-                          "then": {
-                            "properties": {
-                              "threshold": {
-                                "anyOf": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
-                                  }
-                                ]
-                              }
-                            }
-                          }
+                          "type": "number",
+                          "minimum": 0
                         }
                       ]
                     },
-                    {
+                    "tier": {
+                      "const": "transaction"
+                    },
+                    "label": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2000
+                      "minLength": 1
+                    },
+                    "logic": {
+                      "type": "string",
+                      "enum": [
+                        "for",
+                        "within",
+                        "over"
+                      ]
+                    },
+                    "timeframe": {
+                      "const": 0
+                    },
+                    "stop": {
+                      "const": false
+                    },
+                    "fail": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "condition",
+                    "threshold",
+                    "stop"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "subject": {
+                            "enum": [
+                              "p100",
+                              "hits"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "subject"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "threshold": {
+                            "not": {
+                              "type": "string",
+                              "pattern": "%$"
+                            }
+                          }
+                        }
+                      }
                     },
                     {
-                      "type": "object",
-                      "properties": {
-                        "subject": {
-                          "type": "string",
-                          "pattern": "^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|stdev-rt|hits|succ|fail|rc[0-9?*]+)$"
+                      "if": {
+                        "properties": {
+                          "subject": {
+                            "const": "hits"
+                          },
+                          "condition": {
+                            "const": "!="
+                          }
                         },
-                        "condition": {
-                          "type": "string",
-                          "enum": [
-                            "=",
-                            "==",
-                            "<",
-                            ">",
-                            "<=",
-                            ">=",
-                            "!="
-                          ]
-                        },
-                        "threshold": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$",
-                              "maxLength": 128
-                            },
-                            {
-                              "type": "number",
-                              "minimum": 0
-                            }
-                          ]
-                        },
-                        "tier": {
-                          "type": "string",
-                          "enum": [
-                            "transaction",
-                            "request"
-                          ]
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "logic": {
-                          "type": "string",
-                          "enum": [
-                            "for",
-                            "within",
-                            "over"
-                          ]
-                        },
-                        "timeframe": {
-                          "const": 0
-                        },
-                        "stop": {
-                          "const": false
-                        },
-                        "fail": {
-                          "const": true
-                        },
-                        "message": {
-                          "type": "string",
-                          "minLength": 1
-                        }
+                        "required": [
+                          "subject",
+                          "condition"
+                        ]
                       },
-                      "required": [
-                        "subject",
-                        "condition",
-                        "threshold"
-                      ],
-                      "additionalProperties": false
+                      "then": {
+                        "properties": {
+                          "threshold": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+(?:\\.[0-9]+)?$"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   ]
                 }
@@ -634,15 +551,35 @@
             "additionalProperties": false
           }
         },
-        "baseURL": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed."
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Plugin packages or project files, such as ./plugins/burst.ts, to load."
         },
-        "base-url": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed."
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "plugin": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                "description": "Engine part as PLUGIN_ID:NAME."
+              },
+              "with": {
+                "type": "object",
+                "description": "Options of the part."
+              }
+            },
+            "required": [
+              "plugin"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Listener plugins that receive the results."
         }
       },
       "required": [
@@ -792,6 +729,25 @@
                 }
               ],
               "description": "Select one browser for this execution. Repeat the scenario with another browser to split users."
+            },
+            "scheduler": {
+              "type": "object",
+              "properties": {
+                "plugin": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                  "description": "Engine part as PLUGIN_ID:NAME."
+                },
+                "with": {
+                  "type": "object",
+                  "description": "Options of the part."
+                }
+              },
+              "required": [
+                "plugin"
+              ],
+              "additionalProperties": false,
+              "description": "A plugin that decides when users start."
             }
           },
           "required": [
@@ -1338,6 +1294,69 @@
                 "count"
               ],
               "additionalProperties": false
+            },
+            "transport": {
+              "type": "object",
+              "properties": {
+                "plugin": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                  "description": "Engine part as PLUGIN_ID:NAME."
+                },
+                "with": {
+                  "type": "object",
+                  "description": "Options of the part."
+                }
+              },
+              "required": [
+                "plugin"
+              ],
+              "additionalProperties": false,
+              "description": "A plugin that sends the HTTP requests."
+            },
+            "requestHooks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "plugin": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                    "description": "Engine part as PLUGIN_ID:NAME."
+                  },
+                  "with": {
+                    "type": "object",
+                    "description": "Options of the part."
+                  }
+                },
+                "required": [
+                  "plugin"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Plugins that change each request and response."
+            },
+            "request-hooks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "plugin": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                    "description": "Engine part as PLUGIN_ID:NAME."
+                  },
+                  "with": {
+                    "type": "object",
+                    "description": "Options of the part."
+                  }
+                },
+                "required": [
+                  "plugin"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Plugins that change each request and response."
             }
           },
           "required": [
@@ -1382,6 +1401,14 @@
                 "required": [
                   "recordedResponses",
                   "recorded-responses"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "requestHooks",
+                  "request-hooks"
                 ]
               }
             }
@@ -4032,8 +4059,7 @@
                                         },
                                         "label": {
                                           "type": "string",
-                                          "minLength": 1,
-                                          "description": "Name of the step in results and failure criteria."
+                                          "minLength": 1
                                         },
                                         "mode": {
                                           "type": "string",
@@ -4107,410 +4133,401 @@
                                           }
                                         },
                                         "request": {
-                                          "description": "An address sends GET. A mapping sets the method, headers, checks and extractions; assertJsonpath may map a path to its expected value.",
-                                          "anyOf": [
-                                            {
+                                          "type": "object",
+                                          "required": [
+                                            "url"
+                                          ],
+                                          "properties": {
+                                            "url": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "method": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "headers": {
+                                              "type": "object"
+                                            },
+                                            "extract": {
+                                              "type": "object"
+                                            },
+                                            "extract-jsonpath": {
+                                              "type": "object"
+                                            },
+                                            "extractJsonpath": {
+                                              "type": "object"
+                                            },
+                                            "retry": {
                                               "type": "object",
-                                              "required": [
-                                                "url"
-                                              ],
                                               "properties": {
-                                                "url": {
-                                                  "type": "string",
-                                                  "minLength": 1
+                                                "attempts": {
+                                                  "type": "integer",
+                                                  "minimum": 2,
+                                                  "maximum": 5,
+                                                  "description": "Total attempts including the first request."
                                                 },
-                                                "method": {
-                                                  "type": "string",
-                                                  "minLength": 1
+                                                "delayMs": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 60000,
+                                                  "description": "Milliseconds to wait before each retry."
                                                 },
-                                                "headers": {
-                                                  "type": "object"
+                                                "delay-ms": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 60000,
+                                                  "description": "Milliseconds to wait before each retry."
                                                 },
-                                                "extract": {
-                                                  "type": "object"
-                                                },
-                                                "extract-jsonpath": {
-                                                  "type": "object"
-                                                },
-                                                "extractJsonpath": {
-                                                  "type": "object"
-                                                },
-                                                "retry": {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "attempts": {
-                                                      "type": "integer",
-                                                      "minimum": 2,
-                                                      "maximum": 5,
-                                                      "description": "Total attempts including the first request."
-                                                    },
-                                                    "delayMs": {
-                                                      "type": "integer",
-                                                      "minimum": 1,
-                                                      "maximum": 60000,
-                                                      "description": "Milliseconds to wait before each retry."
-                                                    },
-                                                    "delay-ms": {
-                                                      "type": "integer",
-                                                      "minimum": 1,
-                                                      "maximum": 60000,
-                                                      "description": "Milliseconds to wait before each retry."
-                                                    },
-                                                    "statuses": {
-                                                      "type": "array",
-                                                      "items": {
-                                                        "enum": [
-                                                          429,
-                                                          502,
-                                                          503,
-                                                          504
-                                                        ]
-                                                      },
-                                                      "minItems": 1,
-                                                      "uniqueItems": true
-                                                    }
+                                                "statuses": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "enum": [
+                                                      429,
+                                                      502,
+                                                      503,
+                                                      504
+                                                    ]
                                                   },
-                                                  "required": [
-                                                    "attempts",
-                                                    "statuses"
-                                                  ],
-                                                  "additionalProperties": false,
-                                                  "description": "Retry a bodyless GET (default) or HEAD when the response status is listed.",
-                                                  "allOf": [
-                                                    {
-                                                      "not": {
-                                                        "required": [
-                                                          "delayMs",
-                                                          "delay-ms"
-                                                        ]
-                                                      }
-                                                    },
-                                                    {
-                                                      "anyOf": [
-                                                        {
-                                                          "required": [
-                                                            "delayMs"
-                                                          ]
-                                                        },
-                                                        {
-                                                          "required": [
-                                                            "delay-ms"
-                                                          ]
-                                                        }
-                                                      ]
-                                                    }
-                                                  ]
-                                                },
-                                                "extract-regexp": {
-                                                  "type": "object"
-                                                },
-                                                "extractRegexp": {
-                                                  "type": "object"
-                                                },
-                                                "extract-xpath": {
-                                                  "type": "object"
-                                                },
-                                                "extractXpath": {
-                                                  "type": "object"
-                                                },
-                                                "extract-css-jquery": {
-                                                  "type": "object"
-                                                },
-                                                "extractCssJquery": {
-                                                  "type": "object"
-                                                },
-                                                "sign": {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "secret": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    "header": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "secret"
-                                                  ],
-                                                  "additionalProperties": false,
-                                                  "description": "Sign the method, path, query and body of each same-origin hop with HMAC-SHA256. The header defaults to x-signature."
-                                                },
-                                                "cookieTransfer": {
-                                                  "enum": [
-                                                    "from-browser",
-                                                    "to-browser",
-                                                    "both"
-                                                  ],
-                                                  "description": "Copy cookies between the API cookie jar and the browser context. Needs a browser and cookies."
-                                                },
-                                                "cookie-transfer": {
-                                                  "enum": [
-                                                    "from-browser",
-                                                    "to-browser",
-                                                    "both"
-                                                  ],
-                                                  "description": "Copy cookies between the API cookie jar and the browser context. Needs a browser and cookies."
-                                                },
-                                                "thinkTime": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    {
-                                                      "type": "number",
-                                                      "minimum": 0
-                                                    }
-                                                  ],
-                                                  "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
-                                                },
-                                                "think-time": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    {
-                                                      "type": "number",
-                                                      "minimum": 0
-                                                    }
-                                                  ],
-                                                  "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
-                                                },
-                                                "upload": {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "field": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    "filename": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    "contentType": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    "content-type": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    },
-                                                    "content": {
-                                                      "type": "string",
-                                                      "minLength": 1
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "field",
-                                                    "filename",
-                                                    "content"
-                                                  ],
-                                                  "additionalProperties": false,
-                                                  "description": "Send one multipart file part of literal content from a native API plan. With chooser true, click the element and give the files to the picker it opens.",
-                                                  "allOf": [
-                                                    {
-                                                      "not": {
-                                                        "required": [
-                                                          "contentType",
-                                                          "content-type"
-                                                        ]
-                                                      }
-                                                    }
-                                                  ]
-                                                },
-                                                "cleanup": {
-                                                  "type": "boolean",
-                                                  "description": "Run this native API step after the others, even after a failure."
-                                                },
-                                                "judge": {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "rubric": {
-                                                      "type": "string",
-                                                      "minLength": 1,
-                                                      "maxLength": 2000
-                                                    },
-                                                    "threshold": {
-                                                      "type": "number",
-                                                      "minimum": 0,
-                                                      "maximum": 1
-                                                    },
-                                                    "samples": {
-                                                      "type": "integer",
-                                                      "minimum": 1,
-                                                      "maximum": 5
-                                                    },
-                                                    "judges": {
-                                                      "type": "array",
-                                                      "minItems": 1,
-                                                      "maxItems": 4,
-                                                      "items": {
-                                                        "type": "object",
-                                                        "properties": {
-                                                          "provider": {
-                                                            "type": "string",
-                                                            "minLength": 1
-                                                          },
-                                                          "model": {
-                                                            "type": "string",
-                                                            "minLength": 1
-                                                          }
-                                                        },
-                                                        "required": [
-                                                          "provider"
-                                                        ],
-                                                        "additionalProperties": false
-                                                      }
-                                                    },
-                                                    "vote": {
-                                                      "type": "string",
-                                                      "enum": [
-                                                        "majority",
-                                                        "unanimous",
-                                                        "any"
-                                                      ]
-                                                    },
-                                                    "baseline": {
-                                                      "type": "object",
-                                                      "properties": {
-                                                        "run": {
-                                                          "type": "string",
-                                                          "minLength": 1
-                                                        },
-                                                        "max_score_drop": {
-                                                          "type": "number",
-                                                          "minimum": 0,
-                                                          "maximum": 1
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "run",
-                                                        "max_score_drop"
-                                                      ],
-                                                      "additionalProperties": false
-                                                    },
-                                                    "budget": {
-                                                      "type": "object",
-                                                      "properties": {
-                                                        "max_cost_usd": {
-                                                          "type": "number",
-                                                          "exclusiveMinimum": 0
-                                                        },
-                                                        "timeout_ms": {
-                                                          "type": "integer",
-                                                          "minimum": 1
-                                                        }
-                                                      },
-                                                      "required": [],
-                                                      "additionalProperties": false
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "rubric"
-                                                  ],
-                                                  "additionalProperties": false,
-                                                  "description": "Semantic check of the response, run only after every deterministic key on this step passed."
+                                                  "minItems": 1,
+                                                  "uniqueItems": true
                                                 }
                                               },
+                                              "required": [
+                                                "attempts",
+                                                "statuses"
+                                              ],
+                                              "additionalProperties": false,
+                                              "description": "Retry a bodyless GET (default) or HEAD when the response status is listed.",
                                               "allOf": [
                                                 {
                                                   "not": {
                                                     "required": [
-                                                      "extract-jsonpath",
-                                                      "extractJsonpath"
+                                                      "delayMs",
+                                                      "delay-ms"
                                                     ]
                                                   }
                                                 },
                                                 {
-                                                  "if": {
-                                                    "anyOf": [
-                                                      {
-                                                        "required": [
-                                                          "retry"
-                                                        ]
-                                                      }
-                                                    ]
-                                                  },
-                                                  "then": {
-                                                    "properties": {
-                                                      "method": {
-                                                        "pattern": "^(?:[Gg][Ee][Tt]|[Hh][Ee][Aa][Dd])$"
-                                                      }
+                                                  "anyOf": [
+                                                    {
+                                                      "required": [
+                                                        "delayMs"
+                                                      ]
                                                     },
-                                                    "not": {
-                                                      "anyOf": [
-                                                        {
-                                                          "required": [
-                                                            "body"
-                                                          ]
-                                                        },
-                                                        {
-                                                          "required": [
-                                                            "json"
-                                                          ]
-                                                        },
-                                                        {
-                                                          "required": [
-                                                            "form"
-                                                          ]
-                                                        },
-                                                        {
-                                                          "required": [
-                                                            "multipart"
-                                                          ]
-                                                        }
+                                                    {
+                                                      "required": [
+                                                        "delay-ms"
                                                       ]
                                                     }
-                                                  }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "extract-regexp": {
+                                              "type": "object"
+                                            },
+                                            "extractRegexp": {
+                                              "type": "object"
+                                            },
+                                            "extract-xpath": {
+                                              "type": "object"
+                                            },
+                                            "extractXpath": {
+                                              "type": "object"
+                                            },
+                                            "extract-css-jquery": {
+                                              "type": "object"
+                                            },
+                                            "extractCssJquery": {
+                                              "type": "object"
+                                            },
+                                            "sign": {
+                                              "type": "object",
+                                              "properties": {
+                                                "secret": {
+                                                  "type": "string",
+                                                  "minLength": 1
                                                 },
+                                                "header": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                }
+                                              },
+                                              "required": [
+                                                "secret"
+                                              ],
+                                              "additionalProperties": false,
+                                              "description": "Sign the method, path, query and body of each same-origin hop with HMAC-SHA256. The header defaults to x-signature."
+                                            },
+                                            "cookieTransfer": {
+                                              "enum": [
+                                                "from-browser",
+                                                "to-browser",
+                                                "both"
+                                              ],
+                                              "description": "Copy cookies between the API cookie jar and the browser context. Needs a browser and cookies."
+                                            },
+                                            "cookie-transfer": {
+                                              "enum": [
+                                                "from-browser",
+                                                "to-browser",
+                                                "both"
+                                              ],
+                                              "description": "Copy cookies between the API cookie jar and the browser context. Needs a browser and cookies."
+                                            },
+                                            "thinkTime": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "number",
+                                                  "minimum": 0
+                                                }
+                                              ],
+                                              "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
+                                            },
+                                            "think-time": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "number",
+                                                  "minimum": 0
+                                                }
+                                              ],
+                                              "description": "Wait after a passed HTTP request. A request value replaces the scenario default. Zero turns it off."
+                                            },
+                                            "upload": {
+                                              "type": "object",
+                                              "properties": {
+                                                "field": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "filename": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "contentType": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "content-type": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "content": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                }
+                                              },
+                                              "required": [
+                                                "field",
+                                                "filename",
+                                                "content"
+                                              ],
+                                              "additionalProperties": false,
+                                              "description": "Send one multipart file part of literal content from a native API plan. With chooser true, click the element and give the files to the picker it opens.",
+                                              "allOf": [
                                                 {
                                                   "not": {
                                                     "required": [
-                                                      "extract-regexp",
-                                                      "extractRegexp"
-                                                    ]
-                                                  }
-                                                },
-                                                {
-                                                  "not": {
-                                                    "required": [
-                                                      "extract-xpath",
-                                                      "extractXpath"
-                                                    ]
-                                                  }
-                                                },
-                                                {
-                                                  "not": {
-                                                    "required": [
-                                                      "extract-css-jquery",
-                                                      "extractCssJquery"
-                                                    ]
-                                                  }
-                                                },
-                                                {
-                                                  "not": {
-                                                    "required": [
-                                                      "cookieTransfer",
-                                                      "cookie-transfer"
-                                                    ]
-                                                  }
-                                                },
-                                                {
-                                                  "not": {
-                                                    "required": [
-                                                      "thinkTime",
-                                                      "think-time"
+                                                      "contentType",
+                                                      "content-type"
                                                     ]
                                                   }
                                                 }
                                               ]
                                             },
+                                            "cleanup": {
+                                              "type": "boolean",
+                                              "description": "Run this native API step after the others, even after a failure."
+                                            },
+                                            "judge": {
+                                              "type": "object",
+                                              "properties": {
+                                                "rubric": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 2000
+                                                },
+                                                "threshold": {
+                                                  "type": "number",
+                                                  "minimum": 0,
+                                                  "maximum": 1
+                                                },
+                                                "samples": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 5
+                                                },
+                                                "judges": {
+                                                  "type": "array",
+                                                  "minItems": 1,
+                                                  "maxItems": 4,
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "provider": {
+                                                        "type": "string",
+                                                        "minLength": 1
+                                                      },
+                                                      "model": {
+                                                        "type": "string",
+                                                        "minLength": 1
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "provider"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                },
+                                                "vote": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "majority",
+                                                    "unanimous",
+                                                    "any"
+                                                  ]
+                                                },
+                                                "baseline": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "run": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "max_score_drop": {
+                                                      "type": "number",
+                                                      "minimum": 0,
+                                                      "maximum": 1
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "run",
+                                                    "max_score_drop"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "budget": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "max_cost_usd": {
+                                                      "type": "number",
+                                                      "exclusiveMinimum": 0
+                                                    },
+                                                    "timeout_ms": {
+                                                      "type": "integer",
+                                                      "minimum": 1
+                                                    }
+                                                  },
+                                                  "required": [],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "required": [
+                                                "rubric"
+                                              ],
+                                              "additionalProperties": false,
+                                              "description": "Semantic check of the response, run only after every deterministic key on this step passed."
+                                            }
+                                          },
+                                          "allOf": [
                                             {
-                                              "type": "string",
-                                              "minLength": 1
+                                              "not": {
+                                                "required": [
+                                                  "extract-jsonpath",
+                                                  "extractJsonpath"
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "if": {
+                                                "anyOf": [
+                                                  {
+                                                    "required": [
+                                                      "retry"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "then": {
+                                                "properties": {
+                                                  "method": {
+                                                    "pattern": "^(?:[Gg][Ee][Tt]|[Hh][Ee][Aa][Dd])$"
+                                                  }
+                                                },
+                                                "not": {
+                                                  "anyOf": [
+                                                    {
+                                                      "required": [
+                                                        "body"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "required": [
+                                                        "json"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "required": [
+                                                        "form"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "required": [
+                                                        "multipart"
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "not": {
+                                                "required": [
+                                                  "extract-regexp",
+                                                  "extractRegexp"
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "not": {
+                                                "required": [
+                                                  "extract-xpath",
+                                                  "extractXpath"
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "not": {
+                                                "required": [
+                                                  "extract-css-jquery",
+                                                  "extractCssJquery"
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "not": {
+                                                "required": [
+                                                  "cookieTransfer",
+                                                  "cookie-transfer"
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "not": {
+                                                "required": [
+                                                  "thinkTime",
+                                                  "think-time"
+                                                ]
+                                              }
                                             }
                                           ]
                                         },
@@ -4715,40 +4732,16 @@
                                             },
                                             "assert": {},
                                             "assert-jsonpath": {
-                                              "description": "A list of JSON checks, or a map of path to expected value.",
-                                              "anyOf": [
-                                                {
-                                                  "type": "array",
-                                                  "items": {
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "minProperties": 1,
-                                                  "propertyNames": {
-                                                    "pattern": "^\\$"
-                                                  }
-                                                }
-                                              ]
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object"
+                                              }
                                             },
                                             "assertJsonpath": {
-                                              "description": "A list of JSON checks, or a map of path to expected value.",
-                                              "anyOf": [
-                                                {
-                                                  "type": "array",
-                                                  "items": {
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "minProperties": 1,
-                                                  "propertyNames": {
-                                                    "pattern": "^\\$"
-                                                  }
-                                                }
-                                              ]
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object"
+                                              }
                                             },
                                             "extract": {
                                               "type": "object"
@@ -4916,40 +4909,16 @@
                                             },
                                             "assert": {},
                                             "assert-jsonpath": {
-                                              "description": "A list of JSON checks, or a map of path to expected value.",
-                                              "anyOf": [
-                                                {
-                                                  "type": "array",
-                                                  "items": {
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "minProperties": 1,
-                                                  "propertyNames": {
-                                                    "pattern": "^\\$"
-                                                  }
-                                                }
-                                              ]
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object"
+                                              }
                                             },
                                             "assertJsonpath": {
-                                              "description": "A list of JSON checks, or a map of path to expected value.",
-                                              "anyOf": [
-                                                {
-                                                  "type": "array",
-                                                  "items": {
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "minProperties": 1,
-                                                  "propertyNames": {
-                                                    "pattern": "^\\$"
-                                                  }
-                                                }
-                                              ]
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object"
+                                              }
                                             },
                                             "extract": {
                                               "type": "object"
@@ -5194,6 +5163,23 @@
                                           },
                                           "maxItems": 50,
                                           "description": "CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it."
+                                        },
+                                        "plugin": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$",
+                                          "description": "Run a step type of a plugin."
+                                        },
+                                        "timeout": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "number",
+                                              "minimum": 0
+                                            }
+                                          ]
                                         }
                                       },
                                       "oneOf": [
@@ -6070,6 +6056,11 @@
                                           "required": [
                                             "download"
                                           ]
+                                        },
+                                        {
+                                          "required": [
+                                            "plugin"
+                                          ]
                                         }
                                       ],
                                       "allOf": [
@@ -6449,12 +6440,6 @@
                                       "maxLength": 2000,
                                       "pattern": "^\\s*\\S+\\s+[\\s\\S]*\\S",
                                       "description": "A natural instruction. Use an explicit ai mapping for options."
-                                    },
-                                    {
-                                      "type": "string",
-                                      "maxLength": 2000,
-                                      "pattern": "\\S",
-                                      "description": "Any sentence is a step in the author's words."
                                     }
                                   ]
                                 }
@@ -11052,48 +11037,6 @@
                           }
                         ]
                       }
-                    },
-                    {
-                      "type": "array",
-                      "minItems": 1,
-                      "maxItems": 40,
-                      "items": {
-                        "type": "object"
-                      },
-                      "contains": {
-                        "anyOf": [
-                          {
-                            "required": [
-                              "select"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "hover"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "drag"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "upload"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "switchFrame"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "dialog"
-                            ]
-                          }
-                        ]
-                      }
                     }
                   ],
                   "description": "Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once."
@@ -12608,18 +12551,47 @@
               "header-rules"
             ]
           }
-        },
-        {
-          "not": {
-            "required": [
-              "baseURL",
-              "base-url"
-            ]
-          }
         }
       ]
     },
-    "digest": "sha256:61b78c375e98cda64015d717e44538398dbb3cf62f5d8f824fd128d604e10321",
-    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled."
+    "digest": "sha256:4bb6c2f59d5edf64ed1f05b94fa05dc7acadc103f834dc45edbc34a64a2436ec",
+    "changes": "Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs."
+  },
+  {
+    "id": "journey-run-result",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "run --json CLI"
+    ],
+    "consumers": [
+      "local automation",
+      "agents"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:journey-run-result:1.1.0",
+      "title": "Finished journey run",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        }
+      },
+      "required": [
+        "completed"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:0249dfd288ce4dc3cd3506e6fc2902708adea7cdb7c009855e5aa3626d67b4b9",
+    "changes": "List the plugins a run loaded in the optional plugins field."
   }
 ]

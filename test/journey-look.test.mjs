@@ -119,7 +119,7 @@ live('click, select, seats, hover, a date and a check compile and replay without
   const project=parse(await readFile(join(s.dir,'frozen','miniperf.yaml'),'utf8'));
   const pins=project.scenarios.shop.steps.slice(1).map(step=>step.ai.compiled);
   assert.deepEqual([pins[0],pins[2]],[actions[0],actions[2]]);
-  assert.deepEqual(validate('journey-project','1.34.0',project),[]);
+  assert.deepEqual(validate('journey-project','1.35.0',project),[]);
 });
 
 live('no request holds a password, a secret, a field value or anything off the allow list',async t=>{

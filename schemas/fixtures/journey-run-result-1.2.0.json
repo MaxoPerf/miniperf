@@ -1,7 +1,7 @@
 [
   {
     "id": "journey-run-result",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "value": {
       "users": 1,
       "completed": 198,

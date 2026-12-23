@@ -166,7 +166,7 @@ test('active and inactive lock entries use the same domain and output checks',()
 });
 
 test('current readers decode the packaged AI, journey and shared flow examples',async t=>{
-  const errors=value=>validate(id,'1.34.0',value);
+  const errors=value=>validate(id,'1.35.0',value);
   let projects=0,flows=0;
   for(const root of ['examples/ai','examples/api/journey']){
     for(const name of await readdir(root,{recursive:true})){

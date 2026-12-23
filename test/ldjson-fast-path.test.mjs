@@ -206,3 +206,9 @@ const EXPECTED = {
     untimed:'551fab48b8a0ed61d0a1f916e8f8c4122b328c4791a5c8cd9528bd9768d6e935'},
   rounding:'ba007b30a4e3c896482fc7b58a0ed4adaa0a5530a5854009f8c83fcc8422aeb3',
 };
+
+test('a target that answers at once does not fill the writer of a run', async t => {
+  const writer = await setup(t, {flushIntervalMs:0});
+  for (let i = 0; i < 120_000; i++) await writer.add(sample());
+  await writer.finalize();
+});

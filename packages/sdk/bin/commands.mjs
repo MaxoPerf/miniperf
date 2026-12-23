@@ -3,6 +3,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { satisfies, valid, gte } from 'semver';
 import { basename, dirname, resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bounded, checkEngine, engineKinds } from './engine-checks.mjs';
 
 async function scaffold(destination, typescript, bundled, monitor) {
   const sdkImport = bundled ? '@maxoperf/miniperf/sdk' : '@maxoperf/miniperf-sdk';
@@ -37,6 +38,21 @@ async function scaffold(destination, typescript, bundled, monitor) {
   } else await writeFile(join(dir, 'index.js'), `/** @type {import('${sdkImport}').Plugin} */\nexport default {\n  manifest: { id: ${JSON.stringify(name)}, packageVersion: '0.1.0', sdkVersion: '^0.1.0', configSchema: { type: 'object' }, hooks: ['check'], sampleKinds: ['request'], controls: [], capabilities: [] },\n  contributions: {\n    executors: { hello: { create() { return { async check(context) { await context.emit({ kind: 'request', timestamp: Date.now() }); return true; } }; } } },\n    reporters: { output: { onSample(sample) { console.log(sample.kind); } } },\n    panels: { overview: { renderView() { return 'Hello from the extension'; } } }\n  }\n};\n`, {flag:'wx'});
   console.log(`Created ${dir}`);
 }
+// Part name in each one-file template, which is what a journey writes after the file name.
+const partNames = {scheduler:'waves', transport:'node', 'request-hook':'header', step:'echo', extractor:'field', check:'status', 'data-source':'users', output:'csv'};
+async function scaffoldFile(destination, kind, bundled) {
+  if (!Object.hasOwn(partNames, kind ?? '')) throw new Error(`--kind takes one of: ${Object.keys(partNames).join(', ')}`);
+  const file = resolve(destination);
+  const id = /^([a-z0-9][a-z0-9._-]*)\.m?ts$/.exec(basename(file))?.[1];
+  if (!id) throw new Error('--kind writes one TypeScript file. Name it like plugins/burst.ts, with lowercase letters, digits, dots, dashes and underscores.');
+  const {esModuleName} = await import('../dist/file-plugin.js');
+  const renamed = esModuleName(file);
+  if (renamed) throw new Error(`The nearest package.json says "type": "commonjs", so Node.js cannot load ${destination} as an ES module. Use ${destination.slice(0, -2)}mts instead.`);
+  const template = await readFile(new URL(`./templates/${kind}.ts.template`, import.meta.url), 'utf8');
+  await mkdir(dirname(file), {recursive:true});
+  await writeFile(file, bundled ? template.replace('@maxoperf/miniperf-sdk', '@maxoperf/miniperf/sdk') : template, {flag:'wx'}); // Refuse to overwrite.
+  console.log(`Created ${file}\nList the file under plugins in your journey and name the part ${id}:${partNames[kind]}.`);
+}
 const json = async file => JSON.parse(await readFile(resolve(file), 'utf8'));
 function flags(args) {
   const result = {};
@@ -45,12 +61,6 @@ function flags(args) {
     result[args[i]] = args[i + 1];
   }
   return result;
-}
-async function bounded(name, callback, timeout = 2000) {
-  let timer;
-  try { return await Promise.race([Promise.resolve().then(callback), new Promise((_, reject) => {timer = setTimeout(() => reject(new Error(`${name} timed out`)), timeout);})]); }
-  catch (error) { throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
-  finally { clearTimeout(timer); }
 }
 function validSample(event, declared) {
   if (!event || !Number.isFinite(event.timestamp)) return false;
@@ -167,33 +177,14 @@ async function checkReader(name, factory, dataFile, signal) {
   console.log(`Reader: ${name} (${events.length} valid observations)`);
 }
 
-async function check(file, options) {
-  const plugin = (await import(pathToFileURL(resolve(file)).href)).default;
-  const manifest = plugin?.manifest;
-  if (!manifest || !plugin.contributions || typeof manifest.id !== 'string' || !Array.isArray(manifest.capabilities) || !Array.isArray(manifest.sampleKinds)) throw new Error('Expected a plugin with a valid manifest and contributions');
-  const sources = plugin.contributions.monitorSources;
-  const object = value => value && typeof value === 'object' && !Array.isArray(value);
-  const identifier = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]*$/.test(value);
-  if (sources !== undefined) {
-    if (!object(sources)) throw Error('Invalid monitor source registry');
-    if (!identifier(manifest.id) || !object(manifest.configSchema) ||
-        !['hooks', 'sampleKinds', 'controls', 'capabilities'].every(key => Array.isArray(manifest[key])
-          && manifest[key].every(value => typeof value === 'string' && value.length)))
-      throw Error('Invalid monitor plugin manifest');
-  }
-  const installed = await packageForEntry(resolve(file));
-  if (manifest.packageVersion !== installed.version) throw new Error('Installed plugin version differs from manifest');
-  const sdk = await json(fileURLToPath(new URL('../package.json', import.meta.url)));
+function checkPackage(version, manifest, sdk, options) {
+  if (manifest.packageVersion !== version) throw new Error('Installed plugin version differs from manifest');
   if (!valid(sdk.version) || !satisfies(sdk.version, manifest.sdkVersion)) throw new Error(`Incompatible SDK ${sdk.version} for ${manifest.sdkVersion}`);
   const missing = manifest.capabilities.filter(cap => !(options['--capabilities']?.split(',') ?? []).includes(cap));
   if (missing.length) throw new Error(`Unavailable capabilities: ${missing.join(', ')}`);
-  const validate = new Ajv2020({allErrors:true, strict:false}).compile(manifest.configSchema);
-  let config = options['--valid'] ? await json(options['--valid']) : {};
-  if (!options['--valid'] && !validate(config) && Array.isArray(manifest.configSchema.examples) && manifest.configSchema.examples.length) {
-    config = manifest.configSchema.examples[0];
-  }
-  if (!validate(config)) throw new Error(`Valid config rejected: ${JSON.stringify(validate.errors)}`);
-  if (options['--invalid'] && validate(await json(options['--invalid']))) throw new Error('Invalid config was accepted by manifest schema');
+}
+async function checkLock(installed, manifest, options) {
+  const sdk = await json(fileURLToPath(new URL('../package.json', import.meta.url)));
   const lockPath = resolve(options['--lock'] ?? 'package-lock.json');
   const lock = await json(lockPath);
   const sdkVersion = lock => lock.packages?.['node_modules/@maxoperf/miniperf/node_modules/@maxoperf/miniperf-sdk']?.version
@@ -206,6 +197,42 @@ async function check(file, options) {
     if (!valid(old) || !satisfies(old, manifest.sdkVersion) || !gte(sdk.version, old)) throw new Error(`Incompatible SDK upgrade from ${old} to ${sdk.version}`);
     console.log(`SDK upgrade: ${old} -> ${sdk.version}; plugin ${installed.name}@${installed.version}`);
   } else console.log(`Locked: SDK ${sdk.version}; plugin ${installed.name}@${installed.version}`);
+}
+async function check(file, options) {
+  if (/\.[cm]?ts$/.test(file) && !process.features.typescript)
+    throw new Error('TypeScript plugin files need Node.js 22.18 or later. Upgrade Node.js or point plugins at compiled JavaScript.');
+  const {isProjectFile, esModuleHint} = await import('../dist/file-plugin.js');
+  const module = await import(pathToFileURL(resolve(file)).href)
+    .catch(error => { if (error instanceof Error) error.message += esModuleHint(resolve(file), error, file); throw error; });
+  const projectFile = isProjectFile(module);
+  let plugin = module.default;
+  if (projectFile) {
+    const {filePlugin, SDK_VERSION} = await import('../dist/index.js');
+    plugin = filePlugin(module, file, SDK_VERSION);
+  }
+  const manifest = plugin?.manifest;
+  if (!manifest || !plugin.contributions || typeof manifest.id !== 'string' || !Array.isArray(manifest.capabilities) || !Array.isArray(manifest.sampleKinds)) throw new Error('Expected a plugin with a valid manifest and contributions');
+  const sources = plugin.contributions.monitorSources;
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const identifier = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]*$/.test(value);
+  if (sources !== undefined) {
+    if (!object(sources)) throw Error('Invalid monitor source registry');
+    if (!identifier(manifest.id) || !object(manifest.configSchema) ||
+        !['hooks', 'sampleKinds', 'controls', 'capabilities'].every(key => Array.isArray(manifest[key])
+          && manifest[key].every(value => typeof value === 'string' && value.length)))
+      throw Error('Invalid monitor plugin manifest');
+  }
+  // A project file is not a package: no version, capability grant, signature or lock file.
+  const installed = projectFile ? undefined : await packageForEntry(resolve(file));
+  if (installed) checkPackage(installed.version, manifest, await json(fileURLToPath(new URL('../package.json', import.meta.url))), options);
+  const validate = new Ajv2020({allErrors:true, strict:false}).compile(manifest.configSchema);
+  let config = options['--valid'] ? await json(options['--valid']) : {};
+  if (!options['--valid'] && !validate(config) && Array.isArray(manifest.configSchema.examples) && manifest.configSchema.examples.length) {
+    config = manifest.configSchema.examples[0];
+  }
+  if (!validate(config)) throw new Error(`Valid config rejected: ${JSON.stringify(validate.errors)}`);
+  if (options['--invalid'] && validate(await json(options['--invalid']))) throw new Error('Invalid config was accepted by manifest schema');
+  if (installed) await checkLock(installed, manifest, options);
   const executors = Object.values(plugin.contributions.executors ?? {});
   const tools = Object.entries(plugin.contributions.mcpTools ?? {});
   const installers = Object.entries(plugin.contributions.installers ?? {});
@@ -214,7 +241,8 @@ async function check(file, options) {
   const monitors = Object.entries(sources ?? {});
   const grant = options['--allow-monitor'];
   const readers = Object.entries(plugin.contributions.readers ?? {});
-  const hasOther = executors.length || tools.length || installers.length || commands.length || inference.length;
+  const parts = Object.keys(engineKinds).some(kind => Object.keys(plugin.contributions[kind] ?? {}).length);
+  const hasOther = parts || executors.length || tools.length || installers.length || commands.length || inference.length;
   for (const [id, source] of monitors) {
     if (!identifier(id) || !object(source) || typeof source.create !== 'function')
       throw Error('Invalid monitor contribution ID or create()');
@@ -228,7 +256,7 @@ async function check(file, options) {
     const message = 'Check one trusted source with --allow-monitor ' + manifest.id + ':' + monitors[0][0];
     if (!hasOther) throw Error(message);
     console.log('Monitor sources skipped. ' + message);
-  } else if (!hasOther && !readers.length) throw Error('Conformance check requires an executor, reader, installer, command, monitor source, inference provider or MCP read tool');
+  } else if (!hasOther && !readers.length) throw Error('Conformance check requires an engine part, output, executor, reader, installer, command, monitor source, inference provider or MCP read tool');
   const readerGrant = options['--check-reader'];
   if (readerGrant || options['--data-file']) {
     if (!readerGrant || !options['--data-file']) throw Error('Use --check-reader manifest-id:reader-id with --data-file');
@@ -317,6 +345,21 @@ async function check(file, options) {
   }
   for (const panel of Object.values(plugin.contributions.panels ?? {})) if (panel.render && typeof await bounded('panel render', () => panel.render(context)) !== 'string') throw new Error('Panel render() must return a string');
   if (failure) throw failure;
+  if (parts) {
+    // Packaged listeners that predate this check may need options. Without sample options they are
+    // skipped, as readers are, when the package has something else to check.
+    const {listeners, ...rest} = plugin.contributions;
+    // An output with its own `schema` has its own sample options.
+    const own = Object.fromEntries(Object.entries(listeners ?? {}).filter(([, part]) => part?.schema !== undefined));
+    const skip = listeners && Object.keys(own).length < Object.keys(listeners).length
+      && !projectFile && !options['--valid'] && !manifest.configSchema.examples?.length
+      && (Object.keys(engineKinds).some(kind => kind !== 'listeners' && Object.keys(rest[kind] ?? {}).length)
+        || executors.length || tools.length || installers.length || commands.length || inference.length || monitors.length || readers.length);
+    if (skip) console.log('Outputs skipped. Add configSchema.examples or pass --valid FILE to check them.');
+    try { await checkEngine(manifest.id, skip ? {...rest, listeners: own} : plugin.contributions, config); }
+    // A timer or socket the plugin forgot must not keep the check open. Nothing fires if it left none.
+    finally { setTimeout(() => { console.error('A plugin left work running. Closing.'); process.exit(); }, 2000).unref(); }
+  }
   console.log('Conformance passed');
 }
 async function packageForEntry(file) {
@@ -335,11 +378,14 @@ export async function sdkCommand(args, bundled = false) {
   const stride = command === 'scaffold' ? 1 : 2;
   for (let i = 0; i < rest.length; i += stride) rest[i] = rest[i].replace(/^-(?=[a-z][a-z-]+)/, '--');
   if (command === '--help' || command === '-help' || command === '-h') {
-    console.log('miniperf sdk scaffold <directory> [--typescript] [--monitor]\nminiperf sdk check <plugin-entry.js> [--allow-monitor ID] [--check-reader ID --data-file file] [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
+    console.log('miniperf sdk scaffold <directory> [--typescript] [--monitor]\nminiperf sdk scaffold <file.ts> --kind scheduler|transport|request-hook|step|extractor|check|data-source|output\nminiperf sdk check <plugin-entry.js> [--allow-monitor ID] [--check-reader ID --data-file file] [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]\nsdk check runs the plugin code. Check only code you trust.');
     return;
   }
-  if (!argument || !['scaffold','check'].includes(command)) throw new Error('Usage: miniperf sdk scaffold <new-directory> [--typescript] [--monitor] | check <plugin-entry.js> [--allow-monitor ID] [--check-reader ID --data-file file] [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
-  if (command === 'scaffold') {
+  if (!argument || !['scaffold','check'].includes(command)) throw new Error('Usage: miniperf sdk scaffold <new-directory> [--typescript] [--monitor] | scaffold <file.ts> --kind KIND | check <plugin-entry.js> [--allow-monitor ID] [--check-reader ID --data-file file] [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
+  if (command === 'scaffold' && rest.includes('--kind')) {
+    if (rest.length !== 2 || rest[0] !== '--kind') throw new Error('Scaffold with --kind takes a new .ts file and one kind, and no other flags');
+    await scaffoldFile(argument, rest[1], bundled);
+  } else if (command === 'scaffold') {
     if (new Set(rest).size !== rest.length || rest.some(flag => !['--typescript', '--monitor'].includes(flag)))
       throw new Error('Scaffold takes a new directory and optional --typescript and --monitor flags');
     await scaffold(argument, rest.includes('--typescript'), bundled, rest.includes('--monitor'));

@@ -49,7 +49,7 @@ test('failed iterations within a fail rule are counted and the users go on',asyn
   const one=await run(t,{steps:health,criteria:fail(),answer:first(1)});
   assert.equal(one.code,0,one.error?.message);
   assert.deepEqual([one.hits['/health'],one.report.completed,one.report.failedIterations,one.report.failed],[200,199,1,0]);
-  assert.deepEqual(validate('journey-run-result','1.1.0',one.report),[]);
+  assert.deepEqual(validate('journey-run-result','1.2.0',one.report),[]);
   const five=await run(t,{steps:health,criteria:fail(),answer:first(5)});
   assert.equal(five.code,3,five.error?.message);
   assert.equal(five.hits['/health'],200);

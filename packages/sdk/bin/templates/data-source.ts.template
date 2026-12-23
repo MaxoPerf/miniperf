@@ -1,0 +1,23 @@
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Numbered users. Use a row as `${data.DATASET.name}`. */
+export const contributions: PluginContributions = {
+  dataSources: {
+    users: {
+      schema: {
+        type: 'object',
+        properties: { count: { type: 'integer', minimum: 1 } },
+        examples: [{ count: 100 }],
+      },
+      create({ count = 100 }) {
+        return {
+          length: Number(count),
+          // The same index must give the same row. Return undefined past the end.
+          row(index) {
+            return index < Number(count) ? { name: `user-${index + 1}` } : undefined;
+          },
+        };
+      },
+    },
+  },
+};

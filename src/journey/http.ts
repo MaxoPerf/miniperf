@@ -16,12 +16,13 @@ import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
-import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest} from './http-transport.js';
+import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest,
+  afterResponse,beforeRequest,pluginError,pluginHeaders,pluginSend,withoutCredentials,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
 
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const queryFields = z.union([fields,z.array(z.tuple([z.string().min(1),value])).min(1)]);
@@ -89,15 +90,20 @@ const extraction = z.union([
   z.strictObject({cookie:z.string().min(1), default:z.unknown().optional(), sensitive}),
   ...nativeMarkup,
 ]);
-export const extracts = z.record(z.string().regex(/^(?:user\.)?[A-Za-z_]\w*$/),extraction);
+const extractionName = z.string().regex(/^(?:user\.)?[A-Za-z_]\w*$/);
+export const extracts = z.record(extractionName,extraction);
+const pluginRow = {plugin:z.string(), with:z.record(z.string(),z.unknown()).optional()};
+// Plugin rows are read under `extract` only, which the project check covers.
+export const pluginExtracts = z.record(extractionName,z.union([extraction,z.strictObject({...pluginRow,sensitive})]));
 const contains = z.union([z.string(),z.array(z.string()).min(1)]);
 const check = z.strictObject({
   subject:z.enum(['http-code','body','headers']).optional(), contains:contains.optional(),
   status:z.number().int().optional(), not:z.boolean().optional(),
 }).refine(row => row.contains !== undefined || row.status !== undefined);
 const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
+const anyCheck = z.union([check,z.strictObject(pluginRow)]);
 // Shared with the WebSocket and gRPC steps.
-export const responseChecks={assert:z.union([check,z.array(check)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional()};
+export const responseChecks={assert:z.union([anyCheck,z.array(anyCheck)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional()};
 export const retryPolicy=z.strictObject({
   attempts:z.number().int().min(2).max(5),
   delayMs:z.number().int().min(1).max(60000),
@@ -140,7 +146,7 @@ const schema = z.strictObject({
   timeout:z.union([z.number(),z.string()]).optional(), 'follow-redirects':z.boolean().optional(),
   followRedirects:z.boolean().optional(), cookies:z.boolean().default(true),
   cookieTransfer:z.enum(['from-browser','to-browser','both']).optional(),
-  extract:extracts.optional(), 'extract-jsonpath':extracts.optional(), ...selectorMarkup,
+  extract:pluginExtracts.optional(), 'extract-jsonpath':extracts.optional(), ...selectorMarkup,
   status:z.number().int().min(100).max(599).optional(),
   ...responseChecks,
 });
@@ -185,7 +191,7 @@ export function checkRequest(input:unknown):{path:(string|number)[];unknown?:tru
   return found;
 }
 const extractionKeys=['extract-jsonpath','extract','extract-regexp','extract-xpath','extract-css-jquery'] as const;
-type Selector = z.infer<typeof extraction>|MarkupSelector;
+type Selector = z.infer<typeof extraction>|MarkupSelector|(PluginRow&{sensitive?:boolean});
 const selectorEntries=(spec:Pick<Spec,(typeof extractionKeys)[number]>)=>extractionKeys.flatMap(key=>Object.entries<Selector>(spec[key]??{}));
 
 // Credentials by nature or by name. Short values are not marked automatically
@@ -274,7 +280,7 @@ export function cookieHeader(jar:Map<string,string>,url:URL) {
 
 export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(typeof extractionKeys)[number]>, status:number, headers:Headers,
   body:string, producerUrl:string, projecting:boolean,
-  {protocol='HTTP',cookies,mark}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']}={}) {
+  {protocol='HTTP',cookies,mark,plugin}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']; plugin?:RunInspector}={}) {
   function fail(reason:string,detail?:Detail):never {
     throw noteFailure(Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status}),detail);
   }
@@ -306,9 +312,19 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     select(parsed,0);
     return project && matches.length ? matches : matches[0];
   }
+  // Without its loaded part, a plugin row would match nothing and pass.
+  function plugged(kind:'extractors'|'checks',row:PluginRow,key:string) {
+    if(!plugin)throw Error('Plugin '+(kind==='checks'?'check ':'extractor ')+row.plugin+' is not available here');
+    return plugin(kind,row,key,{status,headers:pluginHeaders(headers),body,url:producerUrl});
+  }
   if (spec.status !== undefined && spec.status !== status)
     fail('status '+status,{reason:'unexpected status',field:'status',expected:spec.status,actual:status});
   for (const [index,check] of (Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []).entries()) {
+    if ('plugin' in check) {
+      const result=plugged('checks',check,'assert'+(Array.isArray(spec.assert)?'['+index+']':''));
+      if(typeof result==='string')fail(check.plugin+': '+result,{reason:'check '+check.plugin+' failed',check:index,actual:result});
+      continue;
+    }
     if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status,
       {reason:check.not?'status must differ':'unexpected status',field:'status',check:index,expected:check.status,actual:status});
     const text = check.subject === 'http-code' ? String(status) : check.subject === 'headers'
@@ -331,6 +347,12 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
   }
   function extracted(name:string,selector:Selector):[string,unknown][] {
     const missing={reason:'missing extraction',field:'extraction' as const,name};
+    if ('plugin' in selector) {
+      const result=plugged('extractors',selector,'extract.'+name);
+      if(result===undefined)return fail('missing extraction for '+name,missing);
+      markSensitive(name,selector,result,mark);
+      return [[name,result]];
+    }
     if ('find' in selector) {
       let found:string[];
       try {found=matches(selector.find,{body,headers,status,url:producerUrl},selector.lenient);}
@@ -475,20 +497,33 @@ const unsupported=new Set(['CONNECT','TRACE','TRACK']);
 const failed=(cause:unknown)=>new TypeError('fetch failed',{cause});
 
 /** One exchange, with the refusals and error shapes of `fetch`, which journeys and saved results rely on. */
-async function fetchHop(url:URL,request:TransportRequest){
+async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
   const {method,body,signal}=request;
   if(unsupported.has(method))throw new TypeError("'"+method+"' HTTP method is unsupported.");
   if(body!==undefined&&(method==='GET'||method==='HEAD'))throw new TypeError('Request with GET/HEAD method cannot have body.');
+  const plugin=parts?.transport;
+  let handed=false;
   try{
     if(badPorts.has(url.port))throw Error('bad port');
-    const response=await defaultTransport.send(request);
-    const {status}=response,discard=async()=>{await response.discard?.();};
+    handed=true;
+    const response=plugin?await pluginSend(plugin,request):await defaultTransport.send(request);
+    const {status}=response;
+    let responded:Headers|undefined;
+    const discard=async()=>{
+      try{await response.discard?.();}
+      catch(error){
+        if(!plugin||signal.aborted)throw error;
+        throw pluginError(error,plugin.name,'send',plugin.at?.()??'',
+          withoutCredentials(parts.redact,request.headers,responded&&pluginHeaders(responded)));
+      }
+    };
     try{
-      const headers=receivedHeaders(response.headers);
+      const headers=responded=receivedHeaders(response.headers);
       if(status===407)throw Error('');
       return {status,headers,body:response.body,codings:decoders(method,status,headers.get('content-encoding')),discard};
     }catch(error){
-      await discard();
+      // The first error is the one to report.
+      await discard().catch(()=>{});
       throw error;
     }
   }
@@ -497,11 +532,15 @@ async function fetchHop(url:URL,request:TransportRequest){
     // No response headers after handing off a write. Delivery may have happened
     // even when the send fails, so never suggest replaying it on a timeout.
     const code=thrown instanceof Error&&'code' in thrown?thrown.code:undefined;
-    if(!['GET','HEAD','OPTIONS','TRACE'].includes(method)&&
-      (signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT'))
-      throw new DOMException('HTTP delivery uncertain. Check effects before retrying.','UncertainError');
+    // A plugin transport says `notSent` when the request never left. Any other error leaves delivery unknown.
+    const unknown=plugin?handed&&(thrown as {notSent?:unknown}|undefined)?.notSent!==true:
+      signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT';
+    const failure=plugin&&!signal.aborted?pluginError(thrown,plugin.name,'send',plugin.at?.()??'',
+      withoutCredentials(parts.redact,request.headers)):undefined;
+    if(!['GET','HEAD','OPTIONS','TRACE'].includes(method)&&unknown)
+      throw new DOMException('HTTP delivery uncertain. Check effects before retrying.'+(failure?' '+failure.message:''),'UncertainError');
     signal.throwIfAborted();
-    throw error;
+    throw failure??error;
   }
 }
 
@@ -509,7 +548,7 @@ async function fetchHop(url:URL,request:TransportRequest){
 // user signal, both released when the request ends.
 // AbortSignal.any would leave a link on the user signal for every request. Node removes those only at a full garbage
 // collection, each with a scan of all of them, so a fast run stood still after some 30,000 requests.
-function requestDeadline(user:AbortSignal,ms:number) {
+export function requestDeadline(user:AbortSignal,ms:number) {
   const deadline = new AbortController();
   const cancel = () => deadline.abort(user.reason);
   const listener = user.aborted ? (cancel(),undefined) : addAbortListener(user,cancel);
@@ -645,26 +684,33 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       span=trace.prepare('miniperf-http',existing);
       for (const [key,v] of Object.entries(span.additions)) setHeader(outgoing,key,v);
     }
+    // Hooks see only the authored origins: after leaving them, what a hook adds could be a credential.
+    let target=url,payload=body,changed=false;
+    if (ctx.parts?.hooks && !crossed)
+      ({url:target,body:payload,changed}=await beforeRequest(ctx.parts,url,method,outgoing,body,signal));
     // A redirect to another origin gets no signature, like any other scoped credential.
     if (spec.sign && !crossed)
       setHeader(outgoing,spec.sign.header,createHmac('sha256',spec.sign.secret)
-        .update(method+'\n'+url.pathname+url.search+'\n'+String(body ?? '')).digest('hex'));
+        .update(method+'\n'+target.pathname+target.search+'\n').update(payload ?? '').digest('hex'));
     // Measure only dispatch through response headers for each exchange.
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
-    try{response=await fetchHop(url,{url:url.href,method,body,signal,
-      headers:wireHeaders(outgoing,url.protocol==='https:',method,body,type)});}
+    const wire=wireHeaders(outgoing,target.protocol==='https:',method,payload,type);
+    try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts);}
     catch(error){
       // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
-      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!body?.length,null,null,''));
+      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
       throw error;
     }
     latencyMs+=performance.now()-dispatched;
     span?.received();
     if(capture?.secrets){
-      capture.origin=url.origin;
+      capture.origin=target.origin;
       capture.method=method;
-      try{collectEchoes(capture.secrets,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);}
+      // A body that a hook changed replaces the authored one.
+      const authored=changed?{body:payload===undefined?undefined:Buffer.from(payload).toString()} as Spec:
+        hop===0&&attempts===1?spec:undefined;
+      try{collectEchoes(capture.secrets,target,outgoing,response.headers,authored);}
       catch{
         // Fail closed for AI without changing the outcome of an ordinary HTTP request.
         capture.secrets=undefined;
@@ -688,7 +734,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       }
     }
     if (includeCookies) {
-      const updates = rememberCookies(ctx.cookies,url,response.headers,active);
+      const updates = rememberCookies(ctx.cookies,target,response.headers,active);
       if (toBrowser && updates.length) {
         try {
           signal.throwIfAborted();
@@ -718,16 +764,22 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
           }
         } catch(error) {
           signal.throwIfAborted();
+          const plugin=ctx.parts?.transport;
+          if(plugin)throw pluginError(error,plugin.name,'send',plugin.at?.()??'',
+            withoutCredentials(ctx.parts!.redact,wire,pluginHeaders(response.headers)));
           throw new TypeError('terminated',{cause:error});
         }
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
         text=utf8.decode(Buffer.concat(chunks));
       }
       const details=spec.retry?{attempts}:{};
-      const preview=()=>ctx.onFailure?.(failurePreview(method,!!body?.length,status,response.headers.get('content-type'),text));
+      let shown=response.headers;
+      if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal,wire));
+      const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text));
       let extracted;
       try {
-        extracted=inspect(spec,status,response.headers,text,url.href,projections>0,{cookies:received,mark:ctx.onSensitive});
+        extracted=inspect(spec,status,shown,text,target.href,projections>0,
+          {cookies:received,mark:ctx.onSensitive,plugin:ctx.parts?.inspect});
       } catch(error) {
         if(error instanceof AssertionError){
           Object.assign(error,details);
@@ -741,11 +793,11 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
         throw error;
       }
       if(ctx.onFailure&&status>=400&&!expectsStatus(spec))preview();
-      return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted};
+      return {status,...details,body:text,headers:Object.fromEntries(shown),extracted};
     }
     await response.discard();
     if (hop++>=20) throw Error('HTTP redirect limit exceeded');
-    const next = httpUrl(location,url);
+    const next = httpUrl(location,target);
     if ((status === 303 && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST')) {
       method='GET';
       body=type=undefined;

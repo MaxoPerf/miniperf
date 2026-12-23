@@ -236,6 +236,8 @@ Repeated entries merge once per configured alias for services `install-checker`,
 
 Use the spellings shown in the tables. Options with a registered alternative such as `runAt` and `run-at` accept either form. Supplying both in one mapping fails. Keep literal module names, plugin keys and metric names unchanged.
 
+The native journey engine takes its own [engine plugin parts](../guides/engine-plugins.md): `schedulers`, `transports`, `requestHooks`, `steps`, `extractors`, `checks`, `dataSources` and `listeners` as `outputs`. A journey lists them under `plugins`, not `settings.plugins`.
+
 Installed extensions require `settings.plugins` and namespaced contribution IDs. Select additional sample consumers through `settings.sampleListeners`. Each listener must implement `onSample`. Duplicate listeners and recursive sample emission are rejected. Only load packages you trust.
 
 ## Compatibility-only and unsupported behavior

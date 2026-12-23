@@ -132,6 +132,19 @@ test('validates the plugin options of every role, not the host-built argument', 
   assert.equal(registry.executors.get('fixture:w').create({scenario:{}, moduleSettings:ok}, {}).check(), true);
 });
 
+test('a sample consumer with its own schema is checked against it and not against the manifest schema', async t => {
+  const project = await fixture(t, {...manifest, configSchema:{type:'object', required:['dir']}});
+  const make = `{ schema: {type:'object', required:['file'], additionalProperties:false, properties:{file:{type:'string'}}}, create: () => ({ check: () => true }) }`;
+  await writeFile(join(project, 'node_modules', 'fixture-plugin', 'index.js'),
+    `export default { manifest: ${JSON.stringify({...manifest, configSchema:{type:'object', required:['dir']}})}, contributions: { listeners: { l: ${make} }, aggregators: { a: ${make} } } };`);
+  const {registry} = await loadPlugins({projectDir:project, packages:['fixture-plugin']});
+  for (const [kind, id] of [['listeners','fixture:l'], ['aggregators','fixture:a']]) {
+    const item = registry[kind].get(id);
+    assert.equal(item.create({file:'x', class:id}, {}).check(), true, kind);
+    assert.throws(() => item.create({fiel:'x', class:id}, {}), /Invalid configuration for fixture:/, kind);
+  }
+});
+
 test('optional capabilities are negotiated: granted, unavailable, or refused when required', async t => {
   const optional = await fixture(t, {...manifest, optionalCapabilities:['reporter:lifecycle','absent:thing']});
   const both = await loadPlugins({projectDir:optional, packages:['fixture-plugin'], capabilities:['reporter:lifecycle']});

@@ -81,6 +81,7 @@ function allowedKeys(row:Fields,kind:ActionKind):readonly string[] {
     case 'assert': return [...container,'assert'];
     case 'resetVariables': return [...container,'resetVariables'];
     case 'shared': return [...container,'save','sensitive',sharedAction(row)!];
+    case 'plugin': return [...container,'plugin','with','save','sensitive','timeout'];
     case 'call': return [...acting,'call','with'];
     case 'browser': return [...browserStepKeys,...browserActions,...(row.action===undefined?[]:browserSpecKeys)];
     default: return [...acting,kind];

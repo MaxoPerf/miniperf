@@ -36,7 +36,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | --- | --- |
 | `miniperf monitor` | Replay recorded monitor checks with `monitor replay`. |
 | `miniperf bench` | Run the repository benchmark corpus with `bench run` or diff two summaries with `bench compare`. Checkout only; see [bench](../../docs/bench.md). |
-| `miniperf sdk` | Create a plugin package from the SDK template. |
+| `miniperf sdk` | Create a plugin from an SDK template with `sdk scaffold` and test it with `sdk check`. |
 | `miniperf cloud` | Exchange projects and results with MaxoPerf, review a managed run or authorize a launch. |
 | `miniperf project` | Inspect, validate, freeze and pack a project. |
 | `miniperf doctor` | Check the environment before a run. |
@@ -257,6 +257,16 @@ Look for two transactions with zero known failures and both book names in the se
 | `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
 | `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |
+
+## Write and run plugins
+
+Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and test it with `miniperf sdk check FILE.ts`. The check runs the plugin code. See [Engine plugins](../guides/engine-plugins.md).
+
+| Option | Effect |
+| --- | --- |
+| `--kind KIND` | With `sdk scaffold`, write one project file with an engine part. Choose `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
+| `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
+| `--trust-tools` | With `run`, allow the project's plugin files and packages, tools and hooks to execute. |
 
 ## Logging
 

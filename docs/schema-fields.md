@@ -553,7 +553,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.34.0, owner miniperf. Unknown fields are rejected.
+Version 1.35.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -583,6 +583,8 @@ Version 1.34.0, owner miniperf. Unknown fields are rejected.
 | `driverVersion` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 | `driver-version` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 | `reporting` | array of object | no | none |  |
+| `plugins` | array of string | no | none | Plugin packages or project files, such as ./plugins/burst.ts, to load. |
+| `outputs` | array of object | no | none | Listener plugins that receive the results. |
 | `baseURL` | string | no | none | Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.; min length 1 |
 | `base-url` | string | no | none | Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.; min length 1 |
 
@@ -629,21 +631,24 @@ Changes:
 - 1.31.0: Select a cloud browser provider with browser.provider, capabilities and credentialsRef. Migrating from 1.30.0: no declared field was removed, newly required or retyped.
 - 1.32.0: Add bounded AI decision, branch and loop controls. Migrating from 1.31.0: check the value of `execution`, `#step`.
 - 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
-- 1.34.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled. Migrating from 1.33.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
+- 1.34.0: Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs. Migrating from 1.33.0: no declared field was removed, newly required or retyped.
+- 1.35.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled. Migrating from 1.34.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
 
 ## `journey-run-result`
 
-Version 1.1.0, owner miniperf. Extra fields are allowed.
+Version 1.2.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `completed` | integer | yes | none | minimum 0 |
+| `plugins` | array of string | no | none |  |
 | `failedIterations` | integer | no | none | minimum 1 |
 
 Changes:
 
 - 1.0.0: Initial version of the run --json output.
-- 1.1.0: Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.1.0: List the plugins a run loaded in the optional plugins field. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.2.0: Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
 
 ## `library-add`
 

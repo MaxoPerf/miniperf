@@ -23,7 +23,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     schema,
   );
   // Examples that use a newer feature validate against the release that introduced it.
-  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.34.0'};
+  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.35.0'};
   let count = 0;
   for (const name of await readdir('examples/api/journey')) {
     if (!name.endsWith('.yaml')) continue;
@@ -467,7 +467,7 @@ test('whole header maps select the same reader at project and scenario scope', a
   assert.ok(validate(id, latest, value).length);
 });
 
-test('baseURL, short forms and text criteria need journey-project 1.34.0; old forms keep their version',()=>{
+test('baseURL, short forms and text criteria need journey-project 1.35.0; old forms keep their version',()=>{
   const project=(step,more={})=>({version:1,scenarios:{shop:{steps:[step]}},execution:[{scenario:'shop',executor:'http'}],...more});
   const rule=criteria=>({reporting:[{module:'passfail',criteria:[criteria]}]});
   const plain={request:{url:'http://shop.test/a'}};
@@ -482,16 +482,45 @@ test('baseURL, short forms and text criteria need journey-project 1.34.0; old fo
     project(plain,rule({subject:'fail',condition:'>',threshold:1})),
     project(plain,rule({subject:'rc500',condition:'>',threshold:0,tier:'request',stop:false})),
   ]){
-    assert.equal(minimumVersion('journey-project',value),'1.34.0',JSON.stringify(value));
-    assert.equal(inferVersion('journey-project',value),'1.34.0');
-    assert.deepEqual(validate('journey-project','1.34.0',value),[],JSON.stringify(value));
-    assert.notDeepEqual(validate('journey-project','1.33.0',value),[],JSON.stringify(value));
+    assert.equal(minimumVersion('journey-project',value),'1.35.0',JSON.stringify(value));
+    assert.equal(inferVersion('journey-project',value),'1.35.0');
+    assert.deepEqual(validate('journey-project','1.35.0',value),[],JSON.stringify(value));
+    assert.notDeepEqual(validate('journey-project','1.34.0',value),[],JSON.stringify(value));
   }
   for(const value of [project(plain),project(plain,rule(old)),
     project({request:{url:'http://shop.test/a',assertJsonpath:[{jsonpath:'$.a'}]}})]){
-    assert.notEqual(minimumVersion('journey-project',value),'1.34.0',JSON.stringify(value));
-    assert.deepEqual(validate('journey-project','1.34.0',value),[]);
+    assert.notEqual(minimumVersion('journey-project',value),'1.35.0',JSON.stringify(value));
+    assert.deepEqual(validate('journey-project','1.35.0',value),[]);
   }
   for(const value of [rule({...old,stop:true}),rule({subject:'bytes',condition:'>',threshold:1})])
-    assert.notDeepEqual(validate('journey-project','1.34.0',project(plain,value)),[]);
+    assert.notDeepEqual(validate('journey-project','1.35.0',project(plain,value)),[]);
+});
+
+test('engine plugin keys need journey-project 1.34.0 and keep earlier versions strict',async()=>{
+  const {minimumVersion,validate}=await import('../dist/schemas/index.js');
+  const step={request:{url:'https://example.test/'}};
+  const base={version:1,execution:[{scenario:'a'}],scenarios:{a:{steps:[step]}}};
+  const part={plugin:'p:n',with:{'keep-this':1}};
+  const cases={
+    plugins:{...base,plugins:['./plugins/a.ts']},
+    outputs:{...base,outputs:[part]},
+    scheduler:{...base,execution:[{scenario:'a',duration:'1s',scheduler:part}]},
+    transport:{...base,scenarios:{a:{transport:part,steps:[step]}}},
+    requestHooks:{...base,scenarios:{a:{requestHooks:[part],steps:[step]}}},
+    'request-hooks':{...base,scenarios:{a:{'request-hooks':[part],steps:[step]}}},
+    step:{...base,scenarios:{a:{steps:[{plugin:'p:n',with:{a:1},save:'x',timeout:'1s'}]}}},
+    extract:{...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',extract:{id:part}}}]}}},
+    check:{...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',assert:[part]}}]}}},
+    dataset:{...base,datasets:{users:part}},
+  };
+  for(const [name,value] of Object.entries(cases)){
+    assert.equal(minimumVersion('journey-project',value),'1.34.0',name);
+    assert.deepEqual(validate('journey-project','1.34.0',value),[],name);
+    assert.notDeepEqual(validate('journey-project','1.33.0',value),[],name);
+  }
+  // A payload key called plugin is data, not a reference.
+  const data={...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',body:{plugin:'p:n'}}}]}}};
+  assert.notEqual(minimumVersion('journey-project',data),'1.34.0');
+  assert.notDeepEqual(validate('journey-project','1.34.0',{...base,scenarios:{a:{requestHooks:[],'request-hooks':[],steps:[step]}}}),[]);
+  assert.notDeepEqual(validate('journey-project','1.34.0',{...base,scenarios:{a:{transport:{with:{}},steps:[step]}}}),[]);
 });

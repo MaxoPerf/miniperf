@@ -1,7 +1,8 @@
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -144,5 +145,92 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   for (const rejected of [checkManifest(['request']), checkManifest(['transaction'], true)]) {
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /Invalid sample/);
+  }
+});
+
+const engineKinds = {scheduler: 'schedulers:waves', transport: 'transports:node', 'request-hook': 'requestHooks:header', step: 'steps:echo',
+  extractor: 'extractors:field', check: 'checks:status', 'data-source': 'dataSources:users', output: 'listeners:csv'};
+
+test('every --kind writes one short TypeScript file that type-checks, passes sdk check and runs', { timeout: 90000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'miniperf-sdk-kinds-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Resolve both public import names as an installed project would.
+  mkdirSync(join(dir, 'node_modules/@maxoperf'), { recursive: true });
+  symlinkSync(join(root, 'packages/sdk'), join(dir, 'node_modules', sdkName), 'junction');
+  symlinkSync(root, join(dir, 'node_modules', cliName), 'junction');
+  save(join(dir, 'package.json'), { type: 'module' });
+  const run = (...args) => spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', timeout: 20000 });
+  const sdkBin = join(root, 'packages/sdk/bin/miniperf-sdk.mjs');
+  const files = [];
+  for (const [kind, part] of Object.entries(engineKinds)) {
+    const [contributions, id] = part.split(':');
+    const file = `plugins/my-${kind}.ts`;
+    files.push(file);
+    // The SDK binary imports the SDK package, the CLI imports the CLI package.
+    const bundled = files.length % 2 === 0;
+    const created = bundled ? run(join(root, 'dist/cli.js'), 'sdk', 'scaffold', file, '-kind', kind)
+      : run(sdkBin, 'scaffold', file, '--kind', kind);
+    assert.equal(created.status, 0, created.stderr);
+    assert.ok(created.stdout.includes(`my-${kind}:${id}`), created.stdout);
+    const source = readFileSync(join(dir, file), 'utf8');
+    assert.ok(source.includes(`from '${bundled ? '@maxoperf/miniperf/sdk' : sdkName}'`), source);
+    assert.ok(source.trimEnd().split('\n').length <= 40, kind);
+    const checked = run(sdkBin, 'check', file);
+    assert.equal(checked.status, 0, `${kind}: ${checked.stderr}`);
+    assert.ok(checked.stdout.includes(`Engine part: my-${kind}:${id} (${contributions} passed)`), checked.stdout);
+  }
+  const typed = run(join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck',
+    '--module', 'nodenext', '--target', 'es2022', '--types', 'node', '--typeRoots', join(root, 'node_modules/@types'), ...files);
+  assert.equal(typed.status, 0, typed.stdout);
+  // One journey uses every file as scaffolded. The server records what reaches it.
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push(`${request.method} ${request.url} ${request.headers['x-load-test']}`);
+    response.end('{"id":"i-7"}');
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  save(join(dir, 'journey.yaml'), {
+    version: 1,
+    plugins: files.map(file => './' + file),
+    execution: [{ scenario: 'buy', concurrency: 2, iterations: 2, duration: '10s',
+      scheduler: { plugin: 'my-scheduler:waves', with: { everyMs: 50, size: 1 } } }],
+    datasets: { users: { plugin: 'my-data-source:users' } },
+    outputs: [{ plugin: 'my-output:csv', with: { file: join(dir, 'samples.csv') } }],
+    scenarios: { buy: {
+      transport: { plugin: 'my-transport:node' },
+      requestHooks: [{ plugin: 'my-request-hook:header' }],
+      steps: [
+        { request: { url: origin + '/${data.users.name}', extract: { id: { plugin: 'my-extractor:field' } },
+          assert: [{ plugin: 'my-check:status' }] } },
+        { plugin: 'my-step:echo', with: { message: '${id}' }, save: 'said' },
+        { request: { url: origin + '/said/${said}' } },
+      ],
+    } },
+  });
+  const ran = await new Promise(done => execFile(process.execPath, [join(root, 'dist/cli.js'), 'run', 'journey.yaml', '--trust-tools', '--json'],
+    { cwd: dir, timeout: 30000 }, (error, stdout, stderr) => done({ error, stdout, stderr })));
+  assert.equal(ran.error, null, ran.stderr);
+  const result = JSON.parse(ran.stdout.trim().split('\n').at(-1));
+  assert.deepEqual([result.completed, result.failed, result.plugins.length], [4, 0, 8]);
+  assert.deepEqual([...new Set(seen)].sort(), ['GET /said/i-7 miniperf', 'GET /user-1 miniperf', 'GET /user-2 miniperf']);
+  assert.equal(seen.length, 8);
+  assert.match(readFileSync(join(dir, 'samples.csv'), 'utf8'), /^timestamp,label,outcome,elapsedMs\n\d+,"buy",passed,/);
+  writeFileSync(join(dir, files[0]), 'mine');
+  const again = run(sdkBin, 'scaffold', files[0], '--kind', 'scheduler');
+  assert.equal(again.status, 1);
+  assert.equal(readFileSync(join(dir, files[0]), 'utf8'), 'mine');
+  for (const [args, expected] of [
+    [['other.ts', '--kind', 'executor'], /--kind takes one of: scheduler/],
+    [['other.ts', '--kind'], /a new \.ts file and one kind/],
+    [['other.ts', '--kind', 'step', '--typescript'], /no other flags/],
+    [['other.js', '--kind', 'step'], /writes one TypeScript file/],
+    [['My Plugin.ts', '--kind', 'step'], /writes one TypeScript file/],
+  ]) {
+    const refused = run(sdkBin, 'scaffold', ...args);
+    assert.equal(refused.status, 1, args.join(' '));
+    assert.match(refused.stderr, expected);
+    assert.ok(!existsSync(join(dir, args[0])));
   }
 });

@@ -218,6 +218,10 @@ Expect one completed iteration with both assertions passing. Replacing the insta
 
 Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments as the first parameter and `JourneyToolContext` as the second. Validate values at runtime, check `signal` before effects and narrow optional fields for each caller. A run hook can execute outside any virtual user. The SDK supplies types and does not sandbox local code.
 
+## Replace parts of the HTTP engine
+
+List a project file or installed package under `plugins`, then name a part as `{plugin: "id:name", with: {...}}` in `execution[].scheduler`, `transport`, `requestHooks`, a `plugin` step, `datasets`, `extract`, `assert` or `outputs`. The contracts are in preview, run locally only and need `--trust-tools` for project files and for packages that the journey names. Follow [Engine plugins](../site/guides/engine-plugins.md).
+
 ## Transaction budgets
 
 See [the runnable Books budget](https://miniperf.io/library/ref-journey.html#check-a-latency-budget-after-warm-up). Write each rule as text. `hits!=5` checks an exact count. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.

@@ -1,7 +1,7 @@
 import {condition} from './conditions.js';
 import {journeyCriteria,resolveCriteria,type RefusedRule} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
-import {profileValues} from './variables.js';
+import {profileValues,resolvedDuration} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
 import {commentProblems,describeProblem,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
@@ -20,7 +20,9 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isMap,isNode,isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
+import {localPredicate} from './predicate.js';
 import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
+import {checkDriverScheduler,checkPluginUse,whereIs} from './engine-parts.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -197,7 +199,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const closed=(value:Fields,allowed:string[],where:string,at:(string|number)[])=>{
     if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
   };
-  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','baseURL'],'project',[]);
+  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs','baseURL'],'project',[]);
   let criteria:ReturnType<typeof journeyCriteria>;
   try{criteria=journeyCriteria(project.reporting);}
   catch(error){
@@ -229,7 +231,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   if(load)overrideLoad(execution,scenarios,selected,load);
   try{for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
-    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution',['execution',index]);
+    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler'],'execution',['execution',index]);
+    checkDriverScheduler(row,index,text,file);
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
@@ -252,7 +255,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
     checkSourceActions(doc,file,lines,name);
     problems.push(...commentProblems(doc,lines,text,file,name));
-    closed(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi'],name,['scenarios',name]);
+    closed(scenario,['variablesLifetime','flowSnapshot','steps','headers','headerRules','variables','browser','browsers','hooks','ai','directives','instructions','recordedResponses','thinkTime','think-time','load','runtimeAi','transport','requestHooks'],name,['scenarios',name]);
     parseThinkTime(scenario,name);
     for(const layer of [project,scenario]){
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
@@ -329,6 +332,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     // Playwright was already accepted as the default for legacy journeys.
     const browserDriver=isBrowserDriver(row.driver)&&(controls.length||row.driver!=='playwright')?row.driver:undefined;
     if(browserDriver){
+      // Say why plugins cannot run here before the driver rules call their keys unsupported.
+      checkPluginUse({project,file,plans:[{name,executor,scenario,steps,sources,flowPins:pins,browserDriver} as Journey]},text);
       if(!controls.length||executor!=='browser'||execution.length!==1||Object.keys(scenarios).length!==1||
          browsers.length!==1||!['chrome','chromium'].includes(String(browsers[0]))||pacing.iterations===null)
         throw new InvalidJourney('A native browser control driver requires a single Chromium browser scenario with fixed iterations');
@@ -356,6 +361,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(browsers)plan.scenario={...plan.scenario,browsers};
     }
   }
+  checkPluginUse({project,plans,file},text);
+  for(const plan of plans)checkPluginSteps({project,plans,file},plan,text);
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   problems.push(...flowComments(plans));
   // A label or response code rule that can match nothing fails every run, so say it before traffic.
@@ -478,6 +485,25 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))
   }));
+}
+
+// Plugin step options, and plugin checks where no plugin can run.
+function checkPluginSteps(bundle:Pick<Project,'project'|'plans'|'file'>,plan:Journey,text:string){
+  countSteps(plan.steps,(row,_,path)=>{
+    const at='scenarios.'+plan.name+'.'+path;
+    if(row.plugin!==undefined){
+      only(row,['id','label','plugin','with','save','sensitive','timeout','hooks'],at+' ('+whereIs(bundle,at,text)+')');
+      if(typeof row.plugin!=='string')throw new InvalidJourney(at+' ('+whereIs(bundle,at,text)+'): plugin requires a PLUGIN_ID:NAME');
+      if(row.timeout!==undefined&&!String(row.timeout).includes('${'))resolvedDuration(row.timeout,at+'.timeout');
+    }
+    for(const action of ['request','websocket','grpc']){
+      const spec=row[action];
+      if(!isObject(spec)||spec.judge===undefined)continue;
+      const found=[spec.assert].flat().find(check=>isObject(check)&&check.plugin!==undefined) as Fields|undefined;
+      if(found)throw new InvalidJourney('Plugin checks do not work on a judge step. Move '+found.plugin+
+        ' to a request step ('+whereIs(bundle,at,text)+').');
+    }
+  },plan.name);
 }
 
 export function summarizeProject(bundle:Project) {

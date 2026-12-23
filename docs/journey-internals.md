@@ -111,6 +111,12 @@ The registry dispatches a declared `resource` using MCP `resources/read` before 
 
 [Hook dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
 
+### Engine plugin parts
+
+`src/journey/engine-parts.ts` finds every `{plugin, with}` reference and checks its placement without loading code. `loadParts` imports the named packages and project files after the managed and consent checks, then resolves each reference. A project file and its local imports are part of the project revision.
+
+On the request path the host applies headers and cookies, calls `beforeRequest`, signs, then calls the transport, which is the built-in client unless the scenario names one. The host decodes the response, enforces the size limit, follows redirects and retries, calls `afterResponse`, then runs extraction and checks. Request parts are bounded by the request or step timeout. `create`, output calls and `close` have their own limit. A plugin step runs inside the `Tool` hook phase. Outputs get a copy of every sample through a bounded queue.
+
 ### Trace a control visit
 
 Journeys with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.

@@ -15,7 +15,7 @@ const hostKeys: Partial<Record<string, readonly string[]>> = {
     'load-source', 'load-segment', 'live-control', 'cohort-control'],
   reporters: ['module'], services: ['module', 'run-at', 'criteria'], aggregators: ['class'], listeners: ['class'], readers: ['data-file'],
 };
-function ownOptions(kind: string, key: string, config: unknown): unknown {
+export function ownOptions(kind: string, key: string, config: unknown): unknown {
   if (!object(config)) return config;
   if (kind === 'provisioners') {
     // A provisioner receives {plan, config}; its options are the whole configuration's modules entry.
@@ -27,7 +27,12 @@ function ownOptions(kind: string, key: string, config: unknown): unknown {
   const own = Object.fromEntries(Object.entries(config).filter(([name]) => !drop.includes(name)));
   return kind === 'executors' && object(config.moduleSettings) ? { ...config.moduleSettings, ...own } : own;
 }
-const kinds = ['hooks', 'executors', 'readers', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'panels', 'tools', 'mcpTools', 'monitorSources', 'inferenceProviders'] as const;
+const kinds = ['hooks', 'executors', 'readers', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'panels', 'tools', 'mcpTools', 'monitorSources', 'inferenceProviders',
+  'schedulers', 'transports', 'requestHooks', 'extractors', 'checks', 'steps', 'dataSources'] as const;
+/** The function each engine part needs. These kinds describe their options with their own `schema`. */
+const engineKinds: Partial<Record<string, 'create' | 'extract' | 'check' | 'run'>> = {
+  schedulers: 'create', transports: 'create', requestHooks: 'create', extractors: 'extract', checks: 'check', steps: 'run', dataSources: 'create',
+};
 type Kind = typeof kinds[number];
 /** Kinds the 0.1.0 loader accepted but no command ever called; still load, never register. */
 const deprecatedKinds = ['generators', 'converters', 'providers'];
@@ -39,7 +44,11 @@ export interface LoadPluginsOptions { projectDir: string; packages: readonly str
   /** Trusted signers. Defaults to the built-in root key, settings.pluginTrust and MINIPERF_PLUGIN_TRUSTED_KEYS; unsigned plugins are refused unless opted in. */
   trust?: PluginTrust;
   /** Config `settings`, for `pluginTrust`. */
-  settings?: unknown }
+  settings?: unknown;
+  /** Where a package is resolved from, when it is not projectDir. */
+  packageDirs?: ReadonlyMap<string, string>;
+  /** Project files the caller has granted. Each passes the same checks as a package, without a signature. */
+  files?: readonly {name: string; load: () => Promise<unknown>}[] }
 
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function entryPoint(exports: unknown): string | undefined {
@@ -110,14 +119,18 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
   const configSchemas = new Map<string, Record<string, unknown>>();
   const ids = new Set<string>();
   const trust = options.trust ?? await resolvePluginTrust(options.settings);
-  for (const name of options.packages) {
-    const located = await resolvePluginPackage(options.projectDir, name);
+  const sources = [...options.packages.map(name => ({name, load: async () => {
+    const located = await resolvePluginPackage(options.packageDirs?.get(name) ?? options.projectDir, name);
     await verifyPluginSignature(name, located.dir, trust);
-    const loaded: unknown = (await import(pathToFileURL(located.entry).href)).default;
+    return {version: located.version, loaded: (await import(pathToFileURL(located.entry).href)).default as unknown};
+  }})), ...(options.files ?? []).map(file => ({name: file.name, load: async () => ({version: '0.0.0', loaded: await file.load()})}))];
+  for (const source of sources) {
+    const {name} = source;
+    const {version, loaded} = await source.load();
     if (!object(loaded) || !object(loaded.manifest) || !object(loaded.contributions)) throw new Error(`Invalid plugin ${name}: expected manifest and contributions`);
     const m = loaded.manifest;
     if (typeof m.id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/.test(m.id) || typeof m.sdkVersion !== 'string' || typeof m.packageVersion !== 'string' || !object(m.configSchema) || !['hooks','sampleKinds','controls','capabilities'].every(key => Array.isArray(m[key]) && (m[key] as unknown[]).every(v => typeof v === 'string' && v.length > 0))) throw new Error(`Invalid manifest for plugin ${name}`);
-    if (m.packageVersion !== located.version) throw new Error(`Plugin ${name} manifest version ${m.packageVersion} differs from installed version ${located.version}`);
+    if (m.packageVersion !== version) throw new Error(`Plugin ${name} manifest version ${m.packageVersion} differs from installed version ${version}`);
     if (!validRange(m.sdkVersion) || !satisfies(SDK_VERSION, m.sdkVersion)) throw new Error(`Plugin ${name} requires SDK ${m.sdkVersion}; host SDK is ${SDK_VERSION}`);
     if (ids.has(m.id)) throw new Error(`Duplicate plugin ID ${m.id} from ${name}`);
     const missing = (m.capabilities as string[]).filter(cap => !options.capabilities?.includes(cap));
@@ -143,6 +156,19 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
       for (const [id, contribution] of Object.entries(entries)) {
         if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || !object(contribution)) throw new Error(`Invalid ${kind} contribution ${id} in plugin ${name}`);
         if (['executors', 'readers', 'provisioners', 'services', 'aggregators', 'listeners', 'monitorSources'].includes(kind) && typeof contribution.create !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires create()`);
+        const needs = engineKinds[kind];
+        if (needs) {
+          if (typeof contribution[needs] !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires ${needs}()`);
+          if (contribution.close !== undefined && typeof contribution.close !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires a function for close`);
+        }
+        // A sample consumer may describe its own options. Without that, the manifest schema does.
+        let options = validate;
+        if ((needs || kind === 'listeners' || kind === 'aggregators') && contribution.schema !== undefined) {
+          try {
+            if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
+            options = new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
+          } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
+        }
         if (kind === 'reporters') {
           if (contribution.create !== undefined && typeof contribution.create !== 'function') throw new Error(`Reporter ${m.id}:${id} requires a function for create`);
           for (const phase of ['prepare','startup','check','shutdown','postProcess','onSample','flush']) {
@@ -164,12 +190,12 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
         const map = registry[kind as Kind] as Map<string, unknown>;
         if (map.has(key)) throw new Error(`Duplicate contribution ${key} in ${kind}`);
         const hook = kind === 'installers' ? 'install' : 'create';
-        const original = contribution[hook];
+        const original = needs ? undefined : contribution[hook];
         if (typeof original === 'function') {
           map.set(key, { ...contribution, ...(kind === 'executors' && { capturesErrorBodies: effective.includes('capture:error-bodies') }), [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
-            if (!validate(ownOptions(kind, key, config))) {
+            if (!options(ownOptions(kind, key, config))) {
               const location = context?.provenance ? ` at ${context.provenance.source}${context.provenance.path ? `:${context.provenance.path}` : ''}` : '';
-              throw new Error(`Invalid configuration for ${key}${location}: ${validate.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);
+              throw new Error(`Invalid configuration for ${key}${location}: ${options.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);
             }
             return original.call(contribution, config, context);
           } });
@@ -178,7 +204,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
     }
     ids.add(m.id);
     configSchemas.set(m.id, m.configSchema);
-    resolved.push({package:name, id:m.id, version:located.version, sdkVersion:m.sdkVersion, optionalCapabilities:{granted, unavailable:optional.filter(cap => !granted.includes(cap))}});
+    resolved.push({package:name, id:m.id, version, sdkVersion:m.sdkVersion, optionalCapabilities:{granted, unavailable:optional.filter(cap => !granted.includes(cap))}});
   }
   return {registry, resolved, configSchemas};
 }

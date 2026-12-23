@@ -65,7 +65,7 @@ test('compatibility gate still rejects narrowing an existing mapping when varian
 });
 
 test('real examples validate and new controls reject mixed effects',async t=>{
-  for(const [name,version] of [['v1','1.34.0'],['browser-v1','1.32.0']]){
+  for(const [name,version] of [['v1','1.35.0'],['browser-v1','1.32.0']]){
     const value=parse(await readFile(`examples/ai/flow-control/${name}.yaml`,'utf8'));
     assert.deepEqual(validate('journey-project',version,value),[]);
     assert.equal(inferVersion('journey-project',value),version);

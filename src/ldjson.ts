@@ -119,7 +119,8 @@ export class LdjsonWriter {
     this.kpiPath = kpi.path; this.errorPath = error.path; this.kpi = kpi.handle; this.error = error.handle; this.max = max;
   }
   static async create(options: LdjsonOptions): Promise<LdjsonWriter> {
-    const max = options.maxBufferedSamples ?? 100000;
+    // Samples are kept as totals per second and label, so many samples cost no more memory than a few.
+    const max = options.maxBufferedSamples ?? 100_000_000;
     if (!Number.isSafeInteger(max) || max < 1) throw new RangeError('maxBufferedSamples must be positive');
     const interval = options.flushIntervalMs ?? 1000, lateness = options.allowedLatenessMs ?? 2000;
     if (!Number.isSafeInteger(interval) || interval < 0 || !Number.isSafeInteger(lateness) || lateness < 0) throw new RangeError('Flush interval and lateness must be nonnegative integer milliseconds');

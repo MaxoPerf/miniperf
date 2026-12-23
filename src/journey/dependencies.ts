@@ -4,7 +4,7 @@ import {closeSync,constants,fstatSync,openSync,readSync,realpathSync} from 'node
 import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
-import {toolPins} from './tool-pins.js';
+import {toolPins,isPluginFile} from './tool-pins.js';
 import {projectBaseURL} from './yaml-keys.js';
 
 export function localFile(root:string,name:string) {
@@ -80,7 +80,8 @@ export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,pa
       for(const item of guidance)if(item.file)use(item.file,path);
     for(const {file,path} of plan.pageUses??[])use(file,path.replace(/\.ai\.compiled\[\d+\]$/,''));
   }
-  for(const [key,value] of Object.entries(toolPins(root,project,plan.scenario,plan.steps,use))) pin(key,value);
+  for(const [key,value] of Object.entries(toolPins(root,project,plan.scenario,plan.steps,use,
+    ((project.plugins??[]) as string[]).filter(isPluginFile)))) pin(key,value);
   function uploads(steps:unknown[],parent:string){
     for(const [index,entry] of steps.entries()) {
       const path=parent+'['+index+']';

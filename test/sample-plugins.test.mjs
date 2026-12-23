@@ -20,7 +20,7 @@ test('YAML selects an installed aggregator and listener and drains both before r
   await writeFile(join(pkg,'entry.js'),`
     import {appendFileSync} from 'node:fs';
     const module={create(config){let count=0;return {
-      check(){return false},
+      ...(config.label==='aggregate'&&{check(){return false}}),
       async onSample(event,ctx){if(config.reenter) await ctx.emit(event); if(event.kind==='observation') count++},
       postProcess(){appendFileSync(config.output,config.label+' '+count+'\\n');}
     }}};

@@ -1,7 +1,7 @@
 [
   {
     "id": "journey-run-result",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "owner": "miniperf",
     "producers": [
       "run --json CLI"
@@ -12,7 +12,7 @@
     ],
     "schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "urn:miniperf:journey-run-result:1.1.0",
+      "$id": "urn:miniperf:journey-run-result:1.2.0",
       "title": "Finished journey run",
       "type": "object",
       "properties": {
@@ -20,10 +20,17 @@
           "type": "integer",
           "minimum": 0
         },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
+        },
         "failedIterations": {
           "type": "integer",
           "minimum": 1,
-          "x-since": "1.1.0"
+          "x-since": "1.2.0"
         }
       },
       "required": [
@@ -31,7 +38,7 @@
       ],
       "additionalProperties": true
     },
-    "digest": "sha256:a34c5cdc0f32eb17ca5bdab421967c5cd4796542dc1f842b8267f0130eafdabe",
+    "digest": "sha256:1203cef475e749f6a64caa0c728a65d0ace175299d796d27106a67dda283f5c9",
     "changes": "Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one."
   }
 ]

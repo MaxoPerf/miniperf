@@ -131,7 +131,9 @@ Failure recovery: `docs/errors.md`.
 | `mcp` | `site/guides/mcp.md` | `test/assistant-mcp.test.mjs` | offline CLI, SDK and MCP report trust and transport effects without running project code |
 | `monitors` | `docs/journeys.md` | `test/journey-monitors.test.mjs` | command monitors need a grant and a stop policy ends the run before load |
 | `name` | `site/guides/correlation.md` | `test/journey-live-compile.test.mjs` | a replacement with the same accessible name invalidates the provider reply |
+| `outputs` | `site/guides/engine-plugins.md` | `test/engine-plugin-load.test.mjs` | a scheduler, a data source and a CSV output agree with the server and the saved results |
 | `pages` | `site/guides/page-map.md` | `test/assistant-mcp.test.mjs` | agent refreshes only the reviewed element and sees stamps without locator text |
+| `plugins` | `site/guides/engine-plugins.md` | `test/engine-plugin-load.test.mjs` | a scheduler, a data source and a CSV output agree with the server and the saved results |
 | `profiles` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | configuration sets can be layered, profiled, overridden and explained |
 | `reporting` | `site/ref/journey.md` | `test/journey-criteria.test.mjs` | native run evaluates the final criterion verdict |
 | `scenarios` | `site/ref/workload.md` | `test/http-journey-compile.test.mjs` | HTTP allow is rejected with pins, tools, browser scenarios and runtime fields |
@@ -163,6 +165,7 @@ Failure recovery: `docs/errors.md`.
 | `rampUp` | `agent-skill/SKILL.md` | `test/api-native-ramp.test.mjs` | ramp-up is part of the reviewed schedule in either spelling |
 | `rampWorkers` | `site/guides/pace-users.md` | `test/api-native-ramp.test.mjs` | schedules an engine cannot keep are rejected, never approximated |
 | `scenario` | `site/guides/pinned-flows.md` | `test/locust-data-config.test.mjs` | lint accepts a normalized generated Locust scenario with a local CSV offset |
+| `scheduler` | `site/guides/engine-plugins.md` | `test/engine-plugin-load.test.mjs` | a scheduler, a data source and a CSV output agree with the server and the saved results |
 
 ## scenarioKeys
 
@@ -185,9 +188,11 @@ Failure recovery: `docs/errors.md`.
 | `instructions` | `site/guides/pinned-flows.md` | `test/journey-flow-snapshots.test.mjs` | page updates cannot silently change instructions or a different page binding |
 | `load` | `docs/cli-reference.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
 | `recordedResponses` | `README.md` | `test/journey-record-har.test.mjs` | record --from rejects unknown kinds naming the valid one |
+| `requestHooks` | `site/guides/engine-plugins.md` | `test/engine-plugin-request.test.mjs` | a journey uses every request part for 2 users and 3 iterations, and samples agree with the server |
 | `runtimeAi` | `docs/cli-reference.md` | `test/mixed-load-qualification.test.mjs` | 1 healthy mixed run: both pools, shared state, AI decisions and budget in one result |
 | `steps` | `docs/journeys.md` | `test/jmeter-steps-exchange.test.mjs` | ${executor} step bundle retains only the original YAML and previews real worker partitions |
 | `thinkTime` | `agent-skill/SKILL.md` | `test/api-native-think-time.test.mjs` | think time comes from the request or the scenario default |
+| `transport` | `site/guides/engine-plugins.md` | `test/engine-plugin-request.test.mjs` | a journey uses every request part for 2 users and 3 iterations, and samples agree with the server |
 | `variables` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | user-specific variables support dependencies in either declaration order |
 | `variablesLifetime` | `site/guides/user-data.md` | `test/assistant-mcp.test.mjs` | agent and SDK agree on frozen per-user variable lifetime |
 
@@ -285,6 +290,7 @@ Failure recovery: `docs/errors.md`.
 | `mouseUp` | `docs/executors.md` | `test/selenium-local-journey.test.mjs` | ${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction |
 | `openWindow` | `docs/executors.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `pauseFor` | `docs/executors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
+| `plugin` | `site/guides/engine-plugins.md` | `test/engine-plugin-request.test.mjs` | a journey uses every request part for 2 users and 3 iterations, and samples agree with the server |
 | `press` | `site/guides/frozen-replay.md` | `test/journey-schema.test.mjs` | compiled wait and press fallbacks select a compatible reader only in journey steps |
 | `read` | `packages/sdk/README.md` | `test/http-runtime-actions.test.mjs` | HTTP read refuses private, masked, structured and missing values |
 | `reload` | `site/guides/request-hooks.md` | `test/journey-hooks.test.mjs` | navigation events wrap page loads only |

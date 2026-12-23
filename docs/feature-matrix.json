@@ -2,6 +2,21 @@
  "schema_version": "1.0.0",
  "version": "0.1",
  "scope": "every user-facing feature, where it is documented, who owns it and which test is marked for it; not a release qualification",
+ "gaps": [
+  {
+   "feature": "engine plugins",
+   "targets": [
+    "k6 HTTP",
+    "k6 browser",
+    "JMeter",
+    "Gatling",
+    "Locust",
+    "Selenium"
+   ],
+   "reason": "They extend the built-in engine only. Native drivers refuse them. Built-in Playwright browser scenarios take every part except transport and requestHooks.",
+   "reference": "site/guides/engine-plugins.md#other-executors"
+  }
+ ],
  "areas": {
   "commands": {
    "concepts": "site/ref/cli.md#Choose a command",
@@ -467,6 +482,14 @@
     "monitors": {
      "doc": "docs/journeys.md",
      "test": "test/journey-monitors.test.mjs"
+    },
+    "plugins": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-load.test.mjs"
+    },
+    "outputs": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-load.test.mjs"
     }
    },
    "expected": "The fixture project compiles; an unknown key is rejected with the key name in the diagnostic."
@@ -531,6 +554,10 @@
     "browser": {
      "doc": "site/ref/browser.md",
      "test": "test/journey-browser-allocation.test.mjs"
+    },
+    "scheduler": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-load.test.mjs"
     }
    },
    "expected": "The fixture execution compiles; an unsupported value is rejected before any traffic."
@@ -611,6 +638,14 @@
     "recordedResponses": {
      "doc": "README.md",
      "test": "test/journey-record-har.test.mjs"
+    },
+    "transport": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-request.test.mjs"
+    },
+    "requestHooks": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-request.test.mjs"
     }
    },
    "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
@@ -1049,6 +1084,10 @@
     "switch": {
      "doc": "site/ref/journey.md",
      "test": "test/control-runtime.test.mjs"
+    },
+    "plugin": {
+     "doc": "site/guides/engine-plugins.md",
+     "test": "test/engine-plugin-request.test.mjs"
     }
    },
    "expected": "Each action runs in the fixture journey and records one sample; a failed action records its verdict and stops the user."
