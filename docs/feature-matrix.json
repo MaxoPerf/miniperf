@@ -3363,6 +3363,10 @@
      "doc": "docs/errors.md",
      "test": "test/journey-criteria.test.mjs"
     },
+    "invalid_criterion": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria.test.mjs"
+    },
     "unknown_key": {
      "doc": "docs/errors.md",
      "test": "test/journey-validate.test.mjs"

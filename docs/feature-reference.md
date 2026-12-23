@@ -959,6 +959,7 @@ Failure recovery: `docs/errors.md`.
 | `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-cross-surface.test.mjs` | a failed deterministic key returns deterministic_precheck_failed |
 | `free_exhausted` | `docs/errors.md` | `test/free-api-runtime.test.mjs` | cancel insufficient admissions before returning a provider and offer reset and alternate provider |
 | `invalid_action_sequence` | `docs/errors.md` | `test/error-docs.test.mjs` | an action sequence in runtime mode is refused as invalid_action_sequence |
+| `invalid_criterion` | `docs/errors.md` | `test/journey-criteria.test.mjs` | every refused rule is reported at its own line, in text and mapping form |
 | `invalid_profile` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | agent rejects an invalid action in inherited runtime mode before granting a preview |

@@ -1,9 +1,9 @@
 import {condition} from './conditions.js';
-import {journeyCriteria,resolveCriteria} from './criteria.js';
+import {journeyCriteria,resolveCriteria,type RefusedRule} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
-import {commentProblems,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
+import {commentProblems,describeProblem,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
 import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {timingKeys} from './timing-keys.js';
@@ -198,7 +198,13 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','baseURL'],'project',[]);
   let criteria:ReturnType<typeof journeyCriteria>;
   try{criteria=journeyCriteria(project.reporting);}
-  catch(error){throw Object.assign(error as Error,{message:(error as Error).message+' See https://miniperf.io/library/docs-failure-criteria.html'});}
+  catch(error){
+    const page=' See https://miniperf.io/library/docs-failure-criteria.html';
+    const {refused}=error as {refused?:RefusedRule[]};
+    if(!refused)throw Object.assign(error as Error,{message:(error as Error).message+page});
+    const problems=refused.map((rule):Problem=>({...locate(doc,lines,rule.at),severity:'error',code:'invalid_criterion',message:rule.message+page}));
+    throw Object.assign(new InvalidJourney(problems.map(problem=>describeProblem(problem,basename(file))).join('\n')),{problems});
+  }
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
   const addressed=<T>(apply:()=>T):T=>{

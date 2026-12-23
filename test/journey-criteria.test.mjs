@@ -169,6 +169,31 @@ test('refused rules say what to do',()=>{
     assert.equal(journeyCriteria([{module:'passfail',criteria:[rule]}]).length,1);
 });
 
+// feature: errorCodes/invalid_criterion
+test('every refused rule is reported at its own line, in text and mapping form',()=>{
+  const text=`scenarios:
+  shop:
+    steps:
+      - request: http://localhost/
+        label: Home
+reporting:
+  - module: passfail
+    criteria:
+      - {subject: p95, label: Home, condition: '>', threshold: 1s, optional: true}
+      - p95 of Home > 1s
+      - {subject: p96x, condition: '>', threshold: 1s}
+      - bytes > 1
+`;
+  assert.throws(()=>parseProject(text,'shop.yaml'),error=>{
+    assert.deepEqual(error.problems.map(({line,code,message})=>[line,code,message.replace(/ See https\S+$/,'')]),[
+      [9,'invalid_criterion','Journey criterion 1: optional works only in workload files. Remove it.'],
+      [11,'invalid_criterion','Journey criterion 3: journey rules use p0 to p100, avg-rt, stdev-rt, hits, succ, fail or rc.'],
+      [12,'invalid_criterion','Journey criterion 4: bytes is not measured in journeys.'],
+    ]);
+    return true;
+  });
+});
+
 test('labels pick a transaction, then a request, and rc reads requests only',()=>{
   const read=(steps,criteria)=>{
     const plans=parseProject(stringify({version:1,scenarios:{shop:{steps}},reporting:[{module:'passfail',criteria}]}),'shop.yaml');

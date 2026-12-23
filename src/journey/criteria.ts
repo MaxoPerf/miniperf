@@ -5,40 +5,54 @@ import {countSteps,fields as record,list,type Journey} from './project.js';
 const fields=new Set(['subject','condition','threshold','tier','label','logic','timeframe','stop','fail','message']);
 const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|stdev-rt|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
 
+export interface RefusedRule {at:(string|number)[];message:string}
+
 // Journeys read the workload grammar, as text or as a mapping. Rules are checked once, at the end of the run.
 export function journeyCriteria(reporting:unknown):CriterionConfig[] {
   if(reporting===undefined) return [];
   if(!Array.isArray(reporting)||!reporting.length) throw Error('reporting must contain passfail criteria');
-  const rules:CriterionConfig[]=[];
-  for(const entry of reporting){
+  const rules:CriterionConfig[]=[],refused:RefusedRule[]=[];
+  let number=0;
+  for(const [i,entry] of reporting.entries()){
     if(!isObject(entry)||entry.module!=='passfail'||Object.keys(entry).some(k=>k!=='module'&&k!=='criteria')||
         !Array.isArray(entry.criteria)||!entry.criteria.length)
       throw Error('Journey reporting requires module: passfail and a nonempty criteria list');
-    for(const rule of entry.criteria){
-      const where='Journey criterion '+(rules.length+1);
-      const written=typeof rule==='string';
-      if(!written&&(!isObject(rule)||Object.keys(rule).some(k=>!fields.has(k))))
-        throw Error(where+' requires text or a mapping of supported criterion fields');
-      const config=(written?criterionConfig(rule as string):rule) as CriterionConfig;
-      if(!(typeof config.threshold==='number'||typeof config.threshold==='string'&&config.threshold.length<=128)||
-          (config.message!==undefined&&typeof config.message!=='string'))
-        throw Error(where+' requires a numeric or unit-bearing threshold and an optional text message');
-      if(config.timeframe!==undefined&&config.timeframe!==0)
-        throw Error(where+': journey rules are checked at the end of the run. Remove the time window.');
-      if(config.subject==='bytes')throw Error(where+': bytes is not measured in journeys.');
-      if(config.subject==='avg-lt')throw Error(where+': avg-lt is not measured for every step in journeys. Use avg-rt.');
-      if(typeof config.subject!=='string'||!subjects.test(config.subject))
-        throw Error(where+': journey rules use p0 to p100, avg-rt, stdev-rt, hits, succ, fail or rc.');
-      const c=parseCriterion(config);
-      if(c.tier==='step')throw Error(where+': use tier transaction or request.');
-      // In text, a rule without an action means "stop" to the parser. Only a written one asks to stop early.
-      if(written?config.actionWritten&&config.stop:config.stop===true)
-        throw Error(where+': journey rules are checked at the end of the run. Remove stop.');
-      if(!c.fail)throw Error(where+': a journey rule always decides the result. Remove as non-failed.');
-      rules.push(config);
+    for(const [j,rule] of entry.criteria.entries()){
+      const where='Journey criterion '+ ++number;
+      try{rules.push(journeyCriterion(rule,where));}
+      catch(error){
+        const {message}=error as Error;
+        refused.push({at:['reporting',i,'criteria',j],message:message.startsWith(where)?message:where+': '+message});
+      }
     }
   }
+  if(refused.length)throw Object.assign(Error(refused.map(rule=>rule.message).join('\n')),{refused});
   return rules;
+}
+
+function journeyCriterion(rule:unknown,where:string):CriterionConfig {
+  const written=typeof rule==='string';
+  if(!written&&!isObject(rule))throw Error(where+' requires text or a mapping of supported criterion fields');
+  const extra=written?undefined:Object.keys(rule as object).find(k=>!fields.has(k));
+  if(extra!==undefined)throw Error(where+': '+(extra==='optional'?'optional works only in workload files. Remove it.':
+    'unknown key '+extra+'. Supported here: '+[...fields].join(', ')+'.'));
+  const config=(written?criterionConfig(rule):rule) as unknown as CriterionConfig;
+  if(!(typeof config.threshold==='number'||typeof config.threshold==='string'&&config.threshold.length<=128)||
+      (config.message!==undefined&&typeof config.message!=='string'))
+    throw Error(where+' requires a numeric or unit-bearing threshold and an optional text message');
+  if(config.timeframe!==undefined&&config.timeframe!==0)
+    throw Error(where+': journey rules are checked at the end of the run. Remove the time window.');
+  if(config.subject==='bytes')throw Error(where+': bytes is not measured in journeys.');
+  if(config.subject==='avg-lt')throw Error(where+': avg-lt is not measured for every step in journeys. Use avg-rt.');
+  if(typeof config.subject!=='string'||!subjects.test(config.subject))
+    throw Error(where+': journey rules use p0 to p100, avg-rt, stdev-rt, hits, succ, fail or rc.');
+  const c=parseCriterion(config);
+  if(c.tier==='step')throw Error(where+': use tier transaction or request.');
+  // In text, a rule without an action means "stop" to the parser. Only a written one asks to stop early.
+  if(written?config.actionWritten&&config.stop:config.stop===true)
+    throw Error(where+': journey rules are checked at the end of the run. Remove stop.');
+  if(!c.fail)throw Error(where+': a journey rule always decides the result. Remove as non-failed.');
+  return config;
 }
 
 /** A scenario whose top-level steps are all transactions has no sample of its own. */
