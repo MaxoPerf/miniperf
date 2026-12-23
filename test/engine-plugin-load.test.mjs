@@ -429,9 +429,9 @@ test('the command closes a process that a plugin keeps open, and lists the plugi
   assert.equal(json.code,0,json.stderr);
   const result=JSON.parse(json.stdout.trim().split('\n').at(-1));
   assert.deepEqual(result.plugins,['burst']);
-  assert.equal(minimumVersion('journey-run-result',result),'1.1.0');
-  assert.deepEqual(validate('journey-run-result','1.1.0',result),[]);
-  assert.notDeepEqual(validate('journey-run-result','1.1.0',{...result,plugins:[1]}),[]);
+  assert.equal(minimumVersion('journey-run-result',result),'1.2.0');
+  assert.deepEqual(validate('journey-run-result','1.2.0',result),[]);
+  assert.notDeepEqual(validate('journey-run-result','1.2.0',{...result,plugins:[1]}),[]);
 });
 
 test('miniperf ci refuses a journey that names a package and still runs the later file',{timeout:60000},async t=>{

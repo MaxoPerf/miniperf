@@ -7,6 +7,7 @@ import type {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {checkProject} from './engine.js';
 import {pluginRefs} from './engine-parts.js';
+import type {LocalFailure} from './failures.js';
 import type {JourneyOutcome} from './outcomes.js';
 import {journeyActor} from './pacing.js';
 import {countSteps,type Project} from './project.js';
@@ -34,6 +35,8 @@ export type ToParent=
   /** A part could not be created. Sent instead of `ready`, before traffic. Already masked. */
   |{type:'refused';name:string;message:string}
   |{type:'warning';message:string}
+  /** Why steps failed, already masked. The parent adds the file and line. */
+  |{type:'failures';rows:LocalFailure[]}
   /** Already masked. With `drain`, a plugin failed for the whole run. */
   |{type:'failed';execution:number;slot:number;name:string;message:string;drain?:boolean}
   /** Always the last message. */
@@ -114,6 +117,7 @@ export interface CoreRun {
   controls?:ActiveControlRegistry;
   drainSignal?:AbortSignal;
   sample?:(sample:SampleObservation)=>void;
+  onFailures?:(rows:readonly LocalFailure[])=>void;
   onUsers?:(active:number,stopped:number)=>void;
   /** Runs once every thread has loaded, before any request. Throws when the project files changed meanwhile. */
   verify?:()=>void;
@@ -265,7 +269,8 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     }else if(message.type==='refused'){
       refused??=message;
       abort();
-    }else if(message.type==='warning'){
+    }else if(message.type==='failures')run.onFailures?.(message.rows);
+    else if(message.type==='warning'){
       // Every thread closes the same parts, so one warning is enough.
       if(!warned.has(message.message)){
         warned.add(message.message);

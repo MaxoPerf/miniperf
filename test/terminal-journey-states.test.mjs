@@ -15,7 +15,7 @@ test('06-prototype: keyboard-only filter, label detail, error and exchange survi
   assert.equal(plain.status, 0, plain.stderr);
   assert.doesNotMatch(plain.stdout, /\x1b\[/);
   // The frames below must report the same single failed checkout and its p95 as this transcript.
-  assert.match(plain.stdout, /failed_assertion transactions 1, known failures 1, p95 533 ms, p99 533 ms/);
+  assert.match(plain.stdout, /failed_assertion transactions 1, known failures 1, avg \d+ ms\n[\s\S]*checkout \(playwright\): 1 transaction, avg \d+ ms, known failures/);
 
   for (const [from, to] of [[[80, 24], [160, 48]], [[160, 48], [80, 24]]]) {
     const actions = [

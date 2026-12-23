@@ -41,7 +41,7 @@ export interface BuiltinOptions extends ShellOptions, Pick<MonitoringOptions,'mo
   fileSearchPaths?: readonly string[];
   onUnpacked?: (names:Map<string,string>, roots:string[])=>void;
   installTools?: Record<string, () => Promise<void>>;
-  criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; message?:string}[];
+  criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; skipped?:boolean; message?:string}[];
 }
 /** Signals a successful early exit after a tool inventory check. */
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
@@ -236,7 +236,7 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
       } else if (source==='pass-fail') {
         if (!options.criteriaResults) throw new Error('Pass/fail results are unavailable');
         const criteria=options.criteriaResults();
-        const body=criteria.map(rule=>`<testcase classname="pass_fail" name="${xml(rule.name)}">${rule.unavailable ? '<error message="Criterion data unavailable"/>' : rule.triggered && rule.fail ? `<error message="${xml(rule.message ?? rule.name)}" type="pass/fail criteria triggered"/>` : ''}</testcase>`).join('');
+        const body=criteria.map(rule=>`<testcase classname="pass_fail" name="${xml(rule.name)}">${rule.skipped ? '<skipped/>' : rule.unavailable ? '<error message="Criterion data unavailable"/>' : rule.triggered && rule.fail ? `<error message="${xml(rule.message ?? rule.name)}" type="pass/fail criteria triggered"/>` : ''}</testcase>`).join('');
         suites=`<testsuite name="pass_fail" tests="${criteria.length}">${body}</testsuite>`;
       } else {
         const cases = new Map<string,string>();

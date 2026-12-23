@@ -82,16 +82,11 @@
     "id": "journey-run-result",
     "version": "1.1.0",
     "value": {
-      "completed": 8,
+      "completed": 1,
       "plugins": [
         "burst",
         "signing"
-      ],
-      "users": 4,
-      "failed": 0,
-      "directory": "results",
-      "cores": 1,
-      "coresReason": "shared variables"
+      ]
     }
   }
 ]

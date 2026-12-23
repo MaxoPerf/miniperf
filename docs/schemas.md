@@ -17,6 +17,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inspect-summary | 1.2.0 | miniperf | `sha256:648142859643c85942714d7d72218b27ff07e54f422d29dcfe9aa1d24c3b1c94` | Add an optional selected sample tier. The wire discriminator remains 1.0.0. |
 | inspect-summary | 1.3.0 | miniperf | `sha256:2d11ba1dc44947d142dc1da09b4fcff9d0562bbc174c0fef6b885ad7b8f8f980` | Add an optional original CLI verdict. The wire discriminator remains 1.0.0. |
 | saved-run-record | 1.0.0 | miniperf | `sha256:c07faa91ed045692128c5b4b0c7d11c7871fed91cbba7bed7ea47499b7a3885c` | Bind the finalized CLI verdict to a local invocation and its retained result streams. |
+| inspect-summary | 1.4.0 | miniperf | `sha256:37d1a5444278b1022467bb2e32cacf7d378e3107f9a40dfd1be27ac5b7492f2b` | Add an optional run summary. The wire discriminator remains 1.0.0. |
+| run-summary | 1.0.0 | miniperf | `sha256:665041225cd57664ef8641e263c16ee6ba22a75e0bda145b423d06dcb3dc7234` | Initial summary of a local run: criteria rows and failed steps without values from responses. |
 | scenario-kpi | 1.0.0 | miniperf | `sha256:4e2df198d92d42f803be780fd13fff65c3d391ebaad17f92eab0554b1f91b4cb` | Initial numeric v1 scenario result |
 | scenario-error | 1.0.0 | miniperf | `sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021` | Initial numeric v1 scenario result |
 | scenario-kpi | 1.1.0 | miniperf | `sha256:d90b35d1d0364176f6770cc0ca0d6b7b589fcb91031e2fc3338c419d73f067ca` | Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows. |
@@ -167,6 +169,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | source-verdict | 1.0.0 | miniperf | `sha256:ceaf4904cb4bd70f7fb05d6305fcb67dc47e89284ec41ea9c489cec30801036a` | Initial version 1 record of the verdict a replayed run carried over from its source run. |
 | run-error | 1.0.0 | miniperf | `sha256:3bd4462bf88f8e30792914484d2a8936c5954ce91dc6ffd9f242ed4f7083e575` | Initial version of the failure object a --json run prints on stdout. |
 | editor-check | 1.0.0 | miniperf | `sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9` | Initial version of the project diagnostics report. |
+| editor-check | 1.1.0 | miniperf | `sha256:c21d32aa535c981103ff3fa65b0538f2cd70f5ad83f3b3b8ec0c621ce49c81e1` | Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either. |
 | editor-flow-extract | 1.0.0 | miniperf | `sha256:2b4953c169e524cf84f6dac741f790cae53171c02787652e1c25aa7ff5a7248c` | Initial version of the flow extraction preview and write result. |
 | project-flow-fetch | 1.0.0 | miniperf | `sha256:f7d75eabbcb9de715d767a6df905f5171c1d8cec244baa7c653308c71dcf6794` | Initial version of the project fetch-flows --json output. |
 | project-flow-pin | 1.0.0 | miniperf | `sha256:525347130f6c69fabdf251922627b0366ebd8096c93da0a66632379cf31340f5` | Initial version of the project pin-flows --json output. |
@@ -188,7 +191,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-native-groups | 1.0.0 | miniperf | `sha256:816f8416b79eecdf497fedfab171d4822c27144d5ab6669cceec7ed0f6ec8984` | Initial version of the plan and compile --executor --json output. |
 | journey-freeze-receipt | 1.0.0 | miniperf | `sha256:56f53c07a793696795c5a49bf87ea12c3ed51ea541f4ae44c66ea27ff7d0240c` | Initial version of the project freeze --json output. |
 | journey-activate-review | 1.0.0 | miniperf | `sha256:5f9f84381ec93acff4a19afd2e8d9ffba77aea9736d658851f9c812e7d45019d` | Initial version of the project activate --json output. |
-| journey-run-result | 1.1.0 | miniperf | `sha256:5469933dc6c4b9596d4961cb5eee846f9f4e82a017c7f4c46a6065a27b85fcf2` | Add the number of worker threads of a local run, why it used one, and the plugins it loaded. |
+| journey-run-result | 1.1.0 | miniperf | `sha256:0249dfd288ce4dc3cd3506e6fc2902708adea7cdb7c009855e5aa3626d67b4b9` | List the plugins a run loaded in the optional plugins field. |
+| journey-run-result | 1.2.0 | miniperf | `sha256:55cda7aefcabba501cdcc56a1cd851ffdd3f478794373b0e2790e528eb32f1b5` | Add the number of worker threads of a local run and why it used one. |
 | cloud-review-file | 1.1.0 | miniperf | `sha256:90305315876f606650a08530b21d47cb14b27cc4cb4cd18aeed84076571a2c58` | Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. |
 | monitor-recording | 1.1.0 | miniperf | `sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d` | Add optional gap reason, which recordings already carried. |
 | monitor-recording | 1.2.0 | miniperf | `sha256:e4f308c2477c284797f435aa864aebc0c495ebe562dab3ccc70f085a553a88be` | Add the clock-skew gap reason for readings stamped ahead of the polling worker. |

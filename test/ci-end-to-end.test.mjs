@@ -125,3 +125,31 @@ test('8 baseline: an outcome that changes between two runs shows its delta',asyn
   assert.match(r.out,/baseline seeded\.yaml: pass -> fail/);
   assert.doesNotMatch(r.out,/baseline green\.yaml/);
 });
+
+// feature: commands/ci
+test('reports carry the real reason for a failed check, a breached rule, an unreachable server and a refused file; workload files are listed',async t=>{
+  const d=await demoEnv(t);
+  mkdirSync(join(d.root,'shop'));
+  const step=(url,extra='')=>'version: 1\nscenarios:\n  s:\n    steps:\n      - label: Get order\n        request: {url: "'+url+'"'+extra+'}\n';
+  writeFileSync(join(d.root,'shop/check.yaml'),step(d.origin+'/health',', assert-jsonpath: [{jsonpath: $.state, expected-value: confirmed}]'));
+  writeFileSync(join(d.root,'shop/rule.yaml'),step(d.origin+'/health')+'reporting:\n  - module: passfail\n    criteria:\n      - {subject: hits, condition: ">=", threshold: 1, stop: false}\n');
+  const closed=createServer();closed.listen(0,'127.0.0.1');await once(closed,'listening');
+  const port=closed.address().port;closed.close();
+  writeFileSync(join(d.root,'shop/down.yaml'),step('http://127.0.0.1:'+port+'/'));
+  writeFileSync(join(d.root,'shop/bad.yaml'),step(d.origin,', methd: GET'));
+  writeFileSync(join(d.root,'shop/load.yaml'),'execution:\n  - {concurrency: 1, scenario: s}\nscenarios:\n  s: {requests: ["'+d.origin+'"]}\n');
+  writeFileSync(join(d.root,'shop/compose.yaml'),'services:\n  web: {image: x}\n');
+  const r=await d.ci(['--tests','shop/*.yaml','--format','junit,sarif','--output','out']);
+  assert.equal(r.code,3,r.out+r.err);
+  assert.match(r.out,/fail\(1\) shop\/check\.yaml/);assert.match(r.out,/fail\(1\) shop\/down\.yaml/);assert.match(r.out,/fail\(3\) shop\/rule\.yaml/);
+  assert.match(r.out,/skipped shop\/load\.yaml: workload file\n/);assert.doesNotMatch(r.out,/compose/);
+  const items=JSON.parse(d.read('out/annotations.json'));
+  const of=name=>items.find(item=>item.file==='shop/'+name+'.yaml');
+  assert.equal(of('check').message,'Get order: JSON value differs at $.state (expected "confirmed")',r.out+r.err);
+  assert.equal(of('check').line,5);assert.ok(existsSync(join(d.root,of('check').file)));
+  assert.match(of('rule').message,/^hits >= 1: 1$/);
+  assert.match(of('down').message,/Get order: connection refused/);
+  assert.match(of('bad').message,/methd/);assert.equal(of('bad').line,6);
+  assert.match(d.read('out/ci.junit.xml'),/hits &gt;= 1: 1/);
+  assert.match(d.read('out/sarif.json'),/"startLine": 5/);
+});

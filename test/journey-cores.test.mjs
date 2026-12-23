@@ -591,6 +591,32 @@ test('two failing users end a run on two cores like a run on one',async t=>{
   assert.equal(messages[1],messages[0]);
 });
 
+test('a run on two cores explains its failed steps like a run on one',async t=>{
+  target(t,(_request,response)=>response.end('{"state":"open","password":"PW-SERVER-42"}'));
+  const yaml=journey({row:'concurrency: 6\n    iterations: 6',steps:`    - request:
+        url: ${url}orders
+        assert-jsonpath: [{jsonpath: $.state, expected-value: closed}]
+    - request:
+        url: ${url}orders
+        assert-jsonpath: [{jsonpath: $.password, expected-value: x}]`});
+  const explain=async cores=>{
+    const root=folder(t,yaml),directory=join(root,'out');
+    let found;
+    await assert.rejects(runJourney(join(root,'load.yaml'),{directory,signal:signal(),cores,onSummary:run=>{found=run;}}));
+    const saved=readFileSync(join(directory,'run-summary.json'),'utf8');
+    assert.doesNotMatch(saved,/PW-SERVER|"open"/);
+    return {...found,saved:JSON.parse(saved)};
+  };
+  const [one,two]=[await explain(1),await explain(2)];
+  const rows=run=>run.failures.map(({failure:{elapsedMs,...failure},...local})=>({...local,failure}));
+  assert.equal(two.failures.length,1);
+  assert.equal(two.failures[0].failure.count,6);
+  assert.equal(two.failures[0].failure.line,9);
+  assert.equal(two.failures[0].actual,'"open"');
+  assert.deepEqual(rows(two),rows(one));
+  assert.equal(two.saved.failures[0].count,6);
+});
+
 test('one verdict: a failure criterion on two cores fails like on one, with the same totals',async t=>{
   const yaml=journey({top:'reporting: [{module: passfail, criteria: [{subject: hits, condition: "!=", threshold: 5, stop: false}]}]',row:'concurrency: 4\n    iterations: 2'});
   for(const cores of [1,2]){

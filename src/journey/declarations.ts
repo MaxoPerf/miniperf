@@ -226,3 +226,10 @@ export const controlHandlers = {
   resetVariables: 'resetVariables',
 } as const;
 export const controlActions = [...Object.keys(controlHandlers), ...Object.keys(sharedFields)];
+
+// Keys of a browser step, and of the arguments under its action.
+// mode, ai_fallback and heal are written by compile from an ai step's resolved policy.
+export const browserStepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal','intent','visualIgnore'];
+export const browserSpecKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
+  'ignoreCase','key','locators','match','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
+  'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];

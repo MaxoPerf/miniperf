@@ -20,6 +20,18 @@ miniperf inspect journey-results --tier=step --filter=failed_assertion > asserti
 | Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
 | Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
 
+## Read a failure and compare runs
+
+A local run prints each failed step with its file, line, request and cause, then a table of every criterion with its value. Under 20 samples the summary leaves out percentiles. JSON always has them. It also saves `run-summary.json` in the results folder.
+
+```sh
+miniperf inspect                    # the run that ended last from this folder
+miniperf inspect --compare          # change from the run before
+miniperf inspect --html report.html # one page that opens offline
+```
+
+Response values are printed only by a local run outside CI. Saved summaries and reports never hold them. See [why did my run fail](../../docs/result-diagnosis.md#why-did-my-run-fail) for a complete file and its output.
+
 ## Inspect AI decisions
 
 On a development build with [AI flow control](journey.md#ai-flow-control), pass the run’s `.ai.ldjson` file to `miniperf inspect FILE.ai.ldjson --plain` or `--json`. During a local run, use `--plain` for terminal receipts or `--progress --json` for `runtimeReceipt` events on standard error and a final result on standard output.
@@ -116,15 +128,11 @@ Merge histogram frequencies across time or workers before looking up the first b
 Load configurations accept a `criteria` list on a `passfail` module in `services` or `reporting` for the whole run. Execution and scenario `criteria` select the scenario ID. Give independent executions distinct IDs. Global rules are ordered services first, then reporting. Within an execution, execution rules precede scenario rules. A matching condition triggers the action, so express the **violation** you want to detect.
 
 ```yaml
-settings:
-  aggregator: consolidator  # Select the percentile configuration below.
-modules:
-  consolidator:
-    percentiles: [50, 95, 99, 99.5]  # Track every percentile used by a rule.
 reporting:
   - module: passfail
     criteria:
-      - 'Slow transactions: p99.5>750ms, continue as failed'
+      - 'Slow transactions: p99.5>=750ms, continue as failed'  # Any percentile works.
+      - "p97 of 'Login, step 2'>1s"  # A quoted label may hold : and ,.
       - 'fail>5% for 10s, stop as failed'  # Transaction failures in each second.
       - subject: rc5??
         tier: request  # Match native codes on the request population.
@@ -138,7 +146,7 @@ reporting:
         message: Checkout returned a server error
 ```
 
-The string form always uses transactions. Quote the whole expression in YAML, especially when adding a message.
+The string form always uses transactions. It reads `>`, `>=`, `<`, `<=`, `=`, `==` and `!=`, with or without spaces. Put a label with punctuation or comparison characters in `'` or `"`. Quote the whole expression in YAML, especially when adding a message.
 
 ```text
 [message: ]subject[ of label]operator threshold[ for|within|over duration][, stop|continue[ as failed|non-failed]]
@@ -149,19 +157,24 @@ The string form always uses transactions. Quote the whole expression in YAML, es
 | `subject` | Required metric from the table below. Names are case-sensitive. Custom criterion classes are unsupported. |
 | `condition` | Required comparison. Use `=`, `==`, `!=`, `<`, `<=`, `>` or `>=`. Quote `"!="` in YAML. This operator requires the development build with journey schema 1.24.0. |
 | `threshold` | Required nonnegative number or unit-bearing string. Use `%` only with success, failure and response-code counts. |
-| `tier`, `label` | Default `transaction` and all labels. Use `step` or `request` for other populations. A label matches the exact KPI label. Use mappings for labels with punctuation or multi-character comparisons because shorthand can absorb operator characters into a label. |
+| `tier`, `label` | Default `transaction` and all labels. Use `step` or `request` for other populations. A label matches the exact KPI label. |
 | `logic`, `timeframe` | Defaults `for` and 0. Timeframe must resolve to whole seconds. A missing or zero timeframe evaluates once at completion. |
 | `stop`, `fail` | Boolean, both true by default. `continue` sets stop false. `as non-failed` sets fail false. A continuing failure still fails at completion. |
+| `optional` | Mapping only, false by default. `true` skips the rule when its label never appeared. |
 | `message` | Optional diagnostic text. The saved verdict identifies rule positions without copying this text. |
 
 | Subject | Threshold and measurement |
 | --- | --- |
 | `avg-rt`, `avg-lt`, `avg-ct`, `stdev-rt` | Mean response time, latency, connect time and response-time standard deviation. Bare times use seconds. Use `ms`, `s`, `m`, `h`, `d` or compounds such as `1m30s`. |
-| `p0` through `p100` | Response-time percentile, including fractions such as `p99.5`. **An untracked percentile compares as zero** when timing exists. Add the level to the consolidator before relying on it. |
+| `p0` through `p100` | Response-time percentile, including fractions such as `p99.5`. MiniPerf computes every level that a rule names. |
 | `concurr`, `concurrency` | Measured concurrency. Transaction reports can use a consolidated peak, depending on the reader. |
 | `hits`, `bytes` | Sample count or measured bytes. Byte units are case-insensitive. `b` means bytes, `k`, `kb`, `kib` multiply by 1024, and `m`, `mb`, `mib` by 1048576. |
 | `succ`, `success`, `successes`, `fail`, `failure`, `failures` | Count or percentage of the selected population. Unknown verdicts make these comparisons unavailable. |
 | `rc503`, `rc5??`, `rc4*` | Count or percentage matching a whole native code. `?` matches one character and `*` any sequence. Use mappings for bracket classes such as `rc[45]??`. Codes can represent test verdicts on non-HTTP inputs. |
+
+### Missing labels
+
+A rule whose label never appeared fails a local workload run with exit 3. The message names the label and up to five labels that were measured. Add `optional: true` when the label may be absent, such as an error page. A rule with `fail: false`, a run that another rule stopped early and a managed worker only warn.
 
 ## Evaluation windows and missing data
 
@@ -174,9 +187,9 @@ The string form always uses transactions. Quote the whole expression in YAML, es
 
 For `within` and `over`, MiniPerf sums per-second hits and absolute success, failure and matching-code counts. It averages other available per-second values, including percentages, percentiles and bytes. A windowed p95 therefore differs from the cumulative histogram percentile. Rules use closed seconds, which may arrive late during replay or after a native suite finishes. Triggered rules stay triggered.
 
-To require exactly five samples, use `{subject: hits, condition: "!=", threshold: 5, stop: false}`. The equivalent workload shorthand is `'hits!=5, continue as failed'`. A final `hits !=` check counts an empty selection as zero. For example, a missing label breaches `hits != 5` and satisfies a requirement for zero hits. Scope the rule to a label to exclude warm-up.
+To require exactly five samples, use `{subject: hits, condition: "!=", threshold: 5, stop: false}`. The equivalent workload shorthand is `'hits!=5, continue as failed'`. A final `hits !=` check counts an empty selection as zero, so a missing label breaches `hits != 5` even with `optional: true`. Scope the rule to a label to exclude warm-up.
 
-Other workload comparisons and windowed checks keep empty populations unavailable, including `hits<1` on an absent tier. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
+Other workload comparisons and windowed checks keep empty populations unavailable, including `hits<1` on an absent tier. A label that stays unavailable to the end fails as described above. A replayed CSV JTL without a Connect column can count samples in the connect-time criterion denominator while inspection still reports the measurement unavailable. A missing cell in an existing column has different semantics.
 
 These rules apply to the load runner and compatible replay inputs. Native journeys have a smaller set of [cumulative transaction rules](ref-journey.html#check-a-latency-budget-after-warm-up) that require evidence. Keep step assertions for individual responses. Hosted providers that evaluate uploaded criteria own their thresholds. Local criteria require per-second observations and cannot evaluate a provider summary alone.
 

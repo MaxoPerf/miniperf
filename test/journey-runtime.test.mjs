@@ -193,6 +193,24 @@ test('wait and scroll reobserve with a shared budget and cancellation stops pend
   assert.equal(budget.remaining,0);
 });
 
+test('a check may scroll to its evidence, and then still judges the page it sees',native,async t=>{
+  const page=await shop(t);
+  await page.evaluate(()=>document.body.style.height='3000px');
+  const seen=[];
+  const judge=outcome=>async(_,e)=>{
+    seen.push(e.observationId);
+    return seen.length===1 ? decision(e,{kind:'action',op:'scroll',distancePx:7,direction:'down'}) : decision(e,{kind:'assertion',outcome});
+  };
+  const budget={remaining:4};
+  await evaluateRuntime(step('assert'),page,judge('pass'),new AbortController().signal,{budget});
+  assert.equal(await page.evaluate(()=>scrollY),7);
+  assert.equal(new Set(seen).size,2);
+  assert.equal(budget.remaining,2);
+  seen.length=0;
+  await assert.rejects(evaluateRuntime(step('assert'),page,judge('fail'),new AbortController().signal,{budget}),{name:'AssertionError'});
+  await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e)=>select(e,'Purchase'),new AbortController().signal,{budget:{remaining:1}}),/PROVIDER_UNAVAILABLE/);
+});
+
 test('masked input focus outlines cannot invalidate an adjacent read, but visible changes still do',native,async t=>{
   const page=await shop(t);
   const input=page.locator('[aria-label]');
