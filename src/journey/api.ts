@@ -709,9 +709,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if(options.live&&(options.preview||options.frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   // Capture the source before opening live tunnels, which can run user code.
   const session=compilationSession(bundle,true);
-  const authorizeRuntimeControl:CompileOptions['authorizeRuntimeControl']=request=>
+  const authorizeRuntimeControl:CompileOptions['authorizeRuntimeControl']=(request,action)=>
     options.live?!!options.evaluateRuntime&&canEvaluateControl(options.runtimeProvider??options.provider,request.domain)&&
-      (options.authorizeRuntimeControl?.(request)??true):options.authorizeRuntimeControl?.(request)??false;
+      (options.authorizeRuntimeControl?.(request,action)??true):options.authorizeRuntimeControl?.(request,action)??false;
   const compile=(extra:{tunnel?:Record<string,string>;signal?:AbortSignal;suggestions?:PageSuggestion[]})=>{
     const work=()=>prepare(bundle,{...options,...extra,authorizeRuntimeControl},session);
     return pluginHooks?pluginHooks.around('Compile',extra.signal??options.signal,work):work();

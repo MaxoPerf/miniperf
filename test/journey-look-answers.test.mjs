@@ -130,5 +130,5 @@ live('an action used to find the target is marked and asked about for one user',
   const yes=await s.run(['compile','shop.yaml','--allow-generated','--trust-tools','--progress']);
   assert.equal(yes.code,0,yes.output);
   assert.match(yes.stderr,/"shop" · steps\[1\] · \w+ · Opening "More"/);
-  assert.match(await readFile(s.lock,'utf8'),/Archive/);
+  assert.match(await readFile(s.lock,'utf8'),/#archive/);
 });

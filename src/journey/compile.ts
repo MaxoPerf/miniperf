@@ -1537,7 +1537,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               return reply;
             };
             const empty=()=>Error(where+(options.replies===2?': this step cannot be done. The AI found no action for it':
-              ': compile provider returned no actions')+(withPage?'':
+              ': compile provider returned no actions')+(withPage||options.api?'':
               '. Add explicit selectors to the line, or use --allow-generated so compile can read them from the page.'));
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
@@ -1724,7 +1724,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }else{
               const page=await withPage?.evidence();
               // A browser line can still be compiled with its page, unless that is turned off.
-              const pageLater=!allow&&options.sharePage!==false;
+              const pageLater=!allow&&!options.api&&options.sharePage!==false;
               const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
               const looked:string[]=[];
               let look:unknown;
@@ -1757,7 +1757,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
               }
               if(!allow&&!script&&Array.isArray(output)&&!output.length){
-                if(!options.needsPage||browser||names.length||lookups.length)throw empty();
+                if(!options.needsPage||options.api||browser||names.length||lookups.length)throw empty();
                 // Listed with the other such lines, then asked for once.
                 options.needsPage({scenario:name,path:pathId,instruction});
                 pageLines.push({scenario:name,path:pathId,instruction});

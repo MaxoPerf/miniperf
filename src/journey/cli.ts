@@ -845,7 +845,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const recordings=v.correlate?parseCorrelationJson(await readApiFile(v.correlate,8*1024*1024)):undefined;
       let compiledLines:CompiledLine[]=[];
       const {steps,scenarios,suggestions,linked}=await compileJourney(file,{
-        ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
+        ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},
+        // Like run: a check of a response that no fixed rule can express is decided by the AI during the run.
+        authorizeRuntimeControl:(_,action)=>action==='assert'&&
+          typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
         suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live?true:undefined,onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),allowGenerated:v['allow-generated'],profile:v.profile,

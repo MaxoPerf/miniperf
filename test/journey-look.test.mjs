@@ -1,10 +1,11 @@
 // A provider that knows the new replies looks at the page, acts, and says what it did not do.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {execFile,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {inflateSync} from 'node:zlib';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
@@ -13,6 +14,7 @@ import {previewJourneyFreeze} from '../dist/journey/freeze.js';
 import {minimumVersion,validate} from '../dist/schemas/index.js';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
+const cli=resolve('dist/cli.js'),pty=resolve('test/fixtures/ai-gate-pty.py');
 const live=(name,fn)=>test(name,{skip:!chrome,timeout:90000},fn);
 
 async function listen(t,handler){
@@ -281,4 +283,132 @@ live('with sharing off or for an HTTP step a refusal is shown at once, and a par
     data=>({steps:[{request:{method:'GET',url:data.allow.origins[0]+'/notes'}}]})]});
   await assert.rejects(silent.compile(),/invalid_response/);
   assert.deepEqual([...off.hits,...http.hits,...part.hits,...silent.hits],[]);
+});
+
+// feature: cliFlags/share-page
+/** An API with a secret in one answer, a project that names it in a request step, and a scripted model. */
+async function api(t,replies,{users=1}={}){
+  const dir=await mkdtemp(join(tmpdir(),'look api '));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const hits=[],asked=[],bodies=[],other=[];
+  const elsewhere=await listen(t,(req,res)=>{other.push(req.url);res.end('no');});
+  const url=await listen(t,(req,res)=>{
+    hits.push({method:req.method,url:req.url,headers:req.headers});
+    if(req.url==='/moved')return res.writeHead(302,{location:elsewhere+'/steal'}).end();
+    res.writeHead(200,{'content-type':'application/json','set-cookie':'sid=abc123'})
+      .end(JSON.stringify({orders:'/orders',token:'tok-4711-very-private',note:'hunter2-secret'}));
+  });
+  const queue=[...replies];
+  const model=await listen(t,async(req,res)=>{
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    bodies.push(body);
+    const data=JSON.parse(JSON.parse(body).messages[1].content);
+    asked.push(data);
+    const next=queue.shift();
+    if(!next)return res.writeHead(500).end();
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(typeof next==='function'?next(data):next)},finish_reason:'stop'}]}));
+  });
+  const env={PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm',PIN:'hunter2-secret'};
+  await mkdir(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
+  await writeFile(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),JSON.stringify({compile:{provider:'local',model:'m',endpoint:model+'/v1'}}));
+  const file=join(dir,'api.yaml');
+  await writeFile(file,stringify({version:1,execution:[{executor:'http',scenario:'shop',iterations:1,concurrency:users}],scenarios:{shop:{
+    headers:{'x-region':'north',authorization:'Bearer keep-me-local','x-api-key':'k-123456'},
+    steps:[{request:{url:url+'/health'}},{ai:'Get the order list'}]}}},{lineWidth:0}));
+  const run=args=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env,timeout:60000},
+    (error,stdout,stderr)=>done({code:error?error.code:0,output:stdout+stderr,stderr})));
+  const terminal=(args,answers)=>new Promise((done,fail)=>{
+    const child=spawn('python3',[pty]);
+    let out='';
+    child.stdout.on('data',chunk=>out+=chunk);
+    child.on('error',fail);
+    child.on('close',()=>done(JSON.parse(out)));
+    child.stdin.end(JSON.stringify({argv:[process.execPath,cli,...args],cwd:dir,env,answers}));
+  });
+  return {dir,file,url,hits,asked,bodies,other,run,terminal,lock:join(dir,'api.lock.yaml')};
+}
+const get=path=>({look:{get:path}});
+const listed=data=>({steps:[{request:{method:'GET',url:data.allow.origins[0]+'/orders'}}],left:[]});
+const secretArgs=['--secret','PIN'];
+
+test('an HTTP sentence without a URL is read for, without credentials, redirects or secrets',async t=>{
+  const s=await api(t,[get('/'),get('/moved'),data=>get('http://127.0.0.1:1/x'),listed]);
+  const result=await s.run(['compile','api.yaml','--allow-generated',...secretArgs]);
+  assert.equal(result.code,0,result.output);
+  assert.match(result.stderr,/local\/?\S* may read GET addresses of http:\/\/127\.0\.0\.1:\d+ and is sent the answers, without credentials\. Turn this off with --no-share-page\./);
+  assert.match(result.stderr,/Reading GET \/\n[\s\S]*Reading GET \/moved\n/);
+  assert.deepEqual(s.hits.map(hit=>hit.url),['/','/moved']);
+  assert.deepEqual(s.other,[]);
+  for(const {headers} of s.hits){
+    assert.equal(headers['x-region'],'north');
+    assert.equal(headers.authorization,undefined);
+    assert.equal(headers['x-api-key'],undefined);
+    assert.equal(headers.cookie,undefined);
+  }
+  assert.equal(s.asked[1].look.status,200);
+  assert.equal(s.asked[2].look.status,302);
+  assert.match(s.asked[3].look.failed,/Only these origins/);
+  for(const body of s.bodies)for(const secret of ['tok-4711','hunter2','abc123','keep-me-local','k-123456'])assert.ok(!body.includes(secret),secret);
+  assert.match(await readFile(s.lock,'utf8'),/\/orders/);
+  // Replay holds the request and reads nothing.
+  const asked=s.asked.length,again=await s.run(['compile','api.yaml','--frozen',...secretArgs]);
+  assert.equal(again.code,0,again.output);
+  assert.equal(s.asked.length,asked);
+});
+
+test('a line reads four times at most',async t=>{
+  const s=await api(t,[get('/a'),get('/b'),get('/c'),get('/d'),get('/e')]);
+  const result=await s.run(['compile','api.yaml','--allow-generated']);
+  assert.notEqual(result.code,0,result.output);
+  assert.match(result.output,/needs more than 4 reads/);
+  assert.equal(s.hits.length,4);
+});
+
+test('on a terminal the first read is asked about; No sends nothing and offers no read',async t=>{
+  const no=await api(t,[{cannot:{reason:'no address'}}]);
+  const refused=await no.terminal(['compile','api.yaml'],[['Continue? [y/N]','n\r']]);
+  assert.match(refused.output,/MiniPerf can read from http:\/\/127\.0\.0\.1:\d+ to find the path, and send what it reads to local\S*\. Continue\? \[y\/N\]/);
+  assert.equal(refused.code,1,refused.output);
+  assert.match(refused.output,/Answer of the AI: no address/);
+  assert.doesNotMatch(refused.output,/needs to see the page/);
+  assert.deepEqual(no.hits,[]);
+  assert.equal(no.asked[0]?.looked,undefined);
+  const yes=await api(t,[get('/'),listed]);
+  const read=await yes.terminal(['compile','api.yaml'],[['Continue? [y/N]','y\r']]);
+  assert.equal(read.code,0,read.output);
+  assert.equal(yes.hits.length,1);
+});
+
+test('without a terminal nothing is read without --allow-generated or with --no-share-page',async t=>{
+  for(const args of [['compile','api.yaml'],['compile','api.yaml','--allow-generated','--no-share-page']]){
+    const s=await api(t,[{cannot:{reason:'no address'}},{cannot:{reason:'no address'}}]);
+    const result=await s.run(args);
+    assert.notEqual(result.code,0,result.output);
+    assert.deepEqual(s.hits,[]);
+    assert.ok(s.asked.every(data=>data.looked===undefined));
+    assert.doesNotMatch(result.output,/may read GET addresses/);
+  }
+});
+
+live('"should say:" edits a text, and the message for a password sentence names a form that works',async t=>{
+  const html='<label for="w">Welcome message</label><input id="w" oninput="document.getElementById(\'o\').textContent=this.value"><p id="o">Hi</p>';
+  const s=await setup(t,{html,steps:()=>[{ai:'welcome message should say: Hello there'}],replies:[
+    data=>steps({type:{ref:ref(data,/textbox "Welcome message"/),value:'Hello there'}},{assertText:{css:'#o',expected:'Hello there'}})]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0].map(action=>Object.keys(action)[0]),['type','assertText']);
+  const wrong=await setup(t,{html:'<p>Wrong password</p>',steps:()=>[{ai:'make sure an error about the wrong password appears'}],replies:[]});
+  await assert.rejects(wrong.compile(),/Assert text "Wrong password"/);
+  const works=await setup(t,{html:'<p id="e">Wrong password</p>',steps:()=>[{ai:'Assert text "Wrong password"'}],replies:[
+    steps({assertText:{css:'#e',expected:'Wrong password'}})]});
+  await works.compile();
+});
+
+test('compile keeps an HTTP check that no fixed rule can express for the run, as run does',async t=>{
+  const s=await api(t,[{predicate:null}]);
+  await writeFile(s.file,stringify({version:1,execution:[{executor:'http',scenario:'shop',iterations:1,concurrency:1}],
+    scenarios:{shop:{steps:[{request:{url:s.url+'/products'}},{ai:'Check that there are 9 products in total'}]}}}));
+  const result=await s.run(['compile','api.yaml']);
+  assert.equal(result.code,0,result.output);
+  assert.match(await readFile(s.lock,'utf8'),/runtime: assert/);
 });
