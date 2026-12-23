@@ -236,7 +236,16 @@ export async function startSeleniumDriver(origin:string,secrets:string[],stop:Ab
         if(moved||!isDeepStrictEqual(before,after))throw targetChanged('capture',[...moved?['url']:[],...changedFields(before,after,'read')]);
         return {snapshot:before,png:maskImage(raw,before.metadata)};
       }
-      const before=await capture();
+      // Nothing was sent yet, so a page that is still settling is read again. Every later read must match this one.
+      async function settled(){
+        for(let left=2;;left--){
+          try {return await capture();}
+          catch(error){
+            if(!left||(error as Error).message!=='RUNTIME_AI_TARGET_CHANGED'||await checkPage(signal)!==url)throw error;
+          }
+        }
+      }
+      const before=await settled();
       const {viewport,elements}=before.snapshot.metadata;
       const evidence={schemaVersion:2,observationId,mode:'decide',viewport,elements,
         pngBase64:before.png.toString('base64'),...(node.labels?{labels:node.labels}:{})};
