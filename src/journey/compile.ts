@@ -454,8 +454,10 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     // Pacing is only ever what the instruction asked for.
     if('pauseFor' in step&&(!/\b(wait|pause|sleep)\b/i.test(instruction)||!stated(step.pauseFor)))throw invalid();
     if ('go' in step) {
-      if (!URL.canParse(step.go) || !instruction.split(/\s+/).includes(step.go)) throw invalid();
-      const url = new URL(step.go);
+      // A path is joined to baseURL when it runs, like the go of an authored step.
+      const path=/^\/(?!\/)/.test(step.go)?'http://localhost'+step.go:step.go;
+      if (!URL.canParse(path) || !instruction.split(/\s+/).includes(step.go)) throw invalid();
+      const url = new URL(path);
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
     }
     const spec = Object.values(step)[0];

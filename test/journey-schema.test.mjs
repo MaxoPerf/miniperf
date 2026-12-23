@@ -100,12 +100,13 @@ test('actual compiled actions and packed files validate with their own versioned
   const { join, resolve } = await import('node:path');
   const dir = await mkdtemp(resolve('.contract-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const { env } = await (await import('./helpers-reader.mjs')).readerEnv(t);
   const cli = (...args) =>
     JSON.parse(
       execFileSync(
         process.execPath,
         [resolve('dist/cli.js'), ...args, '--json'],
-        { cwd: dir, encoding: 'utf8' },
+        { cwd: dir, encoding: 'utf8', env },
       ),
     );
   await writeFile(

@@ -25,7 +25,7 @@ const networkCode=/^(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_AGAIN|
 
 /** A step that did not give the expected answer. Anything not listed here ends the run, whatever the rules say. */
 export function isStepFailure(error:unknown):boolean {
-  if(!(error instanceof Error)||error instanceof RuntimeFailure)return false;
+  if(!(error instanceof Error)||error instanceof RuntimeFailure||'unanswered' in error)return false;
   if(error.name==='AssertionError'||error.name==='TimeoutError'||error.name==='UncertainError')return true;
   if('status' in error&&typeof error.status==='number'||'responseCode' in error)return true;
   for(let at:unknown=error,depth=0;depth<4&&at instanceof Error;depth++,at=at.cause)

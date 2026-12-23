@@ -203,3 +203,11 @@ test('the command line names the failed iterations once, and ci reports no failu
   assert.doesNotMatch(await read('.xml'),/<failure/);
   assert.deepEqual(JSON.parse(await read('sarif.json')).runs[0].results,[]);
 });
+
+test('a judge that gives no verdict ends the run, whatever the rules say',async t=>{
+  // No judge is configured, so the answer is judge_unavailable.
+  const got=await run(t,{steps:[{request:{url:'/health',status:200,judge:{rubric:'The answer is ok.'}}}],criteria:['fail > 100%'],execution:{iterations:3}});
+  assert.equal(got.code,1,got.error?.message);
+  assert.match(String(got.error?.message),/judge_unavailable/);
+  assert.equal(got.hits['/health'],1);
+});

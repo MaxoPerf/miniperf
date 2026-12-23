@@ -93,7 +93,7 @@ async function invoke(access:JourneyToolAccess,tool:z.infer<typeof request>['too
 }
 
 const compiler = `{"steps":[...]}. Translate the instruction into 1-40 browser steps.
-Allowed shapes: {"go":"explicit URL"}, {"click":{"css":"#id"}}, {"click":{"role":"button","name":"..."}},
+Allowed shapes: {"go":"explicit URL or /path"}, {"click":{"css":"#id"}}, {"click":{"role":"button","name":"..."}},
 {"type":{"css":"#id","value":"..."}}, {"assertText":{"locators":[{"by":"id","value":"status"},{"by":"css","value":"output"}],"expected":"..."}},
 Use a separate step for each check, even for repeated assertText. For click, type and assertText use css for a single selector or locators for ordered alternatives identifying the same element. Use only supplied selectors in priority order (id, name, css, xpath or linktext).
 {"wait":{"css":"#id","condition":"visible","timeout":"30s"}}, {"press":{"css":"#id","key":"Enter"}}.

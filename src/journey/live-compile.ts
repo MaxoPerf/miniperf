@@ -27,6 +27,7 @@ import {launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
+import {projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
@@ -55,7 +56,7 @@ export function liveDriver(bundle:Project,options:Settings){
     throw Error('Live compilation requires one browser per scenario. Select --browsers.');
   const plan=plans[0];
   const maps=options.suggestions?reviewMaps(root,project.pages,plan.flowPins,plan.scenario.flowSnapshot!==undefined):[];
-  const config=browserConfiguration(project,plan.scenario).options;
+  const config=browserConfiguration(project,plan.scenario).options,base=projectBaseURL(project.baseURL);
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
   const unsupported=()=>new LiveUnsupported('Live compilation does not support hooks, browser scripts, file actions or frame switches.');
@@ -546,6 +547,7 @@ export function liveDriver(bundle:Project,options:Settings){
     },
     async execute(step:Fields,path:string,generated=false,suggest=false,guarded=generated){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
+      if(generated&&base!==undefined)step=withBaseURL([step],base,config.baseURL)[0] as Fields;
       const kind=checkStepAction(step,plan.name);
       if(kind==='ai'){
         const ai=fields(step.ai,'runtime action');

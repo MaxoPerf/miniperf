@@ -24,7 +24,9 @@ export async function judgeResponse(spec:Record<string,unknown>,judge:ReturnType
   const result=await runJudge(evidence,judge,rt.ctx);
   const prior=judge.baseline&&result.score!==undefined?readPriorScore(rt.key,rt.outcomesPath,judge.baseline.run):undefined;
   if(result.score!==undefined)await rt.record(judgeScoreRow(rt.key,result.score));
-  if(result.outcome!=='passed')throw new AssertionError({message:result.outcome+(result.reasoning?': '+result.reasoning:'')});
+  // Only a verdict is a failed step. Without one the judge gave no answer, and no failure rule may hide that.
+  if(result.outcome!=='passed')throw Object.assign(new AssertionError({message:result.outcome+(result.reasoning?': '+result.reasoning:'')}),
+    result.outcome!=='failed'&&{unanswered:true});
   if(judge.baseline){
     const base=compareBaseline(result.score!,judge.baseline,prior);
     if(!base.ok)throw new AssertionError({message:base.code+': score dropped by '+base.drop.toFixed(3)});

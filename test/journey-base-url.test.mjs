@@ -181,3 +181,17 @@ test('compile --live follows go with a path',chrome,async t=>{
   await compileJourney(w.file,{signal:t.signal,live:true,trustTools:true,allowGenerated:true,provider:{compile:async()=>[{assertText:{css:'body',expected:'confirmed'}},{done:true}]}});
   assert.ok(w.seen.includes('GET /cart'),w.seen.join());
 });
+
+test('an English step opens a path of baseURL, compiled with and without a page',chrome,async t=>{
+  const provider={compile:async()=>[{go:'/cart'}]};
+  const offline=await browserProject(t,[{ai:'Open /cart'}],base=>({baseURL:base}));
+  await compileJourney(offline.file,{signal:t.signal,provider});
+  assert.deepEqual(offline.seen,[]);
+  await runJourney(offline.file,{directory:join(offline.dir,'out'),signal:t.signal,trustTools:true,frozen:true});
+  assert.ok(offline.seen.includes('GET /cart'),offline.seen.join());
+  const live=await browserProject(t,[{go:'/'},{ai:'Open /cart'}],base=>({baseURL:base}));
+  await compileJourney(live.file,{signal:t.signal,live:true,trustTools:true,allowGenerated:true,provider:{compile:async()=>[{go:'/cart'},{done:true}]}});
+  assert.ok(live.seen.includes('GET /cart'),live.seen.join());
+  for(const go of ['//other.example/cart','/elsewhere','/cart?token=1'])
+    await assert.rejects(compileJourney((await browserProject(t,[{ai:'Open /cart'}],base=>({baseURL:base}))).file,{signal:t.signal,provider:{compile:async()=>[{go}]}}),/invalid or unsafe/,go);
+});
