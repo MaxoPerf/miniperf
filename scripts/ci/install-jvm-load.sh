@@ -10,7 +10,7 @@ acquire() {
   local archive="$cache/$name" partial="$cache/$name.part"
   if [[ ! -f $archive ]]; then
     for base in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
-      if curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 \
+      if curl --fail --location --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 \
           "$base/$path" --output "$partial"; then
         printf '%s  %s\n' "$sha" "$partial" | sha256sum --check
         mv "$partial" "$archive"

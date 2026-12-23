@@ -29,7 +29,7 @@ fetch() {
       [[ -n $remote ]] || continue
       echo "Fetching $remote" >&2
       if curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-          --retry 2 --connect-timeout 15 --max-time 180 "$remote" --output "$archive.part"; then
+          --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 "$remote" --output "$archive.part"; then
         printf '%s  %s\n' "$sha" "$archive.part" | sha256sum --check
         mv "$archive.part" "$archive"
         break

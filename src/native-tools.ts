@@ -186,6 +186,7 @@ export function nativeDownloadUrls(manifest: NativeManifest, mirror?: string): s
   }
   urls.add(manifest.url);
   if (manifest === jmeter || manifest === jmeterJar) {
+    urls.add('https://dlcdn.apache.org/jmeter/binaries/' + basename(new URL(manifest.url).pathname));
     urls.add('https://archive.apache.org/dist/jmeter/binaries/' + basename(new URL(manifest.url).pathname));
   }
   return [...urls];
