@@ -260,7 +260,7 @@ test('150,000 open samples save, and no second is written past a slow thread',as
   await delay(80);
   assert.ok(flushedTo.at(-1)>old,'it moves on with the slow thread');
   for(const thread of [fast,slow])thread.emit('message',done);
-  assert.deepEqual(await result,{users:4,completed:2,failed:0,cancelled:0});
+  assert.deepEqual(await result,{users:4,completed:2,failed:0,cancelled:0,failedIterations:0});
   assert.ok(fast.terminated&&slow.terminated);
   assert.equal(await finish(),150001);
 });
