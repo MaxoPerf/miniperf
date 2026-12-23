@@ -57,7 +57,7 @@ h1 span{color:var(--acid);display:inline-block}
 .lede{font-size:clamp(18px,1.52vw,24px);color:var(--ctp-subtext1);line-height:1.48;letter-spacing:-.018em;max-width:34em;margin:25px auto 30px;text-wrap:balance}
 .actions{justify-content:center;gap:12px}
 .install,.start{min-height:52px;padding:0 20px;gap:15px;border-radius:8px;font-size:15px}
-.install{border:1px solid var(--ctp-surface1);background:var(--panel);font:14px var(--mono)}
+.install{border:1px solid var(--ctp-surface1);background:var(--panel);font:14px var(--mono);text-align:left;overflow-wrap:anywhere}
 .install:before{content:'$';color:var(--acid)}
 .install:hover{border-color:var(--acid)}
 .install svg{color:var(--quiet);margin-left:6px}
@@ -193,7 +193,7 @@ nav [aria-current]{color:var(--acid)}
 <p class="lede">Describe a browser or API test in plain English. Compile it once with your AI agent, review the steps and replay them under load.</p>
 <div class="actions">
 <a class="start" href="#lab">Try the Lab <svg aria-hidden="true"><use href="#arrow"/></svg></a>
-<button class="install" data-copy="npm install -g @maxoperf/miniperf" aria-label="Copy npm install -g @maxoperf/miniperf">npm install -g @maxoperf/miniperf<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg></button>
+<button class="install" data-copy="npx @maxoperf/miniperf run http://localhost:3000 --users 10 --duration 30s" aria-label="Copy npx @maxoperf/miniperf run http://localhost:3000 --users 10 --duration 30s">npx @maxoperf/miniperf run http://localhost:3000 --users 10 --duration 30s<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg></button>
 </div>
 <section class="play" id="lab" aria-label="MiniPerf Lab">
 <iframe id="playground" title="MiniPerf Lab — try checkout, search, sign-in, cart and API tests" src="signal/playground.html" height="630"></iframe>
@@ -210,7 +210,7 @@ nav [aria-current]{color:var(--acid)}
 <section class="index" aria-labelledby="workflow">
 <div><span class="label">Workflow</span><h2 id="workflow">From intent<br>to a test run.</h2></div>
 <div>
-<a class="row" href="library/guide-first-api.html"><span><strong>Run your first API test</strong><small>Check a local response and read the verdict.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+<a class="row" href="library/guide-first-api.html"><span><strong>Run your first API test</strong><small>Load a URL, edit the saved file, add a criterion and put it in CI.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/guide-start.html"><span><strong>Advanced browser journey</strong><small>Combine an API lookup, a reusable flow and a browser assertion.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="docs.html?theme=signal#ai"><span><strong>Compile a browser journey</strong><small>Review the steps and keep the lockfile with your YAML for frozen replay.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
 <a class="row" href="docs.html?theme=signal#runtime"><span><strong>Check the page with AI</strong><small>Use a runtime assertion when a screenshot needs a visual judgment.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>

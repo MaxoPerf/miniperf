@@ -41,6 +41,20 @@ When several files fail, the worst code wins (4 beats 3).
 
 A YAML file matched by `--tests` that has a top-level `execution` list and no journey is a workload file. `ci` does not run it and lists it as `skipped`, with `workload file` as the reason.
 
+## A report for each results folder
+
+Each test that runs saves a results folder in `.miniperf/results/` next to its file. `inspect DIR --html FILE` writes one of them as a page that opens offline. Run this after `miniperf ci`, also when it failed:
+
+```sh
+mkdir -p reports
+find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do
+  folder=$(dirname "$summary")
+  npx @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"
+done
+```
+
+A test refused before any traffic has no results folder, so it has no page. The JUnit file names it.
+
 ## GitHub Actions
 
 ```yaml
@@ -48,6 +62,17 @@ A YAML file matched by `--tests` that has a top-level `execution` list and no jo
   with: {fetch-depth: 0}
 - uses: MaxoPerf/miniperf/.github/actions/miniperf-ci@main
   with: {tests: 'tests/*.yaml', frozen: 'true', env: 'SHOP_URL'}
+- name: Write the reports
+  if: always()
+  run: |
+    mkdir -p reports
+    find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do
+      folder=$(dirname "$summary")
+      npx --yes @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"
+    done
+- uses: actions/upload-artifact@v4
+  if: always()
+  with: {name: miniperf-reports, path: reports/}
 ```
 
 The action runs the pinned CLI, uploads `sarif.json` with `github/codeql-action/upload-sarif@v3` (give the job `security-events: write`), prints one `::error` or `::warning` workflow command per entry of `annotations.json` (none are dropped), then exits with the CLI's code. It needs only the default `GITHUB_TOKEN`.
@@ -59,7 +84,17 @@ include:
   - remote: https://raw.githubusercontent.com/MaxoPerf/miniperf/main/ci/gitlab-miniperf.yml
 ```
 
-The `miniperf-ci` job publishes `ci.junit.xml` as a JUnit report.
+The `miniperf-ci` job publishes `ci.junit.xml` as a JUnit report. To keep the pages too, add this to your `.gitlab-ci.yml`:
+
+```yaml
+miniperf-ci:
+  after_script:
+    - mkdir -p reports
+    - find . -path '*/.miniperf/results/*/run-summary.json' | while read -r summary; do folder=$(dirname "$summary"); npx --yes @maxoperf/miniperf inspect "$folder" --html "reports/$(basename "$folder").html"; done
+  artifacts:
+    when: always
+    paths: ["$CI_PROJECT_DIR/miniperf-ci/", "reports/"]
+```
 
 ## Demo
 
