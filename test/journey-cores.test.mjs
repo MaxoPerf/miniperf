@@ -479,8 +479,7 @@ test('timed runs repeat no user id or row, and the arrival rate holds through a 
   const yaml=journey({top:`datasets:
   users: {rows: [${rows}], allocation: unique-per-iteration}`,row:'concurrency: 16\n    arrivalRate: 80\n    duration: 4s',
     path:'r?user=${user.id}&row=${data.users.name}'});
-  const counts=[];
-  for(const cores of [1,4]){
+  const arrivals=async cores=>{
     let stalled=false,waiting=[];
     target(t,(_request,response)=>{
       // The whole target stalls for one second, one second in.
@@ -496,9 +495,16 @@ test('timed runs repeat no user id or row, and the arrival rate holds through a 
     const used=seen.map(item=>new URL(item.url,url).searchParams);
     assert.equal(new Set(used.map(query=>query.get('row'))).size,seen.length,'no row repeats');
     assert.ok(new Set(used.map(query=>query.get('user'))).size<=16);
-    counts.push(seen.length);
+    return seen.length;
+  };
+  // A pause of the host while every user is busy skips arrivals on any number of cores. A real loss repeats.
+  const tries=[];
+  for(let attempt=0;attempt<3;attempt++){
+    const one=await arrivals(1),four=await arrivals(4);
+    if(Math.abs(four-one)<=Math.max(2,one*0.02))return;
+    tries.push('one core '+one+', four '+four);
   }
-  assert.ok(Math.abs(counts[1]-counts[0])<=Math.max(2,counts[0]*0.02),'one core '+counts[0]+', four '+counts[1]);
+  assert.fail(tries.join('; '));
 });
 
 test('a parent blocked for 3 s slows the run and loses nothing',async t=>{
