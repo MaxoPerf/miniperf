@@ -12,11 +12,11 @@
   "plan": "41a682e42ca32405f03b4cb473b00b0b225670960db79473f609e29007379fec"
  },
  "examples/ai/flow-control/v1.yaml": {
-  "source": "11761a54f6e746feb4fa4e3c75a318d077732b0bee7ecaa9d74f9caab2ee170c",
-  "plan": "9ac977773a1caa82cd956db8c5f19e963780e0fde29194dcc5cff26c45f7be45"
+  "source": "dbea9002a5ee5233c26783c2adb47bb6c44446b83da62b596deb5c2889d4fc91",
+  "plan": "336d9842ecb95c8f3ba34d31e4bf90ddc93c02591b2977767482684e652d15bd"
  },
  "examples/ai/http-runtime/shop.yaml": {
-  "source": "bdde0784bb09ce26e45d66767b4c2328bb0a56d005d610bba82e911994339706",
+  "source": "0afad4bad11698608492f3b5f55a6b2caf6c8ef593f0721a2a1e55b3ecf328a5",
   "plan": "3b12ae42b742ce560fe8fa50432e11182a4915406c8d35aa0523d11798a5e593"
  },
  "examples/ai/secret-binding/catalog.yaml": {
@@ -24,12 +24,12 @@
   "plan": "3d314e24832756ae051813ddb1605a796d9c9707d9e2a8c19e549a3f50c90c9f"
  },
  "examples/api-load/shop.yaml": {
-  "source": "20134d58a78acd4709aef573886c969421c31a0be0855c1e225a3c16da2d4286",
-  "plan": "9e0c3e2801e831375dfe7fb9d05a521b2e8a6bf0be810e077af60ac1a6cdf806"
+  "source": "66c34d442499d513ce6e3f0357bda17e4f040518e1ff2d673e6561673e5c4d22",
+  "plan": "9ed8223948451dcb73b27563b3c2bc43cf850c6bcf3cb05555b43fecb313141d"
  },
  "examples/api/first-run/books.yaml": {
-  "source": "331d6f23197b58a76c964ec8086ca9022d1015217fa5dbc55d1901b80c55c4a2",
-  "plan": "431dd33c291f941f2c017478228b6cd2ac12ceb8791a18f9d8fb9d0b90e625eb"
+  "source": "52a7ed45cc7e363326cbc4e08323b82717f63f10d6234a6ac8598e324926c1aa",
+  "plan": "0a52895df91b84c205a599565a1c88f4a785407b6befde36ee54fdaed91851b0"
  },
  "examples/api/journey/browse.yaml": {
   "source": "88409fb317391a6dfcb2b204f0c26a85ab91e0408cc3a6e4512bc43f0af3074b",
@@ -128,8 +128,8 @@
   "plan": "a0e5c7646839a6fd35416b721e70d15be0d63307481e96ab90ab76135d541d63"
  },
  "examples/api/journey/miniperf.yaml": {
-  "source": "d0b1781975dc1d3364ab21a90d6c2046e013e264e764ea34cd24276a14475433",
-  "plan": "4b4a958b202dcec2aa3d76b112ff3dc7625c076ec5834e9926c5fbaed9a65eca"
+  "source": "4676e2a789d7bcc874ee328d5928626f7490d87a8fad7cc5ac728d09006a3d6d",
+  "plan": "b3868d7fbf8071bbe043242cc730d0aba57ae3dbcdb46d3f4690fa10e509a4af"
  },
  "examples/api/journey/mixed.yaml": {
   "source": "f05981b7abfb808542a2bf73cbf42365e331568098e026f3b8bba8fb756008d2",
@@ -160,8 +160,8 @@
   "plan": "dcafc23d38ee2484a171b675dd7b63daeb595b66ff1a2c05666ec8921b3a6c10"
  },
  "examples/api/journey/resize.yaml": {
-  "source": "68d3b08b4d1f6ed1a4f4614f39776960a2cd397d29c1a8609ea27dd965f0d87e",
-  "plan": "4fce0b53fda33d8b6439e61e94d5383cd4dd80c7d90ab10c885b6bd92633ad00"
+  "source": "cb1c60ab4a014ef1ba2d37aacf79b9e97aebfc82c2af5e0b605c134e3a5d994f",
+  "plan": "783d073860ec6dfdda1214e74cfd30c45db277366ee25312e24e845c68997a27"
  },
  "examples/api/journey/resource.yaml": {
   "source": "be126f2923801014ff881f9e31741360080759db3238316a9c61e481b7314020",
@@ -244,28 +244,28 @@
   "plan": "c52a320715f76884377fbc950bc25a28b050969bb2f6f456f5785ae833aa7dfb"
  },
  "examples/browser-selection/firefox.yaml": {
-  "source": "41605697ea8be3d4b2fb9517c1225b1c28fe219be1bb6ef851aca4c165e0df5c",
-  "plan": "30dcafd3a7aabe0404ebbdc7d36b24f022021cb08453ca4b1bd5666a35a67c0f"
+  "source": "46fda95872f33efbad6e2c970798c83d2e44abf13131db230cff686f24cce1f5",
+  "plan": "701eaf6851e1e2f2aceffddaedd79312761a8ad40e857baba644c281f00ae0ff"
  },
  "examples/browser/browser-selection/firefox.yaml": {
-  "source": "41605697ea8be3d4b2fb9517c1225b1c28fe219be1bb6ef851aca4c165e0df5c",
-  "plan": "7afdb2523267a4f0a6375a54f2cce30004cc3dea5dce31305d8c6a6db45a97b6"
+  "source": "46fda95872f33efbad6e2c970798c83d2e44abf13131db230cff686f24cce1f5",
+  "plan": "113f47236f362d3c70b270b75935aa6711eb378ee66d709b155507b1eb94d4a2"
  },
  "examples/browser/guided/secrets.yaml": {
   "source": "c9fdfc0bc7c33cdc1824d2abe19b5b31f0408dad2ec4883ee834df96f633e66f",
   "plan": "a7e3cba05db42f2d6212a6510854d610c570f44359fbdf727e6b3f43d3953bb3"
  },
  "examples/browser/guided/session-transfer.yaml": {
-  "source": "304872c210b2707a0d55a1bee3eab6d2ffa97f1334bfd2f15928d261636a4679",
-  "plan": "a494dedd150cb80af0d19121d0af92a723929decf6b6314f875ba3005ed95293"
+  "source": "703697903cf043020bca23c5e7816a54cea0a51b00fafc80428dd1cc7b5d51a8",
+  "plan": "6c89df500ab114e31a5acf95850d461d5a11fd6ee2392f6dedfeadcf310d0439"
  },
  "examples/browser/guided/tool-sources.yaml": {
   "source": "7b871e1d2ba5ffb48df1ae0162c29e955ad4287db6407c88a595cb737b9b88b8",
   "plan": "14ad33d09f58c5d5f7243644231370c9e0d171a3a099dcb70e443aee03d273c1"
  },
  "examples/browser/page-object/run.yaml": {
-  "source": "9a8cb94446eb80ef022449312a25bfaba11c965a9c4971d1b95f70e4d2daf569",
-  "plan": "e4fafe43e70605f93150c89b6f2911b45d2f296f9addaacf419d6a708bedb39c"
+  "source": "4930f2fb43ed4616c12f757fc060fb8edeb3e62b0c975ee72652110f05941b6b",
+  "plan": "c390a3a3264df4845485d14a07564da662c9bf8c6a6aa4bf38dabc2c85f4ebfa"
  },
  "examples/checkout/run.yml": {
   "source": "3d781ad4f9b2c675c1aa852b643857ed6cec6c850b7acba72b7af942d61c894b",
@@ -284,7 +284,7 @@
   "plan": "9d4488bde4f02ef757b308c3d7531a7cf0f4d93403a86a95da9896e3d7ecab70"
  },
  "examples/engines/load-lab/gatling.yaml": {
-  "source": "a4231681f495f6c7bc7b8c7e5cadaf0f8c614dc790d4b76f41b0908fad5fc551",
+  "source": "338294b179e58653232b9eb814c7458dc39dff82043e0637a56e7eb17e1a4be9",
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/engines/load-lab/jmeter-assertions.yaml": {
@@ -300,7 +300,7 @@
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/engines/load-lab/jmeter.yaml": {
-  "source": "a413ae431199423eb38b0a239cfaa82f702200bef3db3e7517fe581ea25f41c3",
+  "source": "56ab4bc3a29044d649cd631d357daa57da29fca1164cd03b5e55b47a9181d084",
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/engines/load-lab/k6-live.yaml": {
@@ -308,11 +308,11 @@
   "plan": "8e8b9cf7a43384a1409539753a2102eecec459b53d259d50fa3a06d4d1f774f2"
  },
  "examples/engines/load-lab/k6.yaml": {
-  "source": "dc7e8b0fc6c58f6893f065fab8b6c84c9eeba8a6b4e6088bdd13eb802d42e70c",
+  "source": "dc04d08b272ab3bb3104ac4d18ea10991dc4d9e5e7aa6f1bef5c151a09b212cc",
   "plan": "6db2f3a7a5625e82150c1683b9c02e60429ad5290fea6297e14ba33285b37d4b"
  },
  "examples/engines/load-lab/locust.yaml": {
-  "source": "fbd438706f3b8f9822a82a262821f805f4498e2fd9443e1a395f491ea7d92040",
+  "source": "b6bc4b6f6da58c7f98a70c2eb0435d2c9796da62594fdd070ff21a8a70ac300a",
   "plan": "4be2e79f689df37cb95eeb43f11718f46c0799526f81293ffec0e1ed16efc94e"
  },
  "examples/engines/load-lab/playwright.yaml": {
@@ -328,7 +328,7 @@
   "plan": "b31c7d735521e544c823adc229317e8e8479a2eb33b94757c25221bff7f371fe"
  },
  "examples/extension/run.yaml": {
-  "source": "60da0f9a51a1685f3460185025ef9e929dd22282bf6fd62cc812850ea0c5329d",
+  "source": "2e58e2174b3d4d50fd3f6257f6b5ad4590b04a322a61484da68d0c9f4ef0acae",
   "plan": "9de9a0fdd2c70829229bfab908b7e6a962abdb150ed9d91cb1fc1e247c23cc27"
  },
  "examples/extensions/extension/journey.yaml": {
@@ -336,7 +336,7 @@
   "plan": "e76742cf75b28178118ff1f79949692d916da6ae730d347b4725a3d550311e44"
  },
  "examples/extensions/extension/run.yaml": {
-  "source": "60da0f9a51a1685f3460185025ef9e929dd22282bf6fd62cc812850ea0c5329d",
+  "source": "2e58e2174b3d4d50fd3f6257f6b5ad4590b04a322a61484da68d0c9f4ef0acae",
   "plan": "9de9a0fdd2c70829229bfab908b7e6a962abdb150ed9d91cb1fc1e247c23cc27"
  },
  "examples/functional-replay/replay.yml": {
@@ -348,8 +348,8 @@
   "plan": "f7bd18941b138d28dc9a8de7d80f05e5b0a318618bbe901c880b92b7569d222b"
  },
  "examples/guided/session-transfer.yaml": {
-  "source": "304872c210b2707a0d55a1bee3eab6d2ffa97f1334bfd2f15928d261636a4679",
-  "plan": "f95f17e3a5731bf0fbbc3f0111f06ae4f06920bdfff3d9b8837d5a9a11b3dc25"
+  "source": "703697903cf043020bca23c5e7816a54cea0a51b00fafc80428dd1cc7b5d51a8",
+  "plan": "a22edaee3a67c0d45a6758491b8fdab992b9d94b6ac6ea580db963ff85bf8f83"
  },
  "examples/guided/tool-sources.yaml": {
   "source": "7b871e1d2ba5ffb48df1ae0162c29e955ad4287db6407c88a595cb737b9b88b8",
@@ -364,11 +364,11 @@
   "plan": "abba64d5cdefab255ec1f1d1063322db86f678203988fe88a837be4f10b5dfc8"
  },
  "examples/hero/checkout-ramp.yaml": {
-  "source": "bc628f8094a8a256cf1e81e5a4ca497cab118df28ed8c5b924f4ad092a14de73",
-  "plan": "72a159bb403a51b8dba57aeee2ba4a3da923b7206ae57b759780646257e4506a"
+  "source": "8aacf665095704c80fe38ac7c6abc430e7c29d44374e75aae2d83590da6991ea",
+  "plan": "f35b31dc05505287c3e666dd61f80ae94fc19dff1ded8bec1f6c3be44c9fb893"
  },
  "examples/http-runtime/shop.yaml": {
-  "source": "bdde0784bb09ce26e45d66767b4c2328bb0a56d005d610bba82e911994339706",
+  "source": "0afad4bad11698608492f3b5f55a6b2caf6c8ef593f0721a2a1e55b3ecf328a5",
   "plan": "b0d91e3e70a985be5ef909ee3e1555cd3a4425f0046d9b6da23314a9bd96c12d"
  },
  "examples/integrations/connect/journey.yaml": {
@@ -376,8 +376,8 @@
   "plan": "2cece6821a02677ee90f373ea38ab3faa7656411ad9d41977046038148bc4a75"
  },
  "examples/integrations/maxoperf-walkthrough/miniperf.yaml": {
-  "source": "1d6b853b303de7c24e83e99c45207720b3b1ae48cad29b4354b1e80dde4269bc",
-  "plan": "5262c439f4ac43bd50de51ca7a2f8f2e2384364ba4eef5be3f87032c1d21c392"
+  "source": "e614b97115872bc54d6e5f7fa366f403897a0b60c3a780b9d9ec1ba76c4532cc",
+  "plan": "125cb7ba697eb45bbad29d76cfd72fc00b25e1066a6937e4c9a9615d65cc4fea"
  },
  "examples/integrations/monitoring/books.yaml": {
   "source": "1749cc293e8ef8ea211458130216fab2e57a4f49e9fae526c4b50ac74766fdab",
@@ -476,8 +476,8 @@
   "plan": "04ece5cbd1576431940026998673fd26402733cba85edeb158fc771b79f8a4d8"
  },
  "examples/journey/miniperf.yaml": {
-  "source": "d0b1781975dc1d3364ab21a90d6c2046e013e264e764ea34cd24276a14475433",
-  "plan": "a55f7a01a6c2b3cb584e8f222d3f7d7bd650a9f36b8e12b1fac037e1fa16a4e5"
+  "source": "4676e2a789d7bcc874ee328d5928626f7490d87a8fad7cc5ac728d09006a3d6d",
+  "plan": "a787ca795ebf09e11804a99db67cf9ac7559f9303e9b29dd4697c5a3ebf2f36b"
  },
  "examples/journey/mixed.yaml": {
   "source": "f05981b7abfb808542a2bf73cbf42365e331568098e026f3b8bba8fb756008d2",
@@ -508,8 +508,8 @@
   "plan": "116afe991234d87c6b996b7248f6f64861732c96b0b3fd020bb6d010e393d9fd"
  },
  "examples/journey/resize.yaml": {
-  "source": "68d3b08b4d1f6ed1a4f4614f39776960a2cd397d29c1a8609ea27dd965f0d87e",
-  "plan": "411f383f28be5cf31d70b69686aa1c59c0aad95b188a0be991ade557ba4122cd"
+  "source": "cb1c60ab4a014ef1ba2d37aacf79b9e97aebfc82c2af5e0b605c134e3a5d994f",
+  "plan": "da450c8e45c4dff929e72c7805115320ba23e63405b61f6d58f397285d10cff4"
  },
  "examples/journey/resource.yaml": {
   "source": "be126f2923801014ff881f9e31741360080759db3238316a9c61e481b7314020",
@@ -556,7 +556,7 @@
   "plan": "51c3268a7a447f96b76e2e01025f0202c15b425acf03ca6dfe1efac3a422a5f1"
  },
  "examples/load-lab/gatling.yaml": {
-  "source": "a4231681f495f6c7bc7b8c7e5cadaf0f8c614dc790d4b76f41b0908fad5fc551",
+  "source": "338294b179e58653232b9eb814c7458dc39dff82043e0637a56e7eb17e1a4be9",
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/load-lab/jmeter-assertions.yaml": {
@@ -572,7 +572,7 @@
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/load-lab/jmeter.yaml": {
-  "source": "a413ae431199423eb38b0a239cfaa82f702200bef3db3e7517fe581ea25f41c3",
+  "source": "56ab4bc3a29044d649cd631d357daa57da29fca1164cd03b5e55b47a9181d084",
   "plan": "15b3a575810bc85ed27d0e1137990668f4541f26167b0b9477826a75a7059428"
  },
  "examples/load-lab/k6-live.yaml": {
@@ -580,11 +580,11 @@
   "plan": "8e8b9cf7a43384a1409539753a2102eecec459b53d259d50fa3a06d4d1f774f2"
  },
  "examples/load-lab/k6.yaml": {
-  "source": "dc7e8b0fc6c58f6893f065fab8b6c84c9eeba8a6b4e6088bdd13eb802d42e70c",
+  "source": "dc04d08b272ab3bb3104ac4d18ea10991dc4d9e5e7aa6f1bef5c151a09b212cc",
   "plan": "6db2f3a7a5625e82150c1683b9c02e60429ad5290fea6297e14ba33285b37d4b"
  },
  "examples/load-lab/locust.yaml": {
-  "source": "fbd438706f3b8f9822a82a262821f805f4498e2fd9443e1a395f491ea7d92040",
+  "source": "b6bc4b6f6da58c7f98a70c2eb0435d2c9796da62594fdd070ff21a8a70ac300a",
   "plan": "4be2e79f689df37cb95eeb43f11718f46c0799526f81293ffec0e1ed16efc94e"
  },
  "examples/load-lab/playwright.yaml": {
@@ -596,11 +596,11 @@
   "plan": "537b5026867a5ac3cd3cb1d803d54653a197ea278a85125e7808682f12108a67"
  },
  "examples/maxoperf-walkthrough/miniperf.yaml": {
-  "source": "1d6b853b303de7c24e83e99c45207720b3b1ae48cad29b4354b1e80dde4269bc",
-  "plan": "ea0544e40e04dabb3667f7ede432b4a2ba668463aba33541f906c88ee2e28421"
+  "source": "e614b97115872bc54d6e5f7fa366f403897a0b60c3a780b9d9ec1ba76c4532cc",
+  "plan": "23f23987fa9e42e700546924fd9db53334594e51420af50a6e720eff1aa261cf"
  },
  "examples/mixed-load/group.yaml": {
-  "source": "9d7c65e3206952eabae0291aac796b474e33703f786047f980106c5ffa876b0b",
+  "source": "fa6b6451e0995a082e8942740eacc0a8a4b8dc7e896007cb19299d0dc3627de3",
   "plan": "86441ed41421a285458817cbeced9ad12d8538e534bbb69edf2ab124c073191c"
  },
  "examples/mixed-load/grouped-requests.yaml": {
@@ -628,12 +628,12 @@
   "plan": "195ec97b6f4df461d0355214838050e029161f670a3de3e46d574278572f4fc8"
  },
  "examples/page-object/run.yaml": {
-  "source": "9a8cb94446eb80ef022449312a25bfaba11c965a9c4971d1b95f70e4d2daf569",
-  "plan": "2ba7bbce9cf646e6b595709a441d894aeebc68f01caf24ad6fd906b05e172799"
+  "source": "4930f2fb43ed4616c12f757fc060fb8edeb3e62b0c975ee72652110f05941b6b",
+  "plan": "08f31d06255bd1e7392458b2e1538cb0792050866bfe70e918f646241d45d9e4"
  },
  "examples/performance/api-load/shop.yaml": {
-  "source": "20134d58a78acd4709aef573886c969421c31a0be0855c1e225a3c16da2d4286",
-  "plan": "002e9e346f11657eb1a47ddb0d36ab3592639cd0fc129df76ffe2c1c7453ac8c"
+  "source": "66c34d442499d513ce6e3f0357bda17e4f040518e1ff2d673e6561673e5c4d22",
+  "plan": "6d6adf98e778262af6fdf7bd3000ee2e916389a310106d0b3e4ad9d8c6b6312a"
  },
  "examples/performance/checkout/run.yml": {
   "source": "3d781ad4f9b2c675c1aa852b643857ed6cec6c850b7acba72b7af942d61c894b",
@@ -644,7 +644,7 @@
   "plan": "cc0b99d8c2497a26e5b2f3dc1b24ac0357b2e2c8526bf11281185fbd78569706"
  },
  "examples/performance/mixed-load/group.yaml": {
-  "source": "9d7c65e3206952eabae0291aac796b474e33703f786047f980106c5ffa876b0b",
+  "source": "fa6b6451e0995a082e8942740eacc0a8a4b8dc7e896007cb19299d0dc3627de3",
   "plan": "86441ed41421a285458817cbeced9ad12d8538e534bbb69edf2ab124c073191c"
  },
  "examples/performance/mixed-load/grouped-requests.yaml": {
@@ -664,16 +664,16 @@
   "plan": "1a90df215eddc5b4bfecc7bbe2428623887007762f15a287a4ace78dac582306"
  },
  "examples/performance/shared-state/handoff.yaml": {
-  "source": "ebbdf0bab4ea0a146c9091abb69a7ce54ea1a1698507ba59557429e139bda712",
-  "plan": "119e4c759bf13d469e7c05fa54b22f38eaa4fa0d6dee89cd147e3b0966d3b57f"
+  "source": "e4b71619e26e4bc53194dd98b58101399fc87f2cdf0399c008342c7f018bbcdc",
+  "plan": "3a25cbe43943aea7583c9ff73e71642e49274c3b4edd585884a37ae7a8861981"
  },
  "examples/secret-binding/catalog.yaml": {
   "source": "7a9fd4d3fd56f3c091c90168f461049a878045dd17835211d1991ef6f24ec9d6",
   "plan": "265ace00a6d405f7a10e63859d5bd04b9eaebebdea615a9a604486c670993def"
  },
  "examples/shared-state/handoff.yaml": {
-  "source": "ebbdf0bab4ea0a146c9091abb69a7ce54ea1a1698507ba59557429e139bda712",
-  "plan": "bc8ac974fd617925b8d4caadda3cf41a62d6cd57b44491a93226231f2e8d46e7"
+  "source": "e4b71619e26e4bc53194dd98b58101399fc87f2cdf0399c008342c7f018bbcdc",
+  "plan": "b72f059e1ed2dff7d78b5223551d62a9a83e78f1c4c9c5deca059d3cb1a1dd6d"
  },
  "examples/starter/hero/checkout-ai.lock.yaml": {
   "source": "90498ae615fe9f0c65111c1110946e01b766ff1f9adb69cb8d7487d32ed8c277",
@@ -684,8 +684,8 @@
   "plan": "521ab18a76e276f8cf69802ef366e0e7eb757252845a4df4776c9eb679fb4d07"
  },
  "examples/starter/hero/checkout-ramp.yaml": {
-  "source": "bc628f8094a8a256cf1e81e5a4ca497cab118df28ed8c5b924f4ad092a14de73",
-  "plan": "87efe0d88b30e4fa83d4219b6453d63455e204965ba0f4eabd4587178d88f4d2"
+  "source": "8aacf665095704c80fe38ac7c6abc430e7c29d44374e75aae2d83590da6991ea",
+  "plan": "e1fdd026620d5f692c5eba39b1b921d6c3a4b28eed4745b5e61b1075296412fe"
  },
  "test/fixtures/apiritif-expressions.yml": {
   "source": "e78bbe1ff8b8253a2aa07df9542b2272d8c9ce152d3245c616cd21fea84e45fe",

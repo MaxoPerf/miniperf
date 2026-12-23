@@ -23,7 +23,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     schema,
   );
   // Examples that use a newer feature validate against the release that introduced it.
-  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0'};
+  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.34.0'};
   let count = 0;
   for (const name of await readdir('examples/api/journey')) {
     if (!name.endsWith('.yaml')) continue;

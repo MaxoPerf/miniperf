@@ -260,7 +260,9 @@ test('host observes opposite compiled decisions and rejects a changed page',{ski
 // asked for the profile path, and the single read failed. The host now waits for the file.
 test('the host waits for Chrome to publish its DevTools port',{skip:process.platform==='win32',timeout:30000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'k6-late-port-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let verifier;
+  // Hooks run in the order they are added. Chrome has to stop before its profile is removed.
+  t.after(async()=>{await verifier?.close();await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
   const wrapper=join(dir,'chrome');
   const real=join(dir,'real');
   // Chrome writes its port into a different profile. A helper copies it into the reported one 700 ms later.
@@ -270,7 +272,6 @@ for a in "$@"; do case "$a" in --user-data-dir=*) P="\${a#--user-data-dir=}";; e
 exec ${JSON.stringify(executablePath)} "$@" --user-data-dir=${JSON.stringify(real)}
 `);
   await chmod(wrapper,0o755);
-  const verifier=await startK6Evidence({origin:'https://example.test',signal:t.signal,secrets:[],executablePath:wrapper});
-  t.after(()=>verifier.close());
+  verifier=await startK6Evidence({origin:'https://example.test',signal:t.signal,secrets:[],executablePath:wrapper});
   assert.match(verifier.environment.K6_BROWSER_WS_URL,/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\//);
 });
