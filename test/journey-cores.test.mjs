@@ -90,7 +90,6 @@ const refused={
   'MCP servers':journey({top:'mcp:\n  shop: {command: node, args: [server.js]}'}),
   'shared variables':journey({top:'variables:\n  shared: {count: 0}'}),
   'shared steps':journey({steps:request+'\n    - increment: {name: orders}'}),
-  plugins:journey({top:'plugins: [./burst.mjs]'}),
   initialConcurrency:journey({row:'concurrency: 4\n    initialConcurrency: 1\n    duration: 1s'}),
   rampWorkers:journey({row:'concurrency: 4\n    executor: http\n    rampWorkers: 2\n    rampUp: 1s'}),
 };
@@ -102,10 +101,18 @@ test('every feature that needs one core says so, and auto shows it',()=>{
   assert.throws(()=>choose(refused['shared variables'],4),
     {message:'Cannot use 4 cores: this journey uses shared variables. Remove --cores or the shared variables.'});
   for(const [reason,context] of [['debugging',{debug:true}],['failed-exchange capture',{capture:true}],
-    ['hooks',{pluginHooks:true}],['plugins',{plugins:true}]])
+    ['hooks',{pluginHooks:true}]])
     assert.deepEqual(choose(journey(),'auto',context),{count:1,reason});
   assert.deepEqual(choose(journey(),'auto',{managed:true}),{count:1,reason:'a managed run'});
   assert.throws(()=>choose(journey(),2,{managed:true}),{message:'Cannot use 2 cores: this is a managed run. Remove --cores.'});
+});
+
+test('plugins run on several cores, but auto does not split a scheduler plugin by itself',()=>{
+  const users='concurrency: 200';
+  assert.deepEqual(choose(journey({top:'plugins: [./burst.mjs]',row:users,scenario:'\n    requestHooks: [{plugin: "burst:h"}]'}),'auto'),{count:6});
+  const scheduled=journey({top:'plugins: [./burst.mjs]',row:users+'\n    duration: 1s\n    scheduler: {plugin: "burst:s"}'});
+  assert.deepEqual(choose(scheduled,'auto'),{count:1,reason:'a scheduler plugin'});
+  assert.deepEqual(choose(scheduled,2),{count:2});
 });
 
 test('a compiled assertion or condition also keeps a journey on one core',()=>{
@@ -559,4 +566,216 @@ test('a managed assignment runs on one core with no new output, and only an expl
 test('a sample callback that throws fails a run on several cores without ending the process',async t=>{
   target(t);
   await assert.rejects(run(t,journey(),{cores:2,sample(){throw Error('callback broke');}}),/callback broke/);
+});
+
+// Plugins on several cores. Threads share no memory with the test, so plugins report through a file.
+function plugged(t,contributions,yaml){
+  const root=folder(t,yaml);
+  writeFileSync(join(root,'burst.mjs'),`import {appendFileSync} from 'node:fs';
+import {threadId,isMainThread} from 'node:worker_threads';
+import {setTimeout as sleep} from 'node:timers/promises';
+const note=(kind,value={})=>appendFileSync(new URL('./notes.ldjson',import.meta.url),JSON.stringify({kind,thread:threadId,main:isMainThread,...value})+'\\n');
+const block=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
+export const contributions=${contributions};
+`);
+  return {root,directory:join(root,'out'),
+    run:(options={})=>runJourney(join(root,'load.yaml'),{directory:join(root,'out'),signal:signal(),trustTools:true,cores:2,...options}),
+    notes(kind){
+      let text='';
+      try {text=readFileSync(join(root,'notes.ldjson'),'utf8');}catch{}
+      return text.split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(note=>note.kind===kind);
+    }};
+}
+const waves=`{create:(options,context)=>({
+  async admit(user,iteration,{startsAtMs}){note('admit',{user,iteration,startsAtMs,partition:context.partition,users:context.users});return true;},
+  close(){note('closed',{part:'scheduler'});},
+})}`;
+const sink=(body='')=>`{create(){return {async onSample(event){${body}note('sample',{of:event.sampleKind});},shutdown(){note('closed',{part:'output'});}};}}`;
+
+test('a scheduler, data source, request hook, step and output work on two cores',{timeout:60000},async t=>{
+  target(t);
+  const project=plugged(t,`{
+    schedulers:{s:${waves}},
+    dataSources:{d:{create(options,context){note('data',{partition:context.partition,runId:context.runId});
+      return {length:100,row:i=>({name:'n'+i}),close(){note('closed',{part:'data'});}};}}},
+    requestHooks:{h:{create(options,context){note('hook',{partition:context.partition});
+      return {beforeRequest(request){request.headers['x-signed']='yes';},close(){note('closed',{part:'hook'});}};}}},
+    steps:{p:{run(options,context){note('step',{user:context.user,partition:context.partition});return 'done';},close(){note('closed',{part:'step'});}}},
+    listeners:{csv:${sink()}},
+  }`,journey({top:`plugins: [./burst.mjs]
+outputs: [{plugin: "burst:csv"}]
+datasets:
+  users: {plugin: "burst:d", allocation: unique-per-iteration}`,row:'concurrency: 6\n    iterations: 2\n    duration: 30s\n    scheduler: {plugin: "burst:s"}',
+    scenario:'\n    requestHooks: [{plugin: "burst:h"}]',steps:`    - request: {url: "${url}r?user=\${user.id}&row=\${data.users.name}"}
+    - plugin: burst:p`}));
+  const report=await project.run();
+  assert.deepEqual([report.cores,report.completed,report.failed,report.plugins],[2,12,0,['burst']]);
+  assert.equal(total(project.directory),12);
+  const used=seen.map(item=>new URL(item.url,url).searchParams);
+  assert.equal(new Set(used.map(query=>query.get('row'))).size,12,'no row repeats');
+  assert.equal(new Set(used.map(query=>query.get('user'))).size,6);
+  const parts=kind=>project.notes(kind).map(note=>note.partition.index+'/'+note.partition.count).sort();
+  for(const kind of ['data','hook'])assert.deepEqual(parts(kind),['0/2','1/2'],kind);
+  const admitted=project.notes('admit');
+  assert.equal(new Set(admitted.map(note=>note.user+':'+note.iteration)).size,12);
+  assert.ok(admitted.every(note=>!note.main&&note.users===6&&note.user%2===note.partition.index));
+  assert.equal(new Set(admitted.map(note=>note.startsAtMs)).size,1,'one start in all threads');
+  assert.equal(project.notes('step').length,12);
+  // Only the process that writes has outputs, and it gets every sample once.
+  assert.equal(project.notes('sample').filter(note=>note.of==='request').length,12);
+  assert.ok(project.notes('sample').every(note=>note.main));
+  const closed=project.notes('closed').map(note=>note.part).sort();
+  assert.deepEqual(closed,['data','data','hook','hook','output','scheduler','scheduler','step','step']);
+});
+
+for(const [part,contributions,top,extra] of [
+  ['scheduler',"{schedulers:{s:{create(options){note('create');throw Error('bad key '+options.key);}}}}",'',
+    {row:'concurrency: 4\n    duration: 30s\n    scheduler: {plugin: "burst:s", with: {key: "${secret.KEY}"}}'}],
+  ['data source',"{dataSources:{d:{create(options){note('create');throw Error('bad key '+options.key);}}}}",
+    'datasets:\n  users: {plugin: "burst:d", with: {key: "${secret.KEY}"}}',{}],
+  ['request hook',"{requestHooks:{h:{create(options){note('create');throw Error('bad key '+options.key);}}}}",'',
+    {scenario:'\n    requestHooks: [{plugin: "burst:h", with: {key: "${secret.KEY}"}}]'}],
+])test('a '+part+' that cannot be created in a thread ends the run like on one core, masked and before traffic',{timeout:60000},async t=>{
+  target(t);
+  const messages=[];
+  for(const cores of [1,2]){
+    const project=plugged(t,contributions,journey({top:'plugins: [./burst.mjs]\n'+top,row:'concurrency: 4',...extra}));
+    await assert.rejects(project.run({cores,secrets:{KEY:'hunter2-secret'}}),error=>{messages.push(error.message);return true;});
+    assert.equal(project.notes('create').length,cores);
+    assert.equal(project.notes('create')[0].main,cores===1,'the threads create the parts');
+  }
+  assert.equal(messages[1],messages[0]);
+  assert.match(messages[1],/bad key \[REDACTED\]/);
+  assert.equal(seen.length,0);
+});
+
+test('a create that never ends in a thread is stopped by the plugin time limit',{timeout:30000},async t=>{
+  target(t);
+  const project=plugged(t,'{requestHooks:{h:{create:()=>new Promise(()=>{})}}}',
+    journey({top:'plugins: [./burst.mjs]',scenario:'\n    requestHooks: [{plugin: "burst:h"}]'}));
+  await assert.rejects(project.run({pluginTimeoutMs:500}),/burst:h create\(\) did not finish within 500 ms/);
+  assert.equal(seen.length,0);
+});
+
+test('a thread loads no project file without consent',{timeout:30000},async t=>{
+  const project=plugged(t,'{}',journey({top:'plugins: [./burst.mjs]'}));
+  writeFileSync(join(project.root,'burst.mjs'),`import {writeFileSync} from 'node:fs';
+writeFileSync(new URL('./imported',import.meta.url),'');
+export const contributions={};`);
+  const prepared=parseProject(readFileSync(join(project.root,'load.yaml'),'utf8'),join(project.root,'load.yaml'));
+  const worker=new Worker(new URL('../dist/journey/core-worker.js',import.meta.url),
+    {workerData:{bundle:{project:prepared.project,plans:prepared.plans,root:prepared.root,file:prepared.file},
+      partition:{index:0,count:2},runId:'run-1',options:{},plugins:[]}});
+  t.after(()=>worker.terminate());
+  const messages=[];
+  await new Promise(resolve=>worker.on('message',message=>{messages.push(message);if(message.type==='done')resolve();}));
+  assert.equal(messages[0].type,'refused');
+  assert.match(messages[0].message,/use --trust-tools/);
+  assert.ok(!readdirSync(project.root).includes('imported'));
+});
+
+test('two executions on two cores: pause one, change the rate of the scheduler of the other',{timeout:60000},async t=>{
+  target(t);
+  // Each thread sends its share of the total rate.
+  const project=plugged(t,`{schedulers:{rate:{create:(options,context)=>{
+    let perSecond=20,next=0;
+    return {
+      async admit(user,iteration,{startsAtMs,signal}){
+        next=Math.max(next,startsAtMs)+1000*context.partition.count/perSecond;
+        await sleep(Math.max(0,next-Date.now()),undefined,{signal});
+        return true;
+      },
+      control:{capabilities:[{kind:'throughput'}],
+        async snapshot(){return {perSecond};},
+        apply(command){
+          if(command.value===13)throw Error('unlucky');
+          perSecond=command.value;next=0;note('rate',{value:command.value});
+          return {status:'applied',observed:{perSecond}};
+        }},
+    };
+  }}}}`,journey({top:'plugins: [./burst.mjs]',row:`concurrency: 4
+    duration: 30s
+    scheduler: {plugin: "burst:rate"}
+  - scenario: other
+    concurrency: 4
+    duration: 30s`,step:'\n        think-time: 20ms'})+`  other:\n    steps:\n    - request: {url: ${url}other, think-time: 20ms}\n`);
+  const controls=new ActiveControlRegistry({runId:'run-1',sessionId:'session-1'});
+  const running=project.run({controls});
+  while(!seen.some(item=>item.url==='/r'))await delay(20);
+  const [buy,other]=controls.targets().map(item=>item.actorId);
+  assert.ok(controls.targets()[0].capabilities.some(capability=>capability.kind==='throughput'));
+  const revisions={};
+  const command=(actorId,kind,extra={})=>{
+    const revision=revisions[actorId]??0;
+    revisions[actorId]=revision+1;
+    return controls.command(actorId,{kind,runId:'run-1',sessionId:'session-1',correlationId:actorId+revision,
+      previousRevision:revision,revision:revision+1,...extra});
+  };
+  const paused=await command(other,'pause');
+  assert.equal(paused.status,'applied',JSON.stringify(paused));
+  const changed=await command(buy,'throughput',{value:100,unit:'rps'});
+  assert.equal(changed.status,'applied',JSON.stringify(changed));
+  assert.equal(changed.observed.perSecond,100);
+  assert.equal(changed.observed.users,4);
+  assert.equal(changed.observed.paused,false);
+  await delay(300);
+  const before=seen.length;
+  await delay(1000);
+  const sent=seen.slice(before);
+  assert.ok(sent.every(item=>item.url==='/r'),'the paused execution sends nothing');
+  assert.ok(sent.length>70&&sent.length<130,sent.length+' requests in a second at 100');
+  await controls.refresh?.();
+  const [first,second]=controls.targets();
+  assert.equal(first.observed.users,4);
+  assert.ok(first.observed.admitted>0);
+  assert.deepEqual([first.observed.paused,second.observed.paused],[false,true]);
+  assert.equal(project.notes('rate').length,2,'every thread got the command');
+  const refused=await command(buy,'throughput',{value:13,unit:'rps'});
+  assert.equal(refused.status,'rejected');
+  assert.match(JSON.stringify(refused),/unlucky/);
+  await command(other,'resume');
+  await command(buy,'stop');
+  await command(other,'stop');
+  await running;
+  assert.equal(total(project.directory),seen.length);
+});
+
+test('a scheduler that fails in one thread stops every thread, as on one core',{timeout:30000},async t=>{
+  target(t);
+  const project=plugged(t,`{schedulers:{s:{create:(options,context)=>({async admit(user,iteration){
+    await sleep(20);
+    if(context.partition.index===1&&iteration===5)throw Error('no more');
+    return true;
+  }})}}}`,journey({top:'plugins: [./burst.mjs]',row:'concurrency: 4\n    duration: 20s\n    scheduler: {plugin: "burst:s"}'}));
+  const started=Date.now();
+  await assert.rejects(project.run(),/Plugin burst:s admit\(\) failed at execution\[0\]\.scheduler .*no more/);
+  assert.ok(Date.now()-started<10000);
+  assert.equal(total(project.directory),seen.length);
+});
+
+test('a slow output and a stalled thread slow a run on two cores and lose nothing',{timeout:90000},async t=>{
+  target(t);
+  const project=plugged(t,`{
+    requestHooks:{stall:{create:(options,context)=>{let calls=0;return {beforeRequest(){if(context.partition.index===1&&++calls===20)block(8000);}};}}},
+    listeners:{csv:{create(){let first=true;return {async onSample(event){if(first){first=false;await sleep(6000);}note('sample',{of:event.sampleKind});}};}}},
+  }`,journey({top:'plugins: [./burst.mjs]\noutputs: [{plugin: "burst:csv"}]',row:'concurrency: 40\n    iterations: 250',
+    scenario:'\n    requestHooks: [{plugin: "burst:stall"}]'}));
+  const report=await project.run();
+  assert.deepEqual([report.completed,report.failed],[10000,0]);
+  assert.equal(seen.length,10000);
+  assert.equal(total(project.directory),10000);
+  assert.equal(project.notes('sample').filter(note=>note.of==='request').length,10000);
+});
+
+test('a drain loses no sample of a finished request, also with a slow output',{timeout:60000},async t=>{
+  target(t);
+  const project=plugged(t,`{listeners:{csv:${sink("await sleep(5);")}}}`,
+    journey({top:'plugins: [./burst.mjs]\noutputs: [{plugin: "burst:csv"}]',row:'concurrency: 8\n    duration: 30s'}));
+  const drain=new AbortController();
+  const running=project.run({drainSignal:drain.signal});
+  while(seen.length<400)await delay(10);
+  drain.abort();
+  assert.equal((await running).drained,true);
+  assert.equal(total(project.directory),seen.length);
+  assert.equal(project.notes('sample').filter(note=>note.of==='request').length,seen.length);
 });

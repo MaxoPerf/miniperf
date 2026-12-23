@@ -2,6 +2,7 @@
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
+import {createConnection} from 'node:net';
 import {createServer} from 'node:http';
 import {mkdtemp,readdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -74,7 +75,7 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
   const cases={
     'shared variables':{top:'variables:\n  shared: {count: 0}'},
     'shared steps':{step:'\n    - increment: {name: orders}'},
-    plugins:{top:'plugins: [./burst.mjs]',args:['--trust-tools'],plugin:'export const contributions={checks:{any:{check:()=>true}}};'},
+    hooks:{top:'plugins: [./burst.mjs]',args:['--trust-tools'],plugin:'export const contributions={hooks:{any:{events:["beforeRun"],run(){}}}};'},
     initialConcurrency:{row:'concurrency: 64\n    initialConcurrency: 1\n    duration: 1s'},
     rampWorkers:{row:'executor: http\n    concurrency: 64\n    rampWorkers: 2\n    rampUp: 1s'},
   };
@@ -93,6 +94,85 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
   const auto=await project('concurrency: 64',{top:'variables:\n  shared: {count: 0}'});
   assert.match((await run(auto)).stdout,/^Cores: 1 \(shared variables\)$/m);
   assert.equal(seen.length,64);
+  const scheduled=await project('concurrency: 64\n    duration: 1s\n    scheduler: {plugin: "burst:s"}',{top:'plugins: [./burst.mjs]',step:'\n        think-time: 50ms'});
+  await writeFile(join(scheduled,'burst.mjs'),'export const contributions={schedulers:{s:{create:()=>({admit:()=>true})}}};');
+  assert.match((await run(scheduled,'--trust-tools')).stdout,/^Cores: 1 \(a scheduler plugin\)$/m);
+});
+
+/** A CLI run that the test controls while it goes. */
+function start(dir,args,env={}){
+  let child;
+  const ended=new Promise(resolve=>{
+    child=execFile(process.execPath,[join(cli.dist,'cli.js'),'run','load.yaml','--output','out','--cores','2','--plain',...args],
+      {cwd:dir,env:{PATH:process.env.PATH,HOME:cli.root,...env},timeout:40000},(error,stdout,stderr)=>resolve({error,stdout,stderr}));
+  });
+  return {child,ended};
+}
+
+test('S07: pause, resume, a scheduler rate and stop reach both cores through the control socket',{timeout:60000},async()=>{
+  const dir=await project('concurrency: 4\n    duration: 30s\n    scheduler: {plugin: "burst:s"}',{top:'plugins: [./burst.mjs]'});
+  await writeFile(join(dir,'burst.mjs'),`import {setTimeout as sleep} from 'node:timers/promises';
+export const contributions={schedulers:{s:{create:(options,{partition})=>{
+  let perSecond=40,next=0;
+  return {
+    async admit(user,iteration,{startsAtMs,signal}){
+      next=Math.max(next,startsAtMs)+1000*partition.count/perSecond;
+      await sleep(Math.max(0,next-Date.now()),undefined,{signal});
+      return true;
+    },
+    control:{capabilities:[{kind:'throughput'}],apply(command){perSecond=command.value;next=0;return {status:'applied',observed:{perSecond}};}},
+  };
+}}}};`);
+  const sockets=await mkdtemp(join(cli.root,'ctl-')),path=join(sockets,'s'),token='0123456789abcdef0123';
+  seen=[];
+  const {ended}=start(dir,['--trust-tools'],{MINIPERF_CONTROL_SOCKET:path,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_RUN_ID:'demo'});
+  const send=body=>new Promise((resolve,reject)=>{
+    let text='';
+    const socket=createConnection(path,()=>socket.write(JSON.stringify({id:'1',token,...body})+'\n'));
+    socket.on('data',chunk=>{text+=chunk;}).on('end',()=>resolve(JSON.parse(text))).on('error',reject);
+  });
+  let sent=0;
+  const command=async(kind,extra={})=>{
+    const {targets:[row]}=await send({op:'targets'});
+    const answer=await send({op:'command',actorId:row.actorId,command:{kind,runId:'demo',sessionId:row.sessionId,
+      correlationId:'c'+sent++,previousRevision:row.revision??0,revision:(row.revision??0)+1,...extra}});
+    assert.equal(answer.receipt?.status,'applied',JSON.stringify(answer));
+    return answer.receipt;
+  };
+  while(seen.length<10)await delay(20);
+  assert.equal((await command('pause')).observed.paused,true);
+  await delay(200);
+  const held=seen.length;
+  await delay(400);
+  assert.equal(seen.length,held,'no request while paused');
+  await command('resume');
+  assert.equal((await command('throughput',{value:100,unit:'rps'})).observed.perSecond,100);
+  await delay(300);
+  const before=seen.length;
+  await delay(1000);
+  assert.ok(seen.length-before>70&&seen.length-before<130,(seen.length-before)+' requests in a second at 100');
+  await command('stop');
+  const {error,stderr}=await ended;
+  assert.equal(error,null,stderr);
+  assert.equal(await saved(join(dir,'out')),seen.length);
+});
+
+test('S07: a core that exits ends the run within 10 seconds with exit code 1, and the samples open',{timeout:60000},async()=>{
+  const dir=await project('concurrency: 4\n    duration: 30s',{top:'plugins: [./burst.mjs]',step:'\n        think-time: 20ms'});
+  await writeFile(join(dir,'load.yaml'),(await readFile(join(dir,'load.yaml'),'utf8'))
+    .replace('  buy:\n','  buy:\n    requestHooks: [{plugin: "burst:crash"}]\n'));
+  await writeFile(join(dir,'burst.mjs'),`export const contributions={requestHooks:{crash:{create:(options,{partition})=>{
+  const at=Date.now()+3000;
+  return {beforeRequest(){if(partition.index===1&&Date.now()>at)process.exit(3);}};
+}}}};`);
+  seen=[];
+  const started=Date.now();
+  const {error,stderr}=await start(dir,['--trust-tools']).ended;
+  assert.ok(Date.now()-started<13000,'the crash came after 3 s');
+  assert.equal(error?.code,1);
+  assert.match(stderr,/A worker stopped unexpectedly \(code 3\)\. Results are incomplete\./);
+  assert.ok(await saved(join(dir,'out'))>0);
+  await cli.run(['inspect','out'],{cwd:dir});
 });
 
 test('S07: Ctrl-C stops both cores, leaves no process and keeps the results readable',{timeout:60000},async()=>{
