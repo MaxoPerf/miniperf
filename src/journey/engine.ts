@@ -528,7 +528,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const writer=core?{add:core.add,finalize:async()=>{},kpiPath:''} as unknown as LdjsonWriter:await LdjsonWriter.create({directory:options.directory,
     ...(nativeResults&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
     // Threads bound what can be written, so the parent flushes by their progress.
-    ...(options.spread&&{flushIntervalMs:0,maxBufferedSamples:options.spread.count*1_000_000}),
+    ...(options.spread&&{flushIntervalMs:0}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   // Journey capture is off by default. A local run asks with the same variable a managed worker uses.
   const asked=!assignment&&!core&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';

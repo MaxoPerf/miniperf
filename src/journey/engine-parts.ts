@@ -162,7 +162,7 @@ export function checkPluginUse(bundle:Bundle,text:string){
       if(value.with!==undefined)fail(path,name+' takes no options. '+(kind==='schedulers'
         ?'Use concurrency, rampUp, arrivalRate and pacing.':'Use headers, headerRules and the request keys.'));
     }else if(isBuiltinPart(kind,name))
-      fail(path,name+' is built in and has a short form. See https://miniperf.io/library/docs-engine-plugins.html');
+      fail(path,name+' is built in and has a short form. See https://miniperf.io/library/guide-engine-plugins.html');
     if(value.with!==undefined&&!record(value.with))fail(path,'with must be a mapping');
     const unknown=Object.keys(value).find(key=>key!=='plugin'&&key!=='with'&&!extra.includes(key));
     if(unknown)fail(path,'unsupported option '+unknown);

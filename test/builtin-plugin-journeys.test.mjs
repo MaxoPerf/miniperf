@@ -156,7 +156,7 @@ scenarios:
 });
 
 test('other built-in names and options of the two names are refused before traffic',async t=>{
-  const short=name=>`${name} is built in and has a short form. See https://miniperf.io/library/docs-engine-plugins.html`;
+  const short=name=>`${name} is built in and has a short form. See https://miniperf.io/library/guide-engine-plugins.html`;
   const request=extra=>`    - request: {url: "${url}/items"${extra}}`;
   const cases=[
     [journey({steps:request(', extract: {id: {plugin: "miniperf:jsonpath"}}')}),'scenarios.buy.steps[0].request.extract.id',short('miniperf:jsonpath')],

@@ -11,6 +11,7 @@ import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {chooseCores,runOnCores} from '../dist/journey/cores.js';
+import {collectFailures} from '../dist/journey/failures.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {parseProject} from '../dist/journey/project.js';
 import {createPacer,parsePacing} from '../dist/journey/pacing.js';
@@ -621,6 +622,22 @@ test('a run on two cores explains its failed steps like a run on one',async t=>{
   assert.equal(two.failures[0].actual,'"open"');
   assert.deepEqual(rows(two),rows(one));
   assert.equal(two.saved.failures[0].count,6);
+});
+
+test('failed steps of several threads are listed in the order they first failed',async()=>{
+  const thread=async(...labels)=>{
+    const found=collectFailures();
+    for(const label of labels){
+      found.add({error:Error('x'),scenario:'buy',step:{label,request:'/'+label},label,elapsedMs:1,secrets:()=>[]});
+      await delay(5);
+    }
+    return found.keyed(()=>({path:'steps',file:''}));
+  };
+  const early=await thread('b','c'),late=await thread('a','b'),all=collectFailures();
+  // The thread that failed last ends first.
+  all.merge(late);
+  all.merge(early);
+  assert.deepEqual(all.list(()=>({path:'steps',file:''})).map(({failure})=>[failure.step,failure.count]),[['b',2],['c',1],['a',1]]);
 });
 
 test('two cores keep failing steps apart that differ only in their body',async t=>{
