@@ -17,8 +17,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inspect-summary | 1.2.0 | miniperf | `sha256:648142859643c85942714d7d72218b27ff07e54f422d29dcfe9aa1d24c3b1c94` | Add an optional selected sample tier. The wire discriminator remains 1.0.0. |
 | inspect-summary | 1.3.0 | miniperf | `sha256:2d11ba1dc44947d142dc1da09b4fcff9d0562bbc174c0fef6b885ad7b8f8f980` | Add an optional original CLI verdict. The wire discriminator remains 1.0.0. |
 | saved-run-record | 1.0.0 | miniperf | `sha256:c07faa91ed045692128c5b4b0c7d11c7871fed91cbba7bed7ea47499b7a3885c` | Bind the finalized CLI verdict to a local invocation and its retained result streams. |
-| inspect-summary | 1.4.0 | miniperf | `sha256:486ff289f8ff99e5273596b6197641cb7f1de9e5c22a4c202c04e0f55c9b3a6c` | Add an optional run summary. The wire discriminator remains 1.0.0. |
-| run-summary | 1.0.0 | miniperf | `sha256:53ae59f13dc057f6a49417797a926c2cad9c98cd26d2f965ed8e64aa2d1ea37e` | Initial summary of a local run: criteria rows and failed steps without values from responses. |
+| inspect-summary | 1.4.0 | miniperf | `sha256:37d1a5444278b1022467bb2e32cacf7d378e3107f9a40dfd1be27ac5b7492f2b` | Add an optional run summary. The wire discriminator remains 1.0.0. |
+| run-summary | 1.0.0 | miniperf | `sha256:665041225cd57664ef8641e263c16ee6ba22a75e0bda145b423d06dcb3dc7234` | Initial summary of a local run: criteria rows and failed steps without values from responses. |
 | scenario-kpi | 1.0.0 | miniperf | `sha256:4e2df198d92d42f803be780fd13fff65c3d391ebaad17f92eab0554b1f91b4cb` | Initial numeric v1 scenario result |
 | scenario-error | 1.0.0 | miniperf | `sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021` | Initial numeric v1 scenario result |
 | scenario-kpi | 1.1.0 | miniperf | `sha256:d90b35d1d0364176f6770cc0ca0d6b7b589fcb91031e2fc3338c419d73f067ca` | Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows. |

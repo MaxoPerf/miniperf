@@ -121,7 +121,7 @@ test('the headline answers for every verdict, with and without a saved summary',
 
 test('order, facts, title and the criteria table',()=>{
   const page=read(render(verdicts.failed,summaryOf({criteria:[...criteria,rule('avg of Cart > 1s','no data',null,'s',{rule:4}),
-    rule('cpu > 90','ok',null,'count',{rule:5}),rule('hits < 5','not checked',3,'count',{rule:6}),
+    {...rule('cpu > 90','ok',null,'count',{rule:5}),monitor:true},rule('hits < 5','not checked',3,'count',{rule:6}),
     rule('p50 > 1ms','notice',0.002,'s',{rule:7})]}),[{},{outcome:'failed_error_code',error:{code:'503',message:'no'}}]));
   assert.equal(page.title,'Failed - shop');
   assert.equal(page.h1,'shop');

@@ -344,6 +344,9 @@
                       "bytes",
                       "count"
                     ]
+                  },
+                  "monitor": {
+                    "const": true
                   }
                 },
                 "required": [
@@ -437,7 +440,7 @@
       ],
       "additionalProperties": true
     },
-    "digest": "sha256:486ff289f8ff99e5273596b6197641cb7f1de9e5c22a4c202c04e0f55c9b3a6c",
+    "digest": "sha256:37d1a5444278b1022467bb2e32cacf7d378e3107f9a40dfd1be27ac5b7492f2b",
     "changes": "Add an optional run summary. The wire discriminator remains 1.0.0."
   }
 ]

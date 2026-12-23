@@ -13,7 +13,7 @@ export const runSummarySchema = {
     criteria:{type:'array', items:object(['rule','position','status','actual','unit'], {
       rule:text, position:object(['rule'], {rule:position, execution:position}),
       status:{enum:['ok','failed','notice','no data','not checked']},
-      actual:{type:['number','null']}, unit:{enum:['s','%','bytes','count']}})},
+      actual:{type:['number','null']}, unit:{enum:['s','%','bytes','count']}, monitor:{const:true}})},
     failures:{type:'array', items:object(['step','path','file','scenario','action','elapsedMs','reason','count'], {
       step:text, path:text, file:text, line:position, scenario:text, action:text, status:count,
       elapsedMs:{type:'number', minimum:0, 'x-unit':'milliseconds'}, subject:text, reason:text, expected:text, count:position})},

@@ -71,7 +71,8 @@ test('reports name step, line, reason and breached rules from the run summary, o
     {rule:'p95 of Checkout > 1s',position:{rule:2},status:'failed',actual:null,unit:'s'},
     {rule:'hits < 1',position:{rule:3},status:'ok',actual:4,unit:'count'},
     // A monitor rule has no value of its own.
-    {rule:'Monitor cpu > 90',position:{rule:4},status:'failed',actual:null,unit:'count'}],failures:[]}));
+    {rule:'Monitor cpu > 90',position:{rule:4},status:'failed',actual:null,unit:'count',monitor:true},
+    {rule:'hits of Nope > 0',position:{rule:5},status:'failed',actual:null,unit:'count'}],failures:[]}));
   const result={exitCode:3,selection:{selected:[],skipped:[],fullRun:true},perFile:[
     {...file('my shop/shop.yaml',1),results},{...file('b.yml',3),results:breach},
     {...file('sub/bad.yaml',1),results:join(out,'none'),refused:{message:process.cwd()+'/sub/bad.yaml:4:7 Unknown key urll\u0000\u001b[31m',file:'bad.yaml',line:4,column:7}},
@@ -79,17 +80,17 @@ test('reports name step, line, reason and breached rules from the run summary, o
   const reason='Get order: JSON value differs at $.state (expected "confirmed")';
   const items=JSON.parse(readFileSync(await writeAnnotations(result,out),'utf8'));
   const found=items.map(({file,line,message})=>[file,line,message]);
-  assert.deepEqual(found.slice(0,5),[['my shop/shop.yaml',12,reason],['b.yml',undefined,'fail > 1%: 4.2 %'],
-    ['b.yml',undefined,'p95 of Checkout > 1s: no data'],['b.yml',undefined,'Monitor cpu > 90'],['sub/bad.yaml',4,'sub/bad.yaml:4:7 Unknown key urll ']]);
-  assert.equal(found[5][2],'The project could not run to completion (run error, exit 1)');
+  assert.deepEqual(found.slice(0,6),[['my shop/shop.yaml',12,reason],['b.yml',undefined,'fail > 1%: 4.2 %'],
+    ['b.yml',undefined,'p95 of Checkout > 1s: no data'],['b.yml',undefined,'Monitor cpu > 90'],['b.yml',undefined,'hits of Nope > 0: no data'],['sub/bad.yaml',4,'sub/bad.yaml:4:7 Unknown key urll ']]);
+  assert.equal(found[6][2],'The project could not run to completion (run error, exit 1)');
   const sarif=JSON.parse(readFileSync(await writeSarif(result,out),'utf8')).runs[0].results;
-  assert.equal(sarif.length,6);
+  assert.equal(sarif.length,7);
   assert.deepEqual(sarif[0].locations,[{physicalLocation:{artifactLocation:{uri:'my%20shop/shop.yaml'},region:{startLine:12}}}]);
   assert.equal(sarif[0].message.text,reason);
-  assert.deepEqual(sarif[4].locations[0].physicalLocation.region,{startLine:4,startColumn:7});
+  assert.deepEqual(sarif[5].locations[0].physicalLocation.region,{startLine:4,startColumn:7});
   const [path]=await writeJunit(result,out);
   const suites=parse(path).testsuites.testsuite;
   assert.equal(suites[0].testcase.error['@_message'],reason);
   assert.match(suites[0].testcase.error['#text'],/^my shop\/shop\.yaml:12 Get order: /);
-  assert.equal(suites[1].testcase.failure['@_message'],'fail > 1%: 4.2 %; p95 of Checkout > 1s: no data; Monitor cpu > 90');
+  assert.equal(suites[1].testcase.failure['@_message'],'fail > 1%: 4.2 %; p95 of Checkout > 1s: no data; Monitor cpu > 90; hits of Nope > 0: no data');
 });

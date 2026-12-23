@@ -238,7 +238,7 @@ Use 2–5 total attempts, 1–60,000 milliseconds and a nonempty unique subset o
 
 ## Key checks before traffic
 
-Every step kind has a closed list of keys. `check`, `plan` and `compile` report these problems with the file, line and column, also inside a flow, and exit 1:
+Every step kind has a closed list of keys. `check`, `plan` and `compile` report these problems with the file, line and column, also inside a flow. They exit 1, except when `comment_cut` is the only one:
 
 | Code | Problem | `run` and `ci` in this release |
 | --- | --- | --- |

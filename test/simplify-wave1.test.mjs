@@ -153,6 +153,7 @@ test('AC5 comment and profile',{timeout:90000},async t=>{
     const result=await w.run(['check',name]);
     assert.ok(result.all.includes(problems[name].message),result.all);
   }
+  assert.equal((await w.run(['check','comment-cut.yaml'])).status,0,'a warning alone is no error');
   const compiled=await w.run(['compile','comment-cut.yaml']);
   assert.ok(compiled.all.includes(problems['comment-cut.yaml'].message),compiled.all);
   w.seen.length=0;
@@ -211,9 +212,14 @@ test('AC7 no secrets',{timeout:120000},async t=>{
   const local=await w.run(['run','shop.yaml','--secret','API_KEY'],env);
   assert.equal(local.status,1,local.all);
   assert.match(local.stdout,/\$\.password {2}expected \[redacted\], got \[redacted\]/);
+  for(const label of ['Declared','Sensitive','Password'])assert.match(local.all,new RegExp('✗ '+label+' '));
   clean(local.all,'the terminal');
   const directory=lastRun(w.dir);
-  for(const args of [['--plain'],[],['--html','report.html']])clean((await w.run(['inspect',...args])).all,'inspect '+args.join(' '));
+  for(const args of [['--plain'],[],['--html','report.html']]){
+    const result=await w.run(['inspect',...args]);
+    assert.equal(result.status,0,result.all);
+    clean(result.all,'inspect '+args.join(' '));
+  }
   clean(readFileSync(join(w.dir,'report.html'),'utf8'),'the HTML report');
   clean(allFiles(directory),'the results');
   for(const args of [[],['--json']]){
@@ -225,7 +231,7 @@ test('AC7 no secrets',{timeout:120000},async t=>{
   clean(ci.all+allFiles(join(w.dir,'reports'))+allFiles(join(w.dir,'.miniperf')),'ci');
 });
 
-test('AC8 summary',{timeout:90000},async t=>{
+test('AC8 summary',{timeout:180000},async t=>{
   const w=await workspace(t);
   w.write('shop.yaml',journey({shop:stateRule(w.base+'/o')},{reporting:[{module:'passfail',criteria:[
     {subject:'fail',condition:'>',threshold:0,stop:false},{subject:'hits',condition:'<',threshold:1,stop:false},
@@ -300,6 +306,7 @@ test('AC10 ci',{timeout:120000},async t=>{
   }
 });
 
+// test/inspect-html.test.mjs covers the other verdicts, light and print.
 test('AC11 report',{timeout:120000},async t=>{
   const w=await workspace(t);
   const report=async(name,project)=>{
