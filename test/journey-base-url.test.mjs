@@ -36,7 +36,7 @@ test('baseURL goes in front of addresses that start with one slash',()=>{
   assert.deepEqual(addressed({request:'/a?x=1'}).request,{url:'https://shop.test/a?x=1'});
   assert.deepEqual(addressed({request:'http://other.test/a'}).request,{url:'http://other.test/a'});
   assert.deepEqual(addressed({request:'//other.test/a'}).request,{url:'//other.test/a'});
-  assert.deepEqual(addressed({request:'${config.path}'},{...base,config:{path:'/a'}}).request,{url:'${config.path}'});
+  assert.deepEqual(addressed({request:'${config.path}'},{...base,config:{path:'/a'}}).request,'${config.path}');
   assert.equal(addressed({websocket:{url:'/ws',receive:{}}}).websocket.url,'wss://shop.test/ws');
   assert.equal(addressed({go:'/cart'}).go,'https://shop.test/cart');
   assert.equal(addressed({go:{url:'/cart'}}).go.url,'https://shop.test/cart');
@@ -94,6 +94,14 @@ test('a flow and a project send the same requests in short and long form',async 
   const long=await run('long',[{use:'ping'},{request:{url:w.base+'/a'}}],{},{url:w.base+'/flow'});
   assert.deepEqual(short,['GET /flow','GET /a']);
   assert.deepEqual(long,short);
+});
+
+test('a reference in request gives an address or a whole request',async t=>{
+  const w=await shop(t),file=join(w.dir,'shop.yaml');
+  await writeFile(file,journey([{request:'${config.page}'},{request:'${config.order}'}],
+    {config:{page:w.base+'/a',order:{url:w.base+'/o',method:'POST'}}}));
+  await runJourney(file,{directory:join(w.dir,'out'),signal:t.signal});
+  assert.deepEqual(w.seen,['GET /a','POST /o']);
 });
 
 test('the readers of --executor and portable exports take the short forms',async t=>{

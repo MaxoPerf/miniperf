@@ -131,7 +131,7 @@ scenarios:
       - request: {url: "${base}/redirect"}
       - id: end
         assert: true
-      - ai: Click #done
+      - ai: 'Click #done'
 `);
   await compileJourney(file,{signal:t.signal,live:true,trustTools:true,until:'end'});
   assert.deepEqual(calls.map(c=>[c.path,c.cookie]),[

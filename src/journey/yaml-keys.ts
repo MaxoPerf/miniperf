@@ -106,6 +106,9 @@ type Mapping=Record<string,unknown>;
 const mapping=(value:unknown):value is Mapping=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const stepLists=['steps','then','else','do','otherwise'];
 
+/** A reference in `request` may give an address or a whole request. */
+export const requestValue=(value:unknown)=>typeof value==='string'?{url:value}:value;
+
 // Short forms become the long ones when a file is read, so plans, locks and exports
 // only ever see the long form. Takes a normalized project or flow and changes that copy.
 export function expandShortForms(value:unknown):boolean {
@@ -114,7 +117,8 @@ export function expandShortForms(value:unknown):boolean {
     if(!Array.isArray(steps))return;
     for(const step of steps){
       if(!mapping(step))continue;
-      if(typeof step.request==='string'){step.request={url:step.request};changed=true;}
+      // A lone reference may hold a whole request. It is read when its value is known, see requestValue.
+      if(typeof step.request==='string'&&!/^\s*\$\{[^}]*\}\s*$/.test(step.request)){step.request={url:step.request};changed=true;}
       for(const spec of [step.request,step.websocket,step.grpc]){
         const checks=mapping(spec)?spec['assert-jsonpath']:undefined;
         // Only a map of paths is short. Anything else keeps the refusal of the list form.

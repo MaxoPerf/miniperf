@@ -41,7 +41,9 @@ scenarios:
 cli-aliases:
   smoke: {execution: [{iterations: 1}]}
 `);
-  refused(/Unknown alias nosuch\. Available aliases: .*smoke/,'w.yaml','-nosuch');
+  const alias=run('w.yaml','-nosuch');
+  assert.equal(alias.status,2,alias.output);
+  assert.match(alias.output,/Unknown alias nosuch\. Available aliases: .*smoke/);
   assert.equal(run('compile','j.yaml').status,0);
   const lock=join(dir,'j.lock.yaml'),text=await readFile(lock,'utf8');
   assert.match(text,/^version: 1$/m);

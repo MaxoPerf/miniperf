@@ -10,7 +10,7 @@ import { bindScenarioManifest } from './scenario-manifest.js';
 import { createReadStream, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, relative, resolve } from 'node:path';
-import { defaultConfigLayers, ensurePersonalConfig, expandShorthands, type Arguments } from './arguments.js';
+import { CliArgumentError, defaultConfigLayers, ensurePersonalConfig, expandShorthands, type Arguments } from './arguments.js';
 import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
 import {cloudPreflight} from './services/maxoperf-provider.js';
 import { compileConfig, merge } from './config.js';
@@ -279,7 +279,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     return exitCode;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    exitCode = error instanceof CriteriaExit ? error.exitCode : forced ? 130 : 1;
+    exitCode = error instanceof CriteriaExit ? error.exitCode : forced ? 130 : error instanceof CliArgumentError ? 2 : 1;
     if (error instanceof CriteriaExit) {
       verdict = error.exitCode === 3 ? {status:'failed',exit_code:3,reason:'criterion_failed',criterion:error.position}
         : {status:'completed',exit_code:0,reason:'criterion_stop',criterion:error.position};

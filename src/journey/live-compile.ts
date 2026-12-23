@@ -27,7 +27,7 @@ import {launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
-import {projectBaseURL,withBaseURL} from './yaml-keys.js';
+import {projectBaseURL,requestValue,withBaseURL} from './yaml-keys.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
@@ -599,7 +599,7 @@ export function liveDriver(bundle:Project,options:Settings){
         try {
           let result:unknown;
           if(kind==='request'){
-            const spec=fields(resolve(step.request),'request');
+            const spec=fields(requestValue(resolve(step.request)),'request');
             checkQueryNames(step.request,spec);
             const context=spec.cookieTransfer?(await session()).page.context():undefined;
             const response=await liveRequest(spec,layersFor(headers.get(path)!.slice(0,-1)),context,captureLive);

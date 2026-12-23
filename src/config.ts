@@ -2,6 +2,7 @@ import {instantiateMonitor,monitorInclude} from './monitor-template.js';
 import {builtinClass} from './builtin-modules.js';
 import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';
+import {CliArgumentError} from './arguments.js';
 import { readFile, access, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -398,7 +399,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   config['included-configs'] = includes;
   for (const alias of options.aliases ?? []) {
     const aliases = config['cli-aliases'];
-    if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
+    if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new CliArgumentError(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
     const value = aliases[alias];
     if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
     merge(config, workloadKeys(structuredClone(value),config)); sources.push({kind: 'alias', id: safeLabel(alias)});

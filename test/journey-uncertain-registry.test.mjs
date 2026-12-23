@@ -25,7 +25,7 @@ const registry=[
   ...sites('P7',producers,'src/journey/engine.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,"'uncertain'":1}),
   ...sites('P8',producers,'src/journey/native-journey.ts',{"'UNCERTAIN'":1}),
   ...sites('P9',producers,'src/connect.ts',{"'uncertain'":2}),
-  ...sites('P10',producers,'src/journey/outcomes.ts',{"'UncertainError'":1,"_UNCERTAIN'":1,"'uncertain'":3}),
+  ...sites('P10',producers,'src/journey/outcomes.ts',{"'UncertainError'":2,"_UNCERTAIN'":1,"'uncertain'":3}),
 ];
 // Data-only mentions: they name the outcome or a code, they never produce one.
 const allowed=[

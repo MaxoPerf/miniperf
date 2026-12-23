@@ -1,3 +1,4 @@
+import {requestValue} from './yaml-keys.js';
 import {controlEffects} from './owner-review.js';
 import {compiledOperation} from './compile.js';
 import {managedOperations} from './managed-operations.js';
@@ -597,7 +598,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           resetVariables(scope,s.resetVariables);
         },
         async request(s,position,label) {
-          const {rest:spec,judge}=splitJudge(fields(resolve(s.request),'request'));
+          const {rest:spec,judge}=splitJudge(fields(requestValue(resolve(s.request)),'request'));
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;
