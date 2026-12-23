@@ -74,7 +74,7 @@ A full date is the safest. The lock keeps the date that compile typed.
 
 ## Uploads
 
-A sentence cannot upload a file yet. Write an [`upload`](../site/ref/browser.md) step and run with `--trust-tools`.
+A sentence cannot upload a file yet. Write an [`upload`](https://miniperf.io/library/ref-browser.html) step and run with `--trust-tools`.
 
 ```yaml
 # part of a file
