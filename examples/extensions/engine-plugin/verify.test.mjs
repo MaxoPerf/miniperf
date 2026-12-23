@@ -80,6 +80,8 @@ test('every guide snippet runs or is part of this example', { skip: !process.fea
   const folder = mkdtempSync(join(tmpdir(), 'engine-guide-'));
   let server, output = '';
   t.after(() => { server?.kill(); rmSync(folder, { recursive: true, force: true }); });
+  // Without its own package.json, npm would install into a folder above this one that has one.
+  writeFileSync(join(folder, 'package.json'), '{"private":true}');
   const port = await new Promise(done => {
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)); });
   });
