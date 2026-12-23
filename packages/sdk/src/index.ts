@@ -3,7 +3,7 @@ import type {InferenceProvider} from './inference.js';
 export * from './inference.js';
 import type {EngineContributions} from './engine.js';
 export type * from './engine.js';
-export {filePlugin,esModuleHint} from './file-plugin.js';
+export {filePlugin,esModuleHint,importPluginFile} from './file-plugin.js';
 import type { McpReadTool } from './mcp.js';
 export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.js';
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
