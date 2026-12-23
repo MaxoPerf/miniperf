@@ -464,7 +464,7 @@ function hasPointerAction(value:unknown){
   type Lock={scenarios?:Record<string,{steps?:{actions?:unknown[]}[];inactive?:{actions?:unknown[]}[]}|null>};
   return Object.values((value as Lock|null)?.scenarios??{}).some(scenario=>
     [scenario?.steps,scenario?.inactive].some(list=>Array.isArray(list)&&list.some(step=>Array.isArray(step?.actions)&&
-      step.actions.some(action=>!!action&&typeof action==='object'&&('select' in action||'hover' in action||'assertValue' in action)))));
+      step.actions.some(action=>!!action&&typeof action==='object'&&('select' in action||'hover' in action||'assertValue' in action||'switchFrame' in action||'dialog' in action)))));
 }
 export function validate(id: string, version: string, value: unknown): string[] {
   const entry = entryFor(id, version);
@@ -474,7 +474,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   // An older reader names the version it lacks, not only the shape it cannot read.
-  if(id==='journey-lock'&&version!=='1.5.0'&&hasPointerAction(value))return ['select, hover and assertValue require journey-lock 1.5.0'];
+  if(id==='journey-lock'&&version!=='1.5.0'&&hasPointerAction(value))return ['select, hover, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
   // The generated grammar cannot encode all Zod refinements, including
   // safe JSON paths, reserved names and distinct case outputs.

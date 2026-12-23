@@ -1,7 +1,7 @@
 // What MiniPerf shows an AI provider of an open page: a list of what can be used and read, the DOM in
 // parts and a masked screenshot. Attributes come from an allow list, field values are never read, and
 // every string passes the redaction below before it is returned.
-import type {ElementHandle,Page} from 'playwright-core';
+import type {ElementHandle,Frame,Page} from 'playwright-core';
 import {redactEvidenceText} from '../evidence.js';
 import {capture,mask,snapshot} from './runtime.js';
 
@@ -35,7 +35,7 @@ export function redactUrl(href:string,base:string,secrets:readonly string[]){
   return url.origin===URL.parse(base)?.origin?path:redactor(secrets)(url.origin)+path;
 }
 
-interface Row {role:string;name:string;context:string;state:string[];options?:string[];ref:number;shown:boolean;usable:boolean}
+interface Row {role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}
 type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
 
 // The one ancestor test, run in the page: an element or text node matches when it or anything around it
@@ -94,7 +94,7 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
   const split=(el:Element)=>holds(textOf(el))&&
     !children(el).some(node=>holds(node.nodeType===1?textOf(node as Element):node.textContent??''));
   const elements:Element[]=[];
-  const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;shown:boolean;usable:boolean}}[]=[];
+  const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}}[]=[];
   function describe(el:Element,frame:boolean,usable:boolean){
     const tag=el.tagName.toLowerCase(),type=(el.getAttribute('type')??'').toLowerCase();
     // A label of a hidden control stands for it, such as a drawn checkbox or switch.
@@ -127,7 +127,7 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
       norm(option.label)+(option.hasAttribute('selected')?' (default)':'')+(option.disabled?' (disabled)':'')):undefined;
     const box=el.getBoundingClientRect();
     elements.push(el);
-    rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:frame?0:elements.length,
+    rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:elements.length,frame,
       shown:box.bottom>0&&box.top<innerHeight,usable}});
   }
   function walk(el:Element,frame:boolean,inside:boolean){
@@ -204,7 +204,7 @@ export interface Seen {
 }
 
 function line(row:Row,clean:(text:string)=>string){
-  return (row.ref?'['+row.ref+'] ':'(in a frame) ')+row.role+' "'+cut(clean(row.name),row.usable?80:160)+'"'+
+  return '['+row.ref+'] '+(row.frame?'(in a frame) ':'')+row.role+' "'+cut(clean(row.name),row.usable?80:160)+'"'+
     (row.state.length?' '+row.state.join(' '):'')+
     (row.options?' options: '+row.options.map(option=>cut(clean(option),60)).join(' | '):'')+
     (row.context?' in "'+cut(clean(row.context),90)+'"':'');
@@ -295,8 +295,25 @@ export async function pageImage(page:Page,secrets:readonly string[],{full=false,
   return {png,...(size.height>imageHeight&&{cut:true as const})};
 }
 
+/** The same element as the scripts of its own frame see it. The view was read by the page around it. */
+export async function inFrame(handle:ElementHandle,frame:Frame):Promise<ElementHandle>{
+  const path=await handle.evaluate(start=>{
+    const steps:number[]=[];
+    for(let node=start as globalThis.Node;node.nodeType!==9;){
+      const parent=node.parentNode??(node as ShadowRoot).host;
+      // -1 enters a shadow root.
+      steps.unshift(node.parentNode?[...node.parentNode.childNodes].indexOf(node as ChildNode):-1);
+      node=parent;
+    }
+    return steps;
+  });
+  const found=(await frame.evaluateHandle(steps=>steps.reduce<globalThis.Node>((node,step)=>step<0?(node as Element).shadowRoot!:node.childNodes[step],document),path)).asElement();
+  if(!found)throw Error('the element of the frame is gone');
+  return found as ElementHandle;
+}
+
 /** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */
-export async function targetSelector(page:Page,target:{handle:ElementHandle;role:string;name:string;context:string},
+export async function targetSelector(page:Page|Frame,target:{handle:ElementHandle;role:string;name:string;context:string},
     secrets:readonly string[]):Promise<{css:string}|{role:string;name:string}|undefined>{
   const clean=redactor(secrets);
   const same=async(locator:ReturnType<Page['locator']>)=>await locator.count()===1&&

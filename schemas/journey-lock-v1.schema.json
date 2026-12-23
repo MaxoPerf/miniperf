@@ -1980,6 +1980,62 @@
                       "assertValue"
                     ],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "switchFrame": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "css": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "css"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "const": "default"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "switchFrame"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "dialog": {
+                        "type": "object",
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "accept",
+                              "dismiss"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "dialog"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               }

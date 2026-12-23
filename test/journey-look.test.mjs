@@ -107,7 +107,7 @@ live('click, select, seats, hover, a date and a check compile and replay without
   const value=parse(await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8'));
   assert.equal(minimumVersion('journey-lock',value),'1.5.0');
   assert.deepEqual(validate('journey-lock','1.5.0',value),[]);
-  assert.deepEqual(validate('journey-lock','1.4.0',value),['select, hover and assertValue require journey-lock 1.5.0']);
+  assert.deepEqual(validate('journey-lock','1.4.0',value),['select, hover, assertValue, switchFrame and dialog require journey-lock 1.5.0']);
   const asked=s.asked.length,before=await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8');
   s.hits.length=0;
   await s.replay();
@@ -246,7 +246,8 @@ live('a check line runs no action, and a wait alone proves nothing',async t=>{
       assert.match(data.note,/a check line may only assert or wait|does not prove the claim/);
       return steps({wait:{css:'#state',condition:'visible'}});
     }]});
-  await assert.rejects(s.compile(),/may only assert or wait|invalid_response/);
+  await s.compile();
+  assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
   assert.deepEqual(s.hits.filter(path=>path==='/clicked'),[]);
 });
 
@@ -472,7 +473,9 @@ for(const [name,sentence,line] of [['the word list','Make sure it says Signed ou
       data=>({...steps({click:{ref:ref(data,/button "Go"/)}}),line}),
       {...steps({wait:{css:'#state',condition:'visible'}}),line:'do'},
     ]});
-    await assert.rejects(s.compile(),/may only assert or wait|invalid_response|invalid or unsafe/);
+    // The AI may take back that it is a check, and then nothing proves it.
+    if(line==='check')await assert.rejects(s.compile(),/does not prove the claim/);
+    else{await s.compile();assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);}
     assert.deepEqual(s.asked[1].note.includes('a check line may only assert or wait'),true);
     assert.deepEqual(s.hits.filter(path=>path==='/clicked'),[]);
   });
@@ -480,7 +483,10 @@ for(const [name,sentence,line] of [['the word list','Make sure it says Signed ou
 live('a wait for a state proves only a sentence about that state',async t=>{
   const s=await setup(t,{html:board,steps:()=>[{ai:'Check that the total is 5'}],repeat:true,
     replies:[steps({wait:{css:'#off',condition:'disabled'}})]});
-  await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
+  const warnings=[];
+  await s.compile({onWarning:text=>warnings.push(text)});
+  assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
+  assert.match(warnings.join(),/AI checks it on every run/);
 });
 
 const failing=`<!doctype html><title>Edit</title><button id="save" onclick="document.getElementById('state').textContent='Error: not saved'">Save</button>
@@ -591,8 +597,11 @@ for(const [name,ai,...replies] of [
   ['a selector that never matched','Check that the "Order" banner is gone',steps(wait('#nosuch-thing:has-text("Order")','detached'))],
 ])live('a false claim does not pass by '+name,async t=>{
   const s=await setup(t,{html:proof,steps:()=>[{ai}],repeat:true,replies});
-  await assert.rejects(s.compile());
-  await assert.rejects(s.lock(),{code:'ENOENT'});
+  // Either the compile fails, or AI judges the claim on every run. A fixed check of something else is never saved.
+  const failed=await s.compile().then(()=>false,()=>true);
+  assert.equal(failed,!/amount|opposite|never matched/.test(name),name);
+  if(failed)await assert.rejects(s.lock(),{code:'ENOENT'});
+  else assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
   assert.ok(!s.hits.includes('/paid'));
 });
 
@@ -687,4 +696,57 @@ live('waiting for something that is gone already costs no attempt',async t=>{
     replies:[{...steps({wait:{css:':text("Loading")',condition:'notvisible'}},{assertText:{css:'#n',expected:'2 reviews'}}),line:'check'}]});
   await s.compile();
   assert.deepEqual((await s.actions())[0],[{assertText:{css:'#n',expected:'2 reviews'}}]);
+});
+
+live('a question of the browser is answered only when the line wants it',async t=>{
+  const html='<!doctype html><button onclick="if(confirm(\'Cancel this booking?\'))fetch(\'/cancelled\')">Cancel booking</button>';
+  const click=data=>({click:{ref:ref(data,/button "Cancel booking"/)}});
+  const s=await setup(t,{html,steps:()=>[{ai:'Cancel the booking and confirm'}],replies:[data=>steps(click(data)),data=>{
+    assert.match(data.note,/Cancel this booking\?/);
+    assert.deepEqual(data.done,[]);
+    return steps({dialog:{mode:'accept'}},click(data));
+  }]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{dialog:{mode:'accept'}},{click:{role:'button',name:'Cancel booking'}}]);
+  assert.equal(s.hits.filter(path=>path==='/cancelled').length,1);
+  await s.replay();
+  assert.equal(s.hits.filter(path=>path==='/cancelled').length,2);
+  const check=await setup(t,{html,steps:()=>[{ai:'Check that the booking is there'}],repeat:true,replies:[{...steps({dialog:{mode:'accept'}}),line:'check'}]});
+  await check.compile();
+  assert.deepEqual((await check.actions())[0],[{runtime:'assert'}]);
+});
+
+live('fields inside a frame of the same site are filled, and the lock says which frame',async t=>{
+  const inner='<label>Card number <input id=card></label><label>CVC <input id=cvc></label>';
+  const html='<!doctype html><label>Name <input id="name"></label><iframe id="pay" srcdoc="'+inner+'"></iframe>'+
+    '<button onclick="fetch(\'/paid?\'+name1()+document.getElementById(\'pay\').contentDocument.getElementById(\'card\').value+document.getElementById(\'pay\').contentDocument.getElementById(\'cvc\').value)">Pay</button>'+
+    '<script>const name1=()=>document.getElementById("name").value</script>';
+  const type=(pattern,value)=>data=>({type:{ref:ref(data,pattern),value}});
+  const s=await setup(t,{html,steps:()=>[{ai:'Pay as Ana with card 4242 and code 123'}],replies:[data=>steps(type(/textbox "Name"/,'Ana')(data),type(/in a frame.*"Card number"/,'4242')(data),type(/"CVC"/,'123')(data),
+    {click:{ref:ref(data,/button "Pay"/)}})]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{type:{css:'#name',value:'Ana'}},{switchFrame:{css:'#pay'}},{type:{css:'#card',value:'4242'}},{type:{css:'#cvc',value:'123'}},
+    {switchFrame:'default'},{click:{role:'button',name:'Pay'}}]);
+  assert.deepEqual(s.hits.filter(path=>path.startsWith('/paid')),['/paid?Ana4242123']);
+  await s.replay();
+  assert.equal(s.hits.filter(path=>path==='/paid?Ana4242123').length,2);
+});
+
+live('a day needs no year when the page shows the year',async t=>{
+  const html='<!doctype html><p>YEAR</p><label>New date <input id="d" type="date"></label>';
+  const reply=data=>steps({type:{ref:ref(data,/New date/),value:'2027-03-19'}});
+  const s=await setup(t,{html:html.replace('YEAR','Thursday 18 March 2027'),steps:()=>[{ai:'move it to march 19'}],replies:[reply]});
+  await s.compile();
+  for(const [page,line] of [['Thursday 18 March','move it to march 19'],['18 March 2027','move it to march 20'],['18 March 2027','move it to 19 March 2028']]){
+    const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[reply]});
+    await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
+  }
+});
+
+live('a check that no fixed step proves after several tries is judged by AI on every run',async t=>{
+  const wrong={...steps({assertText:{css:'#n',expected:'25 users'}}),line:'check'};
+  const s=await setup(t,{html:'<!doctype html><p id="n">25 users</p>',steps:()=>[{ai:'verify the user count is 25'}],repeat:true,replies:[wrong]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{runtime:'assert'}]);
+  assert.equal(s.asked.length,4);
 });

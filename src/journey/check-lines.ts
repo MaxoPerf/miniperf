@@ -8,7 +8,7 @@ const asks=/^\s*(?:please\s+)?(?:check (?:that(?! (?:check)?box)|if|whether)|mak
 
 /** A sentence in the form of a check, with no action in it. */
 export function isCheckLine(sentence:string){
-  return (asks.test(sentence)||/\bshould\b(?!\s+(?:say|read)\s*:)/i.test(sentence))&&!acts.test(sentence);
+  return (asks.test(sentence)||/\bshould\b(?!\s+(?:(?:say|read)\s*:|be able|let|allow))/i.test(sentence))&&!acts.test(sentence);
 }
 
 /** "Can you press Go for me?" has the form of a question and asks for an action. "Can you see the logo?" does not. */
@@ -42,8 +42,8 @@ export const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nicht
 const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
 const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
 const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
-const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
-const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|(?:is|are|be|stays?|remains?) off(?!\p{L})|(?:ist|sind|bleibt) aus(?!\p{L})|ausgeschaltet|apagad|spent[aoei]|décoché|abgewählt|desmarcad|deselezionat`);
+const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|(?<!dés)activée?(?!\p{L})|(?<!de)aktiviert|(?<!des)activad|(?<!dis)attivat|(?<!des)ativad|ingeschakeld|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
+const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|(?:is|are|be|stays?|remains?) off(?!\p{L})|(?:ist|sind|bleibt) aus(?!\p{L})|ausgeschaltet|apagad|spent[aoei]|désactivé|deaktiviert|desactivad|disattivat|desativad|uitgeschakeld|décoché|abgewählt|desmarcad|deselezionat`);
 const gone=words(String.raw`hidden|gone|absent|missing|lacks?(?!\p{L})|fehlt|manque|falta|manca|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);
 const stillThere=words(String.raw`(?:not|n['’]t) (?:be |been )?(?:hidden|gone|removed|deleted|invisible)`);
 /** Whether the sentence speaks of something that is no longer there. */

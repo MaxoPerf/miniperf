@@ -1780,7 +1780,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
               let doubt=false;
-              let failures=0,looks=0,malformed=0,insisted=false;
+              let failures=0,looks=0,malformed=0,insisted=false,judged=false;
+              // The years a page showed: "19 March" on such a page needs no year of its own.
+              const years=new Set<string>();
+              const dated=()=>/(?<!\d)(?:19|20)\d\d(?!\d)/.test(instruction)?instruction:[instruction,...years].join(' ');
+              const framed=(action:object)=>'switchFrame' in action||'dialog' in action;
               // The name of the element that the last action chose.
               let chosen='';
               // What was tried and failed. The line is not done before something took the place of each.
@@ -1790,13 +1794,23 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const looked=expects(miss?.raw??{});
                 const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
                   String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
-                if(++failures>3)throw (error as Error).message?.startsWith(where)?Error((error as Error).message+(hint?': '+hint:'')):Error(where+': '+text);
+                // AI can judge on every run what no fixed check could prove. A check that ran and failed stays a failure.
+                if(++failures>3&&checking&&!unmet.some(item=>item.ran)&&!miss?.ran&&done.every(action=>'wait' in action||expects(action)!==undefined)){
+                  options.onWarning?.((options.locate?.(pathId)??where)+': no fixed check proves this line, so AI checks it on every run: '+(hint??text).slice(0,200));
+                  unmet=[];
+                  done.splice(0,Infinity,{runtime:'assert'});
+                  explored.length=0;
+                  judged=true;
+                  return;
+                }
+                if(failures>3)throw (error as Error).message?.startsWith(where)?Error((error as Error).message+(hint?': '+hint:'')):Error(where+': '+text);
                 if(miss)unmet.push({...miss,text});
                 note='The last action was not done, nothing was sent to the page: '+(hint??text);
               };
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
-              for(let round=1;;){
+              for(let round=1;!judged;){
                 const view=await looking.looks.view(look?8192:16384);
+                for(const [year] of (view as {elements:string[]}).elements.join(' ').matchAll(/(?<!\d)20\d\d(?!\d)/g))years.add(year);
                 let reply:unknown[];
                 try{
                   reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
@@ -1870,7 +1884,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                   let action:Entry['actions'][number],missed=false;
                   try{
-                    if(checking&&acting.some(kind=>kind in raw))throw Error('a check line may only assert or wait');
+                    if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
+                    if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
                     const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
@@ -1880,7 +1895,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     const found=await looking.looks.target(raw,guidance,checking);
                     missed=false;
                     const [bound]=bindLocalInputs([found],form,input);
-                    action=validate([...done,bound],instruction,where,form,input,true).at(-1)!;
+                    action=validate([...done,bound],dated(),where,form,input,true).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
@@ -1896,26 +1911,47 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     const line=(view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'));
                     show('Opening "'+clean(/"([^"]*)"/.exec(line??'')?.[1]??(target as {name?:string;css?:string}).name??(target as {css?:string}).css)+'"');
                   }
-                  try{await looking.execute({...metadata,...action},pathId,true,true,true);}
+                  const frame=looking.looks.frame;
+                  if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
+                  try{
+                    if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
+                    try{await looking.execute({...metadata,...action},pathId,true,true,true);}
+                    finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
+                  }
                   catch(error){
                     // Reading sends nothing, and the browser says when it gave up before sending.
                     if(expects(action)===undefined&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
                     failed(error,{raw,ran:action});broken=true;break;
                   }
                   unmet=unmet.filter(miss=>!replaces(raw,action,miss));
+                  // The browser asked something and was told no, so nothing happened yet.
+                  const asked=(await looking.looks.asked()).map(clean);
+                  if(asked.length){
+                    while(done.length&&'dialog' in done.at(-1)!)done.pop();
+                    note='The page asked "'+asked[0]+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
+                      '{"dialog":{"mode":"accept"}} directly before the same action. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
+                    broken=true;break;
+                  }
+                  if(frame){
+                    // Stay in the frame for the steps that follow in it.
+                    const open=done.findLast(framed)&&done.findLast(item=>'switchFrame' in item&&item.switchFrame!=='default');
+                    if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(open,{switchFrame:{css:frame}}))done.pop();
+                    else done.push({switchFrame:{css:frame}});
+                  }
                   if(more)explored.push(done.length);
                   done.push(action);
+                  if(frame)done.push({switchFrame:'default'});
                   executed=true;
                 }
                 if(broken)continue;
                 if(!more){
                   if(left!.length)throw notDone(left!);
-                  const last=done.at(-1);
+                  const last=done.findLast(action=>!framed(action));
                   if(!last&&checking){failed(invalid(),undefined,shape);continue;}
                   if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!provesLine(last,instruction,chosen)){
                     failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
                       'a wait for a state that the line names, or a wait for :has-text("words of the line"). When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]');
-                    done.length=explored.length=0;
+                    if(!judged)done.length=explored.length=0;
                     continue;
                   }
                   if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
@@ -1929,7 +1965,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
               await looking.forget?.();
               if(!done.length)throw empty();
-              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form,input);
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input);
               checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);

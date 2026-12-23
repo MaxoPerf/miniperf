@@ -1,6 +1,6 @@
 import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
-import {pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
+import {inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -17,7 +17,7 @@ import {interruption} from './outcomes.js';
 import {redactEvidenceText} from '../evidence.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import type {BrowserContext,ElementHandle,Page} from 'playwright-core';
+import type {BrowserContext,ElementHandle,Frame,Page} from 'playwright-core';
 import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {compiledApiAssertion,evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
@@ -528,11 +528,17 @@ export function liveDriver(bundle:Project,options:Settings){
     async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
     // and requires exactly one element on the live page, so nothing is sent otherwise.
+    /** The frame that the last target is in. */
+    frame:undefined as string|undefined,
+    /** Questions that the browser asked and that nobody answered. */
+    async asked(){return (await session()).asked().map(text=>text.slice(0,300));},
     async target(action:Fields,sentence:string,checking:boolean):Promise<Fields>{
+      looks.frame=undefined;
+      if('dialog' in action)return action;
       const [kind,value]=Object.entries(action)[0]??[];
       if(Object.keys(action).length!==1||!value||typeof value!=='object'||Array.isArray(value))return action;
       const {ref,css,role,name,...rest}=value as Fields;
-      const page=await opened();
+      let page:Page|Frame=await opened();
       noValueSelector(css);
       const secretField='a secret may only be typed into a one-line field, not into a text that others can read. Write this step yourself if it is meant';
       const oneLine=async(selector:string)=>{
@@ -575,6 +581,14 @@ export function liveDriver(bundle:Project,options:Settings){
       if(ref!==undefined){
         const item=await seen?.element(Number(ref));
         if(!item)throw Error('['+String(ref)+'] is not in the current view');
+        const owner=await item.handle.ownerFrame();
+        if(owner&&owner!==(page as Page).mainFrame()){
+          const box=owner.parentFrame()===(page as Page).mainFrame()?await targetSelector(page,{handle:await owner.frameElement() as ElementHandle,role:'',name:'',context:''},secrets()):undefined;
+          if(!box||!('css' in box))throw Error('no selector finds only the frame of ['+String(ref)+']');
+          looks.frame=box.css;
+          page=owner;
+          item.handle=await inFrame(item.handle,owner);
+        }
         // A role and name form only fits a click, so other kinds get a CSS selector.
         const selector=await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
         if(!selector)throw Error('no selector finds only ['+String(ref)+']');
