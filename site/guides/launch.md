@@ -25,9 +25,9 @@ scenarios:
 miniperf cloud run shop.yaml --region eu-west-1
 ```
 
-The review shows the account and project, the target addresses, changed and removed files, users, workers, region, longest duration, browsers, estimated virtual user hours and failure criteria. On a terminal it asks once. Only Yes uploads, registers and starts. Every start adds a saved test, and earlier tests and their schedules stay as they are.
+The review shows the account and project, the target addresses, changed and removed files, users, workers, region, longest duration, browsers, estimated virtual user hours and failure criteria. Target addresses are shown with `config`, `variables` and public values filled in. `set by` marks only a value that the run itself provides, such as a secret. On a terminal it asks once. Only Yes uploads, registers and starts. Every start adds a saved test, and earlier tests and their schedules stay as they are.
 
-Without a terminal, in CI or with `--json`, the review ends with a command that carries `--base`, `--key`, `--confirm`, `--apply` and `--authorize-load`. It starts exactly the reviewed run. A changed file, destination, load or cloud revision refuses it. After any failure repeat that same command: the same key cannot start a second run. A plain call without it is a new review and can start another paid run.
+Without a terminal, in CI or with `--json`, the review ends with a command that carries `--base`, `--key`, `--confirm`, `--apply` and `--authorize-load`. It starts exactly the reviewed run. A changed file, destination, load or cloud revision refuses it. After any failure repeat that same command: the same key cannot start a second run. When the start is not confirmed, or a repeated command is refused, check with the printed `cloud status` line first, because the earlier attempt may have started. A plain call without it is a new review and can start another paid run.
 
 After the start, the printed `cloud status` and `cloud cancel` lines work as they are. They read `.miniperf/cloud/KEY.json`, which names the account, project and test. The origin and the token come from your options or environment, never from that file.
 

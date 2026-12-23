@@ -129,7 +129,7 @@ test('every changed input refuses the old hash, and a used key refuses another r
   const changed=async(line)=>{
     const result=await paste(line);
     assert.equal(result.code,1,result.stdout+result.stderr);
-    assert.match(result.stderr,/^Public|Something changed since the review\. Nothing was uploaded or started\. Review it again: miniperf cloud run shop\.yaml /m);
+    assert.match(result.stderr,/Something changed since the review\. This call uploaded and started nothing, but an earlier attempt with this key may have started\. Check it:\n  miniperf cloud status [\s\S]*Review it again: miniperf cloud run shop\.yaml /);
     assert.doesNotMatch(result.stderr,/Review it again:.*--(base|key|confirm)/);
   };
   for(const line of [
@@ -381,7 +381,7 @@ async function onTerminal({root,env},args,answer,onData){
   let out='',asked=false;
   child.stdout.on('data',chunk=>{
     out+=chunk;
-    if(!asked&&out.includes('[y/N]')){asked=true;child.stdin.write(answer);}
+    if(!asked&&out.includes('[y/N]')){asked=true;void Promise.resolve(typeof answer==='function'?answer():answer).then(text=>child.stdin.write(text));}
     onData?.(out,child);
   });
   const [code]=await once(child,'exit');
@@ -442,4 +442,214 @@ test('after Yes, a failure prints the script command, and Ctrl+C says whether th
   const resumed=await paste(printed(starting.out));
   assert.equal(resumed.code,0,resumed.stderr);
   assert.ok(starts().length>=3);
+});
+
+test('a key that no header can carry is refused without showing it',async t=>{
+  const {state,run}=await fixture(t);
+  for(const value of [token+'\nsecond',token+' second',token+'\u00e9']){
+    const result=await run(['run','shop.yaml'],{MAXOPERF_API_KEY:value});
+    assert.equal(result.code,2,result.stdout+result.stderr);
+    assert.match(result.stderr,/MAXOPERF_API_KEY .*not a key.*Copy it again\./);
+    assert.doesNotMatch(result.stdout+result.stderr,/second/);
+  }
+  assert.equal(state.calls.length,0);
+  // The clients behind the other commands refuse it too.
+  const {connect}=await import('../dist/services/maxoperf-provider.js');
+  const {HostedClient}=await import('../dist/services/provider.js');
+  const {Bridge}=await import('../dist/executors/remote/bridge.js');
+  const quiet=error=>/characters/.test(error.message)&&!/secret-value|second/.test(error.message);
+  const key='secret-value\nsecond';
+  await assert.rejects(connect({},()=>{},undefined,{MAXOPERF_API_KEY:key,MAXOPERF_API_URL:'http://127.0.0.1:1'}),quiet);
+  assert.throws(()=>new HostedClient({apiOrigin:'http://127.0.0.1:1',apiKey:key,accountId:account}),quiet);
+  assert.throws(()=>new Bridge('http://127.0.0.1:1',key),quiet);
+});
+
+/** Lose the answer to the start after the service accepted it. */
+const loseStart=state=>(req,send,body)=>{
+  if(req.url!=='/v1/runs')return false;
+  state.runs.set(req.headers['idempotency-key'],body);
+  req.socket.destroy();
+};
+
+test('a repeat after a lost answer never says that nothing was started',async t=>{
+  const {state,run,paste,review}=await fixture(t);
+  const command=await review();
+  const key=command.match(/--key (\S+)/)[1];
+  state.override=loseStart(state);
+  assert.equal((await paste(command)).code,1);
+  const unsure=new RegExp('This call uploaded and started nothing, but an earlier attempt with this key may have started\\. Check it:\\n'+
+    '  miniperf cloud status \\.miniperf/cloud/'+key+'\\.json --key '+key+'\\n');
+  const repeated=async(message)=>{
+    const result=await paste(command);
+    assert.equal(result.code,1,result.stdout+result.stderr);
+    assert.match(result.stderr,unsure);
+    assert.match(result.stderr,message);
+    assert.doesNotMatch(result.stderr,/Nothing was/);
+  };
+  state.override=(req,send)=>req.url==='/v1/projects'?send(500,{}):false;
+  await repeated(/500/);
+  state.override=(req,send)=>req.url.includes('/miniperf/')?send(500,{}):false;
+  await repeated(/500/);
+  state.override=undefined;
+  const changed=await paste(command.replace(/--confirm \S+/,'--confirm '+'0'.repeat(64)));
+  assert.match(changed.stderr,new RegExp('Something changed since the review\\. '+unsure.source));
+  // A first review keeps the short sentence.
+  const first=await run(['run','shop.yaml','--origin','http://127.0.0.1:1']);
+  assert.match(first.stderr,/^Nothing was uploaded or started\.$/m);
+});
+
+test('a conflict, and a quota refusal of a repeat, leave the start unconfirmed',async t=>{
+  const {state,paste,review}=await fixture(t);
+  const command=await review();
+  const answers=async(status,message)=>{
+    state.override=(req,send)=>req.url==='/v1/runs'?send(status,{message:'Refused'}):false;
+    const result=await paste(command);
+    assert.equal(result.code,1,result.stdout+result.stderr);
+    assert.match(result.stderr,message);
+    assert.ok(result.stderr.includes('  '+command),result.stderr);
+  };
+  const unconfirmed=/^The start was not confirmed\. Do not start again before you check:\n  miniperf cloud status /m;
+  await answers(409,unconfirmed);
+  // The review is saved now, so an earlier attempt may have started before this refusal.
+  await answers(429,unconfirmed);
+  await answers(402,unconfirmed);
+});
+
+test('literal variables and config are shown and checked as addresses; only open values say set by',async t=>{
+  const {state,run,save}=await fixture(t);
+  const step=url=>'      - request: {url: "'+url+'"}\n';
+  await save('public.json','{"HOST":"https://public.shop.example"}');
+  await save('shop.yaml',shop({steps:step('${base}/a')+step('${config.api}/b')+step('${site.url}/c')+step('${env.HOST}/d'),
+    extra:'variables:\n  base: https://staging.shop.example\n  site: {url: "${config.api}"}\nconfig:\n  api: https://api.shop.example\n'}));
+  const known=await run(['run','shop.yaml','--public-env','public.json']);
+  assert.equal(known.code,0,known.stderr);
+  assert.ok(known.stdout.includes('  target   https://staging.shop.example, https://api.shop.example, https://public.shop.example\n'),known.stdout);
+
+  state.calls.length=0;
+  await save('local.json','{"HOST":"http://localhost:3000"}');
+  for(const [url,extra,args=[]] of [
+    ['${base}/a','variables:\n  base: http://localhost:3000\n'],
+    ['${config.api}/a','config:\n  api: http://127.0.0.1:3000\n'],
+    ['${site.url}/a','variables:\n  site: {url: "http://[::1]:3000"}\n'],
+    ['${base}/a','variables:\n  base: "${config.api}"\nconfig:\n  api: http://localhost:3000\n'],
+    ['${env.HOST}/a','',['--public-env','local.json']],
+  ]){
+    await save('shop.yaml',shop({steps:step(url),extra}));
+    const refused=await run(['run','shop.yaml',...args]);
+    assert.equal(refused.code,2,refused.stdout+refused.stderr);
+    assert.match(refused.stderr,/targets http\S+, which MaxoPerf cannot reach/);
+  }
+  assert.equal(state.calls.length,0);
+  // A scenario variable wins over the project variable.
+  await save('shop.yaml',shop({steps:step('${base}/a'),extra:'    variables: {base: "http://localhost:1"}\nvariables:\n  base: https://a.shop.example\n'}));
+  assert.equal((await run(['run','shop.yaml'])).code,2);
+
+  await save('secrets.json','{"HOST":"sec-0123456789"}');
+  await save('shop.yaml',shop({steps:step('${config.api}/a'),extra:'config:\n  api: "${secret.HOST}"\n'}));
+  const secret=await run(['run','shop.yaml','--secret-refs','secrets.json']);
+  assert.ok(secret.stdout.includes('  target   set by ${secret.HOST} (a secret)\n'),secret.stdout+secret.stderr);
+  await save('shop.yaml',shop({steps:'      - request: {url: "https://a.shop.example", extract-jsonpath: {base: $.url}}\n'+step('${base}/a'),
+    extra:'variables:\n  base: https://b.shop.example\n'}));
+  const saved=await run(['run','shop.yaml']);
+  assert.match(saved.stdout,/  target   https:\/\/a\.shop\.example, https:\/\/b\.shop\.example, set by \$\{base\} \(saved by a step\)\n/,saved.stdout+saved.stderr);
+});
+
+test('control and direction characters from the service never reach the terminal',async t=>{
+  const {state,run,paste,review}=await fixture(t);
+  const hostile='\u001b[2J\u0007\u009b\u202e\u2066\u200f\n\r';
+  const clean=text=>assert.doesNotMatch(text,/[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  state.projects=[{id:projectId,name:'Sh'+hostile+'op'}];
+  state.override=(req,send)=>req.url==='/v1/accounts'?send(200,{accounts:[{id:account,name:'Ac'+hostile+'me'}]}):false;
+  const shown=await run(['run','shop.yaml']);
+  clean(shown.stdout);
+  assert.ok(shown.stdout.includes('  account  Ac[2Jme ('+account+') · project Sh[2Jop ('+projectId+')'),shown.stdout);
+  clean((await run(['run','shop.yaml','--json'])).stdout);
+  const command=await review();
+  state.override=(req,send)=>req.url.endsWith('/tests')?send(402,{message:'Pay\u202ement'}):false;
+  const refused=await paste(command);
+  assert.match(refused.stderr,/^Not started: Payment$/m);
+  state.override=undefined;
+  state.projects=[{id:projectId,name:'A\u202eB'},{id:'prj-0000000002',name:'C\u001bD'}];
+  const choose=await run(['run','shop.yaml']);
+  clean(choose.stderr);
+  assert.match(choose.stderr,/  AB \(prj-51d0c4e7aa\)\n  CD \(prj-0000000002\)/);
+});
+
+test('a project name that two projects carry is refused with both IDs',async t=>{
+  const {state,run,writes}=await fixture(t);
+  state.projects=[{id:projectId,name:'Shop'},{id:'prj-0000000002',name:'Shop'}];
+  const result=await run(['run','shop.yaml','--project','Shop']);
+  assert.equal(result.code,2,result.stdout+result.stderr);
+  assert.match(result.stderr,/Ambiguous MaxoPerf project "Shop"\. Visible: Shop \(prj-51d0c4e7aa\), Shop \(prj-0000000002\)/);
+  assert.equal(writes().length,0);
+});
+
+test('a saved review under a YAML name is still a review',async t=>{
+  const {root,origin,run,paste,review,save}=await fixture(t);
+  const command=await review();
+  assert.equal((await paste(command)).code,0);
+  const content=await readFile(join(root,'.miniperf/cloud/'+command.match(/--key (\S+)/)[1]+'.json'),'utf8');
+  const args=['--origin',origin,'--account',account,'--project',projectId,'--name','shop','--token-env','MAXOPERF_API_KEY','--key','launch-000001'];
+  await save('review.json',content);
+  await save('review.yaml',content);
+  const json=await run(['run','review.json',...args]),yaml=await run(['run','review.yaml',...args]);
+  assert.equal(json.code,0,json.stderr);
+  assert.deepEqual(yaml,json);
+});
+
+test('a failed stop lookup keeps the confirmed start',async t=>{
+  const {state,paste,review}=await fixture(t);
+  const command=await review();
+  state.override=(req,send)=>req.url.endsWith('/receipts')?send(500,{}):false;
+  const result=await paste(command);
+  assert.equal(result.code,0,result.stderr);
+  assert.match(result.stdout,/Started\. \S+\nStatus: .*\nStop \(shows a preview first\): miniperf cloud cancel \S+ --key \S+\n/);
+});
+
+test('Ctrl+C during the stop lookup keeps the confirmed start',{skip:terminal,timeout:60000},async t=>{
+  const fake=await fixture(t);
+  let held=false,sent=false;
+  fake.state.override=req=>{if(req.url.endsWith('/receipts')){held=true;return true;}return false;};
+  const result=await onTerminal(fake,'run shop.yaml','y\n',(out,child)=>{
+    if(sent||!out.includes('Status: '))return;
+    sent=true;
+    const wait=setInterval(()=>{if(held){clearInterval(wait);child.stdin.write('\x03');}},50);
+    child.once('exit',()=>clearInterval(wait));
+  });
+  assert.equal(result.code,0,result.out);
+  assert.match(result.out,/Started\. \S+\nStatus: [\s\S]*Stop \(shows a preview first\): miniperf cloud cancel /);
+  assert.doesNotMatch(result.out,/not confirmed/);
+});
+
+test('a script review with a stale --base refuses instead of printing a command',async t=>{
+  const {run,paste,review,save}=await fixture(t);
+  assert.equal((await paste(await review())).code,0);
+  await save('shop.yaml',shop({load:'concurrency: 10, duration: 31s'}));
+  for(const args of [[],['--json']]){
+    const result=await run(['run','shop.yaml','--base','new',...args]);
+    assert.equal(result.code,1,result.stdout+result.stderr);
+    assert.equal(result.stdout,'');
+    assert.match(result.stderr,/^Something changed since the review\. Nothing was uploaded or started\. Review it again: miniperf cloud run shop\.yaml /m);
+  }
+});
+
+test('a file that changes during the review is refused',async t=>{
+  const {state,run,save,writes}=await fixture(t);
+  state.override=async req=>{
+    if(req.url.includes('/miniperf/'))await save('shop.yaml',shop({target:'https://other.shop.example'}));
+    return false;
+  };
+  const result=await run(['run','shop.yaml']);
+  assert.equal(result.code,1,result.stdout+result.stderr);
+  assert.equal(result.stdout,'');
+  assert.match(result.stderr,/Something changed since the review\./);
+  assert.equal(writes().length,0);
+});
+
+test('a file that changes at the question is not uploaded',{skip:terminal,timeout:60000},async t=>{
+  const fake=await fixture(t);
+  const result=await onTerminal(fake,'run shop.yaml',async()=>{await fake.save('shop.yaml',shop()+'# edited\n');return 'y\n';});
+  assert.equal(result.code,1,result.out);
+  assert.match(result.out,/Something changed since the review\./);
+  assert.equal(fake.writes().length,0);
 });

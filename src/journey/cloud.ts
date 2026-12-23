@@ -1,5 +1,7 @@
 import {parseStrictJson} from './strict-json.js';
 import {parseArgs} from '../cli-options.js';
+import {readFileSync} from 'node:fs';
+import {parse as parseYaml} from 'yaml';
 import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
 import {type externalReport,localReportSource} from './local-report.js';
@@ -282,6 +284,16 @@ export function bindingLines({bindings,missingLocalBindings}:ReturnType<typeof m
   ]);
 }
 
+/** A saved review is known by its content, whatever its name is. */
+function isJourney(path:string){
+  const yaml=/\.ya?ml$/i.test(path);
+  try{
+    const content=parseYaml(readFileSync(path,'utf8')) as Record<string,unknown>;
+    if(content.schemaVersion!==undefined&&content.destination!==undefined)return false;
+    return yaml||'execution' in content||'scenarios' in content;
+  }catch{return yaml;}
+}
+
 export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
@@ -337,7 +349,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
     return showCompilation(action,result,!!v.json);
   }
   if(Object.keys(v).some(k=>generation.includes(k)))throw Error(help);
-  if(action==='run'&&/\.ya?ml$/i.test(path??'')){
+  if(action==='run'&&path&&isJourney(path)){
     const allowed=['origin','account','project','name','region','workers','seconds','public-env','secret-refs','tunnel-refs',
       'base','key','token-env','json','apply','confirm','authorize-load'];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);

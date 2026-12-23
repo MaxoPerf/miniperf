@@ -7,6 +7,9 @@ export class HostedError extends Error {constructor(readonly status:number, mess
 const object=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 function id(value:string,prefix:string) {if(!new RegExp(`^${prefix}-[a-f0-9]{10}$`).test(value)) throw new TypeError(`Invalid ${prefix} identifier`);return value;}
+/** A key is sent in a header. A refused header is quoted in the error, so refuse the value first and never show it. */
+export const headerSafe=(key:string)=>/^[\x21-\x7e]+$/.test(key);
+export const badKey='The API key has spaces, line breaks or other characters that a key cannot have. Copy it again.';
 /** Client for an existing, separately applied and reviewed platform test. */
 export class HostedClient {
   private readonly origin:string; private readonly fetcher:typeof fetch; private readonly headers:Record<string,string>;
@@ -16,6 +19,7 @@ export class HostedClient {
     const origin=new URL(options.apiOrigin);
     if (origin.username || origin.password || origin.search || origin.hash || (origin.protocol !== 'https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))) throw new TypeError('API origin must use HTTPS or loopback HTTP');
     if (!options.apiKey || !options.accountId) throw new Error('API key and account ID are required');
+    if (!headerSafe(options.apiKey)) throw new Error(badKey);
     this.origin=origin.href.replace(/\/$/,''); this.fetcher=options.fetch ?? fetch;
     this.headers={Authorization:`Bearer ${options.apiKey}`,'X-Account-Id':options.accountId};
   }
