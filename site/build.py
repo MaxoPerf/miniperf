@@ -124,4 +124,4 @@ shutil.copy(files/'maxomart.md',out/'assets')
 
 from catalog import render
 revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=mp,text=True).strip()
-render(out,mp,tracked,pages,revision)
+render(out,mp,tracked,pages,revision,latest)
