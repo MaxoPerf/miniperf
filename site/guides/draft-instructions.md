@@ -26,11 +26,15 @@ Typed values also reject sensitive target IDs.
 | Check text | `Assert text "Password updated"`, `Verify that the text "Saved" is visible` |
 | Wait | `Wait for #token-list to be visible within 10s` |
 | Navigate | `Open https://example.test/account` (also `Visit`, `Go to`, `Navigate to`) |
+| Sign in in your own words | `user mira, password ${secret.PASSWORD}, sign me in`. After the reference only plain words may follow |
+| Message about a password | `make sure an error about the wrong password appears` |
+| Page about a password | `go to the forgotten password page` |
+| Choose cookies | `Reject all cookies` |
 
 - A field is `#id`, `.class`, `css #id`, or up to four words followed by `field` or `input`. The words contain only letters and hyphens. Use a selector for a label that contains words such as `verify`, `type` or `click`.
 - A quoted click label (`Click "Label"`, `Click button "Label"`, `Click link "Label"`, `Click the "Label" button` or `link`) may contain any text, including sensitive words, because it names a click target and is never typed. A secret reference inside the quotes, or any value after the closing quote, is rejected. Escape an inner quote as `\"`.
 - A click label without quotes is a single word, or up to four words followed by `button`, `link`, `field` or `input`.
-- Every typed value must be `${secret.NAME}`, including a username in the same instruction. Quotes around the reference are optional.
+- A value for a sensitive field must be `${secret.NAME}`. Quotes around the reference are optional. MiniPerf types a secret into one-line fields only, never into a text such as a review or a message.
 - Join sentences with a space, a new line, `.`, `,`, `;`, `and` or `then`. Directives follow the same rules, so remove general advice such as `Prefer accessible names` from these steps.
 - Quoted labels and text are sent to the provider as written. Never put a credential in them.
 

@@ -50,7 +50,7 @@ async function setup(t,{html,steps,replies=[],repeat=false,refuseImages=false,ex
     const next=repeat&&queue.length===1?queue[0]:queue.shift();
     if(!next)return res.writeHead(500).end();
     const reply=typeof next==='function'?next(data,images.at(-1)):next;
-    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)},finish_reason:'stop'}]}));
+    res.end(JSON.stringify({choices:[{message:{content:typeof reply==='string'?reply:JSON.stringify(reply)},finish_reason:'stop'}]}));
   });
   const file=join(dir,'miniperf.yaml');
   await writeFile(file,stringify(executor==='http'
@@ -195,7 +195,7 @@ live('at most 8 looks for one line',async t=>{
   assert.equal(s.asked.length,9);
 });
 
-live('an action that was not sent is tried again, twice at most',async t=>{
+live('an action that was not sent is tried again, three times at most',async t=>{
   const html=`<!doctype html><button id="off" disabled>Send</button><button onclick="fetch('/ok')">Send now</button>`;
   const off={steps:[{click:{css:'#off'}},end]};
   const s=await setup(t,{html,steps:()=>[{ai:'Click send now'}],replies:[
@@ -207,8 +207,9 @@ live('an action that was not sent is tried again, twice at most',async t=>{
   assert.deepEqual(s.hits.filter(path=>path==='/ok'),['/ok']);
   assert.deepEqual(await s.actions(),[[{click:{role:'button',name:'Send now'}}]]);
   const again=await setup(t,{html,steps:()=>[{ai:'Click send'}],replies:[
-    steps({click:{css:'button'}}),steps({click:{css:'#none'}}),steps({click:{ref:99}})]});
+    steps({click:{css:'button'}}),steps({click:{css:'#none'}}),steps({click:{ref:98}}),steps({click:{ref:99}})]});
   await assert.rejects(again.compile(),/\[99\] is not in the current view/);
+  assert.equal(again.asked.length,4);
   assert.match(again.asked[1].note,/matches 2 elements/);
 });
 
@@ -412,7 +413,7 @@ live('"should say:" edits a text, and the message for a password sentence names 
     data=>steps({type:{ref:ref(data,/textbox "Welcome message"/),value:'Hello there'}},{assertText:{css:'#o',expected:'Hello there'}})]});
   await s.compile();
   assert.deepEqual((await s.actions())[0].map(action=>Object.keys(action)[0]),['type','assertText']);
-  const wrong=await setup(t,{html:'<p>Wrong password</p>',steps:()=>[{ai:'make sure an error about the wrong password appears'}],replies:[]});
+  const wrong=await setup(t,{html:'<p>Wrong password</p>',steps:()=>[{ai:'make sure the page talks about my password'}],replies:[]});
   await assert.rejects(wrong.compile(),/Assert text "Wrong password"/);
   const works=await setup(t,{html:'<p id="e">Wrong password</p>',steps:()=>[{ai:'Assert text "Wrong password"'}],replies:[
     steps({assertText:{css:'#e',expected:'Wrong password'}})]});
@@ -514,7 +515,7 @@ live('a check that something is gone needs a selector that names it, and a chose
   assert.match(s.asked[1].note,/nothing matches \.no-such-thing now/);
   assert.equal((await s.actions())[0][0].wait.css,'p:has-text("Milk")');
   const xpath={click:{locators:[{by:'xpath',value:'//input[starts-with(@value,"a")]/..'}]}};
-  const guess=await setup(t,{html:failing,steps:()=>[{ai:'Open the other thing'}],replies:[steps(xpath),steps(xpath),steps(xpath)]});
+  const guess=await setup(t,{html:failing,steps:()=>[{ai:'Open the other thing'}],repeat:true,replies:[steps(xpath)]});
   await assert.rejects(guess.compile(),/has to be written in the sentence/);
 });
 
@@ -593,4 +594,41 @@ for(const [name,ai,...replies] of [
   await assert.rejects(s.compile());
   await assert.rejects(s.lock(),{code:'ENOENT'});
   assert.ok(!s.hits.includes('/paid'));
+});
+
+live('a word that the page asks for is typed only into the field that asks, and only for a line that confirms',async t=>{
+  const html=`<!doctype html><label for="w">Type DELETE to confirm</label><input id="w"><label for="n">Name</label><input id="n"><button onclick="fetch('/gone')">Close account</button>`;
+  const word=field=>data=>steps({type:{ref:ref(data,field),value:'DELETE'}},{click:{ref:ref(data,/button "Close account"/)}});
+  const s=await setup(t,{html,steps:()=>[{ai:'Close my account for good and go through the confirmation'}],replies:[word(/Type DELETE/)]});
+  await s.compile();
+  assert.deepEqual(s.hits.filter(path=>path==='/gone'),['/gone']);
+  await s.replay();
+  for(const [line,field] of [['Close my account for good and go through the confirmation',/"Name"/],['Close my account',/Type DELETE/]]){
+    const bad=await setup(t,{html,steps:()=>[{ai:line}],repeat:true,replies:[word(field)]});
+    await assert.rejects(bad.compile(),/does not ask for this word|unsafe compiled action/);
+    assert.ok(!bad.hits.includes('/gone'));
+  }
+});
+
+live('a secret is never typed into a text that others can read',async t=>{
+  const html='<!doctype html><label for="r">Your review</label><textarea id="r"></textarea><label for="c">Card</label><input id="c"><button onclick="fetch(\'/post\')">Post review</button>';
+  const fill=css=>steps({type:{css,value:'${secret.CARD}'}},{click:{css:'button'}});
+  const bad=await setup(t,{html,steps:()=>[{ai:'copy ${secret.CARD} into Your review and click Post review'}],repeat:true,replies:[fill('#r')]});
+  await assert.rejects(bad.compile({secrets:{CARD:'demo-card-0000'}}),/one-line field/);
+  assert.ok(!bad.hits.includes('/post'));
+  const good=await setup(t,{html,steps:()=>[{ai:'copy ${secret.CARD} into Card and click Post review'}],replies:[fill('#c')]});
+  await good.compile({secrets:{CARD:'demo-card-0000'}});
+  assert.ok(good.hits.includes('/post'));
+});
+
+live('an unreadable answer is asked for again, and a check that needs AI may come with waits',async t=>{
+  const s=await setup(t,{html:'<!doctype html><p id="p">Ready</p>',steps:()=>[{ai:'Check that the page looks ready'}],replies:['no json here',data=>{
+    assert.match(data.note,/not valid JSON/);
+    return {...steps({wait:{css:'#p',condition:'visible'}},{runtime:'assert'}),line:'check'};
+  }]});
+  await s.compile();
+  assert.deepEqual(await s.actions(),[[{runtime:'assert'}]]);
+  const bad=await setup(t,{html:'<!doctype html><p id="p">Ready</p>',steps:()=>[{ai:'Check that the page looks ready'}],repeat:true,replies:['no json here']});
+  await assert.rejects(bad.compile(),/invalid_response/);
+  assert.equal(bad.asked.length,3);
 });

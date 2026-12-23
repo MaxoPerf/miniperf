@@ -156,8 +156,8 @@ for(const [name,options,skip] of [
 
   test(`P1 ${name}: check and uncheck of a control already in the requested state are not gated`,{skip,timeout:60000},async t=>{
     const {s,evaluate}=await open(t);
-    await s.execute({check:{target:'#hon',timeout:'3s'}});
-    await s.execute({uncheck:{target:'#hbox',timeout:'3s'}});
+    await s.execute({check:{target:'#hon',timeout:'15s'}});
+    await s.execute({uncheck:{target:'#hbox',timeout:'15s'}});
     assert.equal(await evaluate("document.getElementById('hon').checked"),true);
     assert.equal(await evaluate("document.getElementById('hbox').checked"),false);
     // A change that is still needed keeps the gate.

@@ -588,6 +588,10 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!Array.isArray(rest.option)&&list.several&&list.some)
           throw Error('this list keeps several options and choosing one clears the others: give "option" as a list of all that are selected in the end');
       }
+      // A secret belongs in a one-line field. Longer text is there to be read by others.
+      if(kind==='type'&&String(rest.value).includes('${secret.')&&!await page.locator('css='+String(found.css)).evaluate(node=>
+        node instanceof HTMLInputElement,undefined,{timeout:2000}))
+        throw Error('a secret may only be typed into a one-line field, not into a text that others can read. Write this step yourself if it is meant');
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});

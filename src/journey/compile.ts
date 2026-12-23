@@ -325,11 +325,20 @@ const sensitiveSentence=new RegExp('(?:'+[
   `fill in the (?:${word} ){1,4}field with ${secretValue}`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
 
+const plainTail=`(?:[ ,;]*(?:${secretMarker}|\\d\\)|(?!(?:type|enter|use|fill|put|write|set|password|passwort|pin|code|token|with|is|as|or)\\b)[a-zà-ü]+(?![-\\w])))*[ .!]*`;
 // Words that name no field to fill: a cookie banner, a forgotten password, and a field whose value is a secret reference.
 const harmless=new RegExp([
   String.raw`cookies?[- ]?(?:banner|popup|pop-up|message|notice|consent|dialog|box|bar|policy|settings|preferences|hinweis|meldung)\b`,
+  // Cookies as a choice of the visitor. A cookie with a value has a name, a sign or a verb behind it.
+  String.raw`(?:cookies|(?:every|each|all) (?:[a-z]+ )?cookie)\b(?! (?:is|are|with|named|called)\b)(?![^.!?]*[=:])`,
+  String.raw`(?:another|a new) one-time code(?=[.!]?$)`,
+  // The page or the message about a password. None of these has room for the password itself.
+  String.raw`(?:reset|change|forgot|forgotten)[- ](?:my |your |the )?password (?:page|screen|link|form|dialog)\b`,
+  String.raw`(?:wrong|invalid|incorrect|short|weak) (?:username or |user name or )?(?:passwords?|credentials)(?=[.!"]*$| (?:are|is|error|message|appears?|and)\b)`,
+  String.raw`(?:the )?password (?:is|was|must be|should be|has to be) (?:too (?:short|weak)|wrong|invalid|incorrect|at least \d{1,2} characters)(?=[.!"]*$| (?:error|message|appears?|is)\b)`,
   String.raw`(?:(?:forgot|forgotten|lost) (?:my |your |the )?password|password[- ](?:reset|recovery)(?: (?:link|mail|email|e-mail|message|page))?)(?=[,.;!?]|$| (?:and|then|for)\b)`,
-  `(?:the |my )?password (?:is |of )?(?=${secretMarker}(?:[\\s,.;!?]|$))`,
+  // Behind the reference only plain words and other references may follow, and none that can hand over a value.
+  `(?:(?:the|my|current|old|new) )*(?:password|"password"|'password') (?:is |of |with |to )?(?=${secretMarker}(?:[.!)]*$|(?:[,;)]| (?:and|then|twice|y|und|et|e|\\d\\))(?= ))${plainTail}$))`,
 ].join('|'),'gi');
 
 function unsafeInstruction(text:string){
@@ -517,7 +526,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value))throw invalid();
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))throw invalid();
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.
@@ -527,6 +536,9 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   return parsed.data;
 }
 
+/** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
+const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
+
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’()\[\]{}<>]/;
 const closing=/^[.,;:!?]+(?:$|[\s"'`”’)\]}>])/;
@@ -535,7 +547,7 @@ const closing=/^[.,;:!?]+(?:$|[\s"'`”’)\]}>])/;
 function quoted(text:string,phrase:string){
   for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
     const rest=text.slice(at+phrase.length);
-    if((!at||boundary.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
+    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
   }
   return false;
 }
@@ -604,6 +616,8 @@ function checkVerification(actions:Entry['actions'],own:string[],inherited:strin
   const expected=actions.flatMap(action=>expects(action) as string??[]);
   const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
+    // "The price is 12. Verify that." The check before it is the one that is meant.
+    if(/^(?:verify|assert|check|confirm)(?: (?:it|this|that))?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
@@ -644,6 +658,7 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
       (extra===undefined||known.length>0&&wanted.length===known.length+1&&(/^\$\{\w+\}$/.test(extra)||/\d/.test(extra)&&instruction.includes(extra)));
   }));
 }
+const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
@@ -1737,7 +1752,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
               let doubt=false;
-              let failures=0,looks=0;
+              let failures=0,looks=0,malformed=0;
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
               const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
@@ -1758,12 +1773,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     ?{type:{...action.type,value:localInputMarker}}:action),...(note&&{note}),
                     ...(used.length&&{looksUsed:used}),...(look!==undefined&&{look}),...(image&&{image}),...(noImages&&{noImages})},false);
                 }catch(error){
+                  if((error as Error).message.endsWith('(invalid_response)')&&++malformed<3){note=unreadable;continue;}
                   if(!image||!(error as Error).message.endsWith('(unsupported_operation)'))throw error;
                   noImages=true;
                   image=undefined;
                   note='Screenshots are not available.';
                   continue;
                 }
+                malformed=0;
                 note=image=look=undefined;
                 if(isMap(reply[0])&&reply[0].line==='check'){
                   reply=reply.slice(1);
@@ -1796,8 +1813,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const last=reply.at(-1);
                 const more=isDeepStrictEqual(last,{continue:true});
                 const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?last.left:undefined;
-                const fresh=reply.slice(0,-1);
+                let fresh=reply.slice(0,-1);
                 if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
+                // AI judges the whole line at the end, so waits and checks beside that add nothing.
+                if(!more&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
                 let broken=false;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
                 if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
@@ -1816,6 +1835,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{
                     if(checking&&acting.some(kind=>kind in raw))throw Error('a check line may only assert or wait');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
+                    const word=(raw.type as Fields|undefined)?.value;
+                    if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
+                      item.startsWith('['+String((raw.type as Fields).ref)+']')&&quoted(item,word)))throw Error('the page does not ask for this word on the field: '+word);
                     missed=true;
                     const found=await looking.looks.target(raw,guidance,checking);
                     missed=false;
@@ -1825,7 +1847,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     const expected=expects(action) as string|undefined;
                     if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+expected);
-                  }catch(error){failed(error,missed?{raw}:undefined);broken=true;break;}
+                  // A wait only paces a line that claims nothing, so nothing has to take its place.
+                  }catch(error){failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1919,7 +1942,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
                 }catch(error){
                   if(!looks||again++===2||!(error as Error).message.endsWith('(invalid_response)'))throw error;
-                  note='The last answer had no allowed form.';
+                  note=unreadable;
                   continue;
                 }
                 if(!ending)break;

@@ -1,3 +1,4 @@
+import {decisionsPerStep} from './decision-budget.js';
 import {runtimeTools} from './runtime-tools.js';
 import {runtimeAction} from './twin.js';
 import {createHash} from 'node:crypto';
@@ -121,6 +122,7 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
     // Each question is a new conversation. What the screens before a scroll showed goes along. A managed broker does not take it.
     const {elements=[]}=evidence as {elements?:{name:string}[]};
     if(provider.remember&&screens.length)evidence={...evidence as object,earlier:screens.slice(-2)};
+    if(provider.remember&&ai.action==='assert')evidence={...evidence as object,repliesLeft:Math.max(1,decisionsPerStep-screens.length)};
     screens.push([...new Set(elements.map(item=>item.name).filter(Boolean))]);
     return provider.decide(prompt,evidence,stepSignal,tools.model);
   },signal,{...options,onReceipt:value=>{receipt=value}});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {compileSteps} from '../dist/journey/compile.js';
+import {assertSafePrompt,compileSteps} from '../dist/journey/compile.js';
 
 function setup(t){
   const dir=mkdtempSync(join(tmpdir(),'secret-words-'));
@@ -27,14 +27,22 @@ test('natural sentences that name a secret reach the provider with the reference
     ['Enter ${secret.PIN} as the PIN and click #go',[pin,click]],
     ['Fill in the password field with ${secret.PASS}',[pass]],
     ['Type ${secret.TOKEN} as the access token',[token]],
+    ['Fill "Username" with mira and "Password" with ${secret.PASS}, then press Sign in.',[{type:{css:'#user',value:'mira'}},pass,click]],
+    ['log in, user mira, password ${secret.PASS}',[{type:{css:'#user',value:'mira'}},pass]],
+    ['1) username mira 2) password ${secret.PASS} 3) check the remember box 4) sign in',[{type:{css:'#user',value:'mira'}},pass,click]],
+    ['Lehne alle Cookies ab',[click]],['say yes to cookies, after that go to the classes page',[click]],['go to the forgotten password page',[click]],
+    ['ask for another one-time code',[click]],['Reject all the cookies and continue',[click]],
   ])await s.compile(sentence,actions);
-  assert.equal(s.asked.length,6);
+  assert.equal(s.asked.length,14);
 });
 
 test('a literal beside a reference is refused before any provider call',async t=>{
   const s=setup(t);
   for(const sentence of ['Log in as ${secret.USER} with password hunter2','Use hunter2 as the password',
-    'Fill in the password field with ${secret.PASS} then type hunter2','Sign in with password ${secret.PASS} hunter2'])
+    'Fill in the password field with ${secret.PASS} then type hunter2','Fill "Password" with hunter2','Fill "Password" with ${secret.PASS} then type hunter2',
+    'Fill "Username" with mira and "Password" with ${secret.PASS} or password hunter2','Fill "Password" with ${secret.PASS}, then press Go and type hunter2','Accept the cookie session=af31','Send the cookies session=af31',
+    'user mira, password ${secret.PASS}, or password sunshine','password ${secret.PASS} sunshine','password ${secret.PASS}, then type sunshine',
+    'password ${secret.PASS}, demo-pass','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine','Sign in with password ${secret.PASS} hunter2'])
     await assert.rejects(s.compile(sentence,[click]),/use a secret reference for sensitive instructions/,sentence);
   assert.deepEqual(s.asked,[]);
 });
@@ -46,4 +54,11 @@ test('a new result must type each named secret as a whole value and use it nowhe
     [user,pass,{assertText:{css:'#note',expected:'${secret.PASS}'}}],[click]])
     await assert.rejects(s.compile(sentence,actions),/as the whole value of a type action|invalid or unsafe compiled action/);
   assert.equal(existsSync(s.lock),false);
+});
+
+test('a message about a password can be checked in plain words',async t=>{
+  const s=setup(t),checked=[{assertText:{css:'#error',expected:'wrong password'}}];
+  await s.compile('make sure an error about the wrong password appears',checked);
+  for(const sentence of ['User should be told that the username or password is wrong','make sure short passwords are rejected with a message',
+    'I expect a complaint that the password is too short','Check that the password must be at least 10 characters error is shown'])assertSafePrompt(sentence,'x');
 });
