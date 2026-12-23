@@ -1,6 +1,7 @@
 import {lstat,readFile} from 'node:fs/promises';
 import {validate} from './schemas/index.js';
-import {nativeReportFormats,readNativeReport,selectFormatVersion,type NativeReportFormat} from './executors/import-snapshot.js';
+import {nativeReportFormats,selectFormatVersion,type NativeReportFormat} from './executors/import-snapshot.js';
+import {hostPart,type ReportReader} from './builtin-hosts.js';
 
 /** Read one completed report offline and summarize what an import would record. Nothing is written or run. */
 export async function previewImport(file:string,format:string,version?:string|number){
@@ -11,7 +12,8 @@ export async function previewImport(file:string,format:string,version?:string|nu
   if(!stat.isFile()||!stat.size||stat.size>16*1024*1024)throw Error('Expected a nonempty file of at most 16 MiB');
   const outcomes:Record<string,number>={};
   let events=0,first=Infinity,last=-Infinity,samples=0;
-  for(const event of readNativeReport(format as NativeReportFormat,await readFile(file),'preview')){
+  const read=await hostPart<Promise<ReportReader>>('readers',format as NativeReportFormat);
+  for(const event of read(await readFile(file),'preview')){
     events++;
     first=Math.min(first,event.timestamp);last=Math.max(last,event.timestamp);
     const row=(event as {row?:{count?:number;outcome?:string;sample_kind?:string}}).row;

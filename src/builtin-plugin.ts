@@ -1,5 +1,6 @@
 // MiniPerf's own parts, registered through the same loader as any other plugin.
 import { SDK_VERSION, type LifecycleContext, type LifecycleModule, type MonitorPoll, type PluginContributions, type PluginManifest } from '@maxoperf/miniperf-sdk';
+import { hostContributions } from './builtin-hosts.js';
 import { builtinIds, executorGroups } from './builtin-modules.js';
 import { monitorFactories } from './services/monitor-signals.js';
 import type { BuiltinOptions } from './services.js';
@@ -23,6 +24,8 @@ export const builtinPlugin: {manifest: PluginManifest; contributions: PluginCont
   contributions: {
     // Schedulers, transports, steps, extractors, checks and data sources of journeys.
     ...journeyContributions as unknown as PluginContributions,
+    // Parts whose shape differs from the public contract of their kind.
+    ...hostContributions as unknown as PluginContributions,
     executors: Object.fromEntries([
       ...executors(executorGroups.load, async () => (await import('./executors/load.js')).loadExecutors),
       ...executors(executorGroups.functional, async () => (await import('./executors/functional.js')).functionalExecutors),

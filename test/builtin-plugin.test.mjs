@@ -321,7 +321,7 @@ test('the assistant checks and plans full names like bare names', async t => {
 test('plugin list --built-in names every entry in order, as text and as JSON', async t => {
   const dir = await temporary(t);
   const {registry} = await loadPlugins({projectDir: dir, packages: []});
-  const all = registeredParts(registry).map(part => `${part.kind}  ${part.id}`).sort();
+  const all = registeredParts(registry).map(({kind, id}) => `${kind}  ${id}`).sort();
   const text = await miniperf(dir, ['plugin', 'list', '--built-in']);
   assert.equal(text.code, 0, text.stderr);
   assert.deepEqual(text.stdout.trim().split('\n'), all);

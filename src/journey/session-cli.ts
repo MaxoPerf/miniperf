@@ -5,7 +5,8 @@ import {configuredSessions} from './session-remote.js';
 import {CliArgumentError} from '../arguments.js';
 import {durationMs} from '../plan.js';
 import {BrowserSessionManager} from './session-provider.js';
-import {downloadedSessionProvider,installedSessionProvider} from './session-providers-local.js';
+import {providerPart} from './builtin-providers.js';
+import type {BrowserSessionProvider} from './session-provider.js';
 
 const usage=`miniperf browser list                     List local browsers and whether each is installed
 miniperf browser sessions PROVIDER list
@@ -47,7 +48,8 @@ export async function browserCommand(argv:string[]):Promise<number> {
   const serving=action==='serve';
   if(!(action==='list'?!name:(serving||action==='install')&&name&&!extra)||!serving&&Object.keys(values).length)
     throw new CliArgumentError(usage);
-  const manager=new BrowserSessionManager([installedSessionProvider(),downloadedSessionProvider()]);
+  const manager=new BrowserSessionManager(await Promise.all(['installed','download'].map(async name=>
+    (await providerPart<Promise<()=>BrowserSessionProvider>>('sessionProviders',name))())));
   const provider=name==='chrome'||name==='edge'?'installed':'downloaded';
   const stop=new AbortController();
   if(action==='list') {
