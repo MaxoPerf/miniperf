@@ -1,7 +1,7 @@
 import {condition} from './conditions.js';
 import {journeyCriteria} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
-import {profileValues} from './variables.js';
+import {profileValues,resolvedDuration} from './variables.js';
 import {browserActions,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
 import {validateRetry} from './http.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
@@ -21,7 +21,7 @@ import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {localPredicate} from './predicate.js';
 import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
-import {checkDriverScheduler,checkPluginUse} from './engine-parts.js';
+import {checkDriverScheduler,checkPluginUse,whereIs} from './engine-parts.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -316,6 +316,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
   }
   checkPluginUse({project,plans,file},text);
+  for(const plan of plans)checkPluginSteps({project,plans,file},plan,text);
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   return {project,root,plans,file,dependencies,...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
 }
@@ -411,6 +412,25 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))
   }));
+}
+
+// Plugin step options, and plugin checks where no plugin can run.
+function checkPluginSteps(bundle:Pick<Project,'project'|'plans'|'file'>,plan:Journey,text:string){
+  countSteps(plan.steps,(row,_,path)=>{
+    const at='scenarios.'+plan.name+'.'+path;
+    if(row.plugin!==undefined){
+      only(row,['id','label','plugin','with','save','sensitive','timeout','hooks'],at+' ('+whereIs(bundle,at,text)+')');
+      if(typeof row.plugin!=='string')throw new InvalidJourney(at+' ('+whereIs(bundle,at,text)+'): plugin requires a PLUGIN_ID:NAME');
+      if(row.timeout!==undefined&&!String(row.timeout).includes('${'))resolvedDuration(row.timeout,at+'.timeout');
+    }
+    for(const action of ['request','websocket','grpc']){
+      const spec=row[action];
+      if(!isObject(spec)||spec.judge===undefined)continue;
+      const found=[spec.assert].flat().find(check=>isObject(check)&&check.plugin!==undefined) as Fields|undefined;
+      if(found)throw new InvalidJourney('Plugin checks do not work on a judge step. Move '+found.plugin+
+        ' to a request step ('+whereIs(bundle,at,text)+').');
+    }
+  },plan.name);
 }
 
 export function summarizeProject(bundle:Project) {

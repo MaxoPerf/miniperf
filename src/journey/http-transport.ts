@@ -1,8 +1,11 @@
 import {addAbortListener} from 'node:events';
+import {AssertionError} from 'node:assert';
 import {pipeline,Transform} from 'node:stream';
+import {setImmediate as pause} from 'node:timers/promises';
 import zlib from 'node:zlib';
-import type {Transport,TransportRequest,TransportResponse} from '@maxoperf/miniperf-sdk';
-import {Dispatcher,FormData,getGlobalDispatcher,Response,type Headers} from 'undici';
+import type {Extractor,RequestHook,ResponseCheck,ResponseView,Transport,TransportRequest,TransportResponse} from '@maxoperf/miniperf-sdk';
+import {Dispatcher,FormData,getGlobalDispatcher,Headers,Response} from 'undici';
+import type {EngineParts} from './engine-parts.js';
 
 export type {TransportRequest,TransportResponse,Transport};
 
@@ -176,4 +179,160 @@ export function decodeBody(body:AsyncIterable<Uint8Array>,stack:(()=>Transform)[
   // pipeline forwards a cut connection to the reader. The reader reports it, so the callback does nothing.
   return stack.length?pipeline([body,...stack.map(create=>create())] as unknown as [NodeJS.ReadableStream,...NodeJS.ReadWriteStream[]],
     ()=>{}) as unknown as AsyncIterable<Uint8Array>:body;
+}
+
+// Everything below runs plugin code on the request path. A journey without plugins never calls it.
+
+/** Waits for a plugin call, but never past `signal`. A plugin can ignore the signal it was given. */
+export function until<T>(call:()=>T|PromiseLike<T>,signal:AbortSignal):Promise<T> {
+  return new Promise<T>((resolve,reject)=>{
+    signal.throwIfAborted();
+    const listener=addAbortListener(signal,()=>reject(signal.reason));
+    new Promise<T>(done=>done(call())).then(resolve,reject).finally(()=>listener[Symbol.dispose]());
+  });
+}
+
+/** A plugin's error, naming the plugin and masked. The original is dropped, since it can hold secrets. */
+export function pluginError(error:unknown,name:string,redact:(text:string)=>string):Error {
+  const text=redact(String(error instanceof Error?error.message:error));
+  return error instanceof Error&&error.name==='AssertionError'?new AssertionError({message:name+': '+text}):Error(name+' failed: '+text);
+}
+
+export type PluginRow={plugin:string;with?:Record<string,unknown>};
+/** Runs the extractor or check of one row. `key` is its place under the request, such as `assert[0]`. */
+export type RunInspector=(kind:'extractors'|'checks',row:PluginRow,key:string,response:ResponseView)=>unknown;
+
+// The request is already resolved, so a row without templates is the same object every time and is checked once.
+const checked=new WeakMap<PluginRow,{parts:EngineParts;options:Record<string,unknown>}>();
+
+/** `path` is the request in the project, such as `scenarios.buy.steps[0].request`. */
+export function inspectors(parts:EngineParts,path:string,redact:(text:string)=>string):RunInspector {
+  return (kind,row,key,response)=>{
+    let known=checked.get(row);
+    if(known?.parts!==parts)checked.set(row,known={parts,
+      options:parts.options(kind,row,path+'.'+key,value=>structuredClone(value))});
+    const part=parts.get(kind,row,path+'.'+key) as Extractor|ResponseCheck;
+    let result:unknown;
+    try {result='extract' in part?part.extract(response,known.options):part.check(response,known.options);}
+    catch(error) {throw pluginError(error,row.plugin,redact);}
+    if(typeof (result as PromiseLike<unknown>|undefined)?.then==='function') {
+      (result as PromiseLike<unknown>).then(undefined,()=>{});
+      throw Error(row.plugin+' must return a value, not a promise.');
+    }
+    return kind==='checks'&&typeof result==='string'?redact(result):result;
+  };
+}
+
+/** The request parts of one execution row, and who is asking. */
+export type RequestParts={
+  transport?:{name:string;transport:Transport};
+  hooks?:readonly {name:string;hook:RequestHook}[];
+  inspect?:RunInspector;
+  step:{user:number;iteration:number;label:string};
+  redact:(text:string)=>string;
+};
+
+/** Runs the `beforeRequest` hooks on copies. `headers` is replaced by what they leave. */
+export async function beforeRequest(parts:RequestParts,url:URL,method:string,headers:HeaderList,
+  body:string|Uint8Array|undefined,signal:AbortSignal) {
+  const request={url:url.href,method,headers:Object.fromEntries(Array.from(headers.values(),row=>[row.name,row.value])),
+    body:body instanceof Uint8Array?new Uint8Array(body):body};
+  const copy=request.body;
+  let target=url,list=headers;
+  for(const {name,hook} of parts.hooks!) {
+    if(!hook.beforeRequest)continue;
+    try {await until(()=>hook.beforeRequest!(request,{...parts.step,signal}),signal);}
+    catch(error) {signal.throwIfAborted(); throw pluginError(error,name,parts.redact);}
+    if(request.method!==method||body===undefined&&request.body!==undefined)
+      throw Error(name+' cannot change the method or add a body.');
+    const next=URL.parse(request.url);
+    if(next?.origin!==url.origin||next.username||next.password)
+      throw Error(name+' changed the request origin. Set the address in the journey.');
+    target=next;
+    if(request.body!==undefined&&typeof request.body!=='string'&&!(request.body instanceof Uint8Array))
+      throw Error(name+' set a request body that is not text or bytes.');
+    try {
+      const check=new Headers();
+      list=new Map(Object.entries(request.headers).map(([key,value])=>{
+        if(typeof value!=='string')throw Error();
+        check.set(key,value);
+        return [key.toLowerCase(),{name:key,value:check.get(key)!}];
+      }));
+    } catch {throw Error(name+' set an invalid HTTP header name or value.');}
+  }
+  signal.throwIfAborted();
+  const sent=request.body;
+  const changed=sent!==copy||sent instanceof Uint8Array&&Buffer.compare(sent,body as Uint8Array)!==0;
+  if(list!==headers) {
+    headers.clear();
+    for(const [key,row] of list)headers.set(key,row);
+  }
+  // The length of the authored body no longer applies.
+  if(changed)headers.delete('content-length');
+  return {url:target,body:sent,changed};
+}
+
+/** Runs the `afterResponse` hooks on a copy of the final response. */
+export async function afterResponse(parts:RequestParts,status:number,headers:Headers,body:string,signal:AbortSignal) {
+  if(!parts.hooks!.some(({hook})=>hook.afterResponse))return {headers,body};
+  const cookies=headers.getSetCookie(),view={status,headers:Object.fromEntries(headers) as Record<string,string>,body};
+  const folded=view.headers['set-cookie'];
+  for(const {name,hook} of parts.hooks!) {
+    if(!hook.afterResponse)continue;
+    try {
+      await until(()=>hook.afterResponse!(view,{...parts.step,signal}),signal);
+      if(typeof view.body!=='string'||Object.values(view.headers).some(value=>typeof value!=='string'))
+        throw Error('afterResponse must keep the headers and body as text');
+    } catch(error) {
+      signal.throwIfAborted();
+      throw Object.assign(pluginError(error,name,parts.redact),{status});
+    }
+  }
+  // An untouched set-cookie keeps each cookie apart.
+  return {body:view.body,headers:receivedHeaders({...view.headers,
+    ...(cookies.length&&view.headers['set-cookie']===folded&&{'set-cookie':cookies})})};
+}
+
+// Ends the wait for a body that a plugin never finishes, and refuses what would slip past the size limit.
+async function* guarded(name:string,body:any,signal:AbortSignal,discard:()=>unknown) {
+  const iterator=body[Symbol.asyncIterator]?.()??body[Symbol.iterator]();
+  let done=false,count=0;
+  try {
+    for(;;) {
+      const next:IteratorResult<unknown>=await until(()=>iterator.next(),signal);
+      if(next.done){done=true; return;}
+      if(!(next.value instanceof Uint8Array))throw Error(name+' returned a body chunk that is not bytes');
+      // Chunks that arrive without a pause would keep the timeout from firing.
+      if(!(++count%256))await pause();
+      yield next.value;
+    }
+  } finally {
+    if(!done) {
+      // Neither call is awaited: a stuck body would never let them finish.
+      void (async()=>iterator.return?.())().catch(()=>{});
+      void (async()=>discard())().catch(()=>{});
+    }
+  }
+}
+
+/** `send` of a plugin transport, checked and bounded like the default one. */
+export async function pluginSend({name,transport}:NonNullable<RequestParts['transport']>,request:TransportRequest):Promise<TransportResponse> {
+  const {signal}=request;
+  const call=(async()=>transport.send({...request,headers:{...request.headers}}))();
+  let response:TransportResponse;
+  try {response=await until(()=>call,signal);}
+  catch(error) {
+    // A response that arrives after the wait ended still holds a connection.
+    call.then(late=>late?.discard?.()).catch(()=>{});
+    throw error;
+  }
+  const {status,headers,body}=(response??{}) as Partial<TransportResponse> as any;
+  if(!Number.isInteger(status)||status<100||status>999||!headers||typeof headers!=='object'||
+    typeof (body?.[Symbol.asyncIterator]??body?.[Symbol.iterator])!=='function')
+    throw Error(name+' returned an invalid response');
+  const discard=()=>response.discard?.();
+  return {status,headers,body:guarded(name,body,signal,discard),async discard() {
+    const pending=(async()=>discard())();
+    await until(()=>pending,signal);
+  }};
 }

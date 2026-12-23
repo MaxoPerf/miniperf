@@ -77,5 +77,16 @@
         }
       }
     }
+  },
+  {
+    "id": "journey-run-result",
+    "version": "1.1.0",
+    "value": {
+      "completed": 1,
+      "plugins": [
+        "burst",
+        "signing"
+      ]
+    }
   }
 ]

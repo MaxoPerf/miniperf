@@ -40,7 +40,8 @@ import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
 import {browserActions,sharedFields,type SharedAction} from './declarations.js';
-import {protocolRequest,type ProtocolKind} from './protocols.js';
+import {createRequestParts,pluginSteps,protocolRequest,type ProtocolKind} from './protocols.js';
+import {inspectors,type RequestParts} from './http-transport.js';
 import {supportsControlEvidence,checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
@@ -52,6 +53,10 @@ import {healDefaults} from './flows.js';
 import type {Rung} from './heal.js';
 import {runtimeNode,runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 import {afterStep} from './deterministic-replay.js';
+import type {Awaitable,Scheduler,SchedulerFactory} from '@maxoperf/miniperf-sdk';
+import {pluginRefs,whereIs,type EngineParts} from './engine-parts.js';
+import {journeyOutputs} from './journey-outputs.js';
+import {bounded,defaultPartLimitMs} from './part-limits.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
 function healFromStep(value:unknown){
@@ -105,6 +110,12 @@ interface RunOptions {
   /** Virtual users running now, and those that ended early after a failed step. */
   onUsers?:(active:number,stopped:number)=>void;
   sample?:(sample:SampleObservation)=>void;
+  /** Loaded engine plugins. Required when the project names any. */
+  parts?:EngineParts;
+  /** The run id, when the caller already gave it to a plugin. */
+  runId?:string;
+  /** Time limit of one plugin call. */
+  pluginTimeoutMs?:number;
 }
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
@@ -135,6 +146,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   const controlNodes=new Map<Fields,import('./control.js').ControlNode>();
   const sharedSteps=new Map<Fields,SharedAction>();
   const actions=new Map<Fields,ActionKind>();
+  // Where each step is, as plugin references name it: `steps[0].then[1]`.
+  const stepPaths=new Map<Fields,string>();
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
   const permissions=new Set<string>();
@@ -171,6 +184,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         const path=base+'['+index+']';
         const control=controlNode(s,path,plan.executor);
         actions.set(s,kind);
+        stepPaths.set(s,path);
         if(control){
           eligible=false;
           controlNodes.set(s,control);
@@ -269,6 +283,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           throw Error('AI controls require the decision runtime');
         } else if(kind==='call') {
           requireTrust('tools','Tool execution requires --trust-tools');
+        } else if(kind==='plugin') {
+          // Loading the plugin already needed consent.
         } else {
           kind satisfies 'browser'|'request'|'websocket'|'grpc';
           if(kind==='browser')checkBrowserKeys(s,plan.name);
@@ -281,8 +297,11 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   }
   if(options.coordinated&&(permissions.has('hooks')||permissions.has('tools')))
     throw Error('Shared coordinator requires a project without hooks or tools');
-  const journeyEvidenceEligible=explicitHttp&&eligible&&!permissions.size;
-  return {predicates,actions,controlNodes,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
+  // Failure previews could echo what a plugin added or read.
+  const requestPlugins=pluginRefs({project,plans} as Project)
+    .some(({kind})=>['transports','requestHooks','steps','extractors','checks'].includes(kind));
+  const journeyEvidenceEligible=explicitHttp&&eligible&&!permissions.size&&!requestPlugins;
+  return {predicates,actions,stepPaths,controlNodes,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
 }
 
 type Assignment=Omit<import('./managed.js').Assignment,'manifestPath'>;
@@ -293,10 +312,114 @@ export type BrowserControlExecutor=(plan:Journey,options:RunOptions,assignment:A
   runId:string,writer:LdjsonWriter,receipts:string[],verifiedFiles?:VerifiedFiles,formSecrets?:string[])=>
   Promise<{users:number;completed:number;failed:number;directory:string;drained?:boolean}>;
 
+/** The engine parts of one run: created before its first request and closed at its end. */
+function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;runId:string;
+  partition:{index:number;count:number};warn:(message:string)=>void;fail:(error:Error)=>void}) {
+  const parts=options.parts!,limit=options.pluginTimeoutMs??defaultPartLimitMs,{signal}=run;
+  const refs=pluginRefs(bundle),stop=new AbortController();
+  const schedulers=new Map<Journey,{part:Scheduler;fail:(call:string,error:unknown)=>Error}>();
+  const closers:{name:string;close:()=>Awaitable<void>}[]=[];
+  let broken:Error|undefined,closing:Promise<unknown>|undefined;
+  // The transport and request hooks of each execution row, and the step types of the run.
+  const requestRows=new Map<Journey,Awaited<ReturnType<typeof createRequestParts>>>();
+  const steps=pluginSteps(parts,{runId:run.runId,partition:run.partition},limit);
+  const inspected=refs.some(({kind})=>kind==='extractors'||kind==='checks');
+  const outputs=journeyOutputs(refs.filter(found=>found.kind==='listeners'),parts,bundle,
+    {signal,limit,warn:run.warn,fail:error=>{broken??=error;run.fail(error);}});
+  const message=(error:unknown)=>parts.mask(error instanceof Error?error.message:String(error));
+  const failed=(plugin:string,call:string,path:string,error:unknown)=>
+    Error('Plugin '+plugin+' '+call+'() failed at '+path+' ('+whereIs(bundle,path)+'): '+message(error));
+  // Error texts of a scheduler also reach live control receipts.
+  const masked=(own:NonNullable<Scheduler['control']>):NonNullable<Scheduler['control']>=>({
+    capabilities:own.capabilities,
+    ...(own.snapshot&&{async snapshot(signal:AbortSignal){
+      try {return await own.snapshot!(signal);}catch(error){throw Error(message(error));}
+    }}),
+    async apply(command,request){
+      try {
+        const receipt=await own.apply(command,request);
+        return receipt.reason?{...receipt,reason:parts.mask(receipt.reason)}:receipt;
+      }catch(error){throw Error(message(error));}
+    }
+  });
+  async function create(plan:Journey,path:string){
+    const found=refs.find(row=>row.kind==='schedulers'&&row.path===path);
+    if(!found)return;
+    const {plugin}=found.ref;
+    const factory=parts.get('schedulers',found.ref,path) as SchedulerFactory;
+    const settings=parts.options('schedulers',found.ref,path);
+    let part:Scheduler;
+    try {
+      part=await bounded(()=>factory.create(settings,{signal,runId:run.runId,scenario:plan.name,partition:run.partition,
+        users:plan.concurrency*plan.browsers.length,durationMs:plan.pacing.durationMs!}),limit,signal,plugin+' create()');
+      if(part?.close)closers.push({name:plugin,close:()=>part.close!()});
+      if(typeof part?.admit!=='function')throw Error('the scheduler has no admit()');
+      const other=part.control?.capabilities.find(({kind})=>!['throughput','properties','config-file'].includes(kind));
+      if(other)throw Error('a scheduler cannot add the control '+other.kind);
+    }catch(error){
+      if(signal.aborted)throw signal.reason;
+      if(error instanceof Error&&error.name==='PluginTimeoutError')throw error;
+      throw failed(plugin,'create',path,error);
+    }
+    schedulers.set(plan,{
+      part:{admit:(user,iteration,admission)=>part.admit(user,iteration,admission),...(part.control&&{control:masked(part.control)})},
+      fail(call,error){
+        broken??=failed(plugin,call,path,error);
+        stop.abort();
+        return broken;
+      }
+    });
+  }
+  return {
+    schedulers,
+    steps,
+    /** What one request of `plan` needs. `path` is the request in the project. */
+    request(plan:Journey,path:string,step:RequestParts['step'],redact:(text:string)=>string):RequestParts|undefined{
+      const row=requestRows.get(plan);
+      if(!row&&!inspected)return;
+      const mask=(text:string)=>parts.mask(redact(text));
+      return {...row,step,redact:mask,...(inspected&&{inspect:inspectors(parts,path,mask)})};
+    },
+    outputs:refs.some(found=>found.kind==='listeners')?outputs:undefined,
+    /** A failed scheduler stops new iterations. Users finish the one they are in. */
+    drain:AbortSignal.any([stop.signal,...(options.drainSignal?[options.drainSignal]:[])]),
+    get broken(){return broken;},
+    get failure(){return broken??outputs.failure;},
+    async start(){
+      // The rows of the selected plans. The two pools of a mixed scenario share one row.
+      const names=new Set(bundle.plans.map(plan=>plan.name));
+      const rows=((bundle.project.execution??[]) as Fields[]).flatMap((row,i)=>names.has(row.scenario as string)?[i]:[]);
+      let row=-1;
+      for(const [index,plan] of bundle.plans.entries()){
+        const before=bundle.plans[index-1];
+        if(!(plan.mixed==='browser'&&before?.mixed==='protocol'&&before.name===plan.name))row++;
+        await create(plan,'execution['+rows[row]+'].scheduler');
+        if(plan.scenario.transport!==undefined||(plan.scenario.requestHooks as unknown[]|undefined)?.length)
+          requestRows.set(plan,await createRequestParts(parts,plan.scenario,
+            {signal,runId:run.runId,scenario:plan.name,partition:run.partition},limit,path=>whereIs(bundle,path)));
+      }
+      await outputs.start();
+    },
+    /** All parts close at the same time and once. A problem is reported and replaces no other error. */
+    close(){
+      return closing??=Promise.all([outputs.close(),
+        ...[...requestRows.values(),steps].map(made=>made.close().catch(error=>run.warn('Plugin '+message(error)))),
+        ...closers.map(async ({name,close})=>{
+        try {await bounded(close,limit,undefined,name+' close()');}
+        catch(error){run.warn('Plugin '+name+' close() failed: '+message(error));}
+      })]);
+    },
+  };
+}
+
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
   datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
   verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
   const {project,plans,root}=bundle;
+  // A plugin with only hooks has no reference, so the list counts by itself.
+  const refs=pluginRefs(bundle);
+  if(((project.plugins as unknown[]|undefined)?.length||refs.length)&&!options.parts)
+    throw Error('This entry point cannot run engine plugins. Use miniperf run.');
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control journey');
   const {provider,drainGraceMs=30000}=options;
@@ -322,12 +445,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const count=(kind:'protocol'|'browser')=>plans.filter(plan=>plan.mixed===kind).reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0);
   const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{}),...formMasks(plans)];
-  const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
+  const run={id:assignment?.runId??options.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
-  const {predicates,actions,controlNodes,sharedSteps,total,permissions,browserUsers,apiUsers,journeyEvidenceEligible}=checkProject({project,plans},{
+  const {predicates,actions,stepPaths,controlNodes,sharedSteps,total,permissions,browserUsers,apiUsers,journeyEvidenceEligible}=checkProject({project,plans},{
     resourceReads:!!grant,inspectToolStep:review?.visit,
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',managedRuntime:!!assignment?.broker,
     apiEvaluator:!!assignment?.broker||typeof provider?.decideApi==='function',controlEvaluator:!!assignment?.broker||typeof provider?.decideControl==='function',workers:partition.count,coordinated:!!assignment?.shared
@@ -488,6 +611,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         };
         const add=()=>writer.add(sample);
         await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
+        if(used?.outputs)await used.outputs.add(sample);
         if(preview)exchanges?.record(sample,preview);
         if(interrupted)await record(sample.sampleKind,position,interrupted,sample.timestampMs);
         options.sample?.(sample);
@@ -499,6 +623,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     const layersFor=(plain:unknown[])=>headerLayers(plain,rules,resolve);
     // A branch or loop starts a new list. Preserve its structural position so
     // unrelated steps never merge merely because each was first in its list.
+    const stepPath=(s:object)=>'scenarios.'+name+'.'+stepPaths.get(s as Fields);
+    const requestParts=(path:string,label:string)=>used?.request(plan,path,{user:id,iteration:iterationNumber,label},vars.redact);
     async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[],onChildSuccess?:(index:number)=>void) {
       const loop=createLoop(plan,stepSignal,session);
       let knownOrigin=inheritedOrigin;
@@ -529,20 +655,21 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
           const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
-            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes},step);
+            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,
+            parts:requestParts(stepPath(s)+'.'+kind,label)},step);
           if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
           return reply;
         })) as Awaited<ReturnType<typeof protocolRequest>>;
         for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
         return response;
       }
-      function sendRequest(spec:Fields,position:string,label:string,requestSignal:AbortSignal,context?:Parameters<typeof checkedRequest>[2],judge?:ReturnType<typeof splitJudge>['judge']){
+      function sendRequest(spec:Fields,position:string,label:string,path:string,requestSignal:AbortSignal,context?:Parameters<typeof checkedRequest>[2],judge?:ReturnType<typeof splitJudge>['judge']){
         const capture=captureEvidence();
         return hooks.phase('Request',()=>measure(position,'request',transaction,label,async (timing,onFailure)=>{
           currentSignal().throwIfAborted();
           const step=fields(scope.step,'step');
           const reply=await checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
-            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,async onRetry(status,attempt){
+            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,parts:requestParts(path,label),async onRetry(status,attempt){
               step.retry={status,attempt};
               await hooks.event('onRetry');
             }},context,step,capture);
@@ -590,7 +717,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;
-          const response=await sendRequest(spec,position,label,stepSignal,context,judge);
+          const response=await sendRequest(spec,position,label,stepPath(s)+'.request',stepSignal,context,judge);
           if(masks&&!evidence)unsafe=true;
           knownOrigin=evidence?.origin;
           for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
@@ -616,6 +743,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(derived)vars.mark(result);
             return result;
           });
+        },
+        async plugin(s,_position,label) {
+          return hooks.phase('Tool',()=>used!.steps.run(s,{scenario:name,path:stepPath(s),user:id,iteration:iterationNumber,
+            label,signal:stepSignal,resolve,vars}));
         },
         async ai(s,position,label) {
           const assertion=preparedHttpAssertion(s);
@@ -726,7 +857,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 return checkedRequest({url:choice.url,method:choice.method,followRedirects:false,...payload},
                   {onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
                     scopedHeadersOnly:new URL(choice.url).origin!==origin,signal:stepSignal,cookies,trace,
-                    maxResponseBytes:Math.min(options.maxResponseBytes??32768,32768)},undefined,step,capture);
+                    maxResponseBytes:Math.min(options.maxResponseBytes??32768,32768),
+                    parts:requestParts(stepPath(s)+'.request',label)},undefined,step,capture);
               }));
               if(capture&&!evidence)unsafe=true;
             }
@@ -967,7 +1099,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                     evidence=undefined;
                     scope.step={};
                     await sendRequest({url:url.href,method:refresh.method??'GET',followRedirects:false},position,
-                      String(s.label??s.id??('Step '+position)),deadline);
+                      String(s.label??s.id??('Step '+position)),stepPath(s)+'.refresh',deadline);
                     if(!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
                   }
                   return evaluate(deadline);
@@ -1163,6 +1295,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const plugins=options.pluginHooks;
   const hooked=<T>(phase:'Aggregate'|'Report'|'Export',work:()=>T|Promise<T>)=>
     plugins?plugins.around(phase,signal,work,{run},true):work();
+  let used:Awaited<ReturnType<typeof usedParts>>|undefined;
   let aggregated=false,exported=false;
   async function aggregate(){
     if(aggregated)return;
@@ -1176,6 +1309,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   }
   try {
     await options.onOutput?.(writer);
+    // Every part exists before the first request. Managed and native runs have none.
+    if(refs.length)used=usedParts(bundle,options,{signal,runId:run.id,partition,warn,fail:error=>halt.abort(error)});
+    await used?.start();
     if(plans[0].browserDriver){
       if(!executeBrowserControls)throw Error('Missing native browser control executor');
       options.onExecutionStart?.();
@@ -1213,8 +1349,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const offset=id;
           id+=size;
 
-          const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
-            start===undefined?undefined:{start,first,stride:partition.count,total:size});
+          const scheduler=used?.schedulers.get(plan);
+          const pacer=createPacer(plan.pacing,slots,signal,used?used.drain:options.drainSignal,
+            start===undefined?undefined:{start,first,stride:partition.count,total:size},scheduler);
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
           const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
@@ -1261,8 +1398,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       }
     });
     await coordinator?.finish();
+    // Outputs get every sample and close before the verdict, so their failure reaches it.
+    await used?.close();
+    if(used?.failure)throw used.failure;
     return report;
-  } catch(error) {
+  } catch(thrown) {
+    // The failure of a plugin ended the run, whatever the users threw while stopping.
+    const error=used?.broken??thrown;
     // A server can echo transformed credentials in arbitrary fields, including
     // object keys and queue names. Never forward dynamic diagnostics to a worker log.
     const captured=assignment?exchanges:undefined;
@@ -1276,6 +1418,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
     coordinator?.disconnect();
+    await used?.close();
     try {await runTools?.close();} finally {
       try {await aggregate();} finally {await exportEvidence();}
     }
