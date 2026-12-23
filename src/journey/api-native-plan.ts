@@ -16,7 +16,7 @@ import {runtimeAction} from './twin.js';
 import {apiAllow} from './api-destinations.js';
 import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {childSlots,controlTree,type ControlNode} from './control.js';
 import {reviewNativeHooks,type NativeHooks} from './native-hooks.js';
 import {decisionsPerRun} from './decision-budget.js';
@@ -627,6 +627,9 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  expandShortForms(project);
+  const baseURL=projectBaseURL(project.baseURL);
+  delete project.baseURL;
   only(project,['version','execution','scenarios','headers','datasets','tools','mcp','hooks','driverVersion','driver-version'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');
@@ -652,7 +655,8 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
   const source=fields(scenarios[scenario],'scenario');
   only(source,['steps','headers','thinkTime','think-time'],'scenario');
   const pause=parseThinkTime(source,'scenario');
-  const actions=list(source.steps,'scenario.steps');
+  const authored=list(source.steps,'scenario.steps');
+  const actions=baseURL===undefined?authored:withBaseURL(authored,baseURL);
   if(!actions.length||actions.length>10000)throw Error('API plan requires 1–10000 steps');
   if(!Number.isSafeInteger(users*iterations*actions.length))
     throw Error('Total step count must be a safe integer');

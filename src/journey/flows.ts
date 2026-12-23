@@ -2,7 +2,7 @@ import {runtimeSequence} from './runtime-sequence.js';
 import {normalizePromptStep,runtimeVerb} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
-import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
+import {expandShortForms,normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
 import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
@@ -433,6 +433,7 @@ function dependencyReader(root:string,options:FlowOptions){
     }});
     if(kind==='flow')checkSourceActions(doc,key,lines);
     const data:unknown = normalizeFlowKeys(doc.toJS({maxAliasCount:0}));
+    expandShortForms(data);
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
     if(options.nativeApi&&kind==='flow'){
       const supported=['steps','parameters','outputs','mode','directives','instructions'];

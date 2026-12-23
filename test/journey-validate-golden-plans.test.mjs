@@ -22,7 +22,9 @@ function normalized(read){
   let result;
   try{result=read();}catch(error){result={error:error.message};}
   return JSON.stringify(result,(_,value)=>value instanceof Map?[...value]:value instanceof Set?[...value]:value)
-    .replaceAll(root,'.');
+    .replaceAll(root,'.')
+    // The list of supported project keys grows with the language.
+    .replaceAll('reporting, baseURL','reporting');
 }
 function plans(file,text){
   const path=resolve(file);

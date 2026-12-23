@@ -43,6 +43,7 @@ import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
 import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
+import {projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 import {collectFailures,criterionLines,writeRunSummary,type CriterionLine,type LocalFailure,type RunSummary} from './failures.js';
 
@@ -334,7 +335,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
       try{
-        compiled.push({target,steps:await compile(target,false,nodes),nodes});
+        const steps=await compile(target,false,nodes),[plan]=target.plans;
+        // A compiled line can name an address without a host, like the authored ones.
+        const base=projectBaseURL(bundle.project.baseURL);
+        if(base!==undefined)withBaseURL(steps,base,browserConfiguration(bundle.project,plan.scenario).options.baseURL,true);
+        compiled.push({target,steps,nodes});
         await drivers.get(name)?.finish();
       }catch(error){
         if(!(error instanceof NeedsPage))throw error;
