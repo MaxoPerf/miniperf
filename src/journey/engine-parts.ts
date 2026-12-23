@@ -134,7 +134,7 @@ export function skippedPartWarnings({plans}:Pick<Bundle,'plans'>):string[] {
     [value,...record(value.ai)?[value.ai.compiled].flat().filter(record):[]].some(step=>step.websocket!==undefined||step.grpc!==undefined)||
     childSlots(value).some(slot=>other(slot.steps))));
   return [...new Set(plans.filter(({scenario,steps})=>
-    (scenario.transport!==undefined||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
+    (scenario.transport!==undefined&&!isDefaultPart('transports',scenario.transport)||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
     .map(name=>'Scenario '+name+': transport and requestHooks apply to HTTP request steps only, not to websocket or grpc steps.');
 }
 

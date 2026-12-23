@@ -1,8 +1,8 @@
 // The journey parts that ship with MiniPerf, as entries of the built-in plugin. Each entry points to code that stays
 // in its file, and imports it only when a run is prepared. Journey code registers only these, never the whole
 // built-in plugin, so the engine reaches no Workload executor.
-import {SDK_VERSION,type PluginContributions,type Transport} from '@maxoperf/miniperf-sdk';
-import {newLoadState,registerPlugin,type PluginRegistry} from '../plugin-register.js';
+import type {Transport} from '@maxoperf/miniperf-sdk';
+import {builtinRegistry,type PluginRegistry} from '../plugin-register.js';
 import type {builtinResponseParts} from './http.js';
 import type {builtinPacing} from './pacing.js';
 import type {builtinDataSources} from './variables.js';
@@ -34,16 +34,7 @@ export const isBuiltinPart=(kind:string,name:string)=>name.startsWith('miniperf:
   Object.hasOwn(journeyContributions[kind]??{},name.slice('miniperf:'.length));
 
 let registry:PluginRegistry|undefined;
-export function journeyRegistry() {
-  if(!registry){
-    const state=newLoadState();
-    registerPlugin(state,{name:'miniperf',version:'0.0.0',host:true,loaded:{
-      manifest:{id:'miniperf',packageVersion:'0.0.0',sdkVersion:SDK_VERSION,configSchema:{},hooks:[],sampleKinds:[],controls:[],capabilities:[]},
-      contributions:journeyContributions as unknown as PluginContributions}});
-    registry=state.registry;
-  }
-  return registry;
-}
+export const journeyRegistry=()=>registry??=builtinRegistry(journeyContributions);
 
 export interface JourneyParts {
   pacing:typeof builtinPacing;

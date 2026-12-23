@@ -1,8 +1,9 @@
 // MiniPerf's own parts, registered through the same loader as any other plugin.
-import { SDK_VERSION, type LifecycleContext, type LifecycleModule, type MonitorPoll, type PluginContributions, type PluginManifest } from '@maxoperf/miniperf-sdk';
+import { type LifecycleContext, type LifecycleModule, type PluginContributions, type PluginManifest } from '@maxoperf/miniperf-sdk';
 import { hostContributions } from './builtin-hosts.js';
 import { builtinIds, executorGroups } from './builtin-modules.js';
-import { monitorFactories } from './services/monitor-signals.js';
+import { builtinManifest } from './plugin-register.js';
+import { monitorContributions } from './services/monitor-signals.js';
 import type { BuiltinOptions } from './services.js';
 import { journeyContributions } from './journey/builtin-parts.js';
 
@@ -20,7 +21,7 @@ const entries = <T>(ids: readonly string[], entry: (id: string) => T) => Object.
 const hostServices = new Set(['passfail']), hostReporters = new Set(['console', 'maxoperf']);
 
 export const builtinPlugin: {manifest: PluginManifest; contributions: PluginContributions} = {
-  manifest: {id:'miniperf', packageVersion:'0.0.0', sdkVersion:SDK_VERSION, configSchema:{}, hooks:[], sampleKinds:[], controls:[], capabilities:[]},
+  manifest: builtinManifest,
   contributions: {
     // Schedulers, transports, steps, extractors, checks and data sources of journeys.
     ...journeyContributions as unknown as PluginContributions,
@@ -54,9 +55,7 @@ export const builtinPlugin: {manifest: PluginManifest; contributions: PluginCont
         return module;
       }},
     },
-    monitorSources: entries(builtinIds.monitorSources, id => ({
-      create: (config: Record<string, unknown>, {timeoutMs}: {timeoutMs: number}) => monitorFactories[id](id, config, timeoutMs) as MonitorPoll,
-    })),
+    monitorSources: monitorContributions as PluginContributions['monitorSources'],
   },
 };
 

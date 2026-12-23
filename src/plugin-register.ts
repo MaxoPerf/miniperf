@@ -1,6 +1,6 @@
 // The plugin registry and the one function that fills it, for the built-in plugin, packages and files.
 // Kept apart from the loader, so the journey engine can register its own parts without reaching the built-in executors.
-import { SDK_VERSION, validateInferenceProvider, type PluginContributions } from '@maxoperf/miniperf-sdk';
+import { SDK_VERSION, validateInferenceProvider, type PluginContributions, type PluginManifest } from '@maxoperf/miniperf-sdk';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { satisfies, validRange } from 'semver';
 import { object, ownOptions } from './plugin-package.js';
@@ -75,11 +75,13 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
   const {name, version, loaded, host} = source;
   if (!object(loaded) || !object(loaded.manifest) || !object(loaded.contributions)) throw new Error(`Invalid plugin ${name}: expected manifest and contributions`);
   const m = loaded.manifest;
-  if (typeof m.id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/.test(m.id) || typeof m.sdkVersion !== 'string' || typeof m.packageVersion !== 'string' || !object(m.configSchema) || !['hooks','sampleKinds','controls','capabilities'].every(key => Array.isArray(m[key]) && (m[key] as unknown[]).every(v => typeof v === 'string' && v.length > 0))) throw new Error(`Invalid manifest for plugin ${name}`);
-  if (m.id === 'miniperf' && !host) throw new Error(`Plugin ${name} cannot use the reserved ID miniperf`);
+  // Read once: a getter could pass the check for the reserved ID and then answer something else.
+  const pluginId = m.id;
+  if (typeof pluginId !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/.test(pluginId) || typeof m.sdkVersion !== 'string' || typeof m.packageVersion !== 'string' || !object(m.configSchema) || !['hooks','sampleKinds','controls','capabilities'].every(key => Array.isArray(m[key]) && (m[key] as unknown[]).every(v => typeof v === 'string' && v.length > 0))) throw new Error(`Invalid manifest for plugin ${name}`);
+  if (pluginId === 'miniperf' && !host) throw new Error(`Plugin ${name} cannot use the reserved ID miniperf`);
   if (m.packageVersion !== version) throw new Error(`Plugin ${name} manifest version ${m.packageVersion} differs from installed version ${version}`);
   if (!host && (!validRange(m.sdkVersion) || !satisfies(SDK_VERSION, m.sdkVersion))) throw new Error(`Plugin ${name} requires SDK ${m.sdkVersion}; host SDK is ${SDK_VERSION}`);
-  if (ids.has(m.id)) throw new Error(`Duplicate plugin ID ${m.id} from ${name}`);
+  if (ids.has(pluginId)) throw new Error(`Duplicate plugin ID ${pluginId} from ${name}`);
   const missing = (m.capabilities as string[]).filter(cap => !state.capabilities?.includes(cap));
   if (missing.length) throw new Error(`Plugin ${name} requires unavailable capabilities: ${missing.join(', ')}`);
   // Optional capabilities are negotiated: a host that lacks one still loads the plugin, which then runs without it.
@@ -105,8 +107,8 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
     for (const [id, contribution] of Object.entries(entries)) {
       if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || !object(contribution)) throw new Error(`Invalid ${kind} contribution ${id} in plugin ${name}`);
       if (host && typeof contribution.load === 'function') {
-        const key = `${kind}/${m.id}:${id}`;
-        if (registry.host.has(key)) throw new Error(`Duplicate contribution ${m.id}:${id} in ${kind}`);
+        const key = `${kind}/${pluginId}:${id}`;
+        if (registry.host.has(key)) throw new Error(`Duplicate contribution ${pluginId}:${id} in ${kind}`);
         registry.host.set(key, contribution as unknown as HostPart);
         continue;
       }
@@ -123,26 +125,26 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
         try {
           if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
           options = new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);
-        } catch (error) { throw new Error(`Invalid options schema for ${m.id}:${id} in plugin ${name}: ${String(error)}`); }
+        } catch (error) { throw new Error(`Invalid options schema for ${pluginId}:${id} in plugin ${name}: ${String(error)}`); }
       }
       if (kind === 'reporters') {
-        if (contribution.create !== undefined && typeof contribution.create !== 'function') throw new Error(`Reporter ${m.id}:${id} requires a function for create`);
+        if (contribution.create !== undefined && typeof contribution.create !== 'function') throw new Error(`Reporter ${pluginId}:${id} requires a function for create`);
         for (const phase of ['prepare','startup','check','shutdown','postProcess','onSample','flush']) {
           if (contribution[phase] !== undefined && typeof contribution[phase] !== 'function')
-            throw new Error(`Reporter ${m.id}:${id} requires a function for ${phase}`);
+            throw new Error(`Reporter ${pluginId}:${id} requires a function for ${phase}`);
         }
       }
-      if (kind === 'hooks') validatePluginHook(`${m.id}:${id}`, contribution, effective);
-      if (kind === 'installers' && typeof contribution.install !== 'function') throw new Error(`Installer ${m.id}:${id} requires install()`);
-      if (kind === 'tools' && typeof contribution.run !== 'function') throw new Error(`Command tool ${m.id}:${id} requires run()`);
+      if (kind === 'hooks') validatePluginHook(`${pluginId}:${id}`, contribution, effective);
+      if (kind === 'installers' && typeof contribution.install !== 'function') throw new Error(`Installer ${pluginId}:${id} requires install()`);
+      if (kind === 'tools' && typeof contribution.run !== 'function') throw new Error(`Command tool ${pluginId}:${id} requires run()`);
       if (kind === 'inferenceProviders') {
         if (!(m.capabilities as string[]).includes('assistant:inference')) throw new Error('Inference providers require the assistant:inference capability');
         validateInferenceProvider(contribution);
       }
       if (kind === 'mcpTools' && (!(m.capabilities as string[]).includes('mcp:read') || typeof contribution.evaluate !== 'function')) {
-        throw new Error(`MCP tool ${m.id}:${id} requires mcp:read and evaluate()`);
+        throw new Error(`MCP tool ${pluginId}:${id} requires mcp:read and evaluate()`);
       }
-      const key = `${m.id}:${id}`;
+      const key = `${pluginId}:${id}`;
       const map = registry[kind as Kind] as Map<string, unknown>;
       if (map.has(key)) throw new Error(`Duplicate contribution ${key} in ${kind}`);
       const hook = kind === 'installers' ? 'install' : 'create';
@@ -159,8 +161,16 @@ export function registerPlugin(state: LoadState, source: {name: string; version:
       } else map.set(key, contribution);
     }
   }
-  ids.add(m.id);
+  ids.add(pluginId);
   if (host) return;
-  state.configSchemas.set(m.id, m.configSchema);
-  state.resolved.push({package:name, id:m.id, version, sdkVersion:m.sdkVersion, optionalCapabilities:{granted, unavailable:optional.filter(cap => !granted.includes(cap))}});
+  state.configSchemas.set(pluginId, m.configSchema);
+  state.resolved.push({package:name, id:pluginId, version, sdkVersion:m.sdkVersion, optionalCapabilities:{granted, unavailable:optional.filter(cap => !granted.includes(cap))}});
+}
+
+export const builtinManifest: PluginManifest = {id:'miniperf', packageVersion:'0.0.0', sdkVersion:SDK_VERSION, configSchema:{}, hooks:[], sampleKinds:[], controls:[], capabilities:[]};
+/** A registry with built-in parts only, for code that must not reach all of them. */
+export function builtinRegistry(contributions: object): PluginRegistry {
+  const state = newLoadState();
+  registerPlugin(state, {name:'miniperf', version:'0.0.0', host:true, loaded:{manifest:builtinManifest, contributions}});
+  return state.registry;
 }

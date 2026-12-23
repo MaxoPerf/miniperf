@@ -9,7 +9,7 @@ import {compileJourney,loadParts,runJourney} from '../dist/journey/api.js';
 import {journeyRegistry} from '../dist/journey/builtin-parts.js';
 import {controlHandlers} from '../dist/journey/declarations.js';
 import {executeProject} from '../dist/journey/engine.js';
-import {pluginRefs} from '../dist/journey/engine-parts.js';
+import {pluginRefs,skippedPartWarnings} from '../dist/journey/engine-parts.js';
 import {parseProject} from '../dist/journey/project.js';
 import {loadPlugins} from '../dist/plugins.js';
 import {registeredParts} from '../dist/plugin-register.js';
@@ -188,6 +188,13 @@ test('other built-in names and options of the two names are refused before traff
 test('a scheduler or transport of a native driver stays refused',async t=>{
   const yaml=journey({executor:'executor: http\n  driver: k6',scenario:transport});
   assert.throws(()=>parseProject(yaml,join(project(t,yaml),'buy.yaml')),/Engine plugins need the built-in engine\. Remove driver: k6/);
+});
+
+test('the default transport gives no warning about steps that a transport would skip',()=>{
+  const steps='    - websocket: {url: "ws://127.0.0.1:1/", send: hi}';
+  const plans=scenario=>parseProject(journey({scenario,steps}),'buy.yaml');
+  assert.deepEqual(skippedPartWarnings(plans(transport)),[]);
+  assert.equal(skippedPartWarnings(plans('transport: {plugin: "x:t"}')).length,1);
 });
 
 test('no other plugin can provide a host part for a journey kind',async t=>{

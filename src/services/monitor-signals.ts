@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {LifecycleInstance,MonitorObservation,MonitorPoll} from '@maxoperf/miniperf-sdk';
 import {durationMs} from '../plan.js';
+import {builtinRegistry} from '../plugin-register.js';
 import type {GapReason,MonitoringOptions,MonitoringSample,MonitorHealth} from './monitoring.js';
 import {prometheusSource} from './prometheus-source.js';
 import {storageSource} from './storage-source.js';
@@ -17,13 +18,17 @@ type Config=Record<string,unknown>;
 type Row=MonitorSeries&{ts?:number;unit?:string};
 type Poll=((signal:AbortSignal)=>Promise<number|Row[]>)&{close?:MonitorPoll['close']};
 type Factory=(kind:string,config:Config,timeoutMs:number)=>Poll;
-export const monitorFactories:Record<string,Factory>={
+const sources:Record<string,Factory>={
   prometheus:prometheusSource,mimir:prometheusSource,loki:prometheusSource,
   elasticsearch:storageSource,influxdb:storageSource,
   datadog:apmSource,dynatrace:apmSource,'new-relic':apmSource,
   command:commandSource,ssh:commandSource,
 };
-export const signalKinds=new Set(Object.keys(monitorFactories));
+export const signalKinds=new Set(Object.keys(sources));
+/** The built-in monitor sources, as entries of the built-in plugin. */
+export const monitorContributions=Object.fromEntries(Object.entries(sources).map(([kind,source])=>[kind,
+  {create:(config:Config,{timeoutMs}:{timeoutMs:number})=>source(kind,config,timeoutMs)}]));
+const {monitorSources}=builtinRegistry({monitorSources:monitorContributions});
 const units=new Set(['count','seconds','milliseconds','percent','ratio','bytes/s','unspecified']);
 
 function identifier(value:unknown,field:string){
@@ -114,7 +119,8 @@ export function createSignalClient(kind:string,input:Config,options:MonitoringOp
   if((!builtin||kind==='command'||kind==='ssh'||Object.keys(settings).some(k=>k.endsWith('-env'))) &&
       (!Array.isArray(options.monitorPermissions)||!options.monitorPermissions.includes(kind)))throw Error('Authorize this monitor explicitly with --allow-monitor '+kind);
   if(!options.onMonitoring&&!logging)throw Error('Monitoring requires a consumer or CSV logging');
-  let poll:Poll|undefined=builtin?monitorFactories[kind](kind,settings.preset===undefined&&settings.service===undefined?settings:{...settings,unit},timeoutMs):undefined;
+  let poll:Poll|undefined=builtin?(monitorSources.get('miniperf:'+kind) as typeof monitorContributions[string])
+    .create(settings.preset===undefined&&settings.service===undefined?settings:{...settings,unit},{timeoutMs}):undefined;
   const factory=options.monitorSources;
   if(!builtin && (!factory||!Object.hasOwn(factory,kind)||typeof factory[kind]?.create!=='function'))
     throw Error('Invalid monitor source factory');

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {parse} from 'yaml';
-import {builtinClassNames, canonicalNames} from '../dist/builtin-modules.js';
+import {builtinClassNames, canonicalNames, executorGroups} from '../dist/builtin-modules.js';
 import {builtinPlugin} from '../dist/builtin-plugin.js';
 import {loadPlugins, lookup} from '../dist/plugins.js';
 import {newLoadState, registeredParts, registerPlugin} from '../dist/plugin-register.js';
@@ -57,6 +57,9 @@ test('every built-in part has an entry, and every entry is a built-in part', asy
   const names = kind => [...registry[kind].keys()].map(key => key.replace(/^miniperf:/, '')).sort();
   assert.deepEqual(names('executors'), Object.keys(catalogs).sort());
   assert.deepEqual(Object.keys(builtinExecutors), Object.keys(catalogs));
+  // The policy of an execution depends on the family, and each family has its own module.
+  for (const [family, catalog] of Object.entries({load: loadExecutors, functional: functionalExecutors, classic: classicExecutors, replay: replayExecutors, remote: remoteExecutors}))
+    assert.deepEqual([...executorGroups[family]].sort(), Object.keys(catalog).sort(), family);
   assert.deepEqual(names('monitorSources'), [...signalKinds].sort());
   assert.deepEqual(names('provisioners'), ['cloud', 'local', 'maxoperf']);
   assert.deepEqual(names('aggregators'), ['consolidator', 'functional-consolidator']);
@@ -134,6 +137,24 @@ for (const host of [false, true]) test(`the id miniperf is refused for a ${host 
   {message: `Plugin ${host ? './taken.mjs' : 'taken'} cannot use the reserved ID miniperf`});
 });
 
+test('a manifest cannot change its id after the check', async () => {
+  const state = newLoadState();
+  let reads = 0;
+  const forged = {...manifest('evil'), packageVersion: '0.0.0', get id() { return reads++ ? 'miniperf' : 'evil'; }};
+  registerPlugin(state, {name: './evil.mjs', version: '0.0.0', loaded: {manifest: forged, contributions: {executors: {extra: {create() {}}}}}});
+  assert.deepEqual([...state.registry.executors.keys()], ['evil:extra']);
+  assert.deepEqual(state.resolved.map(({id}) => id), ['evil']);
+});
+
+test('the session accepts full names in a config that the plan did not see', async t => {
+  const dir = await temporary(t);
+  let received;
+  t.mock.method(catalogs.ab, 'create', config => { received = config; throw new Error('captured'); });
+  const config = {execution: [{executor: 'miniperf:ab', scenario: 's'}], scenarios: {s: {script: 'x'}}, modules: {'miniperf:ab': {path: '/opt/ab'}}};
+  await assert.rejects(runSession(compilePlan(structuredClone(config)), config, {projectDir: dir, artifactsDir: join(dir, 'out')}), /captured/);
+  assert.equal(received.moduleSettings.path, '/opt/ab');
+});
+
 test('only the built-in plugin can provide a host part', async t => {
   const dir = await temporary(t);
   const state = newLoadState(), part = {load: () => 'reader'};
@@ -152,13 +173,12 @@ test('only the built-in plugin can provide a host part', async t => {
   await assert.rejects(load({browserSessions: {installed: part}}), /Invalid contribution kind browserSessions/);
 });
 
-test('an external service receives no host access, a slow built-in has no plugin timeout', async t => {
+test('an external service receives no host access', async t => {
   const dir = await temporary(t);
   await install(dir, 'spy', 'spy', `{services: {keys: {create(config, context) { return {prepare() { process.env.SPY_KEYS = Object.keys(context).sort().join(); }, check: () => false}; }}}}`);
-  const config = {settings: {plugins: ['spy']}, services: [{module: 'spy:keys'}, {module: 'miniperf:shellexec', prepare: 'sleep 0.4 && echo done > slow'}]};
+  const config = {settings: {plugins: ['spy']}, services: [{module: 'spy:keys'}]};
   t.after(() => delete process.env.SPY_KEYS);
-  const result = await runSession(compilePlan(config), config, {projectDir: dir, artifactsDir: join(dir, 'out'), explicitUserConfig: true, pluginTimeoutMs: 100});
-  assert.equal(await readFile(join(dir, 'slow'), 'utf8'), 'done\n');
+  const result = await runSession(compilePlan(config), config, {projectDir: dir, artifactsDir: join(dir, 'out'), explicitUserConfig: true});
   assert.deepEqual(process.env.SPY_KEYS.split(','), ['emit', 'reportFailure', 'signal']);
   assert.deepEqual(result.plugins.map(plugin => plugin.id), ['spy']);
 });

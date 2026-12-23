@@ -351,7 +351,7 @@ MiniPerf's own parts form one plugin named `miniperf`, registered by the same co
 miniperf plugin list --built-in
 ```
 
-The lines include the parts of journeys, the executors, services and reporters of [Workload files](https://miniperf.io/library/ref-modules.html), the AI and browser session providers, the report readers and the MCP tool areas.
+The lines include the parts of journeys, the modules of [Workload files](https://miniperf.io/library/ref-modules.html), the AI and browser session providers, the report readers and the MCP tool areas.
 
 <!-- output -->
 ```text
@@ -367,7 +367,7 @@ transports  miniperf:http
 | A journey selects a part with | Its short form, such as `rampUp`, `extract: {id: $.id}` or `assert` | `{plugin: "id:name"}` |
 | Works in | Every run | Local runs of the built-in engine |
 
-Two built-in names also work in a journey, `miniperf:pacing` as the `scheduler` and `miniperf:http` as the `transport`. They mean the same as leaving the key out, so you can switch back from your own part without other edits. They take no options.
+Two built-in names also work in a journey, `miniperf:pacing` as the `scheduler` and `miniperf:http` as the `transport`. In the built-in engine they mean the same as leaving the key out, so you can switch back from your own part without other edits. They take no options.
 
 <!-- file: default.yaml -->
 ```yaml
@@ -394,7 +394,7 @@ miniperf run default.yaml
 ✓ COMPLETED
 ```
 
-Any other built-in name in a journey stops with a message that points to the short form. No plugin can use the ID `miniperf` or take over a built-in name.
+Any other built-in journey part, such as `miniperf:jsonpath`, stops with a message that points to its short form. No plugin can use the ID `miniperf` or take over a built-in name.
 
 ## Several cores
 

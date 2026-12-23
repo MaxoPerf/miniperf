@@ -1,7 +1,6 @@
 // AI and browser session providers as entries of the built-in plugin. Journey code uses this module,
 // so it must not lead to the Workload executors.
-import {SDK_VERSION,type PluginContributions} from '@maxoperf/miniperf-sdk';
-import {newLoadState,registerPlugin} from '../plugin-register.js';
+import {builtinRegistry} from '../plugin-register.js';
 import {cloudSessionProviders} from './session-providers-cloud.js';
 import {appiumProvider} from './session-providers-appium.js';
 
@@ -37,9 +36,7 @@ export const providerContributions={inferenceProviders,sessionProviders};
 
 /** Registers host parts through the loader every plugin uses, and returns their lookup. */
 export function hostParts(contributions:object){
-  const state=newLoadState();
-  registerPlugin(state,{name:'miniperf',version:'0.0.0',host:true,loaded:{contributions:contributions as PluginContributions,
-    manifest:{id:'miniperf',packageVersion:'0.0.0',sdkVersion:SDK_VERSION,configSchema:{},hooks:[],sampleKinds:[],controls:[],capabilities:[]}}});
-  return <T>(kind:string,name:string)=>state.registry.host.get(`${kind}/miniperf:${name}`)?.load() as T;
+  const {host}=builtinRegistry(contributions);
+  return <T>(kind:string,name:string)=>host.get(`${kind}/miniperf:${name}`)?.load() as T;
 }
 export const providerPart=hostParts(providerContributions);

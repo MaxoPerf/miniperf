@@ -13,6 +13,14 @@ const reader=(format:NativeReportFormat)=>({load:async():Promise<ReportReader>=>
 const readers=Object.fromEntries((['testng-tsv','siege-csv','selenium-ldjson','robot-xml','newman-json','molotov-json','mocha-isolated-json',
   'mocha-json','dotnet-ndjson','apiritif-ldjson','gatling-binary','grinder-log','locust-requests','tsung-log','vegeta-json','junit-xml',
   'playwright-json','trx','nunit-xml','xunit-xml','miniperf-capture','miniperf-report'] satisfies NativeReportFormat[]).map(name=>[name,reader(name)]));
+/** How the replay executor reads the other formats: line by line, as one completed import, or as phout. */
+export type ReplayReader='stream'|'completed'|'phantom';
+const replay=(kind:ReplayReader,...names:string[])=>Object.fromEntries(names.map(name=>[name,{load:()=>kind}]));
+const replayReaders={
+  ...replay('stream','jmeter-csv','jmeter-xml','k6-json','k6-csv','ab-tsv','gatling-text','miniperf-ldjson','functional-ldjson'),
+  ...replay('completed','manifest-v1','locust-workers','remote-pytest','remote-selenium','remote-playwright'),
+  ...replay('phantom','phantom-phout'),
+};
 
 /** The tool areas that live in mcp.ts. */
 const inline=<K extends 'compilation'|'browser'|'flows'|'project'|'results'>(area:K)=>({load:async()=>(await import('./mcp.js')).mcpAreas[area]});
@@ -33,5 +41,5 @@ const mcpTools={
   })},
 };
 
-export const hostContributions={...providerContributions,readers,mcpTools};
+export const hostContributions={...providerContributions,readers:{...readers,...replayReaders},mcpTools};
 export const hostPart=hostParts(hostContributions);

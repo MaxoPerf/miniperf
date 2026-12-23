@@ -10,7 +10,7 @@ import {providerPart, sessionProviderNames} from '../dist/journey/builtin-provid
 import {hostPart} from '../dist/builtin-hosts.js';
 import {agentCommands, createProvider} from '../dist/journey/provider.js';
 import {cloudSessionProviders} from '../dist/journey/browser.js';
-import {nativeReportFormats, readNativeReport} from '../dist/executors/import-snapshot.js';
+import {nativeReportFormats, readNativeReport, replayFormats} from '../dist/executors/import-snapshot.js';
 import {createMcpServer} from '../dist/mcp.js';
 import {mcpSurface} from './fixtures/mcp-surface.mjs';
 
@@ -31,7 +31,9 @@ test('providers, readers and MCP areas are entries of the built-in plugin, and n
   assert.deepEqual([...agentCommands], [['codex', 'codex'], ['claude', 'claude'], ['agy', 'agy'], ['cursor', 'cursor-agent']]);
   assert.deepEqual(names('sessionProviders'), sessions);
   assert.deepEqual([...sessionProviderNames].sort(), sessions);
-  assert.deepEqual(names('readers'), [...nativeReportFormats].sort());
+  const formats = replayFormats();
+  assert.ok(nativeReportFormats.every(name => formats.explicit.includes(name)));
+  assert.deepEqual(names('readers'), [...formats.detected, ...formats.explicit].sort());
   assert.deepEqual(names('mcpTools'), areas);
   // What lists external providers, readers and tools never meets a built-in one.
   for (const kind of ['inferenceProviders', 'readers', 'mcpTools']) assert.deepEqual([...registry[kind].keys()], [], kind);
