@@ -92,7 +92,8 @@ test('a compile-on-run condition is asked about on every run',async t=>{
 const twoButtons='<html><body><button id="first">Buy</button><a id="second" role="button" href="#x">Buy</a>'+
   '<button id="third">Pay</button></body></html>';
 const browser=name=>({executor:null,page:twoButtons,steps:url=>[{go:url+'/'},{ai:'Click '+name}],
-  reply:()=>({steps:[{click:{role:'button',name:'Pay'}}]})});
+  reply:body=>body.includes('\\"view\\"')?{steps:[{click:{role:'button',name:'Pay'}},{done:true,left:[]}]}:
+    {steps:[{click:{role:'button',name:'Pay'}}],left:[]}});
 
 test('compile --live --ask asks which of two exact matches to click, without sending it to AI',async t=>{
   const s=await setup(t,{...browser('Buy'),page:'<html><body><button id="first">Buy</button><a id="second" href="#x">Buy</a></body></html>'});

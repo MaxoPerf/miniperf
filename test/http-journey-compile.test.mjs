@@ -168,7 +168,7 @@ test('the built-in provider asks for HTTP requests with the reviewed destination
     for await(const chunk of req)raw+=chunk;
     bodies.push(JSON.parse(raw));
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{finish_reason:'stop',
-      message:{content:JSON.stringify({steps:[f.get('/a'),f.post('/b')]})}}]}));
+      message:{content:JSON.stringify({steps:[f.get('/a'),f.post('/b')],left:[]})}}]}));
   });
   await f.write([f.ai({action:two})]);
   await f.compile({provider:createJourneyProvider({provider:'local',model:'m',endpoint:model+'/v1',signal:t.signal})});

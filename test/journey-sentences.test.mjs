@@ -139,7 +139,7 @@ test('every sentence compiles with a scripted provider as a step, in then and el
     const sentence=JSON.parse(JSON.parse(body).messages.at(-1).content).instruction.split('\n').at(-1);
     asked.push(sentence);
     const steps=sentence==='Click #submit'?[{click:{css:'#submit'}}]:[{runtime:'assert'}];
-    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps})},finish_reason:'stop'}]}));
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps,left:[]})},finish_reason:'stop'}]}));
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');

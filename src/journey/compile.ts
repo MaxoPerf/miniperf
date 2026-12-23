@@ -12,6 +12,7 @@ import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {compilationInputs} from './dependencies.js';
 import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
+import {redactor} from './page-look.js';
 import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
 import {apiDestinations,sentenceAllow,sentenceStatus} from './api-destinations.js';
 import {apiIntentRequest} from './api-intent.js';
@@ -92,6 +93,12 @@ export interface CompileOptions {
   compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[],owner?:{scenario:string;path:string}) => Promise<unknown[]>;
   projectTools?: unknown;
+  /** 2: the provider may look, ask and say no, and must name what it left out. */
+  replies?: 2;
+  /** false: the provider reads no images. */
+  vision?: boolean;
+  /** Secret values, removed from text the provider wrote before it is shown. */
+  hide?: readonly string[];
   trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
   providerId?: string;
@@ -438,6 +445,13 @@ function bindLocalInputs(output:unknown[],form:Form|undefined,input:string|undef
   });
 }
 
+// A date field takes only YYYY-MM-DD. Its year and day must be in the instruction, in any language.
+const statedDate=(instruction:string,value:string)=>{
+  const [,year,day]=/^(\d{4})-(?:0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(value)??[];
+  const numbers:string[]=instruction.match(/\d+/g)??[];
+  return !!year&&numbers.includes(year)&&numbers.some(number=>Number(number)===Number(day));
+};
+
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
@@ -477,7 +491,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value))throw invalid();
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value))throw invalid();
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.
@@ -1204,7 +1218,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw Error(where+': expected action sequence ['+sequence.join(', ')+']');
         const plainAssertion=generatingBrowser&&ai.action===undefined&&/^(?:assert|verify)\s/i.test(instruction)&&
           !/(?:^|[\n.;]|\band(?: then)?|\bthen)\s*(?:click|tap|type|enter|fill|open|visit|navigate|go|wait|press)\s/im.test(guidance);
-        if((ai.action==='assert'||plainAssertion)&&output.some(action=>!('assertText' in action)&&!(plainAssertion&&'runtime' in action)))
+        // A wait may only lead up to the check that proves the sentence.
+        if((ai.action==='assert'||plainAssertion)&&output.some((action,i)=>!('assertText' in action)&&
+            !(generatingBrowser&&'wait' in action&&output.slice(i+1).some(next=>'assertText' in next))&&
+            !(plainAssertion&&'runtime' in action)))
           throw Error(where+': expected only text assertions for this generated AI check');
       }
       // A mode switch must never dispatch the old action. Keep it only for exact
@@ -1452,7 +1469,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
-            const browser=allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass;
+            // Every browser line compiled with a page, for a provider that looks at it.
+            const looking=options.replies===2&&!allow&&!script&&!readOp&&!lookups.length&&!names.length&&
+              options.sharePage!==false&&options.allowGenerated?pass:undefined;
+            const browser=looking??(allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass);
             if(browser)consent(false);
             const access=names.length?options.toolAccess!(names):undefined;
             const expected=readOp?[readOp]:ai.action==='type'?['type']:sequence?.slice();
@@ -1471,23 +1491,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }
             const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
             const checkLine=assertOnly||runtimeVerb(instruction)==='assert';
-            const clickLine=!sequence&&clickVerb.test(instruction);
+            const clickLine=options.replies!==2&&!sequence&&clickVerb.test(instruction);
             // Tool results and page content never meet, and declared checks need no page.
             const withPage=browser&&!assertOnly&&!names.length&&!lookups.length?browser:undefined;
-            const ask=async(page?:LiveEvidence)=>{
-              if(page&&Buffer.byteLength(JSON.stringify({instruction:prompt,page}))>65536)
+            // An image is sent beside the request, so it does not count against its size.
+            const ask=async(page?:LiveEvidence|Record<string,unknown>,bind=true)=>{
+              if(page&&Buffer.byteLength(JSON.stringify({instruction:prompt,page:{...page,image:undefined}}))>65536)
                 throw Error(where+': page evidence exceeds 65536 bytes. Supply explicit actions.');
               session.checkSource();
               const reply=await infer(async()=>{
-                const args=[prompt,access,page,expected,allow,requiredResults.length?requiredResults:undefined] as const;
+                const args=[prompt,access,page as LiveEvidence|undefined,expected,allow,requiredResults.length?requiredResults:undefined] as const;
                 const out=options.includeOwner?await provider(...args,{scenario:name,path:pathId}):await provider(...args);
-                return bindLocalInputs(out,form,typeof localInput==='string'?localInput:undefined);
+                return bind?bindLocalInputs(out,form,typeof localInput==='string'?localInput:undefined):out;
               },signal,where);
               signal.throwIfAborted();
               session.checkSource();
               return reply;
             };
-            const empty=()=>Error(where+': compile provider returned no actions'+(withPage?'':
+            const empty=()=>Error(where+(options.replies===2?': this step cannot be done. The AI found no action for it':
+              ': compile provider returned no actions')+(withPage?'':
               '. Add explicit selectors to the line, or use --allow-generated so compile can read them from the page.'));
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
@@ -1496,11 +1518,122 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               .map(item=>item.text!):directives as string[];
             const verify=(list:Entry['actions'])=>checkVerification(list,[instruction,...ownDirectives],
               (directives as string[]).filter(text=>!ownDirectives.includes(text)),clickLine,where,options.onWarning);
-            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage!==false&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
+            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&!looking&&options.sharePage!==false&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
             progress('inferring');
-            if(withPage&&!sequence&&!clickLine){
+            // Text a provider wrote: cut, without control characters and secrets.
+            const clean=(text:unknown)=>redactor(options.hide??[])(String(text??'')).slice(0,300);
+            const invalid=()=>Error(where+': compile provider failed (invalid_response)');
+            const single=(reply:unknown)=>Array.isArray(reply)&&reply.length===1&&isMap(reply[0])?reply[0]:undefined;
+            const notDone=(left:unknown[])=>Error(where+': not done: '+left.slice(0,8).map(clean).join('; ')+'. Answer of the AI.');
+            // An answer that is no action fails the line with its own words.
+            const refuse=(reply:unknown)=>{
+              const {ask:question,cannot}=single(reply)??{};
+              if(options.replies!==2||question===undefined&&cannot===undefined)return;
+              if(isMap(question)){
+                const choices=(Array.isArray(question.choices)?question.choices:[]).slice(0,4).map(clean);
+                throw Error(where+': "'+instruction+'" can mean '+(choices.join(' or ')||'more than one thing')+
+                  '. Say which one. Answer of the AI: '+clean(question.question));
+              }
+              if(!isMap(cannot))throw invalid();
+              throw Error(where+': this step cannot be done. Answer of the AI: '+clean(cannot.reason)+
+                (cannot.instead?' Instead: '+clean(cannot.instead):''));
+            };
+            if(looking){
               const done:Entry['actions'][number][]=[];
-              const invalid=()=>Error(where+': compile provider failed (invalid_response)');
+              const input=typeof localInput==='string'?localInput:undefined;
+              const local=[...(input?[input]:[]),...(form&&form!=='synthetic'?form.values():[])];
+              looking.looks.hide(local);
+              const kinds=ai.action==='type'?['type']:sequence;
+              const used:string[]=[];
+              let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
+              let failures=0,looks=0;
+              const failed=(error:unknown)=>{
+                signal.throwIfAborted();
+                const text=clean(String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
+                if(++failures>2)throw (error as Error).message?.startsWith(where)?error:Error(where+': '+text);
+                note='The last action was not done, nothing was sent to the page: '+text;
+              };
+              for(let round=1;;){
+                const view=await looking.looks.view(look?8192:16384);
+                let reply:unknown[];
+                try{
+                  reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
+                    ?{type:{...action.type,value:localInputMarker}}:action),...(note&&{note}),
+                    ...(used.length&&{looksUsed:used}),...(look!==undefined&&{look}),...(image&&{image}),...(noImages&&{noImages})},false);
+                }catch(error){
+                  if(!image||!(error as Error).message.endsWith('(unsupported_operation)'))throw error;
+                  noImages=true;
+                  image=undefined;
+                  note='Screenshots are not available.';
+                  continue;
+                }
+                note=image=look=undefined;
+                refuse(reply);
+                const only=single(reply);
+                if(only&&'look' in only){
+                  const {look:kind,css,part,full}=only;
+                  if(kind!=='dom'&&kind!=='screenshot')throw invalid();
+                  if(++looks>8)throw Error(where+': the line needs more than 8 looks');
+                  used.push(kind+(typeof css==='string'?' '+clean(css):'')+(typeof part==='number'?' part '+part:'')+(full===true?' full':''));
+                  if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
+                  try{
+                    if(kind==='screenshot')image=await looking.looks.image(full===true);
+                    else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
+                  }catch(error){
+                    signal.throwIfAborted();
+                    note='The look failed: '+clean((error as Error).message);
+                  }
+                  continue;
+                }
+                const last=reply.at(-1);
+                const more=isDeepStrictEqual(last,{continue:true});
+                const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?last.left:undefined;
+                const fresh=reply.slice(0,-1);
+                if(!more&&!left||more&&!fresh.length)throw invalid();
+                let broken=false;
+                if(!done.length&&!more&&deferredAssertion.safeParse(fresh).success)
+                  done.push(...validateResult(fresh) as typeof done);
+                else for(const raw of fresh){
+                  signal.throwIfAborted();
+                  session.checkSource();
+                  if(!isMap(raw)||'continue' in raw||'done' in raw||'runtime' in raw)throw invalid();
+                  if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
+                  let action:Entry['actions'][number];
+                  try{
+                    if(checkLine&&!('assertText' in raw)&&!('wait' in raw))throw Error('a check line may only assert or wait');
+                    if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
+                    const [bound]=bindLocalInputs([await looking.looks.target(raw)],form,input);
+                    action=validate([...done,bound],instruction,where,form,input,true).at(-1)!;
+                    checkSecretTyping(guidance,[...done,action],where);
+                    if('assertText' in action&&!quoted(guidance.toLowerCase(),action.assertText.expected.toLowerCase()))
+                      throw Error('the expected text must be written in the instruction: '+action.assertText.expected);
+                  }catch(error){failed(error);broken=true;break;}
+                  try{await looking.execute({...metadata,...action},pathId,true,true,true);}
+                  catch(error){
+                    // Reading sends nothing, and the browser says when it gave up before sending.
+                    if(!('assertText' in action)&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
+                    failed(error);broken=true;break;
+                  }
+                  done.push(action);
+                  executed=true;
+                }
+                if(broken)continue;
+                if(!more){
+                  if(left!.length)throw notDone(left!);
+                  break;
+                }
+                if(++round>10)throw Error(where+': the line is not finished after 10 rounds');
+              }
+              await looking.forget?.();
+              if(!done.length)throw empty();
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form,input);
+              // A wait proves nothing on its own.
+              if(checkLine&&!('runtime' in resolved[0])&&!('assertText' in resolved.at(-1)!))throw invalid();
+              checkSecretTyping(guidance,resolved,where,instruction);
+              checkIntent(resolved);
+              verify(resolved);
+            }else if(withPage&&!sequence&&!clickLine){
+              const done:Entry['actions'][number][]=[];
               for(let round=1;;round++){
                 const page=await withPage.evidence(structuredClone(done));
                 const reply=await ask(page);
@@ -1541,7 +1674,23 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               verify(resolved);
             }else{
               const page=await withPage?.evidence();
-              output=await ask(page);
+              // A browser line can still be compiled with its page, unless that is turned off.
+              const pageLater=!allow&&options.sharePage!==false;
+              const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
+              output=await ask(page??(ending?{v:2,refuse:!pageLater}:undefined));
+              if(ending&&Array.isArray(output)){
+                const only=single(output);
+                if(only&&['ask','cannot','look'].some(key=>key in only)){
+                  // The page question comes first: what looks impossible in words may be there.
+                  if(pageLater)output=[];
+                  else{refuse(output);throw invalid();}
+                }else if(output.length){
+                  const last:unknown=output.at(-1);
+                  if(!isMap(last)||last.done!==true||!Array.isArray(last.left))throw invalid();
+                  output=output.slice(0,-1);
+                  if(last.left.length&&((output as unknown[]).length||!pageLater))throw notDone(last.left);
+                }
+              }
               if(!allow&&!script&&Array.isArray(output)&&!output.length){
                 if(!options.needsPage||browser||names.length||lookups.length)throw empty();
                 // Listed with the other such lines, then asked for once.

@@ -277,7 +277,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const drivers=new Map<string,ReturnType<typeof liveDriver>>();
   const driver=(plan:Project['plans'][number])=>liveDriver(
     {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
-    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider});
+    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
+      looking:(compiler as {replies?:2}|undefined)?.replies===2});
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
   const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
@@ -295,7 +296,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       askClicks:!!options.onQuestion,kept,onLine:line=>lines.push(line),
       needsPage:pass||precheck?undefined:()=>{},
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
-      provider:preview?undefined:compiler?.compile?.bind(compiler),
+      provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,
+      vision:(compiler as {supportsVision?:boolean}|undefined)?.supportsVision!==false,hide:sensitive,
       compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),includeOwner:options.compileProvider?.includeOwner,providerId,
       authorizeRuntimeControl:options.authorizeRuntimeControl,
       toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,

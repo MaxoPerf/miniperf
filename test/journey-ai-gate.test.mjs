@@ -161,7 +161,7 @@ test('a compiled project sends no probe and saves nothing, whatever agents are i
 
 const shop='<html><body><button onclick="fetch(\'/bought\')">Sign in</button></body></html>';
 const browser={executor:null,page:shop,steps:url=>[{go:url+'/'},{ai:'Click Sign in'}],
-  reply:body=>({steps:body.includes('Sign in\\\\"')||body.includes('"page"')||body.includes('\\"page\\"')?[{click:{role:'button',name:'Sign in'}}]:[]})};
+  reply:body=>body.includes('\\"view\\"')?{steps:[{click:{role:'button',name:'Sign in'}},{done:true,left:[]}]}:{steps:[],left:[]}};
 
 // feature: cliFlags/no-share-page
 test('a line that needs the page: without a terminal it stops with the command that compiles it',async t=>{

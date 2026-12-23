@@ -26,8 +26,12 @@ async function provider(t,script){
     const body=JSON.parse(data);
     calls.push(data);
     const user=body.messages[1].content;
-    const {instruction,page}=JSON.parse(user);
-    const reply=script(instruction,page);
+    const {instruction,view}=JSON.parse(user);
+    const page=view;
+    let reply=script(instruction,view&&{url:new URL(view.url,'http://shop.invalid').href});
+    // An open page wants the end of the line; without one the reply names what is left beside its steps.
+    reply=view?{...reply,steps:[...reply.steps.filter(step=>!step.done),
+      ...reply.steps.some(step=>step.continue)?[]:[{done:true,left:[]}]]}:{...reply,left:[]};
     res.setHeader('content-type','application/json');
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)},finish_reason:'stop'}]}));
   });
@@ -102,8 +106,8 @@ test('E1 an empty guide compiles a multi-page checkout from evidence and replays
   assert.deepEqual(flat.filter(a=>a.type).map(a=>a.type.css),['#fullname','#street','#card','#exp','#cvv']);
   assert.deepEqual(flat.filter(a=>a.runtime),[{runtime:'assert'}]);
   assert.match(done.stderr,/guest\.steps\[3\]: runtime assertion was not checked during compile/);
-  const sent=ai.calls.map(c=>JSON.parse(JSON.parse(c).messages[1].content).page).filter(Boolean);
-  assert.doesNotMatch(JSON.stringify(sent.map(({done,...page})=>page)),/Eco Handbook|Thanks|ORD-1|Demo Buyer|73\.42/,'evidence carries no page text or typed values');
+  const sent=ai.calls.map(c=>JSON.parse(JSON.parse(c).messages[1].content).view).filter(Boolean);
+  assert.doesNotMatch(JSON.stringify(sent),/Demo Buyer|DEMO-1234/,'the view carries no field values');
   const evaluator=await runtimeEvaluator(t);
   const before=ai.calls.length;
   const run=await p.frozen(...evaluator.flags);
@@ -147,7 +151,7 @@ test('E3 consent gates a mixed project and an empty reply fails the browser step
   const plain=await p.compile(...ai.flags);
   console.log('[test:E3] plain code=%d stderr=%s',plain.code,plain.stderr.slice(-300));
   assert.deepEqual(site.traffic,[],'no consent: nothing was requested');
-  assert.ok(ai.calls.every(c=>!('page' in JSON.parse(JSON.parse(c).messages[1].content))),'no consent: the provider saw no page');
+  assert.ok(ai.calls.every(c=>!('view' in JSON.parse(JSON.parse(c).messages[1].content))),'no consent: the provider saw no page');
   const refused=await p.compile('--share-page',...ai.flags);
   console.log('[test:E3] share-only code=%d stderr=%s',refused.code,refused.stderr.slice(-300));
   assert.notEqual(refused.code,0);
