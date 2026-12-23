@@ -14,6 +14,9 @@ export function resolvedDuration(value:unknown,field:string){
 }
 
 type Scope = Record<string, unknown>;
+// A primitive cannot change later, so only the rest needs a copy. Functions and symbols still fail to clone.
+const copy=<T>(value:T):T=>value===null||typeof value!=='object'&&typeof value!=='function'&&typeof value!=='symbol'
+  ?value:structuredClone(value);
 function mapping(value: unknown, label: string): Scope {
   if (value === undefined) return {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be a mapping`);
@@ -57,7 +60,7 @@ function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
   }
   if (typeof value !== 'string') return value;
   const exact = exactTemplate.exec(value);
-  if (exact) return structuredClone(lookup(scope, exact[1]));
+  if (exact) return copy(lookup(scope, exact[1]));
   return value.replace(/\$\$\{|\$\{([^{}]*)\}/g, (_, key: string | undefined) => {
     if (key === undefined) return '${';
     const result = lookup(scope, key);
@@ -95,7 +98,7 @@ export function resetVariables(scope:Scope,names:unknown){
   if(!state)throw Error('Variable reset requires an active iteration');
   for(const name of resetNames(names)){
     decisionWrites.get(scope)?.get(scope)?.delete(name);
-    if(state.initial.has(name))scope[name]=structuredClone(state.initial.get(name));
+    if(state.initial.has(name))scope[name]=copy(state.initial.get(name));
     else delete scope[name];
     state.written.delete(name);
   }
@@ -124,7 +127,7 @@ export function assign(scope: Scope, path: string, value: unknown, decision=fals
     if (target[key] === undefined) throw new Error(`Missing parent for ${path}`);
     target = mapping(target[key],path);
   }
-  set(keys.at(-1)!,structuredClone(value));
+  set(keys.at(-1)!,copy(value));
   if(!decision&&!reserved.has(keys[0])&&keys[0]!=='loop')bindings.get(scope)?.written.add(keys[0]);
 }
 
@@ -478,11 +481,11 @@ export function createVariables(project:Scope,root:string,options:VariableOption
           started=true;
         }
         initialize();
-        const initial=new Map(Object.keys(defaults).map(name=>[name,structuredClone(result[name])]));
+        const initial=new Map(Object.keys(defaults).map(name=>[name,copy(result[name])]));
         const written=new Set<string>();
         if(prior&&persist){
           for(const name of bindings.get(prior)!.written){
-            if(Object.hasOwn(prior,name))result[name]=structuredClone(prior[name]);
+            if(Object.hasOwn(prior,name))result[name]=copy(prior[name]);
             else delete result[name];
             written.add(name);
           }

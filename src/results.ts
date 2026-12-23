@@ -86,8 +86,10 @@ function independentErrors(rows: readonly HistoricalErrorRow[]): HistoricalError
   return rows.filter(row => row.label !== 'COMBINED' || !named.has(errorDimension(row)));
 }
 const outcomes: readonly SampleOutcome[] = ['passed', 'failed_error_code', 'failed_assertion'];
+// Length prefixes keep labels that contain separators apart, and '-' marks a missing value.
+const part = (value: string | undefined) => value == null ? '-' : `${value.length}:${value}`;
 const keyOf = (b: Pick<Bucket, 'timestampMs' | 'scenarioId' | 'scenarioRef' | 'executor' | 'label' | 'sampleKind' | 'stepLabel' | 'outcome'>) =>
-  JSON.stringify([b.timestampMs, b.scenarioId, b.scenarioRef ?? null, b.executor, b.label, b.sampleKind, b.stepLabel ?? null, b.outcome]);
+  `${b.timestampMs} ${b.outcome} ${b.sampleKind} ${part(b.scenarioId)}${part(b.scenarioRef)}${part(b.executor)}${part(b.label)}${part(b.stepLabel)}`;
 // Python's reference producer rounds integer millisecond bins using ties-to-even.
 function roundEven(value: number): number {
   const lower = Math.floor(value);
@@ -313,22 +315,25 @@ export class ResultAggregator {
       this.data.set(key,bucket);
     }
   }
-  add(observation: SampleObservation): void {
+  /** A string label counts the observation under that label without copying it. */
+  add(observation: SampleObservation, label?: string): void {
     if (!outcomes.includes(observation.outcome)) throw new TypeError('invalid outcome');
-    this.ingest(observation);
+    this.ingest(observation, label);
   }
-  addHistorical(observation: HistoricalObservation): void {
+  addHistorical(observation: HistoricalObservation, label?: string): void {
     if (observation.outcome !== 'unclassified') throw new TypeError('invalid historical outcome');
-    this.ingest(observation);
+    this.ingest(observation, label);
   }
   // A criterion population can count a legacy input in its denominator without creating a measurement.
   protected countUnmeasuredConnect(_observation: MeasuredObservation): boolean { return false; }
-  private ingest(observation: MeasuredObservation): void {
+  private ingest(observation: MeasuredObservation, as?: string): void {
     const o = observation;
+    // Array callbacks pass an index here, so only a string replaces the label.
+    const label = typeof as === 'string' ? as : o.label;
     if (!Number.isSafeInteger(o.timestampMs) || o.timestampMs < 0) throw new RangeError('timestampMs must be a nonnegative integer');
     if (o.elapsedMs !== null && (!Number.isFinite(o.elapsedMs) || o.elapsedMs < 0)) throw new RangeError('elapsedMs must be nonnegative or null');
     if (!sampleKinds.includes(o.sampleKind)) throw new TypeError('invalid sampleKind');
-    for (const value of [o.scenarioId, o.executor, o.label]) if (typeof value !== 'string' || value.length === 0) throw new TypeError('scenarioId, executor and label are required');
+    for (const value of [o.scenarioId, o.executor, label]) if (typeof value !== 'string' || value.length === 0) throw new TypeError('scenarioId, executor and label are required');
     if (o.scenarioRef !== undefined && typeof o.scenarioRef !== 'string') throw new TypeError('invalid scenarioRef');
     if (o.stepLabel !== undefined && typeof o.stepLabel !== 'string') throw new TypeError('invalid stepLabel');
     for (const value of [o.bytes, o.latencyMs, o.connectMs, o.concurrency]) if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new RangeError('native metrics must be nonnegative');
@@ -336,11 +341,11 @@ export class ResultAggregator {
     if (o.concurrency !== undefined && (typeof o.partitionId !== 'string' || !o.partitionId)) throw new TypeError('concurrency requires partitionId');
     if (o.error && (typeof o.error.code !== 'string' || typeof o.error.message !== 'string' || o.outcome === 'passed')) throw new TypeError('invalid error');
     const identity = { timestampMs: reportSecond(o) * 1000, scenarioId: o.scenarioId,
-      scenarioRef: o.scenarioRef, executor: o.executor, label: o.label, sampleKind: o.sampleKind,
+      scenarioRef: o.scenarioRef, executor: o.executor, label, sampleKind: o.sampleKind,
       stepLabel: o.stepLabel, outcome: o.outcome };
     const replay = o[replayGauge];
     if (replay && o.sampleKind === 'transaction') {
-      this.replayConcurrency.add(identity.timestampMs, JSON.stringify([this.runnerId, replay.source]), o.label, replay.value);
+      this.replayConcurrency.add(identity.timestampMs, JSON.stringify([this.runnerId, replay.source]), label, replay.value);
     }
     this.noteSecond(identity.sampleKind,identity.timestampMs);
     this.newestMs = Math.max(this.newestMs,identity.timestampMs);

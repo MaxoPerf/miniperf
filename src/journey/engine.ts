@@ -48,6 +48,7 @@ import {transactionOnly} from './criteria.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
+import {prepareRequest} from './http-prepare.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
 import {healDefaults} from './flows.js';
@@ -511,7 +512,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
 
     // Entries keep authored order and let keys reference variables.
     const rules=[project,scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
-    const layersFor=(plain:unknown[])=>headerLayers(plain.map(resolve),rules.map(resolve));
+    const layersFor=(plain:unknown[])=>headerLayers(plain,rules,resolve);
     // A branch or loop starts a new list. Preserve its structural position so
     // unrelated steps never merge merely because each was first in its list.
     async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[],onChildSuccess?:(index:number)=>void) {
@@ -598,8 +599,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           resetVariables(scope,s.resetVariables);
         },
         async request(s,position,label) {
-          const {rest:spec,judge}=splitJudge(fields(requestValue(resolve(s.request)),'request'));
-          spec.url=basedURL(spec.url,resolve(project.baseURL));
+          // A judged step loses its judge block before parsing, so it is resolved in full each time.
+          const judged=!!s.request&&typeof s.request==='object'&&'judge' in s.request;
+          const {rest,judge}=judged?splitJudge(fields(resolve(s.request),'request')):
+            {rest:fields(requestValue(prepareRequest(s.request).resolve(scope)),'request'),judge:undefined};
+          // A prepared request is shared by every use of the step, so the address goes into a copy.
+          const url=project.baseURL===undefined?rest.url:basedURL(rest.url,resolve(project.baseURL));
+          const spec=url===rest.url?rest:{...rest,url};
           checkQueryNames(s.request,spec);
           const pause=parseThinkTime(spec,'request',parseThinkTime(scenario,name));
           const context=spec.cookieTransfer?(await session()).page.context():undefined;

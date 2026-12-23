@@ -78,7 +78,7 @@ A day without a year takes the year that the page shows. A full date is the safe
 - `Change my photo to avatar.png`
 - `Move "Coffee break" to the top of the running order`
 
-Name the file as it lies in your project folder. Compile and run need `--trust-tools`, because the page gets the file. The AI gets only its name.
+Name the file as it lies in your project folder, with its ending. A name with spaces needs quotes, as in `Upload "my photo.png"`. Compile and run need `--trust-tools`, because the page gets the file. The AI gets only its name.
 
 ## Dialogs and frames
 
@@ -106,6 +106,9 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Check that seat 12C is available`
 - `Check that the "Send request" button is disabled`
 - `Verify the candle is sold out`
+- `Subscribe with kai@example.com and check that it says "You are on the list"`
+
+A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too.
 
 When no fixed check can prove a sentence, compile says so and AI checks it on every run.
 
@@ -118,8 +121,11 @@ In a scenario with `executor: http` a sentence can ask your API. See [HTTP sente
 - `Delete order 9`
 - `Add the note "Leave at the door" to order 7`
 - `Check that the response header x-api-version is 2`
+- `Sign in as tester@example.com with ${secret.PASSWORD}, then get my profile`
 
-AI checks a line about headers on every run. It never sees cookies, tokens or keys.
+The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
+
+AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 
 ## Unclear sentences
 

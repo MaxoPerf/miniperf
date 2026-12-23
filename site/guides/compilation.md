@@ -83,6 +83,8 @@ Other text on the page is sent as it is shown, and it may hold personal data. Ad
 
 `--no-share-page` turns all of this off (SDK: `sharePage: false`). Steps then compile from their words only, and a step that needs the page stops before any traffic. `--share-page` is still accepted and changes nothing. The MCP server and the assistant do not open a browser to compile such a step. They name the command to run.
 
+It also gets short messages that the last action showed and that are gone again, such as "Saved".
+
 ### What the AI does
 
 It can click, type, choose from a list, press a key, hover, drag, give a file that your sentence names, wait, check a text or the value of a field, and open a URL that your sentence names. It may open a menu or a tab to find a target. Each action is checked first and stays on the addresses your file names. What it used is saved in the lock and repeated on each run. A line may take at most 40 actions.
@@ -114,6 +116,8 @@ In an `executor: http` scenario a sentence becomes a request or a check of the a
 Name the path, or serve an API description at `/openapi.json`. The AI reads it first and never guesses a path. A path that nothing shows is refused.
 
 A header is sent when the sentence writes its value, as in `Get the stats with X-Shop-Region: north`. A sentence cannot set `Cookie`, `Host` or a sign-in header. A saved token is added by name.
+
+`Sign in as tester@example.com with ${secret.PASSWORD}` sends the secret in the password field of the sign-in request. The AI and the lock hold only its name. The token of the answer serves the rest of the line and later sentences.
 
 A sentence can use what it just created: `Create an order for product 1, quantity 2, then read it back and check that it is pending`. A value from an answer goes only to the address it came from.
 

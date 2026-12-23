@@ -25,6 +25,15 @@ export interface LdjsonOptions {
   allowedLatenessMs?: number;
 }
 type ErrorBucket = { sample_kind?:SampleKind; step_label?:string; timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
+/** Buffered and held replay seconds share this key. The number comes first, so it cannot run into the partition. */
+const secondKey = (partition: string, second: number) => `${second} ${partition}`;
+/** Callers may ignore a failed add, because finalize reports the same error. */
+const rejected = (error: unknown): Promise<never> => {
+  const result = Promise.reject(error);
+  result.catch(() => {});
+  return result;
+};
+const part = (value: string | undefined) => typeof value === 'string' ? `${value.length}:${value}` : '-';
 interface Bucket { combinedSources:Map<string,boolean>; aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
 async function reserve(directory: string, prefix: string): Promise<{path: string; handle: FileHandle}> {
@@ -103,6 +112,7 @@ export class LdjsonWriter {
   private closing = false;
   private failure: unknown;
   private chain: Promise<void> = Promise.resolve();
+  private queued = 0;
   private finalPromise?: Promise<void>;
   private timer?: ReturnType<typeof setInterval>;
   private constructor(kpi: {path:string; handle:FileHandle}, error: {path:string; handle:FileHandle}, max: number) {
@@ -145,8 +155,9 @@ export class LdjsonWriter {
   }
   private enqueue<T>(op: () => T | Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new Error('Writer is closed'));
+    this.queued++;
     const task = this.chain.then(async () => { if (this.failure) throw this.failure; return op(); });
-    this.chain = task.then(() => {}, error => { this.failure ??= error; });
+    this.chain = task.then(() => { this.queued--; }, error => { this.queued--; this.failure ??= error; });
     return task;
   }
   completeSource(index: number): void { this.sources?.complete(index); }
@@ -183,58 +194,79 @@ export class LdjsonWriter {
     if (!this.sources) this.watermark = Math.max(this.watermark, cutoff);
   }
 
+  private validate(observation: MeasuredObservation): void {
+    if (!observation.label) throw new Error('A nonempty sample label is required');
+    if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
+  }
+  private mustSpill(observation: MeasuredObservation): boolean {
+    return this.buffered >= this.max && observation.executor === 'external-results-loader';
+  }
   add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<number> {
+    if (this.closing) return Promise.reject(new Error('Writer is closed'));
+    // With nothing queued or running, save the sample now. A spill has to wait for the disk.
+    if (!this.queued) {
+      if (this.failure) return rejected(this.failure);
+      try {
+        if (!this.mustSpill(observation)) return Promise.resolve(this.record(observation, detail));
+      } catch (error) {
+        this.failure ??= error;
+        return rejected(error);
+      }
+    }
     return this.enqueue(async () => {
-      if (!observation.label) throw new Error('A nonempty sample label is required');
-      if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
-      const partition = resultPartition(observation.executor, observation.scenarioId);
-      const eventSecond = reportSecond(observation);
-      if (this.buffered >= this.max && observation.executor === 'external-results-loader') await this.spill(eventSecond);
-      if (observation.executor === 'external-results-loader' && eventSecond * 1000 < this.spilled)
-        throw new Error('Imported sample is older than an already written second. Sort the file by timestamp');
-      if (eventSecond * 1000 < this.watermark && !this.replayScopes.has(JSON.stringify([partition,eventSecond])))
-        throw new Error('Sample arrived before flushed watermark');
-      const closed = Math.max(this.sealed.get(partition) ?? -Infinity, this.criteriaBefore);
-      if (this.sources && eventSecond*1000 < closed) {
-        // A live native reader may deliver older worker events after its own idle flush.
-        observation = {...observation, timestampMs:closed + observation.timestampMs % 1000};
-      }
-      if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
-      const second = reportSecond(observation);
-      // An imported second is one aggregate however many samples it holds, so it may pass the sample limit.
-      if (this.buffered >= this.max && observation.executor !== 'external-results-loader') throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
-      const key = JSON.stringify([partition, second]);
-      let bucket = this.pending.get(key);
-      if (!bucket) { bucket = {partition, second, combinedSources:new Map(), aggregate:new ResultAggregator(this.runnerId, () => this.gaugeSequence), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
-      const literal = observation.label === 'COMBINED';
-      const sourceKey=JSON.stringify([observation.scenarioId,observation.scenarioRef,observation.executor,observation.sampleKind,observation.stepLabel??'']);
-      const prior=bucket.combinedSources.get(sourceKey);
-      if (prior!==undefined && prior!==literal) throw Error('A literal COMBINED label overlaps a named rollup in this population');
-      bucket.combinedSources.set(sourceKey,literal);
-      const labels=literal ? ['COMBINED'] : [observation.label,'COMBINED'];
-      this.sources?.observe(partition, observation.timestampMs, performance.now());
-      this.observeSecond(second * 1000);
-      if (observation.concurrency !== undefined) this.gaugeSequence++;
-      for (const label of labels) {
-        if (observation.outcome==='unclassified') bucket.aggregate.addHistorical({...observation,label});
-        else bucket.aggregate.add({...observation,label});
-      }
-      const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
-      if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of labels) {
-        const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label,
-          ...((observation.sampleKind !== 'transaction' || observation.stepLabel) && {sample_kind:observation.sampleKind,step_label:observation.stepLabel ?? ''}),
-          responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactErrorMessage(reasonPhrase(errorDetail.responseCode,errorDetail.responseMessage)), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
-        const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.sample_kind ?? 'transaction',e.step_label ?? '',e.responseCode,e.responseMessage,e.errorType]);
-        const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
-      }
-      bucket.samples++; this.buffered++;
-      return observation.timestampMs;
+      this.validate(observation);
+      if (this.mustSpill(observation)) await this.spill(reportSecond(observation));
+      return this.record(observation, detail);
     });
+  }
+  private record(observation: MeasuredObservation, detail?: ErrorDetail): number {
+    this.validate(observation);
+    const partition = resultPartition(observation.executor, observation.scenarioId);
+    const eventSecond = reportSecond(observation);
+    if (observation.executor === 'external-results-loader' && eventSecond * 1000 < this.spilled)
+      throw new Error('Imported sample is older than an already written second. Sort the file by timestamp');
+    if (eventSecond * 1000 < this.watermark && !this.replayScopes.has(secondKey(partition,eventSecond)))
+      throw new Error('Sample arrived before flushed watermark');
+    const closed = Math.max(this.sealed.get(partition) ?? -Infinity, this.criteriaBefore);
+    if (this.sources && eventSecond*1000 < closed) {
+      // A live native reader may deliver older worker events after its own idle flush.
+      observation = {...observation, timestampMs:closed + observation.timestampMs % 1000};
+    }
+    if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
+    const second = reportSecond(observation);
+    // An imported second is one aggregate however many samples it holds, so it may pass the sample limit.
+    if (this.buffered >= this.max && observation.executor !== 'external-results-loader') throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
+    const key = secondKey(partition, second);
+    let bucket = this.pending.get(key);
+    if (!bucket) { bucket = {partition, second, combinedSources:new Map(), aggregate:new ResultAggregator(this.runnerId, () => this.gaugeSequence), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
+    const literal = observation.label === 'COMBINED';
+    const sourceKey=`${part(observation.scenarioId)}${part(observation.scenarioRef)}${part(observation.executor)}${part(observation.sampleKind)}${part(observation.stepLabel??'')}`;
+    const prior=bucket.combinedSources.get(sourceKey);
+    if (prior!==undefined && prior!==literal) throw Error('A literal COMBINED label overlaps a named rollup in this population');
+    bucket.combinedSources.set(sourceKey,literal);
+    const labels=literal ? ['COMBINED'] : [observation.label,'COMBINED'];
+    this.sources?.observe(partition, observation.timestampMs, performance.now());
+    this.observeSecond(second * 1000);
+    if (observation.concurrency !== undefined) this.gaugeSequence++;
+    for (const label of labels) {
+      if (observation.outcome==='unclassified') bucket.aggregate.addHistorical(observation,label);
+      else bucket.aggregate.add(observation,label);
+    }
+    const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
+    if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of labels) {
+      const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label,
+        ...((observation.sampleKind !== 'transaction' || observation.stepLabel) && {sample_kind:observation.sampleKind,step_label:observation.stepLabel ?? ''}),
+        responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactErrorMessage(reasonPhrase(errorDetail.responseCode,errorDetail.responseMessage)), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
+      const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.sample_kind ?? 'transaction',e.step_label ?? '',e.responseCode,e.responseMessage,e.errorType]);
+      const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
+    }
+    bucket.samples++; this.buffered++;
+    return observation.timestampMs;
   }
   holdReplaySecond(timestamp: number, executor: string, scenarioId: string): void {
     if (this.closing) throw Error('Writer is closed');
     const partition = resultPartition(executor,scenarioId);
-    const key = JSON.stringify([partition,timestamp]);
+    const key = secondKey(partition,timestamp);
     if (this.replayScopes.has(key)) return;
     if (timestamp*1000 < Math.max(this.watermark,this.criteriaBefore,this.sealed.get(partition) ?? -Infinity))
       throw Error('Cannot reconcile replay with a previously published second');
@@ -318,8 +350,8 @@ export class LdjsonWriter {
     return this.enqueue(async () => {
       if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
       for (const row of kpis) this.observeSecond(Number(row.timestamp) * 1000);
-      const scopes=new Set([...kpis,...errors].map(row=>JSON.stringify([
-        resultPartition(String(row.executor),String(row.scenario_id)),Number(row.timestamp)])));
+      const scopes=new Set([...kpis,...errors].map(row=>secondKey(
+        resultPartition(String(row.executor),String(row.scenario_id)),Number(row.timestamp))));
       const fresh:OutputRows={kpis:[],errors:[],untimed:[]};
       for (const key of scopes) {
         const bucket=this.pending.get(key);
