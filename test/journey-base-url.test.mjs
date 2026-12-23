@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -48,6 +50,62 @@ test('baseURL goes in front of addresses that start with one slash',()=>{
   assert.throws(()=>addressed({websocket:{url:'/ws'}},{baseURL:'${tunnel.app}'}),
     {message:'baseURL is a reference, so it cannot serve the websocket address /ws. Write the full address.'});
   assert.equal(stepsOf([{request:'/a'}])[0].request.url,'/a','without baseURL nothing changes');
+});
+
+test('baseURL goes in front of the refresh read of a wait or a loop',()=>{
+  const items=[{waitFor:'Ready?',refresh:{url:'/status'}},{waitFor:{ai:'Ready?',refresh:{url:'/status'}}},
+    {until:'Done?',refresh:{url:'/status'},do:[]},{while:'More?',refresh:{url:'http://other.test/s'},do:[]}];
+  const [a,b,c,d]=withBaseURL(items,'http://shop.test');
+  assert.equal(a.refresh.url,'http://shop.test/status');
+  assert.equal(b.waitFor.refresh.url,'http://shop.test/status');
+  assert.equal(c.refresh.url,'http://shop.test/status');
+  assert.equal(d,items[3]);
+  const [step]=stepsOf([{waitFor:'Is the order ready?',refresh:{url:'/status'},maxAttempts:2,timeout:'5s'}],{baseURL:'http://shop.test'});
+  assert.equal(step.waitFor.refresh.url,'http://shop.test/status');
+});
+
+test('a written request address that cannot be sent is a problem of the file, with its position',()=>{
+  const problems=(step,more={})=>read(journey([step],more)).problems;
+  const base={baseURL:'http://shop.test'};
+  for(const [step,more] of [[{request:'GET /x'},base],[{request:{url:'GET /x'}},base],[{request:'orders/7'},base],
+    [{request:'/x'}],[{request:{url:'//other.test/a'}},base],[{request:'ftp://shop.test/a'}],[{request:'http://user:pw@shop.test/a'}]]){
+    const [problem,...rest]=problems(step,more);
+    assert.equal(rest.length,0);
+    assert.equal(problem?.code,'invalid_request',JSON.stringify(step));
+    assert.match(problem.message,/^Invalid HTTP request at url: /);
+    assert.ok(problem.line>1&&problem.column>1);
+    assert.ok(!problem.message.includes('pw@'),problem.message);
+  }
+  assert.match(problems({request:'get /x'},base)[0].message,/request: \{url: \/path, method: GET\}/);
+  for(const step of [{request:'/x'},{request:'http://other.test/a'},{request:'HTTPS://other.test'},{request:'${config.path}'},
+    {request:{url:'${config.origin}/a'}},{request:'orders/${id}'}])assert.deepEqual(problems(step,base),[],JSON.stringify(step));
+});
+
+test('an unusable request address stops check, plan, compile and run before any traffic',async t=>{
+  const {dir,seen,base}=await shop(t),file=join(dir,'bad.yaml');
+  await writeFile(file,journey([{request:{url:'/orders',method:'POST'}},{request:'GET /x'}],{baseURL:base}));
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  for(const command of ['check','plan','compile','run']){
+    const {status,output}=await new Promise(done=>{
+      const child=spawn(process.execPath,[cli,command,file],{cwd:dir,timeout:30000});
+      let output='';
+      child.stdout.on('data',chunk=>{output+=chunk;});
+      child.stderr.on('data',chunk=>{output+=chunk;});
+      child.on('close',status=>done({status,output}));
+    });
+    assert.notEqual(status,0,command+'\n'+output);
+    assert.match(output,/bad\.yaml:\d+:\d+[\s\S]*request/,command);
+  }
+  assert.deepEqual(seen,[]);
+});
+
+test('a referenced address that starts with one slash gets the base when it is sent',async t=>{
+  const {dir,seen,base}=await shop(t),file=join(dir,'shop.yaml');
+  await writeFile(file,journey([{request:'${config.path}'},{request:{url:'${config.path}'}},{request:'${config.whole}'}],
+    {baseURL:'${config.origin}',config:{origin:base+'/',path:'/orders',whole:base+'/absolute'}}));
+  const result=await runJourney(file,{directory:join(dir,'out'),signal:t.signal});
+  assert.equal(result.failed,0,JSON.stringify(result));
+  assert.deepEqual(seen,['GET /orders','GET /orders','GET /absolute']);
 });
 
 test('compiled steps get the base in place and keep their identity',()=>{

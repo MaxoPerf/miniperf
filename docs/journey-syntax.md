@@ -47,7 +47,7 @@ miniperf check journey.yaml
 | --- | --- | --- |
 | `version` | Format version. Always `1`. | `version: 1` |
 | `name` | Name of the project. | `name: Library` |
-| `baseURL` | Scheme, host and port put in front of addresses that start with `/`. No path. | `baseURL: http://localhost:3000` |
+| `baseURL` | Scheme, host and port put in front of addresses that start with `/`, also in a `refresh` read or a referenced `request` address. No path. A written `request` address must end up as an http or https address without credentials. | `baseURL: http://localhost:3000` |
 | `scenarios` | Named journeys. Each has a list of steps. | See above. |
 | `execution` | Which scenarios run, with how many users and for how long. | `- {scenario: browse, concurrency: 5, duration: 30s}` |
 | `reporting` | [Failure criteria](failure-criteria.md). | `- {module: passfail, criteria: ["fail > 1%"]}` |

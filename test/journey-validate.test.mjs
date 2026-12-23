@@ -51,6 +51,7 @@ scenarios:
       - request: {url: "\${config.url}", status: "\${config.status}", follow-redirects: "\${config.follow}"}
       - request: {url: /x, timeot: 1}
         sav: y
+baseURL: http://shop.test
 `;
   assert.deepEqual(validateProject(text,invalid+'inline.yaml').map(p=>[p.line,p.column]),[[7,28],[8,9]]);
 });

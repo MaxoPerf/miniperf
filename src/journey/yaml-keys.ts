@@ -149,20 +149,21 @@ export function projectBaseURL(value:unknown):string|undefined {
   throw Error('baseURL must be an http or https address with a host and an optional port.');
 }
 
+export const startsWithOneSlash=(value:unknown):value is string=>typeof value==='string'&&/^\/(?!\/)/.test(value);
+
 /** Put the base in front of every address that starts with one slash. Steps without one are returned as they are.
  * `inPlace` keeps the identity of compiled steps, which carry their reviewed bindings. */
 export function withBaseURL(steps:unknown[],base:string,browserBase?:unknown,inPlace=false):unknown[] {
-  const relative=(value:unknown):value is string=>typeof value==='string'&&/^\/(?!\/)/.test(value);
   function socket(path:string){
     const scheme=/^http(s?):/i.exec(base);
     if(!scheme)throw Error('baseURL is a reference, so it cannot serve the websocket address '+path+'. Write the full address.');
     return 'ws'+scheme[1]+base.slice(scheme[0].length-1)+path;
   }
   function address(spec:unknown,join=(path:string)=>base+path){
-    return mapping(spec)&&relative(spec.url)?{...spec,url:join(spec.url)}:spec;
+    return mapping(spec)&&startsWithOneSlash(spec.url)?{...spec,url:join(spec.url)}:spec;
   }
   // The browser resolves go against its own base, so ours applies only without one.
-  const go=(value:unknown)=>browserBase!==undefined?value:relative(value)?base+value:address(value);
+  const go=(value:unknown)=>browserBase!==undefined?value:startsWithOneSlash(value)?base+value:address(value);
   function one(raw:unknown):unknown {
     if(!mapping(raw))return raw;
     let step=raw;
@@ -172,8 +173,14 @@ export function withBaseURL(steps:unknown[],base:string,browserBase?:unknown,inP
     };
     if('request' in step)set('request',address(step.request));
     if('websocket' in step)set('websocket',address(step.websocket,socket));
+    // The read a wait or a loop repeats.
+    if('refresh' in step)set('refresh',address(step.refresh));
+    if(mapping(step.waitFor)&&'refresh' in step.waitFor){
+      const refresh=address(step.waitFor.refresh);
+      if(refresh!==step.waitFor.refresh)set('waitFor',{...step.waitFor,refresh});
+    }
     if('go' in step)set('go',go(step.go));
-    if(step.action==='go'&&browserBase===undefined&&relative(step.url))set('url',base+step.url);
+    if(step.action==='go'&&browserBase===undefined&&startsWithOneSlash(step.url))set('url',base+step.url);
     if(mapping(step.ai)&&step.ai.compiled!==undefined){
       const pins=step.ai.compiled,next=Array.isArray(pins)?list(pins):one(pins);
       if(next!==pins)set('ai',{...step.ai,compiled:next});
