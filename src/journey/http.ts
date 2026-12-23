@@ -5,19 +5,22 @@ import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSele
 import {parseStrictJson} from './strict-json.js';
 import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
 import {setTimeout as delay} from 'node:timers/promises';
+import {addAbortListener} from 'node:events';
 import {createHmac} from 'node:crypto';
 import {AssertionError} from 'node:assert';
 import {noteFailure,type Detail} from './failures.js';
 import {isDeepStrictEqual} from 'node:util';
-import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
+import {parseCookie, Headers} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
+import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest} from './http-transport.js';
 
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
+const utf8=new TextDecoder();
 type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -185,30 +188,16 @@ function markSensitive(name:string,selector:Selector,value:unknown,mark:Context[
     mark(value,!!flag);
 }
 
-function contentType(spec:Spec, headers:Headers) {
+function contentType(spec:Spec, headers:HeaderList) {
   if (spec.json !== undefined) {
-    if (!headers.has('content-type')) headers.set('content-type','application/json');
+    if (!headers.has('content-type')) headers.set('content-type',{name:'content-type',value:'application/json'});
   } else if (spec.multipart && !spec.form) headers.delete('content-type'); // The generated boundary must match the body.
 }
 
-function payload(spec:Spec):BodyInit | undefined {
-  if ([spec.json,spec.body,spec.form,spec.multipart].filter(x=>x!==undefined).length>1)
-    throw Error('HTTP request accepts only one of json, body, form or multipart');
-  if (spec.json !== undefined) return JSON.stringify(spec.json);
-  if (spec.form) {
-    const data = new URLSearchParams();
-    for (const [key,item] of Object.entries(spec.form)) data.append(key,String(item));
-    return data;
-  }
-  if (spec.multipart) {
-    const data = new FormData();
-    for (const [key,item] of Object.entries(spec.multipart)) {
-      if (typeof item !== 'object') data.append(key,String(item));
-      else data.append(key,new Blob([Buffer.from(item.content,item.encoding ?? 'utf8')],{type:item.type}),item.filename);
-    }
-    return data;
-  }
-  return spec.body;
+// The same validation and normalization for a value added after composition.
+const plainHeaderValue=/^(?:[!-~\x80-\xff](?:[\t -~\x80-\xff]*[!-~\x80-\xff])?)?$/;
+function setHeader(headers:HeaderList,name:string,value:string) {
+  headers.set(name.toLowerCase(),{name,value:plainHeaderValue.test(value)?value:new Headers([[name,value]]).get(name)!});
 }
 
 // The API jar is scoped to an exact origin and belongs to a single virtual user.
@@ -391,7 +380,8 @@ type Capture = {origin:string; method?:string; secrets?:Set<string>};
 
 // Inspect effective wire values on every hop. Redirects can echo values from
 // before credential stripping and a retry can receive a different trace ID.
-function collectEchoes(secrets:Set<string>, url:URL, outgoing:Headers, response:Headers, spec?:Spec) {
+function collectEchoes(secrets:Set<string>, url:URL, sent:HeaderList, response:Headers, spec?:Spec) {
+  const outgoing=Array.from(sent,([key,{value}]):[string,string]=>[key,value]).sort(([a],[b])=>a<b?-1:1);
   function add(text:string) {
     if(text)secrets.add(text);
     if(text.length>32768||secrets.size>128)throw Error('API echo protection limit exceeded');
@@ -469,48 +459,88 @@ export function request(input:Record<string,unknown>,ctx:Context,browser?:Browse
   return performRequest(input,ctx,browser);
 }
 
-// No response headers after handing off a write. Delivery may have happened
-// even when fetch rejects, so never suggest replaying it on a timeout.
-async function fetchHop(url:URL,options:Parameters<typeof fetch>[1] & {method:string;signal:AbortSignal}){
-  try{return await fetch(url,options);}
-  catch(error){
-    const cause=error instanceof Error?error.cause:undefined;
-    const code=cause instanceof Error&&'code' in cause?cause.code:undefined;
-    if(!['GET','HEAD','OPTIONS','TRACE'].includes(options.method)&&
-      (options.signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT'))
+const unsupported=new Set(['CONNECT','TRACE','TRACK']);
+const failed=(cause:unknown)=>new TypeError('fetch failed',{cause});
+
+/** One exchange, with the refusals and error shapes of `fetch`, which journeys and saved results rely on. */
+async function fetchHop(url:URL,request:TransportRequest){
+  const {method,body,signal}=request;
+  if(unsupported.has(method))throw new TypeError("'"+method+"' HTTP method is unsupported.");
+  if(body!==undefined&&(method==='GET'||method==='HEAD'))throw new TypeError('Request with GET/HEAD method cannot have body.');
+  try{
+    if(badPorts.has(url.port))throw Error('bad port');
+    const response=await defaultTransport.send(request);
+    const {status}=response,discard=async()=>{await response.discard?.();};
+    try{
+      const headers=receivedHeaders(response.headers);
+      if(status===407)throw Error('');
+      return {status,headers,body:response.body,codings:decoders(method,status,headers.get('content-encoding')),discard};
+    }catch(error){
+      await discard();
+      throw error;
+    }
+  }
+  catch(thrown){
+    const error=signal.aborted?thrown:failed(thrown);
+    // No response headers after handing off a write. Delivery may have happened
+    // even when the send fails, so never suggest replaying it on a timeout.
+    const code=thrown instanceof Error&&'code' in thrown?thrown.code:undefined;
+    if(!['GET','HEAD','OPTIONS','TRACE'].includes(method)&&
+      (signal.aborted||code==='UND_ERR_SOCKET'||code==='ECONNRESET'||code==='EPIPE'||code==='UND_ERR_HEADERS_TIMEOUT'))
       throw new DOMException('HTTP delivery uncertain. Check effects before retrying.','UncertainError');
-    options.signal.throwIfAborted();
+    signal.throwIfAborted();
     throw error;
   }
 }
 
-/** One signal for a request: the run's, and a time limit. AbortSignal.any would leave a link on the run's signal for
- *  every request. Node removes those only at a full garbage collection, each with a scan of all of them, so a fast
- *  run stood still after some 30,000 requests. */
-function requestLimit(run:AbortSignal){
-  const own=new AbortController(),stop=()=>own.abort(run.reason);
-  let timer:NodeJS.Timeout|undefined;
-  run.addEventListener('abort',stop,{once:true});
-  return {signal:own.signal,
-    expireAfter(ms:number){timer=setTimeout(()=>own.abort(new DOMException('The operation was aborted due to timeout','TimeoutError')),ms);},
-    release(){clearTimeout(timer);run.removeEventListener('abort',stop);}};
+// One deadline for the whole exchange: redirects, retry waits and the body. One timer and one listener on the
+// user signal, both released when the request ends.
+// AbortSignal.any would leave a link on the user signal for every request. Node removes those only at a full garbage
+// collection, each with a scan of all of them, so a fast run stood still after some 30,000 requests.
+function requestDeadline(user:AbortSignal,ms:number) {
+  const deadline = new AbortController();
+  const cancel = () => deadline.abort(user.reason);
+  const listener = user.aborted ? (cancel(),undefined) : addAbortListener(user,cancel);
+  const timer = setTimeout(()=>deadline.abort(new DOMException('The operation was aborted due to timeout','TimeoutError')),ms);
+  return {signal:deadline.signal,[Symbol.dispose]() {clearTimeout(timer); listener?.[Symbol.dispose]();}};
 }
 
-async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
-  ctx.signal.throwIfAborted();
-  const limit=requestLimit(ctx.signal);
-  try{return await sendRequest(input,ctx,limit,browser,capture);}
-  finally{limit.release();}
+const parsedRequests=new WeakSet<object>();
+/** Marks a copy of a parsed request whose values were replaced by others that the schema accepts. */
+export function reuseParsed<T extends object>(spec:T):T {
+  parsedRequests.add(spec);
+  return spec;
 }
 
-async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:ReturnType<typeof requestLimit>,browser?:BrowserContext,capture?:Capture) {
+/** Validates a resolved request. A result is accepted again without another parse. */
+export function parseRequest(input:Record<string,unknown>):Spec {
+  if(parsedRequests.has(input))return input as Spec;
   validateRetry(input);
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
     throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+issueMessage(issue));
   }
-  const spec = result.data;
+  return reuseParsed(result.data);
+}
+
+// A step without templates keeps one parsed request, so its timeout and address are worked out once.
+const targets=new WeakMap<Spec,{timeout:number;address:URL}>();
+function stepTarget(spec:Spec,parameters:ReturnType<typeof queryEntries>) {
+  let target=targets.get(spec);
+  if(target)return target;
+  const timeout=resolvedDuration(spec.timeout??'30s','HTTP timeout');
+  if(timeout<1||timeout>2147483647)throw Error('Invalid HTTP timeout');
+  const address=httpUrl(spec.url);
+  // Redirects replace the address and never change it.
+  for(const [key,item] of parameters)address.searchParams.append(key,String(item));
+  targets.set(spec,target={timeout:Math.ceil(timeout),address});
+  return target;
+}
+
+async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,capture?:Capture) {
+  ctx.signal.throwIfAborted();
+  const spec = parseRequest(input);
   if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)
     throw Error('HTTP request cannot specify both followRedirects and follow-redirects');
   const parameters = queryEntries(spec.params,spec.query);
@@ -529,12 +559,10 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
   const follow=spec.followRedirects ?? spec['follow-redirects'] ?? !captureLocation;
   if(captureLocation && (follow || !spec.status || !redirectStatus(spec.status)))
     throw Error('Location extraction requires a redirect status and cannot follow redirects');
-  const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
-  if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
-  const {signal} = limit;
-  limit.expireAfter(Math.ceil(timeout));
-  let url = httpUrl(spec.url);
-  for (const [key,v] of parameters) url.searchParams.append(key,String(v));
+  const {timeout,address} = stepTarget(spec,parameters);
+  using deadline = requestDeadline(ctx.signal,timeout);
+  const {signal} = deadline;
+  let url = address;
   let method = spec.method.toUpperCase();
   const layers:HeaderLayer[] = [...(ctx.layers ?? [{headers:ctx.headers ?? {}}]), {headers:spec.headers ?? {}}];
   if (spec.auth) layers.push({headers:{authorization:'bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
@@ -548,15 +576,20 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
   // never return after a cross-origin redirect.
   let crossed = !!ctx.scopedHeadersOnly, rewritten = false;
   function hopHeaders() {
-    const headers = new Headers();
+    // `check` rejects what a request cannot carry. The list keeps spelling and order, which Headers does not.
+    const check = new Headers(), headers:HeaderList = new Map();
     // Explicit removals suppress automatic cookie and trace headers.
     const removed = new Set<string>();
     for (const [key,{name,value:v}] of composeHeaders(layers,url,!crossed)) {
       try {
         if (v === null) {
-          headers.delete(name);
+          check.delete(name);
+          headers.delete(key);
           removed.add(key);
-        } else headers.set(name,String(v));
+        } else {
+          check.set(name,String(v));
+          headers.set(key,{name,value:check.get(name)!});
+        }
       } catch {
         // Undici's diagnostic can include the entire rejected credential.
         throw Error('Invalid HTTP header name or value');
@@ -574,7 +607,9 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
   if (spec.cookieTransfer && !spec.cookies) throw Error('cookieTransfer requires cookies enabled');
   if (spec.cookieTransfer && !browser) throw Error('cookieTransfer requires a browser context');
   if (fromBrowser && headers.has('cookie')) throw Error('Cannot combine browser cookie transfer with an explicit Cookie header');
-  let body = payload(spec);
+  // Only multipart is async. No other request may yield before it is sent, so a same-tick abort stays uncertain.
+  const encoded = encodeBody(spec);
+  let {body,type} = encoded instanceof Promise ? await encoded : encoded;
   if (spec.sign && spec.multipart) throw Error('sign cannot cover a multipart body. Use json, body or form.');
   if (spec.sign) ctx.onSensitive?.(spec.sign.secret,true);
   let trace = ctx.trace;
@@ -585,30 +620,31 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
   const received=new Map<string,string>();
   for (let hop=0;;) {
     signal.throwIfAborted();
-    const outgoing = new Headers(headers);
+    const outgoing:HeaderList = new Map(headers);
     if (includeCookies && !removed.has('cookie') && !outgoing.has('cookie')) {
       const cookies = cookieHeader(active,url);
-      if (cookies) outgoing.set('cookie',cookies);
+      if (cookies) setHeader(outgoing,'cookie',cookies);
     }
     let span;
     if (trace) {
       // Generate a new context per hop, leaving the user's header set unchanged.
-      const existing = Object.fromEntries(outgoing);
+      const existing = Object.fromEntries(Array.from(outgoing,([key,{value}])=>[key,value]));
       for (const key of removed) existing[key] = '';
       span=trace.prepare('miniperf-http',existing);
-      for (const [key,v] of Object.entries(span.additions)) outgoing.set(key,v);
+      for (const [key,v] of Object.entries(span.additions)) setHeader(outgoing,key,v);
     }
     // A redirect to another origin gets no signature, like any other scoped credential.
     if (spec.sign && !crossed)
-      outgoing.set(spec.sign.header,createHmac('sha256',spec.sign.secret)
+      setHeader(outgoing,spec.sign.header,createHmac('sha256',spec.sign.secret)
         .update(method+'\n'+url.pathname+url.search+'\n'+String(body ?? '')).digest('hex'));
     // Measure only dispatch through response headers for each exchange.
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
-    try{response=await fetchHop(url,{headers:outgoing,method,body,redirect:'manual',signal});}
+    try{response=await fetchHop(url,{url:url.href,method,body,signal,
+      headers:wireHeaders(outgoing,url.protocol==='https:',method,body,type)});}
     catch(error){
       // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
-      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,body!=null&&String(body)!=='',null,null,''));
+      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!body?.length,null,null,''));
       throw error;
     }
     latencyMs+=performance.now()-dispatched;
@@ -631,7 +667,7 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
     if(policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
       const wait=retryDelay(response.headers.get('retry-after'),policy.delayMs);
       if(wait!==undefined){
-        await response.body?.cancel();
+        await response.discard();
         try {await delay(wait,undefined,{signal});}
         catch(error){signal.throwIfAborted();throw error;}
         attempts++;
@@ -646,7 +682,7 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
           signal.throwIfAborted();
           await browser!.addCookies(updates);
         } catch {
-          await response.body?.cancel().catch(()=>{});
+          await response.discard().catch(()=>{});
           signal.throwIfAborted();
           throw Error('Failed to apply API cookies to the browser context');
         }
@@ -659,23 +695,31 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
       let text:string;
       {
         const chunks:Uint8Array[]=[];
+        const empty=method==='HEAD'||nullBodyStatus.has(status);
         let size=0;
-        if(response.body) for await(const chunk of response.body) {
-          size+=chunk.byteLength;
-          if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
-          chunks.push(chunk);
+        try {
+          for await(const chunk of decodeBody(response.body,response.codings)) {
+            if(empty) continue; // Read, so the connection is reused.
+            size+=chunk.byteLength;
+            if(size>maxBytes) break;
+            chunks.push(chunk);
+          }
+        } catch(error) {
+          signal.throwIfAborted();
+          throw new TypeError('terminated',{cause:error});
         }
-        text=new TextDecoder().decode(Buffer.concat(chunks));
+        if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
+        text=utf8.decode(Buffer.concat(chunks));
       }
       const details=spec.retry?{attempts}:{};
-      const failed=()=>ctx.onFailure?.(failurePreview(method,body!=null&&String(body)!=='',status,response.headers.get('content-type'),text));
+      const preview=()=>ctx.onFailure?.(failurePreview(method,!!body?.length,status,response.headers.get('content-type'),text));
       let extracted;
       try {
         extracted=inspect(spec,status,response.headers,text,url.href,projections>0,{cookies:received,mark:ctx.onSensitive});
       } catch(error) {
         if(error instanceof AssertionError){
           Object.assign(error,details);
-          failed();
+          preview();
           // What this exchange sent can come back in the answer. Hide it from the terminal too.
           const echoes=new Set<string>();
           try {collectEchoes(echoes,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);
@@ -684,15 +728,15 @@ async function sendRequest(input:Record<string,unknown>,ctx:Context,limit:Return
         }
         throw error;
       }
-      if(ctx.onFailure&&status>=400&&!expectsStatus(spec))failed();
+      if(ctx.onFailure&&status>=400&&!expectsStatus(spec))preview();
       return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted};
     }
-    await response.body?.cancel();
+    await response.discard();
     if (hop++>=20) throw Error('HTTP redirect limit exceeded');
     const next = httpUrl(location,url);
     if ((status === 303 && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST')) {
       method='GET';
-      body=undefined;
+      body=type=undefined;
       rewritten=true;
     }
     if (next.origin !== url.origin) {

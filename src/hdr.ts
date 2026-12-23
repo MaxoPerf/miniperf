@@ -1,5 +1,7 @@
 /** Python-style round-to-even at three decimal places, applied to the exact binary float. */
 function roundThree(value:number):number {
+  // Most response times are whole milliseconds, which need no rounding.
+  if(value>0 && value<2048 && Number.isInteger(value)) return value;
   const view=new DataView(new ArrayBuffer(8));view.setFloat64(0,value,false);
   const bits=view.getBigUint64(0,false), exponent=Number((bits>>52n)&0x7ffn), fraction=bits&((1n<<52n)-1n);
   if(exponent===0 && fraction===0n) return 0;

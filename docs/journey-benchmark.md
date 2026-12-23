@@ -29,6 +29,29 @@ A point is marked `saturated` when admissions fall below 95% of the target. `fir
 
 Repeat the run several times on an otherwise idle machine. Record the revision, Node version and CPU limits with each result. Startup within the execution window, timer precision, concurrent CPU load, garbage collection, disk speed and the loopback server can all affect these short runs. Both processes share the host. A shortfall alone cannot identify the bottleneck or predict production, browser or distributed capacity.
 
+## Compare the CPU cost of two builds
+
+`scripts/benchmark-http-engine.mjs` reports how much CPU one HTTP request costs in two checkouts, so you can check that a change is faster. Build both checkouts first. For example, keep the starting commit in `../miniperf-base` with its own `npm ci` and `npm run build`, then run this from your checkout.
+
+```sh
+node scripts/benchmark-http-engine.mjs --base ../miniperf-base --head . --workload get --rounds 5
+```
+
+The `get` workload sends one GET with a status check. The `flow` workload logs in with a JSON POST, extracts a token, receives a cookie, sends a GET with a templated header and query, then a POST with a templated body. Both use 64 users against a loopback server in a separate process that answers after 5 ms. Rounds alternate between the builds and swap their order, because load on a shared host drifts. `--duration` sets the length of each run in milliseconds (4000 by default, so five rounds take about a minute).
+
+The script prints one JSON document. `cpuUsPerRequest` lists user plus system CPU time in microseconds per request for each round, counted from the start of execution. `ratio` is the head median divided by the base median: 0.5 means half the CPU per request. Compare a build with itself first to see the noise on your host, and do not read a smaller difference as a change.
+
+The script exits with status 1 when a checkout is not built, a request fails or the server count differs from the saved samples. It sets no speed threshold. `--cores 1,2,4` runs only `--head` and reports requests per second for each value. It needs a build whose runner accepts a core count and otherwise stops with a message.
+
+### Check that behavior is unchanged
+
+A faster engine must send the same bytes and save the same results. `test/http-golden.test.mjs` compares the built `dist/` with `test/fixtures/http-engine/golden.json`. It needs Linux and the `openssl` program. Record the file again only for an intended change of behavior, from a clean build of a committed revision, and review every changed line.
+
+```sh
+node --test test/http-golden.test.mjs
+node scripts/http-golden.mjs --write ../miniperf-base/dist
+```
+
 ## Compare with k6 and Vegeta
 
 `node scripts/benchmark-native-tools.mjs` runs the journey benchmark, then drives a fresh loopback server with k6 and Vegeta at the same user counts and arrival rates (50, 200, 800 and 3,200 starts per second for 1, 4, 16 and 64 users, 2 seconds, 5 ms server delay). Set `MINIPERF_K6_PATH` and `MINIPERF_VEGETA_PATH`, or only one of them. Each row reports the requests the server counted divided by the 2-second window, as a share of the target and of MiniPerf. Dividing by the window keeps each tool's own startup out of the rate. The `p99Ms` values for k6 and Vegeta are request latency. MiniPerf reports event loop delay instead, so do not compare those two fields.

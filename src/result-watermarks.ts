@@ -5,8 +5,20 @@ export interface ResultSource {
   policy: 'stream' | 'event-time' | 'reader' | 'ordered' | 'final' | 'unrestricted';
 }
 
+// Writers ask for this on every sample. Both levels are capped for long-lived processes.
+const partitions = new Map<string, Map<string, string>>();
 export function resultPartition(executor: string, scenarioId: string): string {
-  return JSON.stringify([executor, scenarioId]);
+  let scenarios = partitions.get(executor);
+  if (!scenarios) {
+    if (partitions.size >= 100) partitions.clear();
+    partitions.set(executor, scenarios = new Map());
+  }
+  let key = scenarios.get(scenarioId);
+  if (key === undefined) {
+    if (scenarios.size >= 1000) scenarios.clear();
+    scenarios.set(scenarioId, key = JSON.stringify([executor, scenarioId]));
+  }
+  return key;
 }
 
 interface ReaderGroup {

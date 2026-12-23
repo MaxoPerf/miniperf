@@ -22,16 +22,30 @@ export function ruleTarget(pattern:string):NonNullable<HeaderLayer['match']> {
   return {origin:url.origin,path:url.pathname};
 }
 
+// A layer without templates is the same for every request, so it is built once per authored object.
+const fixedLayers=new WeakMap<object,HeaderLayer|null>();
+const templated=(value:unknown):boolean=>typeof value==='string'?value.includes('${'):
+  !!value&&typeof value==='object'&&Object.values(value).some(templated);
+function layer(source:unknown,build:()=>HeaderLayer):HeaderLayer {
+  if(!source||typeof source!=='object')return build();
+  const known=fixedLayers.get(source);
+  if(known)return known;
+  const built=build();
+  if(known===undefined)fixedLayers.set(source,templated(source)?null:built);
+  return built;
+}
+
 /**
  * plain and rules start with the project and scenario. A rule overrides plain
  * headers of its own scope. Narrower plain scopes override both.
  */
-export function headerLayers(plain:unknown[],rules:unknown[]):HeaderLayer[] {
-  return plain.flatMap((headers,scope)=>[
-    {headers:mergeRequestHeaders(headers)},
-    ...((rules[scope]??[]) as [string,unknown][]).map(([pattern,values])=>(
-      {match:ruleTarget(pattern),headers:mergeRequestHeaders(values)})),
-  ]);
+export function headerLayers(plain:unknown[],rules:unknown[],resolve:(value:unknown)=>unknown=value=>value):HeaderLayer[] {
+  const unmatched=plain.map(headers=>layer(headers,()=>({headers:mergeRequestHeaders(resolve(headers))})));
+  const matched=rules.map(entries=>(entries as [string,unknown][]).map(entry=>layer(entry,()=>{
+    const [pattern,values]=resolve(entry) as [string,unknown];
+    return {match:ruleTarget(pattern),headers:mergeRequestHeaders(values)};
+  })));
+  return unmatched.flatMap((item,scope)=>[item,...matched[scope]??[]]);
 }
 
 function covers({origin,path}:NonNullable<HeaderLayer['match']>,url:URL) {
