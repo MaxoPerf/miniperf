@@ -1,4 +1,4 @@
-# Results, thresholds and exit codes
+# Results, failure criteria and exit codes
 
 Use the run exit code to gate CI. Use `miniperf inspect` to investigate saved measurements. A successful inspection can describe a failed run. A completed load run can include failed samples unless a criterion or the executor makes them fatal.
 

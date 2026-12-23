@@ -623,3 +623,9 @@ export class ResultAggregator {
 
 }
 export interface HistoricalErrorRow { sample_kind?:SampleKind; step_label?:string; runner_id?:string; timestamp:number; scenario_id:string; scenario_ref?:string; executor:string; label:string; responseCode:string; responseMessage:string; errorType:'assertion'|'error'|'unknown'; sample_count:number; }
+
+/** The tier a reader sees first: requests when a tool reports no transactions. */
+export function measuredTier(aggregate: ResultAggregator, seconds = 1): SampleKind {
+  const seen = (kind: SampleKind) => aggregate.scopeIndex(kind).observedSeconds.length;
+  return !seen('transaction') && seen('request') >= seconds ? 'request' : 'transaction';
+}

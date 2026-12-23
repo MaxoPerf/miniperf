@@ -26,7 +26,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
   const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.35.0'};
   let count = 0;
   for (const name of await readdir('examples/api/journey')) {
-    if (!name.endsWith('.yaml')) continue;
+    if (!name.endsWith('.yaml') || name.endsWith('.lock.yaml')) continue;
     const project = parse(await readFile('examples/api/journey/' + name, 'utf8'));
     if (!project.scenarios) continue;
     count++;

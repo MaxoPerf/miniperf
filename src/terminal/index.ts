@@ -3,7 +3,7 @@ import type { ReadStream } from 'node:tty';
 import { ConcurrencySheet } from './controls.js';
 import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
-import { sampleKinds, type ResultAggregator, type SampleKind } from '../results.js';
+import { measuredTier, sampleKinds, type ResultAggregator, type SampleKind } from '../results.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
 import type { InspectionVerdict } from '../schemas/run-verdict.js';
 import type { RunSummary } from '../journey/failures.js';
@@ -104,7 +104,7 @@ export function attachTerminal(options: TerminalOptions) {
   const tty=Boolean(input.isTTY && output.isTTY); let disposed=false;
   const look = detectLook(output);
   let status: TerminalStatus='starting', filter: TerminalFilter=options.initialFilter ?? 'all', selectedId: string | undefined, detail=false, explain=false, panelText='';
-  let tier: SampleKind = options.initialTier ?? 'transaction', window: TerminalWindow = 'run';
+  let tier: SampleKind = options.initialTier ?? 'transaction', tierChosen = options.initialTier !== undefined, window: TerminalWindow = 'run';
   let selectedLabel:string|null|undefined;
   // Entering a scenario shows its steps. Leaving restores the tier chosen before.
   let tierBeforeDrill: SampleKind | undefined;
@@ -133,6 +133,7 @@ export function attachTerminal(options: TerminalOptions) {
     const columns = output.columns || 80, rows = output.rows || 24;
     let base: Canvas | undefined;
     if (!controls.open && !helpOpen && !handoffOpen) {
+      if (!tierChosen) tier = measuredTier(options.aggregator, endedAt === undefined ? 5 : 1);
       const index = options.aggregator.scopeIndex(tier);
       selectedId ??= [...index.scenarios.keys()].sort()[0];
       let evidence: readonly ErrorBodyItem[] | undefined, evidenceError: string | undefined;
@@ -172,6 +173,7 @@ export function attachTerminal(options: TerminalOptions) {
     const index = options.aggregator.scopeIndex('step');
     if (tier === 'transaction' && selectedId && options.aggregator.groups({sampleKind:'step', scenarioId:selectedId}, () => 0).size && index.scenarios.has(selectedId)) {
       tierBeforeDrill = tier;
+      tierChosen = true;
       tier = 'step';
     }
     selectedLabel = null;
@@ -256,6 +258,7 @@ export function attachTerminal(options: TerminalOptions) {
     } else if (value === 't') {
       selectedLabel = undefined;
       tierBeforeDrill = undefined;
+      tierChosen = true;
       tier = sampleKinds[(sampleKinds.indexOf(tier)+1) % sampleKinds.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 'w') {
@@ -334,8 +337,8 @@ export function attachTerminal(options: TerminalOptions) {
     },
     /** Keep the final figures on screen until the user quits. Never waits without a terminal or in CI. */
     hold(): Promise<void> {
-      // Nothing measured means there are no figures to keep open.
-      if(!tty||disposed||leaving||process.env.CI||!options.aggregator.scopeIndex('transaction').scenarios.size)return Promise.resolve();
+      // A run that failed before measuring anything has nothing to keep open.
+      if(!tty||disposed||leaving||process.env.CI||status!=='completed'&&!options.aggregator.scopeIndex('transaction').scenarios.size)return Promise.resolve();
       return new Promise<void>(resolve=>{
         const done=()=>{release=undefined;process.off('SIGINT',done);process.off('SIGTERM',done);input.off('end',done);input.off('close',done);resolve();};
         release=done;

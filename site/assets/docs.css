@@ -236,6 +236,8 @@ article figure figcaption a{white-space:nowrap}
 .syn-plain{color:var(--ctp-text)}
 .hero-clip figcaption{display:block;font:400 13px/1.55 var(--sans);letter-spacing:0;text-transform:none}
 .hero-clip figcaption code{white-space:nowrap}
+figure.text-capture figcaption{padding:11px 15px}
+figure.text-capture pre{margin:0;border-radius:0;white-space:pre-wrap;border-top:1px solid var(--line)}
 /* The transcript is the last row of the recording, including when expanded. */
 figure .transcript{border-top:1px solid var(--line);background:var(--panel)}
 figure .transcript summary{margin:0;padding:11px 40px 11px 15px;border-radius:0;color:var(--lime)}

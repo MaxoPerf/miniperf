@@ -397,7 +397,7 @@ export async function messagesText(url:URL,options:Pick<JourneyProviderOptions,'
 }
 
 function agentFailure(diagnostic:string) {
-  return new InferenceFailure(/\b429\b|rate.?limit|quota exceeded/i.test(diagnostic)?'rate_limited':
+  return new InferenceFailure(/\b429\b|rate.?limit|usage limit|quota exceeded/i.test(diagnostic)?'rate_limited':
     /\b40[13]\b|authentication (?:required|failed)|not (?:logged|signed) in|log ?in again|please (?:log|sign) ?in|invalid api key/i.test(diagnostic)?
       'unauthorized':'unavailable');
 }

@@ -4,9 +4,9 @@ A `judge` block scores an API response against a rubric you write in plain langu
 
 The block works on `request`, `websocket` and `grpc` steps in schema 1.26.0, with the status, headers and body of the response as evidence. Browser steps and native load drivers do not accept `judge:` yet: a `judge` there fails loudly. The scoring pipeline already accepts browser and load evidence shapes, but nothing feeds them at run time.
 
-Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`.
+Configure the judge with `--judge-provider`, `--judge-model`, `--judge-endpoint` and `--judge-api-key-env` on `miniperf run`, or the matching `MINIPERF_JUDGE_PROVIDER`, `_MODEL`, `_ENDPOINT` and `_API_KEY_ENV` variables, which also apply to the assistant and SDK run paths. The key is read from the named environment variable. A step with no provider fails as `judge_unavailable`. `--judge-model` also completes a `judges` entry that names no model, unless `--judge-provider` names another provider. Every provider except the `codex`, `claude`, `cursor` and `agy` agents needs a model. `check` refuses a judge provider that cannot run, including `maxoperf`.
 
-[`examples/api/journey/judge.yaml`](../examples/api/journey/judge.yaml) is a worked project. Replace the example origin. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
+[`examples/api/journey/judge.yaml`](../examples/api/journey/judge.yaml) is a worked project. Replace the example origin and pass the model with `--judge-model`. The file holds no credential. Name a provider with `judges` or set a default as above, and give its credential through the environment, never in the project.
 
 ```yaml
 judge:

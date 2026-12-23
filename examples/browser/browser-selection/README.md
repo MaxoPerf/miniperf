@@ -31,6 +31,12 @@ Firefox clicks Reserve in a 720 × 800 viewport. If launch fails, check the inst
 
 [Preview the Firefox transaction without launching a browser](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-browser-selection-firefox-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-browser-selection-firefox-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf run examples/browser/browser-selection/firefox.yaml
+```
+
 ## Project files
 
 - [Choose the browser per project and per scenario](firefox.yaml)

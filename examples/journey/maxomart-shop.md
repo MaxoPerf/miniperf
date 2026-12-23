@@ -1,6 +1,6 @@
 # MaxoMart store pages
 
-The demo store accepts fictional data only. Its search, sign-in, cart and catalog work for anyone.
+The demo store accepts fictional data only. Its search, cart and catalog work for anyone. Sign-in takes the demo account that the sign-in page lists.
 
 | Page | Controls |
 | --- | --- |

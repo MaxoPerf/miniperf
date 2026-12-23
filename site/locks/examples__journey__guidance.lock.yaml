@@ -1,0 +1,16 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  reader:
+    sourceHash: sha256:32614fc88e2b10c368e730cdd8f55a39a2f87f83948c7fe96a5f3f62dd4ddf93
+    steps:
+      - id: first.submit
+        sourceHash: sha256:ec6a82902fbeedaf627c5005f5b2640d86f624bfe9156615be8dfcc284192cd5
+        outputHash: sha256:e8c7bbee5bb09e9768e65548418449a971bf94c8f011ec04e3327521e659e71d
+        provider: claude
+        actions:
+          - click:
+              css: "#reserve"
+    dependencyHashes:
+      reserve.yaml: d374acc4e37e123560c950c85434dc61d9eef5c21354ccc105d19e1163a485f0
+      style.md: 9e58c72cdcc489b1b86ecddb950f15345bae91944eb3118dafb17e855d90826d

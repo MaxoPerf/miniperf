@@ -704,15 +704,21 @@ function under(page,heading,language){
   return found;
 }
 
+// The page names the public demo store. A test sends its load to a server of its own instead.
+const local=text=>{
+  assert.ok(text.includes('https://demo.maxoperf.com'),text);
+  return text.replaceAll('https://demo.maxoperf.com','http://localhost:3000');
+};
+
 test('AC27 the quick start and the CI example run as printed',{timeout:135000},async t=>{
   const seen=[];
   // The answer takes 20 ms, as a small app might. The next test has one that answers at once.
   const w=await printed(t,3000,(req,res)=>{seen.push(req.url);setTimeout(()=>res.end('ok'),20);});
   const [first]=under('README.md','## Start with a URL','sh');
-  const quick=await w.shell(first);
+  const quick=await w.shell(local(first));
   assert.match(quick.all,/\.miniperf\/quick\/localhost-3000\.yaml/);
   assert.ok(existsSync(join(w.dir,'.miniperf/quick/localhost-3000.yaml')));
-  w.write('shop.yaml',under('README.md','## Edit the file','yaml')[0]);
+  w.write('shop.yaml',local(under('README.md','## Edit the file','yaml')[0]));
   seen.length=0;
   await w.shell(under('README.md','## Edit the file','sh')[0]);
   assert.ok(seen.length>10);
@@ -727,7 +733,7 @@ test('AC27 the quick start and the CI example run as printed',{timeout:135000},a
 
 test('AC27 the first command of the quick start ends against a server that answers at once',{timeout:90000},async t=>{
   const w=await printed(t,3000,(req,res)=>res.end('ok'));
-  await w.shell(under('README.md','## Start with a URL','sh')[0]);
+  await w.shell(local(under('README.md','## Start with a URL','sh')[0]));
 });
 
 test('AC27 both login recipes run as printed',{timeout:90000},async t=>{

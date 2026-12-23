@@ -8,6 +8,7 @@ import {parseCorrelationJson} from './api-correlation.js';
 import {freeRuntimeAllowance,freeExhaustedAdvice} from './free-runtime.js';
 import {runtimeAiMessage,runtimeAiWarning,runtimeDemand,sharedBudget,type estimateRuntime} from './decision-budget.js';
 import {runNativeApi} from './api-native-run.js';
+import type {NativeApiSample} from '../executors/load/api-host.js';
 import {apiExecutionCount,apiNativeGroups,previewApiGroups,runNativeApiGroups} from './api-native-groups.js';
 import {apiSourceMap,compileNativeApi,compileNativeShard,compilePortableApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
@@ -475,10 +476,37 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const compileKey=compiler?.key?bindings([compiler.key])[compiler.key]:undefined;
       if(compiler?.key&&!compileKey)throw Error('Empty compile provider key binding');
       const compileProvider=compiler?createProvider({...compiler,apiKey:compileKey,signal,inheritAgentKey:false}):undefined;
-      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,compileProvider,intentLock,onWarning:(message:string)=>console.error(message),
+      // The dashboard of a script run. It opens with the first sample, so a refused run prints as before.
+      const interactive=!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+      const aggregator=new ResultAggregator(),meta={title:basename(file)},warnings:string[]=[];
+      let view:ReturnType<typeof attachTerminal>|undefined;
+      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,compileProvider,intentLock,
+        onWarning:(message:string)=>{if(view)warnings.push(message);else console.error(message);},
+        ...(interactive&&{sample:(row:NativeApiSample)=>{
+          if(!view){process.stdin.resume();view=attachTerminal({handoff:{project:file},aggregator,meta,onStop:stop});}
+          aggregator.add({scenarioId:meta.title,executor:v.executor!,label:row.label,sampleKind:'request',
+            timestampMs:row.timestampMs,elapsedMs:row.elapsedMs,outcome:row.passed?'passed':'failed_error_code',
+            ...(row.responseCode&&{responseCode:row.responseCode}),
+            ...(!row.passed&&{error:{code:row.responseCode??'STEP_FAILED',message:'Native HTTP request failed'}})});
+          view.refresh();
+        }}),
         ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
+      // Keeps the finished dashboard open, then leaves its figures in the scrollback.
+      async function watched<T>(running:Promise<T>){
+        let ending:'completed'|'failed'='completed',notice:string|undefined;
+        try{return await running;}
+        catch(error){ending='failed';notice=error instanceof Error?error.message:String(error);throw error;}
+        finally{
+          if(view){
+            const end=notice===undefined?undefined:{notice,failed:true};
+            view.finish(ending,end);await view.hold();view.dispose();
+            attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title}).finish(ending,end);
+            for(const message of warnings)console.error(message);
+          }
+        }
+      }
       if(apiExecutionCount(source)>1){
-        const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi);
+        const grouped=await watched(runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi));
         console.log(v.json?JSON.stringify(grouped):[
           grouped.ok?'PASS':'FAIL',v.executor,grouped.summary.groups+' groups',grouped.observed.requests+' requests',
           grouped.observed.failed+' failed samples',grouped.runtime.passed+'/'+grouped.summary.runtimeCalls+' runtime checks passed',
@@ -486,7 +514,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         ].join(' · '));
         return grouped.ok?0:3;
       }
-      const result=await runNativeApi(expandDriverlessApi(source),v.executor,runOptions);
+      const result=await watched(runNativeApi(expandDriverlessApi(source),v.executor,runOptions));
       console.log(v.json?JSON.stringify(result):[
         result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
         result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'

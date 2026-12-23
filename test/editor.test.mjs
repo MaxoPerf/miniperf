@@ -42,7 +42,7 @@ async function workspace(t,text=project){
 
 test('packaged examples have no diagnostics and mistakes point at their line',async()=>{
   for(const name of await readdir(join(root,'examples/api/journey'))){
-    if(!name.endsWith('.yaml'))continue;
+    if(!name.endsWith('.yaml')||name.endsWith('.lock.yaml'))continue;
     const file=join(root,'examples/api/journey',name),text=await readFile(file,'utf8');
     if(!/^scenarios:/m.test(text))continue;
     assert.deepEqual(diagnoseProject(text,file),[],name);
@@ -195,6 +195,10 @@ test('language server publishes diagnostics and answers editor requests',async t
   assert.match((await next()).params.diagnostics[0].message,/executr/);
   send({method:'textDocument/didChange',params:{textDocument:{uri},contentChanges:[{text:project}]}});
   assert.deepEqual((await next()).params.diagnostics,[]);
+  // A saved lock has keys a project may not have.
+  const lock=uri.replace('.yaml','.lock.yaml');
+  send({method:'textDocument/didOpen',params:{textDocument:{uri:lock,text:'compiler: x\n'+project}}});
+  assert.deepEqual((await next()).params,{uri:lock,diagnostics:[]});
   send({id:2,method:'textDocument/definition',params:{textDocument:{uri},position:at(project,'scenario: shop',11)}});
   assert.equal((await next()).result[0].range.start.line,1);
   send({id:3,method:'textDocument/rename',params:{textDocument:{uri},position:at(project,'${token}',3),newName:'session'}});

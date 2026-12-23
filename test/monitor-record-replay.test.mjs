@@ -123,6 +123,19 @@ test('repeated declarations cannot silently opt a private monitor into recording
   }
 });
 
+test('the built-in local monitor follows the replay setting of the project', async () => {
+  const {resolveBuiltinPlan}=await import('../dist/session.js');
+  const {compilePlan}=await import('../dist/plan.js');
+  const {defaults}=await import('../dist/defaults.js');
+  const services=local=>[{module:'monitoring',local},{module:'monitoring',replay:true,command:[{label:'queue'}]}];
+  const plan=local=>{
+    const config={services:services(local),execution:[{executor:'external-results-loader',dataFile:'input.jtl'}]};
+    return resolveBuiltinPlan(compilePlan(config),config);
+  };
+  assert.equal(plan(defaults.services[0].local).services[0].replay, true);
+  assert.throws(()=>plan([{metrics:['cpu']}]), /agree on replay/);
+});
+
 test('replay keeps a failed whole poll for a criterion on one series', async (t) => {
   const { path } = await fixture(t);
   const criteria = [{ source: 'queue', metric: 'lag{orders}', above: 10 }];

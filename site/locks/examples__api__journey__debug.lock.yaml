@@ -1,0 +1,6 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  profile:
+    sourceHash: sha256:53cc60bc2f27f0c52d5c568ec826d1a31b16c913e6d7b364c43b0217440c143d
+    steps: []

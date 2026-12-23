@@ -60,6 +60,7 @@ export function noteFailure<E>(error:E,detail:Detail|undefined):E {
 export function networkReason(text:string){
   if(/ECONNREFUSED|CONNECTION_REFUSED/.test(text))return 'connection refused';
   if(/ENOTFOUND|EAI_AGAIN|NAME_NOT_RESOLVED|UNKNOWN_HOST/.test(text))return 'host name not found';
+  if(/NETWORK_CHANGED|INTERNET_DISCONNECTED/.test(text))return 'network connection changed';
   if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL|SSL_ERROR/.test(text))return 'TLS certificate or handshake error';
 }
 // Only fixed texts of our own: an error message can hold a model's or a server's words.

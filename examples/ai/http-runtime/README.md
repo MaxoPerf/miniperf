@@ -35,6 +35,12 @@ Inspect shop.lock.yaml before running. For a connection error, stop other fixtur
 
 [Watch the HTTP project compile](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-http-runtime-shop-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-http-runtime-shop-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf run examples/ai/http-runtime/shop.yaml --runtime-provider local --runtime-model local-model --runtime-endpoint http://127.0.0.1:1234/v1
+```
+
 ## Project files
 
 - [Run HTTP steps with runtime AI decisions](shop.yaml)

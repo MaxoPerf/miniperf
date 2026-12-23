@@ -449,8 +449,12 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     },batch);
   };
   let browsed=false,paged=false;
-  const needsPage=(rows:(OpenLine&GateRow)[])=>
-    new NeedsPage(rows,needsPageMessage(rows,options.sharePage===false?undefined:compileCommand(bundle.file)+' --allow-generated'));
+  const needsPage=(rows:(OpenLine&GateRow)[])=>{
+    // Through a tunnel only a live compilation opens the page. Its address can be private, so only the name is shown.
+    const tunnels=[...new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)))];
+    return new NeedsPage(rows,needsPageMessage(rows,options.sharePage===false?undefined:compileCommand(bundle.file)+
+      (tunnels.length?' --live':'')+' --allow-generated'+tunnels.map(name=>' --tunnel '+name+'=ENV_NAME').join('')));
+  };
   try {
     // Every scenario is checked before the first one sends traffic.
     if(forced) for(const [name,{plans:[plan]}] of targets) drivers.set(name,driver(plan));

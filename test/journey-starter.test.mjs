@@ -74,14 +74,15 @@ test('--json names the two new types with result version 1.1.0',async t=>{
   }
 });
 
-test('the api template checks status and JSON and runs',async t=>{
+// The starter cannot know what the address returns, so it must pass for a page as well as for JSON.
+for(const path of ['/api?page=1','/'])test('the api template checks the status and runs against '+path,async t=>{
   const {url,seen}=await target(t),dir=folder(t);
-  await init(dir,'api',url+'/api?page=1');
+  await init(dir,'api',url+path);
   for(const command of ['check','plan','run']){
     const run=await miniperf(dir,[command,'t.yaml']);
     assert.equal(run.code,0,command+' '+run.all);
   }
-  assert.deepEqual(seen,['/api?page=1']);
+  assert.deepEqual(seen,[path]);
 });
 
 test('the browser template opens, clicks and reads text',async t=>{

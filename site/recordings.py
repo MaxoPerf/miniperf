@@ -7,33 +7,33 @@ import re
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
     'engine-plugins': ('example-extensions-engine-plugin-journey-yaml', 'engine plugin example', 'The engine plugin example runs one part of every kind against its local shop, with no failed iteration.'),
-    'extending': ('sdk-scaffold', 'miniperf sdk scaffold', 'Create a TypeScript plugin package with the SDK'),
-    'draft-instructions': ('cmd-project-import-ai', 'miniperf project import-ai', 'The draft maps five numbered instruction lines to stable YAML step IDs.'),
+    'extending': ('sdk-scaffold', 'miniperf sdk scaffold', 'Scaffold a TypeScript plugin, build it and run it'),
+    'draft-instructions': ('cmd-project-import-ai', 'miniperf project import-ai', 'Five numbered lines become a draft, which then runs in Chrome.'),
     'record-browser': ('cmd-record', 'miniperf record', 'Chrome captured the visit and the Reserve book click as two YAML steps.'),
-    'compile-review': ('example-journey-live-yaml', 'miniperf plan examples/api/journey/live.yaml --explain', 'Inspect the execution plan for live.yaml'),
-    'coordinate-workers': ('example-journey-shared-workers-yaml', 'miniperf plan examples/api/journey/shared-workers.yaml --explain', 'Inspect the execution plan for shared-workers.yaml'),
+    'compile-review': ('example-journey-live-yaml', 'miniperf run examples/api/journey/live.yaml', 'Run live.yaml'),
+    'coordinate-workers': ('example-journey-shared-workers-yaml', 'miniperf run examples/api/journey/shared-workers.yaml --frozen', 'Run shared-workers.yaml'),
     'agent-edits': ('mcp-session', 'miniperf mcp', 'A local MCP client lists the project tools exposed over standard input and output.'),
     'project-tools': ('cmd-project-tools', 'miniperf project tools', 'The offline catalog shows lookup accepts a SKU and requires warehouse version 1.0.0.'),
-    'pace-users': ('example-journey-resize-yaml', 'miniperf plan examples/api/journey/resize.yaml --explain', 'Inspect the execution plan for resize.yaml'),
+    'pace-users': ('example-journey-resize-yaml', 'miniperf run examples/api/journey/resize.yaml', 'Run resize.yaml'),
     'user-data': ('run-datasets', 'miniperf run examples/api/journey/datasets.yaml --json', 'Three readers make six visits using a new ticket each time. All six pass.'),
     'login-session': ('example-guided-session-transfer-yaml', 'cookieTransfer', 'A session cookie from an HTTP sign-in reaches the browser and returns with an API call.'),
-    'browser-sessions': ('example-journey-browsers-yaml', 'miniperf plan examples/api/journey/browsers.yaml --explain', 'Inspect the execution plan for browsers.yaml'),
+    'browser-sessions': ('example-journey-browsers-yaml', 'miniperf run examples/api/journey/browsers.yaml', 'Run browsers.yaml'),
     'http-decisions': ('example-http-runtime-shop-yaml', 'miniperf compile examples/ai/http-runtime/shop.yaml', 'Compile the shop project locally before runtime evaluation'),
-    'request-hooks': ('example-journey-loop-hooks-yaml', 'miniperf plan examples/api/journey/loop-hooks.yaml --explain', 'Inspect the execution plan for loop-hooks.yaml'),
+    'request-hooks': ('example-journey-loop-hooks-yaml', 'miniperf run examples/api/journey/loop-hooks.yaml --trust-tools', 'Run loop-hooks.yaml'),
     'protocols': ('run-retry', 'miniperf run examples/api/journey/retry.yaml --json', 'The local readiness check passes. The fixture returns HTTP 200 on the first attempt.'),
-    'extract-values': ('example-journey-quoted-fields-yaml', 'miniperf plan examples/api/journey/quoted-fields.yaml --explain', 'Inspect the execution plan for quoted-fields.yaml'),
+    'extract-values': ('example-journey-quoted-fields-yaml', 'miniperf run examples/api/journey/quoted-fields.yaml', 'Run quoted-fields.yaml'),
     'pack-requests': ('example-mixed-load-requests-yaml', 'miniperf project pack examples/performance/mixed-load/requests.yaml --json', 'Review the files and revision for requests.yaml'),
     'plan-workers': ('example-mixed-load-load-yaml', 'miniperf project pack examples/performance/mixed-load/load.yaml --json', 'Review the files and revision for load.yaml'),
     'exchange': ('upload-review', 'miniperf project pack examples/api/journey/miniperf.yaml --json', "Review the local project's file list before upload"),
     'launch': ('example-mixed-load-group-yaml', 'miniperf project pack examples/performance/mixed-load/group.yaml --json', 'Review the files and revision for group.yaml'),
-    'bind-project': ('example-journey-mcp-tunnel-yaml', 'miniperf plan examples/api/journey/mcp-tunnel.yaml --explain', 'Inspect the execution plan for mcp-tunnel.yaml'),
-    'approve-runtime': ('example-journey-managed-reservation-yaml', 'miniperf plan examples/api/journey/managed-reservation.yaml --explain', 'Inspect the execution plan for managed-reservation.yaml'),
-    'pinned-flows': ('guidance', 'miniperf plan examples/api/journey/guidance.yaml --explain --show-guidance', 'The reservation inherits five directives, ending with the instruction to reserve one copy.'),
-    'frozen-replay': ('example-journey-reviewed-form-yaml', 'miniperf plan examples/api/journey/reviewed-form.yaml --explain', 'Inspect the execution plan for reviewed-form.yaml'),
-    'choose-provider': ('example-journey-providers-yaml', 'miniperf plan examples/api/journey/providers.yaml --explain', 'Inspect the execution plan for providers.yaml'),
-    'page-map': ('example-journey-named-twins-yaml', 'miniperf plan examples/api/journey/named-twins.yaml --explain', 'Inspect the execution plan for named-twins.yaml'),
-    'loop-items': ('example-journey-counter-yaml', 'miniperf plan examples/api/journey/counter.yaml --explain', 'Inspect the execution plan for counter.yaml'),
-    'first-api': ('example-api-first-run-books-yaml', 'miniperf run examples/api/first-run/books.yaml --json', 'One local Books request completes with zero failures. The recording hides the results path with jq.'),
+    'bind-project': ('example-journey-mcp-tunnel-yaml', 'miniperf run examples/api/journey/mcp-tunnel.yaml --trust-tools --tunnel stock=STOCK', 'Run mcp-tunnel.yaml'),
+    'approve-runtime': ('example-journey-managed-reservation-yaml', 'SITE=http://127.0.0.1:41417 READER=demo miniperf run examples/api/journey/managed-reservation.yaml --env SITE --env READER --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000', 'Run managed-reservation.yaml'),
+    'pinned-flows': ('guidance', 'miniperf run examples/journey/guidance.yaml --frozen', 'Run guidance.yaml'),
+    'frozen-replay': ('example-journey-reviewed-form-yaml', 'miniperf run examples/api/journey/reviewed-form.yaml', 'Run reviewed-form.yaml'),
+    'choose-provider': ('example-journey-providers-yaml', 'miniperf run examples/journey/providers.yaml --runtime-provider local --runtime-model reader --runtime-endpoint http://127.0.0.1:8081/v1', 'Run providers.yaml'),
+    'page-map': ('example-journey-named-twins-yaml', 'miniperf run examples/api/journey/named-twins.yaml', 'Run named-twins.yaml'),
+    'loop-items': ('example-journey-counter-yaml', 'miniperf run examples/api/journey/counter.yaml --frozen --output counter-results', 'Run counter.yaml'),
+    'first-api': ('example-api-first-run-books-yaml', 'miniperf run examples/api/first-run/books.yaml', 'One local Books request completes with zero failures.'),
     'correlation': ('correlation','miniperf plan shop.yaml', 'Discover a changing ID from two visits'),
     'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
     'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
@@ -41,49 +41,56 @@ guides = {
     'install': ('version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
     'start': ('replay-project', 'miniperf compile examples/', 'Replay the compiled library journey'),
-    'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Review the checkout plan locally'),
+    'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Run the checkout from its lock'),
     'compilation': ('compile-native', 'compile examples', 'Compile the reservation flow'),
     'ai': ('compile-project', 'compile', 'Compile five library steps'),
     'runtime': ('example-journey-free-runtime-yaml', 'free-runtime', 'Locate the runtime decision in the plan'),
     'forest': ('runtime-eval', 'forest.yaml', 'Run the visual check with a local pixel-checking fixture'),
-    'selectors': ('example-journey-twins-yaml', 'locators', 'Plan repeated checks with fallback selectors'),
+    'selectors': ('example-journey-twins-yaml', 'locators', 'Run repeated checks with fallback selectors'),
     'local-agents': ('cmd-ai-discover', 'ai discover', 'Discover installed agent commands'),
     'mcp': ('mcp-session', 'command -v miniperf', 'List project tools through MCP'),
     'agents': ('mcp-session', 'mcp', 'List project tools through MCP'),
     'api-data': ('run-state', 'state.yaml', 'Run four visits with two users'),
     'flows': ('guidance', '--show-guidance', 'Inspect inherited directives'),
     'performance': ('run-datasets', 'datasets.yaml', 'Run six visits with three readers'),
-    'resize': ('example-journey-resize-yaml', 'resize.yaml', 'Review the load plan'),
+    'resize': ('example-journey-resize-yaml', 'resize.yaml', 'Run the resize example'),
     'controls': ('terminal-control', 'Observe the change', 'Raise k6 from one to two users'),
     'monitoring': ('example-monitoring-books-yaml', 'books.yaml', 'Run the monitored bookstore'),
     'cloud-monitoring': ('run-retry', 'retry.yaml', 'Run the local readiness check'),
     'results': ('example-checkout-run-yml', 'run.yml', 'See a failing checkout verdict'),
     'cloud-scale': ('example-mixed-load-group-yaml', 'project pack', 'Review the files before upload'),
     'cloud': ('upload-review', 'cloud', 'Review the local project files before upload'),
-    'tunnels': ('example-journey-tunnel-yaml', 'tunnel.yaml', 'Review the tunnel plan locally'),
+    'tunnels': ('example-journey-tunnel-yaml', 'tunnel.yaml', 'Run the request through the tunnel'),
     'extension': ('sdk-check', 'sdk check', 'Check the stock plugin'),
     'services': ('example-extension-guard-yaml', 'guard.yaml', 'Run the stock service and executor'),
-    'sdk': ('sdk-scaffold', 'sdk scaffold', 'Create a TypeScript plugin'),
+    'sdk': ('sdk-scaffold', 'sdk scaffold', 'Scaffold a TypeScript plugin, build it and run it'),
 }
 for engine in ('k6','jmeter','gatling','locust','playwright','selenium'):
     guides[engine] = ('example-load-lab-'+engine+'-yaml', engine+'.yaml', 'Run the local CSV test')
 
-topics = dict(setup='installation',ai='compilation',browser='playwright',agents='local-agents',
+topics = dict(setup='first-api',ai='compilation',browser='playwright',agents='project-tools',
               data='api-data',load='performance',engines='controls',monitoring='monitoring',
               results='results',cloud='cloud-scale',tools='extension',extending='extending')
 
 captures=json.loads(Path('captures.json').read_text())
 old_paths=json.loads(Path('navigation.json').read_text())['moves']
 
+# Every GIF shows the live dashboard of a real run; a command with nothing to run is a text row.
 def verify_captures():
+    text={key for key,row in captures.items() if row.get('view') not in ('dashboard','text')}
+    if text:
+        raise ValueError(f'Record the live dashboard of a run for {sorted(text)}')
     files={p.stem:p for p in Path('assets').rglob('*.gif')}
-    if set(files)!=set(captures):
-        raise ValueError(f'Update terminal recording evidence for {set(files)^set(captures)}')
-    for key,path in files.items():
-        row=captures[key]
-        for ext in ('gif','png'):
-            if hashlib.sha256(path.with_suffix('.'+ext).read_bytes()).hexdigest()!=row[ext]:
-                raise ValueError('Unverified capture or poster: '+key)
+    recorded={key for key,row in captures.items() if row.get('view')!='text'}
+    if set(files)!=recorded:
+        raise ValueError(f'Update terminal recording evidence for {set(files)^recorded}')
+    for key,row in captures.items():
+        if key in files:
+            for ext in ('gif','png'):
+                if hashlib.sha256(files[key].with_suffix('.'+ext).read_bytes()).hexdigest()!=row[ext]:
+                    raise ValueError('Unverified capture or poster: '+key)
+        elif 'gif' in row or 'png' in row:
+            raise ValueError('A text capture has no media: '+key)
         if key=='compile':
             if row.get('sequence')!=['example-journey-miniperf-yaml','compile-project','replay-project']:
                 raise ValueError('Show plan, compilation and frozen replay on the homepage')
@@ -93,16 +100,21 @@ def verify_captures():
             raise ValueError('Record the operation instead of usage or lint: '+key)
         if key.startswith('terminal-') and row.get('interaction'):continue
         output=row['output'].strip()
-        if not output or re.match(r'usage:|miniperf .*\[--',output,re.I) or row['exit']!={'example-checkout-run-yml':3,'monitor-lag':3,'monitor-extension':3,'native-verdict':1}.get(key,0):
+        if not output or re.match(r'usage:|miniperf .*\[--',output,re.I) or row['exit']!={'example-hero-checkout-ramp-yaml':3,'example-checkout-run-yml':3,'monitor-lag':3,'monitor-extension':3,'native-verdict':1}.get(key,0):
             raise ValueError('Missing command outcome: '+key)
         if key.startswith('cmd-') and 'miniperf '+key[4:].replace('-',' ',1) not in command:
             raise ValueError('Wrong command for '+key)
-        if key.startswith('executor-') and (key[9:]+'.yaml' not in command or 'miniperf -n' not in command):
+        if key.startswith('executor-') and (key[9:]+'.yaml' not in command or 'miniperf ' not in command):
             raise ValueError('Run the actual executor for '+key)
 verify_captures()
 
 def clip(key,caption):
     if key=='example-journey-stock-yaml':key='cmd-project-import-mcp'
+    row=captures.get(key,{})
+    if row.get('view')=='text':   # nothing can run after this command: the page shows it with its output
+        return (f'<figure class="text-capture" data-capture="{key}"><figcaption>{html.escape(caption)} · exit {row["exit"]}</figcaption>'
+                f'<pre><code class="language-bash">{html.escape(row["command"])}</code></pre>'
+                f'<pre><code class="language-text">{html.escape(row["output"])}</code></pre></figure>')
     for suffix in ('.gif','.png'):
         if not Path('assets/tours/'+key+suffix).is_file():
             raise ValueError('Missing terminal capture for '+key)
@@ -122,17 +134,38 @@ def clip(key,caption):
     return (f'<figure><img alt="{caption}" width="{width}" height="{height}" data-motion="{base}" src="{base}.png">'
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
+def show_commands(body):
+    """A page shows the command each of its clips runs: add the ones its own code does not show."""
+    def lines(text):return {' '.join(line.split()) for line in re.sub(r'\\\n',' ',text).split('\n') if line.strip()}
+    code=re.sub(r'<details class="transcript">.*?</details>','',body,flags=re.S)
+    shown=lines('\n'.join(html.unescape(re.sub(r'<[^>]+>','',block)) for block in re.findall(r'<pre[^>]*>(.*?)</pre>',code,re.S)))
+    def add(figure):
+        command=captures[Path(figure[2]).name]['command']
+        if lines(command)<=shown or command in moved:return figure[0]
+        return figure[0]+('<p>The recording runs:</p><pre><code class="language-bash">'+html.escape(command)+'</code></pre>')
+    # A page that names the same file by a longer path shows the clip's own command instead, from that folder.
+    moved=set()
+    for name in re.findall(r'data-motion="([^"]+)"',body):
+        command=captures[Path(name).name]['command']
+        for line in shown-{command}:
+            found=re.fullmatch(re.escape(command).replace('miniperf\\ ','miniperf ((?:[\\w.-]+/)+)',1),line)
+            if found and html.escape(line) in body:
+                body=body.replace(html.escape(line),'cd '+found[1].rstrip('/')+'\n'+html.escape(command))
+                moved.add(command)
+    return re.sub(r'<figure>((?!</figure>).)*?data-motion="([^"]+)".*?</figure>',add,body,flags=re.S)
+
 HERO_SERVER='node examples/starter/hero/checkout-server.mjs'
-HERO_CMDS='export AI_ENDPOINT=https://openrouter.ai/api/v1\nexport AI_MODEL=openai/gpt-4o\nexport AI_API_KEY=your-api-key\nminiperf run examples/starter/hero/checkout-ramp.yaml\nminiperf run examples/starter/hero/checkout-ai.yaml --frozen \\\n  --runtime-provider byo \\\n  --runtime-model "$AI_MODEL" \\\n  --runtime-endpoint "$AI_ENDPOINT" \\\n  --runtime-api-key-env AI_API_KEY'
-HERO_CAPTION='Recording: 25 users start over 20 seconds against a local checkout. A user stops after a failed step, so at most 11 are active at once. In the AI-guided part, the guidance panel is added to the recording, and the run was paused with <code>--break</code> before each line. The photo check is answered by GPT-4o, a hosted vision model, through OpenRouter.'
+HERO_CMDS='export AI_PROVIDER=local\nexport AI_MODEL=lake\nexport AI_ENDPOINT=http://127.0.0.1:41417/v1\nminiperf run examples/starter/hero/checkout-ramp.yaml\nminiperf run examples/starter/hero/checkout-ai.yaml --frozen --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" --runtime-endpoint "$AI_ENDPOINT" --break 1 --break 2 --break 3.1 --break 4 --break 5.1 --break 6'
+HERO_CAPTION='Recording: 25 users start over 20 seconds against a local checkout. Because of the fail rule, a failed step counts as a failed sample and the user goes on. In the AI-guided part, the guidance panel is added to the recording, and the run was paused with <code>--break</code> before each line. The photo check is answered by a local scripted stand-in, not a model.'
 def hero_text():
     block=lambda text:('<div class="code"><button data-copy="">Copy</button><pre><code class="language-bash">'
                        +html.escape(text)+'</code></pre></div>')
     return ('<p>To run what the recording shows, install MiniPerf and clone the <a href="https://github.com/MaxoPerf/miniperf">repository</a>. Start the local checkout on 127.0.0.1:8794 in one terminal and leave it running:</p>'+block(HERO_SERVER)
-            +'<p>In a second terminal, run the load test (it ends FAILED on purpose, because the checkout returns errors), then the AI-guided test. The AI test needs Chrome and a vision model. AI_ENDPOINT is the HTTPS base URL of an OpenAI-compatible API, AI_MODEL a model that reads images and AI_API_KEY your key for it. The first two values below are the ones used in the recording:</p>'+block(HERO_CMDS)
-            +'<p>checkout-ai.yaml runs against the public demo store <a href="https://demo.maxoperf.com">https://demo.maxoperf.com</a>. Each run keeps its dashboard open at the end. Press <code>q</code> when it finishes.</p>')
+            +'<p>The recording has no AI model: a scripted stand-in answers the photo check. Start it in a second terminal and leave it running:</p>'+block('node site/record-inference.mjs')
+            +'<p>In a third terminal, run the load test (it ends FAILED on purpose, because the checkout returns errors), then the AI-guided test, which needs Chrome. <code>--break</code> pauses before a line; press <code>c</code> to continue. To use your own vision model instead, set the three variables to its values and add <code>--runtime-api-key-env</code> with the name of the variable that holds your key.</p>'+block(HERO_CMDS)
+            +'<p>checkout-ai.yaml runs against the public demo store <a href="https://demo.maxoperf.com">https://demo.maxoperf.com</a>. The load test keeps its dashboard open at the end: press <code>q</code>. The test with <code>--break</code> ends on a printed summary and its results path.</p>')
 
-ALT='Recording: a ramping checkout load test with errors in the terminal UI, then an AI-guided checkout in a real browser with the guidance line being run highlighted (the photo check is answered by a hosted vision model, GPT-4o through OpenRouter)'
+ALT='Recording: a ramping checkout load test with errors in the terminal UI, then an AI-guided checkout in a real browser with the guidance line being run highlighted (the photo check is answered by a local scripted stand-in)'
 def hero_clip(root):
     a=root+'assets/tours/hero'
     return (f'<figure class="hero-clip"><video controls muted loop playsinline preload="metadata" width="1280" height="720" poster="{a}.png" aria-label="{ALT}">'
@@ -145,7 +178,7 @@ def inline(body,key):
         body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
         body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
     if key=='http-decisions':
-        body=insert(body,'compiled-order-replay','miniperf compile compiled-branch.yaml',captures['compiled-order-replay']['caption'])
+        body=insert(body,'compiled-order-replay','miniperf run compiled-branch.yaml',captures['compiled-order-replay']['caption'])
         body=insert(body,'example-ai-flow-control-branch-yaml','miniperf run branch.yaml',captures['example-ai-flow-control-branch-yaml']['caption'])
     if key=='pace-users':
         body=insert(body,'run-cores','--cores 2',captures['run-cores']['caption'])
@@ -201,7 +234,7 @@ def lookup(body,key):
         recording,caption={
             'journey':('run-state','Example · Run a stateful API journey'),
             'intent':('compile-native','Example · Compile a CSS action in a flow'),
-            'browser':('example-journey-twins-yaml','Example · Plan two browser assertions'),
+            'browser':('example-journey-twins-yaml','Example · Run two browser assertions'),
             'workload':('example-load-lab-jmeter-yaml','Example · Run the JMeter CSV lab'),
             'modules':('example-monitoring-books-yaml','Example · Collect bookstore metrics'),
             'results':('example-checkout-run-yml','Example · Reproduce a failed assertion'),

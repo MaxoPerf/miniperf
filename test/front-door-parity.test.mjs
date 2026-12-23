@@ -165,7 +165,7 @@ const rejectedBefore=['lookup.yaml','reserve.yaml'];
 
 test('check still accepts every example journey it accepted before',async()=>{
   const run=promisify(execFile);
-  const names=(await readdir(examples)).filter(name=>/\.ya?ml$/.test(name));
+  const names=(await readdir(examples)).filter(name=>/(?<!\.lock)\.ya?ml$/.test(name));
   assert.ok(names.length>40);
   const rejected=[];
   const queue=[...names];

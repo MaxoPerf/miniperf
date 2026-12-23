@@ -13,19 +13,20 @@ export interface JudgeContext {
   signal:AbortSignal;credentials:{apiKey?:string;apiKeyHeader?:string};
   /** Used when the YAML names no `judges`. */
   defaultJudge?:{provider:string;model?:string};endpoint?:string;
+  defaultModel?:string;
   /** Test seam; defaults to the real provider. */
   createProvider?:(options:Parameters<typeof createProvider>[0])=>{judge(rubric:string,evidence:string,image?:string,signal?:AbortSignal):Promise<Reply>};
 }
 
 /** Judge provider settings from `--judge-*` flags, falling back to `MINIPERF_JUDGE_*` so every run path (CLI, assistant, SDK) resolves the same way. */
 export function resolveJudgeSettings(flags:{provider?:string;model?:string;endpoint?:string;apiKeyEnv?:string}={},env:NodeJS.ProcessEnv=process.env):
-  Pick<JudgeContext,'credentials'|'defaultJudge'|'endpoint'>|undefined {
+  Pick<JudgeContext,'credentials'|'defaultJudge'|'defaultModel'|'endpoint'>|undefined {
   const provider=flags.provider??env.MINIPERF_JUDGE_PROVIDER,model=flags.model??env.MINIPERF_JUDGE_MODEL;
   const endpoint=flags.endpoint??env.MINIPERF_JUDGE_ENDPOINT,keyName=flags.apiKeyEnv??env.MINIPERF_JUDGE_API_KEY_ENV;
-  if(!provider&&!endpoint&&!keyName)return undefined;
+  if(!provider&&!model&&!endpoint&&!keyName)return undefined;
   const apiKey=keyName?env[keyName]:undefined;
   if(keyName&&!apiKey)throw new Error('Judge API key environment variable '+keyName+' is not set');
-  return {credentials:{...(apiKey&&{apiKey})},...(endpoint&&{endpoint}),...(provider&&{defaultJudge:{provider,...(model&&{model})}})};
+  return {credentials:{...(apiKey&&{apiKey})},...(endpoint&&{endpoint}),...(model&&{defaultModel:model}),...(provider&&{defaultJudge:{provider,...(model&&{model})}})};
 }
 
 const defaultThreshold=0.7;
@@ -53,7 +54,9 @@ function evidenceText(evidence:JudgeEvidence):{text:string;image?:string} {
 
 /** Never throws for a provider problem: every failure is one frozen outcome code. */
 export async function runJudge(evidence:JudgeEvidence, judge:JudgeSpec, ctx:JudgeContext):Promise<JudgeResult> {
-  const judges=judge.judges??(ctx.defaultJudge?[ctx.defaultJudge]:[]);
+  // --judge-model completes an entry that names no model, unless --judge-provider picked another one.
+  const chosen=ctx.defaultJudge?.provider,judges=(judge.judges??(ctx.defaultJudge?[ctx.defaultJudge]:[]))
+    .map(entry=>entry.model||!ctx.defaultModel||chosen&&chosen!==entry.provider?entry:{...entry,model:ctx.defaultModel});
   const samples=judge.samples??1,vote=judge.vote??'majority',threshold=judge.threshold??defaultThreshold;
   const rubricHash=createHash('sha256').update(judge.rubric).digest('hex');
   const budget=judge.budget??{};

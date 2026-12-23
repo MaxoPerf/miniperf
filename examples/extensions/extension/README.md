@@ -57,6 +57,12 @@ Look for Catalog verified and three completed reads. A changed fingerprint stops
 
 [Watch the startup guard check the catalog](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-extension-guard-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-extension-guard-yaml.png)
 
+The clip runs:
+
+```sh
+miniperf --allow-unsigned-plugin run.yaml guard.yaml
+```
+
 ## Project files
 
 - [Check a catalog fingerprint before measuring stock](guard.yaml)

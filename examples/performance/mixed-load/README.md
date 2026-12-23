@@ -41,6 +41,13 @@ Expect both files and a revision. Restore the script if the preview fails. No up
 
 [Watch the project preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-mixed-load-group-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-mixed-load-group-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+miniperf project pack examples/performance/mixed-load/group.yaml
+miniperf run examples/performance/mixed-load/group.yaml
+```
+
 ## Project files
 
 - [Split a mixed workload across two workers](group.yaml)

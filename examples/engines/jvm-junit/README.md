@@ -32,6 +32,12 @@ Expect zero failures. Repeat with `JAVA_TOOL_OPTIONS=-Dminiperf.example.fail=tru
 
 [Watch the JUnit cases run](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-jvm-junit-run-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-jvm-junit-run-yaml.png)
 
+The clip runs:
+
+```sh
+miniperf run.yaml
+```
+
 ## Project files
 
 - [Run a JUnit test as a load step](run.yaml)

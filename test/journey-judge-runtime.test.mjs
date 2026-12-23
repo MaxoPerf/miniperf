@@ -108,3 +108,41 @@ test('MINIPERF_JUDGE_* environment configures the judge for runJourney callers',
   const result=await runJourney(file,{directory:join(dir,'out'),signal:t.signal});
   assert.equal(result.failed,0);assert.equal(s.calls.judge,1);
 });
+
+test('a judged step runs status, assert and assert-jsonpath checks before the judge',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t);
+  const checked=extra=>journey(s.base).replace('          status: 200\n','          status: 200\n'+extra);
+  const jsonpath=(path,value)=>`          assert: [{contains: order}]\n          assert-jsonpath: [{jsonpath: '${path}', expectedValue: ${value}}]\n`;
+  assert.equal((await run(t,s.base,checked(jsonpath('$.order','A1')),dir)).failed,0);
+  assert.equal(s.calls.judge,1);
+  await assert.rejects(run(t,s.base,checked(jsonpath('$.order','B2')),await dirFor(t)),/JSONPath did not match/);
+  await assert.rejects(run(t,s.base,checked('          assert: [{contains: nothing}]\n'),await dirFor(t)),/unexpected body/);
+  assert.equal(s.calls.judge,1);
+});
+
+test('check and run refuse an invalid JSONPath on a judged step',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t);
+  const file=join(dir,'bad.yaml');
+  await writeFile(file,journey(s.base).replace('          status: 200\n',"          assert-jsonpath: [{jsonpath: 'order'}]\n"));
+  await assert.rejects(promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'check',file]),
+    error=>/assert-jsonpath/.test(error.stdout+error.stderr));
+  await assert.rejects(run(t,s.base,await readFile(file,'utf8'),dir),/assert-jsonpath/);
+  assert.equal(s.calls.judge,0);
+});
+
+test('a judge entry without a model takes --judge-model',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t),file=join(dir,'j.yaml');
+  await writeFile(file,journey(s.base).replace('{provider: local, model: m}','{provider: local}'));
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'check',file]);
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--judge-model','m','--judge-endpoint',s.base+'/judge','--output',join(dir,'out')],{cwd:dir});
+  assert.equal(s.calls.judge,1);
+});
+
+test('check refuses a judge provider that can never run',async t=>{
+  const s=await stub(t,{value:0.9}),dir=await dirFor(t),file=join(dir,'j.yaml');
+  for(const provider of ['gemini','maxoperf']){
+    await writeFile(file,journey(s.base).replace('{provider: local, model: m}','{provider: '+provider+', model: m}'));
+    await assert.rejects(promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'check',file]),
+      error=>/judge provider/i.test(error.stdout+error.stderr));
+  }
+});

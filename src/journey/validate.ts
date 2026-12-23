@@ -5,6 +5,7 @@ import {isAlias,isMap,isScalar,isSeq,LineCounter,parseDocument,type Document} fr
 import {near} from '../terminal/check.js';
 import {isQuestion} from './control.js';
 import {browserActions,browserSpecKeys,browserStepKeys,sharedFields} from './declarations.js';
+import {providerKinds} from './gate.js';
 import {checkRequest,requestKeys} from './http.js';
 import {InvalidJourney,parseProject,sharedAction,type ActionKind,type Fields,type Journey} from './project.js';
 import {checkComments} from './source-actions.js';
@@ -102,6 +103,15 @@ export function stepProblems(row:Fields,kind:ActionKind):StepProblem[] {
         unknownMessage(key,allowed,where)});
   };
   unknown(row,allowedKeys(row,kind),[]);
+  // `maxoperf` answers free runtime questions only, so it cannot judge.
+  const judges=(row[kind] as {judge?:{judges?:{provider?:unknown}[]}}|undefined)?.judge?.judges;
+  if(Array.isArray(judges))judges.forEach((entry,index)=>{
+    const provider=entry?.provider;
+    if(typeof provider==='string'&&!provider.includes('${')&&!provider.startsWith('plugin:')&&
+        (provider==='maxoperf'||!providerKinds.includes(provider)))
+      found.push({at:[kind,'judge','judges',String(index),'provider'],code:'invalid_request',severity:'error',
+        message:'Unknown judge provider '+provider+'. Use one of '+providerKinds.filter(name=>name!=='maxoperf').join(', ')+' or plugin:PKG#ID'});
+  });
   if(kind==='shared'){
     const action=sharedAction(row)!;
     unknown(row[action],sharedFields[action],[action],' in '+action);

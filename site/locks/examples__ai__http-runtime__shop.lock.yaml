@@ -1,0 +1,16 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:9dc52bebdd251fbd9513006b6c4eeff952cd4e9ffed9cea847d6ce3d1bf57662
+    steps:
+      - id: steps[0]
+        sourceHash: sha256:af6e3a5d2ced4a338874012dc4b0302c416189504e95b52279d202130216a3d9
+        outputHash: sha256:217b856f8541b5a48d9e21521d5ef3b32121f3b16602c6fb60977d150d2bc166
+        provider: claude
+        actions:
+          - request:
+              method: GET
+              url: http://127.0.0.1:8787/orders
+              status: 200
+              followRedirects: false

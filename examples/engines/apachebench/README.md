@@ -7,6 +7,25 @@ A hash mismatch stops the build. Keep only the reviewed binary and discard the t
 
 [Watch the ApacheBench executor run](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/executor-ab.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/executor-ab.png)
 
+The clip runs:
+
+<!-- file: ab.yaml -->
+```yaml
+execution:
+  - executor: ab
+    scenario: sample
+    concurrency: 1
+    iterations: 2  # Two GETs
+scenarios:
+  sample:
+    requests:
+      - url: http://127.0.0.1:8787/?item=atlas  # Local Books server
+```
+
+```sh
+miniperf ab.yaml
+```
+
 ApacheBench's GNUplot file sorts durations and has no request ID or HTTP status. For per-request results on mixed traffic, build the adapter’s optional producer from Apache HTTP Server 2.4.66 release sources on Linux. It uses ApacheBench's existing socket, request buffer, response parser and completion clock. Recording adds work in the benchmark process. The output pipe can slow that process when the runner is busy.
 
 With a C compiler, patch, Apache development headers, APR, APR-util and OpenSSL development packages installed, run the following command. The script verifies the exact SHA-256 of the separately obtained Apache-licensed source before applying the bundled patch. The release archive preserves the expanded revision string in the file.

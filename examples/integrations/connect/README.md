@@ -32,6 +32,44 @@ Check the library path and stock resource. The preview grants neither and needs 
 
 [Watch the permission preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-connect-connect-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-connect-connect-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+<!-- file: examples/integrations/connect/journey.yaml -->
+```yaml
+# Use a local app and MCP resource through `miniperf connect`
+# Each capability has its own origin and session credential. The secret header reaches
+# the app listener, which removes it before forwarding. See docs/connect.md.
+version: 1
+headers:
+  Miniperf-Session: "${secret.LIBRARY_TOKEN}"
+mcp:
+  servers:
+    warehouse:
+      tunnel: stock
+      path: /mcp
+      expectedVersion: "1.0.0"
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      policy:
+        resource: warehouse://books/policy
+scenarios:
+  stock:
+    steps:
+      - request:
+          url: "${tunnel.library}/record"
+          status: 200
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+```
+
+```sh
+miniperf connect examples/integrations/connect/connect.yaml
+miniperf run examples/integrations/connect/journey.yaml --trust-tools --tunnel library=LIBRARY --tunnel stock=STOCK --secret LIBRARY_TOKEN
+```
+
 ## Project files
 
 - [Expose one local app path and one MCP resource](connect.yaml)

@@ -11,5 +11,5 @@ scenarios:
         ai:
           mode: compile-on-run
           action: [click, assertText, assertText]
-          instruction: Reserve a book and check the reservation status and button label
+          instruction: Reserve the book and check that the status says Reserved and the button says Reserve book
           directives: [Check both controls]

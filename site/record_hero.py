@@ -36,7 +36,7 @@ MODEL = os.environ.get('HERO_MODEL', 'openai/gpt-4o')
 AI_ENV = ({'AI_PROVIDER': 'byo', 'AI_MODEL': MODEL, 'AI_ENDPOINT': 'https://openrouter.ai/api/v1'} if KEY
           else {'AI_PROVIDER': 'local', 'AI_MODEL': 'lake', 'AI_ENDPOINT': ENDPOINT})
 # The typed command names variables, so frames carry no vendor name or key.
-CMD2 = ('miniperf run examples/starter/hero/checkout-ai.yaml --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" '
+CMD2 = ('miniperf run examples/starter/hero/checkout-ai.yaml --frozen --runtime-provider "$AI_PROVIDER" --runtime-model "$AI_MODEL" '
         '--runtime-endpoint "$AI_ENDPOINT" ' + ('--runtime-api-key-env LIVE_KEY ' if KEY else '') + ' '.join(f'--break {b}' for b in BREAKS))
 ANSWERED = (f'answered by a hosted vision model ({MODEL} through OpenRouter)' if KEY
             else 'answered by a local scripted stand-in provider, not a hosted model')
@@ -175,8 +175,14 @@ def film2(name, lab, cmd, limit=150):
                 frames[-1] = (frames[-1][0], 3.5)
                 if step != len(lines):
                     raise RuntimeError(f'{name}: highlighted {step} of {len(lines)} guidance lines:\n{txt}')
+                # The whole terminal, so the clip ends on the finished run and its results path.
+                time.sleep(1)
+                a, p = term.grab()
+                txt = '\n'.join(p)
+                R.check_clean(name, txt)
+                frames.append((R.render(a, STYLE, 32), 4.0))
                 term.keys('q')
-                return frames, seen, titles
+                return frames, txt, titles
             if time.time() - t0 > limit:
                 raise TimeoutError(name + ': run did not finish')
             time.sleep(0.15)
@@ -226,7 +232,7 @@ def main():
     caps = json.loads(R.CAPTURES.read_text())
     caps['hero'] = dict(
         caption='Checkout load test with errors appearing as users ramp up, then an AI-guided checkout with the real browser window and the guidance line being executed highlighted; the photo check is ' + ANSWERED + '.',
-        command=CMD1 + '\n' + CMD2, exit=0, output='\n\n'.join(texts), size=[W, H],
+        command=CMD1 + '\n' + CMD2, view='dashboard', exit=0, output='\n\n'.join(texts), size=[W, H],
         gif=R.sha(gif), png=R.sha(out / 'hero.png'), build=R.BUILD)
     R.CAPTURES.write_text(json.dumps(caps, indent=2, ensure_ascii=False, sort_keys=True) + '\n')
     print('frames', len(frames), 'dir', fdir)

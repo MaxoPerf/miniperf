@@ -56,8 +56,8 @@ function template(type:string,value:string) {
   if(type==='load') return project({load:{steps:[{request:at}]}},{
     execution:[{scenario:'load',executor:'http',concurrency:10,duration:'30s'}],
     reporting:[{module:'passfail',criteria:['fail > 0%','p95 > 500ms']}]});
-  return '# The JSON check passes for any JSON reply. Point it at a field, for example {jsonpath: $.id}.\n'+
-    project({smoke:{steps:[{request:{url:at,method:'GET',status:200,assertJsonpath:[{jsonpath:'$'}]}}]}});
+  return '# Add what the reply must hold, for example assertJsonpath: [{jsonpath: $.id}].\n'+
+    project({smoke:{steps:[{request:{url:at,status:200}}]}});
 }
 
 /** An empty answer takes the default. Ctrl+C and end of input cancel. */

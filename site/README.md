@@ -64,9 +64,11 @@ Declare the language on every fenced block, including short commands and YAML fr
 
 ### Record the operation at the point of use
 
-Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. Never use help, lint or usage output as a demonstration. Use plan output only for planning, and identify offline reviews and loopback fixtures. Each executor must run and report its observed outcome. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
+Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. Never use help, lint or usage output as a demonstration. Identify loopback fixtures in the caption. Never imply that a clip completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
 
-Clips use a 120-column terminal (the live dashboard 100 by 24). Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
+A clip of a test file shows the test running in the live dashboard and its finished result. Never record a plan in place of a run. A clip about `plan` or `compile` ends with the run that uses its output. A flow, page map or library file is shown through the project that uses it. A clip that needs a paid or outside service is removed, not replaced. A clip of `init`, `doctor`, `plugin install` or a conversion ends with the run of its result. A command after which nothing can run (`ai discover`, `--version`) gets no GIF: its row in `captures.json` has `"view": "text"` with the command, output, exit code and caption and no media, and its page shows the command and output as highlighted text.
+
+The command in the clip and on the page is the same text, in its short form. Do not pipe or filter a run: without a terminal there is no dashboard. A run that fails on purpose keeps its exit code. All clips come from one build.
 
 Save a looping GIF and a same-size PNG poster under `site/assets/tours/`. The example basename is `example-` followed by the path below `examples/` in lowercase with runs of punctuation replaced by a single hyphen. Map guide recordings to a nearby command in `site/recordings.py`. Each YAML article shows its clip after the command. Keep keyboard controls, direct links and reduced-motion posters accessible. Refresh the recording when the example, CLI behavior or terminal layout changes.
 
@@ -85,9 +87,31 @@ python3 site/record.py                   # all recordable clips, one at a time (
 python3 site/record.py k6-live version   # only the named clips
 ```
 
-It needs tmux, Python 3.11 or later with Pillow, DejaVu Sans Mono and Node 22. Nothing is downloaded. For each clip it creates a scratch copy of `examples/`, writes the fixture files that the guides tell the reader to save (`site/record_recipes.py` extracts them from the guide text), starts the loopback servers and runs the command from `captures.json` in a real bash inside tmux. The environment is fixed: `env -i`, a bare `$` prompt, an empty home folder, no MaxoPerf variables, 120 columns for text clips and 100 by 24 for the live dashboard. The frames come from `tmux capture-pane`; Pillow draws them (including the braille charts) and writes the GIF and the poster PNG.
+It needs tmux, Python 3.11 or later with Pillow, DejaVu Sans Mono and Node 22. Nothing is downloaded. For each clip it creates a scratch copy of `examples/` under `/tmp/mp` (`MINIPERF_RECORD_WORK` changes it, and a run prints this path), writes the fixture files that the guides tell the reader to save (`site/record_recipes.py`), starts the loopback servers and types the command from `captures.json` in a real bash inside tmux. The environment is fixed: `env -i`, a bare `$` prompt, an empty home and `XDG_CONFIG_HOME`, no `CI`, no MaxoPerf variables, no agent command on `PATH`, and the loopback provider named in `MINIPERF_AI_PROVIDER`. The frames come from `tmux capture-pane`; Pillow draws them (including the braille charts). Set `RECORD_SOCKET` to use a tmux server of your own.
 
-The recorder writes the output (what the terminal showed), exit code, image size and SHA-256 of both files back into `captures.json`, and refuses to save a clip when the exit code is not the expected one, the output reports an error although the command exited 0, or the output contains a home path, user name, host name, token-like text or a retired product name. `terminal-results` and `terminal-control` start the live k6 example and press the keys listed in `interaction`; they also write the four still screens that `docs/terminal.md` links (`terminal-explain`, `terminal-help`, `terminal-review`, `terminal-applied`). `compile` types the plan, compile and frozen replay commands in one terminal for the home page. Clock values and ports are those of the run. The target ports are fixed at 8787, 8789 and 41417, so stop anything that uses them first.
+A row drives its clip.
+
+```json
+"example-load-lab-k6-live-yaml": {
+  "command": "miniperf k6-live.yaml",
+  "view": "dashboard",
+  "interaction": "a, Esc",
+  "expect": ["0 failed"],
+  "caption": "..."
+}
+```
+
+With `"view": "dashboard"` each line of `command` is typed into a 100 by 24 terminal. The recorder takes a frame when the dashboard changes, holds the finished screen, presses `q` and takes the closing lines. `interaction` lists keys (`Esc`, `Enter`, `Tab`, `Up`, `Down` or a character), pressed 8 seconds into the run or on the finished screen of a shorter one. Close any sheet the keys open, or the finished screen stays hidden. `expect` lists text the output must hold. Without `view` the command is recorded as plain text in 120 columns, which is for commands that run no test.
+
+The recorder writes the output (what the terminal kept), exit code, image size and SHA-256 of both files back into `captures.json`. The poster is the finished screen. A GIF over 400 KB is saved again with fewer frames of the run; the hero clip is exempt. It refuses to save a clip when the exit code is not the expected one, the output reports an error although the command exited 0, or the output contains a home path, user name, host name, token-like text or a retired product name. `terminal-results` and `terminal-control` also write the four still screens that `docs/terminal.md` links (`terminal-explain`, `terminal-help`, `terminal-review`, `terminal-applied`). `compile` types the plan, compile and frozen replay commands in one terminal for the home page. The target ports are fixed at 8787, 8789 and 41417 to 41419, so stop anything that uses them first and record one clip at a time.
+
+To try a recording without touching the site, write the media and the manifest to another folder. `--rows` replaces rows for that trial.
+
+```sh
+python3 site/record.py --out ../clip-trial --rows ../rows.json example-api-first-run-books-yaml
+```
+
+Check all clips with `python3 site/audit_clips.py`. It builds the site, or reads one with `--site BUILT_SITE`, and fails a clip that lacks a finished run for its test file, comes from an older build than most others, shows a command its page does not, or shows an agent on the recording machine being checked.
 
 Clips that drive third-party programs (ApacheBench, Siege, Tsung, Maven and Gatling, Python and npm test runners, .NET, a headed Chrome) read them from a folder you prepare outside the repository and name with `CLIP_TOOLS`; `site/record_tools.py` lists what each clip expects there, and the `MINIPERF_*_PATH` variables, `RECORD_EXTRA_PATH` (tool directories for `PATH`) and `CLIP_DISPLAY` (a private virtual display) locate the rest. Nothing is installed system-wide. The `remote-*` clips run against `site/record-bridge.mjs`, a loopback worker that serves one folder through the documented bridge contract. `cmd-record` opens Chrome on the virtual display and `site/record-click.py` plays the person: one real X click on **Reserve book**, then Enter in the terminal.
 

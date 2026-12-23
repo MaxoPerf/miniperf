@@ -296,3 +296,15 @@ test('a saved run with failed steps counts them in the header and lists them fir
   const plain=view({run:workload});
   assert.match(plain,/1 of 3 criteria failed/);assert.doesNotMatch(plain,/failed steps? ·|Step 0/);
 });
+
+test('a finished run without transactions stays open until q, and a failed one with nothing measured does not', async t => {
+  class Input extends EventEmitter {isTTY=true; setRawMode(){} resume(){} pause(){}}
+  class Output extends EventEmitter {isTTY=true; columns=80; rows=24; write(){return true}}
+  const ci=process.env.CI;delete process.env.CI;t.after(()=>{if(ci!==undefined)process.env.CI=ci;});
+  const open=(next)=>{const input=new Input(),ui=attachTerminal({aggregator:new ResultAggregator(),input,output:new Output()});ui.finish(next);return {input,ui};};
+  const done=open('completed');let left=false;
+  const held=done.ui.hold().then(()=>{left=true;});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(left,false);
+  done.input.emit('data',Buffer.from('q'));await held;done.ui.dispose();
+  const failed=open('failed');await failed.ui.hold();failed.ui.dispose();
+});

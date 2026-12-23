@@ -11,4 +11,10 @@ Expect three labels from [good.csv](fixtures/good.csv). If malformed input is ac
 
 [Watch the supported results formats](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-formats.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-formats.png)
 
+The clip runs:
+
+```sh
+miniperf inspect --formats --plain
+```
+
 [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) · [All examples](../../README.md)
