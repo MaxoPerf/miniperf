@@ -604,7 +604,9 @@ export function createProvider(settings:JourneyProviderOptions) {
         const followUp=answer==='decision'?'Use the returned data to decide. Return the decision with the original observationId.':
           'A lookup adds no browser actions. Never type a selector into a field. Include only the requested browser actions.';
         const turn=toolResults.length?prompt+'\nCompleted calls are in toolResults. Omit them from the final answer. Use result values exactly. '+followUp:prompt;
-        const reply=command?json(await agent(command,options,signal,turn+'\n'+body,image))
+        // An agent CLI sometimes says what it is about to do first. The answer itself is still strict JSON, to the end.
+        const said=async()=>{const text=await agent(command!,options,signal,turn+'\n'+body,image);return shape?.open?text.replace(/^[^{}]*\n\s*(?=\{)/,''):text;};
+        const reply=command?json(await said())
           :plugin?await extension(plugin,url!,options,signal,answer==='decision'?'runtime':'compile',turn,body,image)
           :options.provider==='anthropic'?json(await messagesText(url!,options,signal,turn,body,image,usage))
           :await chat(url!,options,signal,turn,body,image,tools,shape,usage);
