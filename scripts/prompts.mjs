@@ -189,7 +189,7 @@ async function sdkProvider(options,id,text,base){
       if(reply.failure)throw new InferenceFailure(reply.failure);
       return swap(reply.value,'{SITE}',base);
     };
-    return {provider:{supportsVision:true,compile:next('compile'),compilePredicate:next('compilePredicate'),selectCorrelation:next('selectCorrelation')},save:async()=>{}};
+    return {provider:{replies:2,supportsVision:true,compile:next('compile'),compilePredicate:next('compilePredicate'),selectCorrelation:next('selectCorrelation')},save:async()=>{}};
   }
   const {createProvider}=await import(pathToFileURL(join(root,'dist/journey/provider.js')));
   const real=createProvider({provider:options.provider,model:options.model,endpoint:options.endpoint,signal:AbortSignal.timeout(300000)});

@@ -434,7 +434,7 @@ live('CLI compiles a fresh click and two checks with one local provider request'
     let body='';
     for await(const chunk of req)body+=chunk;
     requests.push(JSON.parse(body));
-    const content=JSON.stringify({steps:[{click:{role:'button',name:'Reserve'}},...checks]});
+    const content=JSON.stringify({steps:[{click:{role:'button',name:'Reserve'}},...checks,{done:true,left:[]}]});
     res.setHeader('content-type','application/json');
     res.end(JSON.stringify({choices:[{message:{content}}]}));
   });
@@ -443,7 +443,8 @@ live('CLI compiles a fresh click and two checks with one local provider request'
   await cli('--provider','local','--model','test','--endpoint','http://127.0.0.1:'+server.address().port+'/v1',
     '--share-page','--allow-generated','--json');
   assert.equal(requests.length,1);
-  assert.doesNotMatch(JSON.stringify(requests),/private-body|private-field|Duplicate/);
+  // The view holds the page's text. Field values never leave.
+  assert.doesNotMatch(JSON.stringify(requests),/private-field/);
   assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,
     [{click:{role:'button',name:'Reserve'}},...checks]);
   assert.equal(traffic.filter(([p])=>p==='/cart').length,1);

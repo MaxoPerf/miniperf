@@ -39,6 +39,9 @@ test('forest lab sends the visible cover to the evaluator and keeps the compiled
         if(data[i]<12&&data[i+1]>42&&data[i+1]<56&&data[i+2]>38&&data[i+2]<52)green++;
       response={decision:{schemaVersion:2,kind:'assertion',observationId:evidence.observationId,outcome:green>2000?'pass':'fail'}};
     }
+    // An open page asks the writer for the end of the line; without one it names what it left out.
+    if(response.steps)response=/"view":/.test(messages[1].content)
+      ?{steps:[...response.steps,{done:true,left:[]}]}:{...response,left:[]};
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(response)}}]}));
   });
   server.listen(0,'127.0.0.1');

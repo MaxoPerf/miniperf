@@ -13,10 +13,12 @@ const writes:[RegExp,(typeof apiMethods)[number]][]=[
   [/\b(?:post|create|creates|submit|place|add|register)\b/i,'POST'],[/\b(?:put|replace|update)\b/i,'PUT'],
   [/\bpatch\b/i,'PATCH'],[/\b(?:delete|remove)\b/i,'DELETE'],
 ];
+/** GET and the write verbs a sentence states. */
+export const sentenceMethods=(instruction:string)=>['GET' as const,...writes.filter(([re])=>re.test(instruction)).map(([,m])=>m)];
 /** Destinations a plain sentence grants: the origins of its URLs, GET and the write verbs it states. */
 export function sentenceAllow(instruction:string){
   const origins=[...new Set((instruction.match(/https?:\/\/[^\s'"<>]+/gi)??[]).map(u=>URL.parse(u.replace(/[.,;:!)]+$/,''))?.origin))];
-  const parsed=apiDestinations.safeParse({origins,methods:['GET',...writes.filter(([re])=>re.test(instruction)).map(([,m])=>m)]});
+  const parsed=apiDestinations.safeParse({origins,methods:sentenceMethods(instruction)});
   return parsed.success?parsed.data:undefined;
 }
 /** The one response status a sentence expects, such as "expect 201". */

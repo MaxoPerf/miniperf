@@ -71,7 +71,7 @@ async function fixture(t){
       const {instruction}=JSON.parse(JSON.parse(body).messages[1].content);
       asked.push(instruction);
       res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({steps:[...replies[instruction]??[],{done:true}]})}}]}));
+      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({steps:[...replies[instruction]??[],{done:true,left:[]}]})}}]}));
     });
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));

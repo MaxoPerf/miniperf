@@ -50,6 +50,9 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
         index+=compiled.length-1;
         continue;
       }
+      // Neither has an AI pin form yet. Say so instead of writing a copy that differs.
+      if(compiled.some(item=>'select' in item||'hover' in item))
+        throw Error('project freeze cannot pin a compiled select or hover yet. Keep the project and its lock.');
       delete ai.formInputs;
       delete ai.data;
       if('httpAssert' in compiled[0]){

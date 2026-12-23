@@ -1,0 +1,326 @@
+// What MiniPerf shows an AI provider of an open page: a list of what can be used and read, the DOM in
+// parts and a masked screenshot. Attributes come from an allow list, field values are never read, and
+// every string passes the redaction below before it is returned.
+import type {ElementHandle,Page} from 'playwright-core';
+import {redactEvidenceText} from '../evidence.js';
+import {capture,mask,snapshot} from './runtime.js';
+
+/** Serialized sizes. One provider request is limited to 64 KiB. */
+export const viewBytes=24*1024,domBytes=48*1024;
+const imageBytes=2*1024*1024,imageHeight=4096;
+
+const squash=(text:string)=>text.replace(/\s+/g,' ').trim();
+const cut=(text:string,length:number)=>text.length>length?text.slice(0,length).replace(/[\uD800-\uDBFF]$/,'')+'…':text;
+
+/** Redacts whole strings, before any truncation, so no part of a secret is left behind. */
+export function redactor(secrets:readonly string[]){
+  const found=secrets.flatMap(secret=>[secret,encodeURIComponent(secret)]).map(squash).filter(Boolean)
+    .sort((a,b)=>b.length-a.length).map(secret=>new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'));
+  return (text:string)=>found.reduce((out,pattern)=>out.replace(pattern,'[redacted]'),
+    redactEvidenceText(squash(text).replace(/[\p{Cc}\p{Cf}]/gu,'')));
+}
+
+export function secretSegment(segment:string,secrets:readonly string[]){
+  let text=segment;
+  try{text=decodeURIComponent(segment);}catch{}
+  return secrets.some(s=>s&&text.includes(s))||redactEvidenceText(text)!==text||/[^@]@[^@]+\.[^@]/.test(text)||
+    /^eyJ[\w-]+\.[\w-]+\./.test(text)||text.length>=16&&/\d/.test(text);
+}
+
+/** No query, fragment or user name, and no secret-looking path segment. A same-origin URL is shown as its path. */
+export function redactUrl(href:string,base:string,secrets:readonly string[]){
+  const url=URL.parse(href,base);
+  if(!url||!['http:','https:'].includes(url.protocol))return (url?.protocol??'')+':redacted';
+  const path=url.pathname.split('/').map(part=>secretSegment(part,secrets)?':redacted':part).join('/');
+  return url.origin===URL.parse(base)?.origin?path:redactor(secrets)(url.origin)+path;
+}
+
+interface Row {role:string;name:string;context:string;state:string[];options?:string[];ref:number;shown:boolean;usable:boolean}
+type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
+
+// Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
+// caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
+function readPage({secrets,css,dom}:{secrets:string[];css?:string;dom:boolean}){
+  const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
+  const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
+  const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
+  const dropped='script,style,noscript,template,meta,link,head,base,input[type=hidden i],[data-runtime-ai-redact]';
+  const sealed='textarea,[contenteditable]:not([contenteditable=false i])';
+  const controls='input,select,textarea';
+  const roles='button link tab checkbox radio switch menuitem menuitemcheckbox menuitemradio option combobox textbox searchbox slider spinbutton treeitem gridcell'.split(' ');
+  const usableCss='a[href],button,input,select,textarea,summary,[onclick],[contenteditable]:not([contenteditable=false i]),[tabindex]:not([tabindex="-1"]),'+
+    roles.filter(r=>r!=='gridcell').map(r=>'[role='+r+']').join(',');
+  const frameBody=(el:Element)=>{try{return (el as HTMLIFrameElement).contentDocument?.body;}catch{return null;}};
+  const children=(el:Element):ChildNode[]=>{
+    if(el.matches(sealed))return [];
+    if(el.tagName==='IFRAME'||el.tagName==='FRAME'){const body=frameBody(el);return body?[body]:[];}
+    return [...el.shadowRoot?.childNodes??[],...el.childNodes];
+  };
+  const textOf=(el:Element):string=>{
+    if(el.matches(dropped)||el.matches(sealed))return '';
+    if(!el.shadowRoot&&!el.matches('select,iframe,frame')&&!el.querySelector(dropped+','+sealed+',select')&&'innerText' in el)
+      return norm((el as HTMLElement).innerText);
+    if(el.tagName==='SELECT')return '';
+    return norm(children(el).map(node=>node.nodeType===3?node.textContent:node.nodeType===1?' '+textOf(node as Element)+' ':'').join(''));
+  };
+  const shown=(el:Element)=>{
+    const box=el.getBoundingClientRect();
+    return el.checkVisibility({visibilityProperty:true})&&box.width>1&&box.height>1;
+  };
+  const labelOf=(el:Element)=>{
+    const root=el.getRootNode() as Document;
+    const by=el.getAttribute('aria-labelledby');
+    return norm(el.getAttribute('aria-label'))||
+      norm(by?.split(/\s+/).map(id=>{const node=root.getElementById?.(id);return node?textOf(node):'';}).join(' '))||
+      norm([...(el as HTMLInputElement).labels??[]].map(textOf).join(' '));
+  };
+  // A secret split over several nodes hides the whole element that holds it.
+  const split=(el:Element)=>holds(textOf(el))&&
+    !children(el).some(node=>holds(node.nodeType===1?textOf(node as Element):node.textContent??''));
+  const elements:Element[]=[];
+  const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;shown:boolean;usable:boolean}}[]=[];
+  function describe(el:Element,frame:boolean,usable:boolean){
+    const tag=el.tagName.toLowerCase(),type=(el.getAttribute('type')??'').toLowerCase();
+    // A label of a hidden control stands for it, such as a drawn checkbox or switch.
+    const control=tag==='label'?(el as HTMLLabelElement).control:null;
+    const subject=control??el;
+    const kind=(subject.getAttribute('type')??'').toLowerCase();
+    let role=el.getAttribute('role')||
+      (subject.tagName==='INPUT'?({checkbox:'checkbox',radio:'radio',button:'button',submit:'button',reset:'button',image:'button',range:'slider',file:'file input'} as Record<string,string>)[kind]??'textbox'+(kind&&kind!=='text'?' ('+kind+')':''):
+      ({a:'link',button:'button',summary:'button',select:'select',textarea:'textbox'} as Record<string,string>)[tag]);
+    if(!role&&/^h[1-6]$/.test(tag))role='heading';
+    role||=usable?'clickable':'text';
+    const field=el.matches(controls+','+sealed);
+    let name=labelOf(el);
+    if(!name&&el.matches('input[type=button i],input[type=submit i],input[type=reset i]'))name=norm(el.getAttribute('value'));
+    if(!name&&!field)name=textOf(el);
+    name||=norm(field&&!el.getAttribute('placeholder')&&!el.getAttribute('name')?el.id:'');
+    name||=norm(el.getAttribute('alt')||el.querySelector('img[alt]')?.getAttribute('alt')||el.getAttribute('title')||
+      el.getAttribute('placeholder')||el.getAttribute('name'));
+    const state:string[]=[];
+    const checked=subject.getAttribute('aria-checked');
+    if(subject.matches('input[type=checkbox i],input[type=radio i]'))state.push((subject as HTMLInputElement).checked?'checked':'unchecked');
+    else if(checked)state.push(checked==='true'?'checked':'unchecked');
+    if(subject.matches(':disabled')||el.closest('[aria-disabled=true]'))state.push('disabled');
+    if(el.getAttribute('aria-selected')==='true')state.push('selected');
+    if((el.getAttribute('aria-current')??'false')!=='false')state.push('current');
+    if(el.getAttribute('aria-pressed'))state.push(el.getAttribute('aria-pressed')==='true'?'pressed':'not pressed');
+    const open=el.getAttribute('aria-expanded')??(tag==='summary'?String((el.parentElement as HTMLDetailsElement).open):null);
+    if(open)state.push(open==='true'?'expanded':'collapsed');
+    const options=tag==='select'?[...(el as HTMLSelectElement).options].slice(0,60).map(option=>
+      norm(option.label)+(option.hasAttribute('selected')?' (default)':'')+(option.disabled?' (disabled)':'')):undefined;
+    const box=el.getBoundingClientRect();
+    elements.push(el);
+    rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:frame?0:elements.length,
+      shown:box.bottom>0&&box.top<innerHeight,usable}});
+  }
+  function walk(el:Element,frame:boolean,inside:boolean){
+    if(el.matches(dropped))return;
+    const tag=el.tagName;
+    const style=el.ownerDocument.defaultView!.getComputedStyle(el);
+    const control=tag==='LABEL'?(el as HTMLLabelElement).control:null;
+    let usable=el.matches(usableCss)||control!==null&&!shown(control)||
+      style.cursor==='pointer'&&!inside&&tag!=='LABEL'&&!el.querySelector(usableCss+',label');
+    const own=[...el.childNodes,...el.shadowRoot?.childNodes??[]].some(node=>node.nodeType===3&&norm(node.textContent));
+    if(usable&&shown(el))describe(el,frame,true);
+    else if(!inside&&own&&tag!=='OPTION'&&!control&&!el.matches(sealed)&&shown(el))describe(el,frame,false);
+    if(tag==='SELECT'||split(el))return;
+    const framed=frame||tag==='IFRAME'||tag==='FRAME';
+    for(const child of children(el))if(child.nodeType===1)walk(child as Element,framed,inside||usable&&!el.querySelector(usableCss));
+  }
+  if(!dom&&document.body)walk(document.body,false,false);
+  // Tell equal ones apart by the text of the largest part of the page that holds only one of them.
+  const groups=new Map<string,typeof rows>();
+  for(const item of rows){
+    const key=item.row.role+'\0'+item.row.name;
+    groups.set(key,[...groups.get(key)??[],item]);
+  }
+  for(const group of groups.values()){
+    if(group.length<2)continue;
+    for(const item of group){
+      let scope:Element=item.el;
+      while(scope.parentElement&&scope.parentElement!==document.body&&
+          !group.some(other=>other!==item&&scope.parentElement!.contains(other.el)))scope=scope.parentElement;
+      let context=norm(textOf(scope).replace(item.row.name,' '));
+      for(let node:globalThis.Node|null=item.el;!context&&node;node=node.previousSibling??(node===item.el?item.el.parentElement:null))
+        if(node!==item.el)context=norm(node.textContent).slice(-60);
+      item.row.context=context;
+    }
+  }
+  // The DOM is returned as a tree, so each text and attribute is redacted before it is written as markup.
+  const allowed=/^(?:id|class|name|type|role|aria-(?!value).*|for|placeholder|title|alt|href|action|checked|selected|disabled)$/;
+  function tree(el:Element):Tree|undefined{
+    if(el.matches(dropped))return;
+    const a:Record<string,string>={};
+    for(const {name,value} of el.attributes)if(allowed.test(name))a[name]=value;
+    if(el.matches('input[type=checkbox i],input[type=radio i]')){
+      delete a.checked;
+      if((el as HTMLInputElement).checked)a.checked='';
+    }
+    const t=el.tagName.toLowerCase();
+    if(t==='svg')return {t,a,c:[]};
+    if(split(el))return {t,a,c:['[redacted]']};
+    const c:Tree[]=[];
+    for(const node of children(el)){
+      if(node.nodeType===3){if(norm(node.textContent))c.push(norm(node.textContent));}
+      else if(node.nodeType===1){const child=tree(node as Element);if(child)c.push(child);}
+    }
+    return {t,a,c};
+  }
+  let nodes:Tree[]=[];
+  if(dom){
+    const roots:(Document|ShadowRoot)[]=[document];
+    for(const root of roots)for(const el of root.querySelectorAll('*'))if(el.shadowRoot)roots.push(el.shadowRoot);
+    const found=css===undefined?[document.body].filter(Boolean):roots.flatMap(root=>[...root.querySelectorAll(css)]);
+    nodes=found.filter(el=>!found.some(other=>other!==el&&other.contains(el))&&!el.closest('[data-runtime-ai-redact],'+sealed.split(',')[1]))
+      .flatMap(el=>tree(el)??[]);
+  }
+  return {elements,rows:rows.map(item=>item.row),nodes,title:document.title};
+}
+
+export interface PageView {url:string;title:string;elements:string[];truncated?:true}
+export interface Seen {
+  view:PageView;
+  /** The element behind a [n] of this view, its role and name as the browser read them. */
+  element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string}|undefined>;
+  dispose():Promise<void>;
+}
+
+function line(row:Row,clean:(text:string)=>string){
+  return (row.ref?'['+row.ref+'] ':'(in a frame) ')+row.role+' "'+cut(clean(row.name),row.usable?80:160)+'"'+
+    (row.state.length?' '+row.state.join(' '):'')+
+    (row.options?' options: '+row.options.map(option=>cut(clean(option),60)).join(' | '):'')+
+    (row.context?' in "'+cut(clean(row.context),90)+'"':'');
+}
+
+export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes):Promise<Seen>{
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false});
+  const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
+  const clean=redactor(secrets);
+  const lines=rows.map(row=>line(row as Row,clean));
+  const view:PageView={url:redactUrl(page.url(),page.url(),secrets),title:cut(clean(title),120),elements:[]};
+  // What can be used matters more than text, and what is in view more than the rest.
+  const rank=(row:Row)=>(row.usable?0:2)+(row.shown?0:1);
+  const kept=new Set<number>();
+  let size=Buffer.byteLength(JSON.stringify(view))+32;
+  for(const at of rows.map((_,at)=>at).sort((a,b)=>rank(rows[a] as Row)-rank(rows[b] as Row)||a-b)){
+    size+=Buffer.byteLength(JSON.stringify(lines[at]))+1;
+    if(size>maxBytes){view.truncated=true;break;}
+    kept.add(at);
+  }
+  view.elements=lines.filter((_,at)=>kept.has(at));
+  return {
+    view,
+    async element(ref){
+      const at=rows.findIndex(row=>row.ref===ref);
+      if(at<0||!ref||!kept.has(at))return;
+      const found=await handle.evaluateHandle(({elements},index)=>elements[index],ref-1);
+      const {role,name,context}=rows[at];
+      return {handle:found.asElement() as ElementHandle,role,name,context};
+    },
+    dispose:()=>handle.dispose()
+  };
+}
+
+const escape=(text:string)=>text.replace(/[&<>"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[char]!);
+
+/** The DOM without scripts, styles, comments and values, cut at line ends into parts of at most domBytes. */
+export async function pageDom(page:Page,secrets:readonly string[],{css,part=1}:{css?:string;part?:number}={}){
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],css,dom:true});
+  const nodes=await handle.evaluate(result=>result.nodes).finally(()=>handle.dispose());
+  const clean=redactor(secrets);
+  const base=page.url();
+  const write=(node:Tree):string=>{
+    if(typeof node==='string')return escape(clean(node));
+    const attributes=Object.entries(node.a).map(([name,value])=>' '+name+(value===''?'':'="'+escape(cut(
+      name==='href'||name==='action'?redactUrl(value,base,secrets):clean(value),200))+'"')).join('');
+    const inner=node.c.map(write).join('');
+    return '<'+node.t+attributes+'>'+(/^(?:input|br|hr|img)$/.test(node.t)?'':inner+'</'+node.t+'>')+'\n';
+  };
+  const parts=[''];
+  const bytes=(text:string)=>Buffer.byteLength(JSON.stringify(text));
+  let size=0;
+  for(let text of nodes.map(write).join('').split(/(?<=\n)/)){
+    // One line that is larger than a part is cut.
+    while(bytes(text)>domBytes-2)text=cut(text,Math.floor(text.length*.8));
+    if(size+bytes(text)>domBytes-2){parts.push('');size=0;}
+    parts[parts.length-1]+=text;
+    size+=bytes(text)-2;
+  }
+  if(!Number.isInteger(part)||part<1||part>parts.length)throw Error('The DOM has parts 1 to '+parts.length);
+  return {dom:parts[part-1],part,parts:parts.length};
+}
+
+/** A PNG with every field, frame and secret blacked out, by the masking runtime AI uses. */
+export async function pageImage(page:Page,secrets:readonly string[],{full=false,signal}:{full?:boolean;signal:AbortSignal}):Promise<{png:Buffer;cut?:true}>{
+  const deadline=Date.now()+15000;
+  const viewport=async()=>{
+    const {handle,png}=await capture(page,page.url(),deadline,signal,secrets);
+    await handle.dispose();
+    return png;
+  };
+  if(!full)return {png:await viewport().catch(viewport)};
+  const paint=async()=>{
+    const handle=await page.evaluateHandle(snapshot,{maskSelector:mask,secrets});
+    return handle.evaluate(({metadata})=>metadata.secretPaintSelectors).finally(()=>handle.dispose());
+  };
+  const selectors=await paint();
+  const size=await page.evaluate(()=>({width:innerWidth,height:Math.max(innerHeight,document.documentElement.scrollHeight)}));
+  const png=await page.screenshot({fullPage:true,clip:{x:0,y:0,width:size.width,height:Math.min(size.height,imageHeight)},
+    mask:[page.locator(mask)],maskColor:'#000',scale:'css',timeout:Math.max(1,deadline-Date.now()),
+    style:[mask,...selectors].join(',')+'{transition:none!important;opacity:0!important;outline:none!important}'});
+  signal.throwIfAborted();
+  // Text that appeared during the capture was not covered.
+  if(JSON.stringify(selectors)!==JSON.stringify(await paint()))throw Error('The page changed during the screenshot');
+  if(png.length>imageBytes)return {png:await viewport(),cut:true};
+  return {png,...(size.height>imageHeight&&{cut:true as const})};
+}
+
+/** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */
+export async function targetSelector(page:Page,target:{handle:ElementHandle;role:string;name:string;context:string},
+    secrets:readonly string[]):Promise<{css:string}|{role:string;name:string}|undefined>{
+  const clean=redactor(secrets);
+  const same=async(locator:ReturnType<Page['locator']>)=>await locator.count()===1&&
+    await locator.evaluate((node,original)=>node===original,target.handle,{timeout:2000}).catch(()=>false);
+  const candidates=await target.handle.evaluate((element,context)=>{
+    const el=element as Element;
+    const quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+    const tag=el.localName,first:string[]=[],later:string[]=[];
+    if(el.id)first.push('#'+CSS.escape(el.id));
+    for(const name of ['name','aria-label','placeholder','for','title','href']){
+      const value=el.getAttribute(name);
+      if(value&&value.length<=80&&!(name==='href'&&/[?#]/.test(value)))(name==='name'?first:later).push(tag+'['+name+'='+quote(value)+']');
+    }
+    const own=(el.textContent??'').replace(/\s+/g,' ').trim();
+    const self=own&&own.length<=60?tag+':text-is('+quote(own)+')':tag;
+    later.push(self);
+    // Anchor to the row, card or section by a text that names it.
+    for(let box=el.parentElement;box&&box!==document.body;box=box.parentElement){
+      const kind=box.localName+(box.id?'#'+CSS.escape(box.id):box.classList.length?'.'+CSS.escape(box.classList[0]):'');
+      for(const label of box.querySelectorAll('h1,h2,h3,h4,h5,h6,th,td,legend,strong,b,dt,label,span,p,a,div')){
+        const text=(label.textContent??'').replace(/\s+/g,' ').trim();
+        if(label!==el&&!el.contains(label)&&text.length>1&&text.length<=60&&context.includes(text)){
+          later.push(kind+':has-text('+quote(text)+') '+self);
+          break;
+        }
+      }
+    }
+    const path:string[]=[];
+    for(let node:Element|null=el;node;){
+      if(node.id){path.unshift('#'+CSS.escape(node.id));break;}
+      let index=1;
+      for(let prev=node.previousElementSibling;prev;prev=prev.previousElementSibling)if(prev.localName===node.localName)index++;
+      path.unshift(node.localName+':nth-of-type('+index+')');
+      const parent:Element|null=node.parentElement;
+      // A CSS selector crosses a shadow root only as a descendant.
+      if(parent){path.unshift('>');node=parent;}else node=(node.getRootNode() as ShadowRoot).host??null;
+    }
+    return {first,later,path:path.join(' ').replace(/^> /,'')};
+  },target.context);
+  const usable=(css:string)=>!css.includes('${')&&clean(css)===squash(css);
+  for(const css of candidates.first.filter(usable))if(await same(page.locator('css='+css)))return {css};
+  const {role,name}=target;
+  if((role==='button'||role==='link')&&name&&name.length<=80&&clean(name)===name&&
+      await same(page.getByRole(role,{name,exact:true})))return {role,name};
+  for(const css of [...candidates.later,candidates.path].filter(usable))if(await same(page.locator('css='+css)))return {css};
+}

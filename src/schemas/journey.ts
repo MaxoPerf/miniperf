@@ -5,7 +5,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -593,6 +593,19 @@ function pausedScriptLockSchema(includeReads=false){
   visit(schema);
   return schema;
 }
+// 1.5.0: select and hover.
+function pointerLockSchema(){
+  const schema=predicateLockSchema();
+  const {$schema,...added}=z.toJSONSchema(currentActions);
+  function visit(node:unknown){
+    if(!node||typeof node!=='object')return;
+    Object.values(node).forEach(visit);
+    const {properties}=node as {properties?:Record<string,unknown>};
+    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(added);
+  }
+  visit(schema);
+  return {...schema,$id:'urn:miniperf:journey-lock:1.5.0'};
+}
 function predicateLockSchema(){
   const schema=pausedScriptLockSchema(true);
   const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
@@ -1165,6 +1178,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.5.0' as const,
+    schema:pointerLockSchema(),
+    changes:'Lock a choice in a list (select) and a hover, which a compile provider asks for by element.',
   },
   {
     kind:'lock',version:'1.4.0' as const,

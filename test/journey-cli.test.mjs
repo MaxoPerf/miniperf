@@ -352,7 +352,8 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
       const {messages,model,stream}=JSON.parse(text);
       const content=messages[1].content;
       calls.push([phase,model,stream,req.headers.authorization,typeof content==='string'?'text':content[1]?.type]);
-      const result=phase==='compile'?{steps:[{click:{role:'button',name:'Buy'}}]}:
+      const buy={click:{role:'button',name:'Buy'}};
+      const result=phase==='compile'?JSON.parse(content).view?{steps:[buy,{done:true,left:[]}]}:{steps:[buy],left:[]}:
         {decision:{schemaVersion:2,kind:'assertion',outcome:'pass',observationId:JSON.parse(content[0].text).evidence.observationId}};
       if(stream){
         const part={choices:[{index:0,delta:{content:JSON.stringify(result)},finish_reason:'stop'}]};
@@ -453,7 +454,7 @@ test('installed compiler uses only explicitly bound keys in split mode',{skip:pr
   await writeFile(join(cwd,'codex'),`#!/usr/bin/env node
     process.stdin.resume();
     const key=process.env.CODEX_API_KEY;
-    console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}]}));
+    console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}],left:[]}));
   `,{mode:0o700});
   const env={...base_env,PATH:cwd+':'+base_env.PATH,HOME:cwd,CODEX_API_KEY:'ambient',COMPILER_KEY:'bound'};
   for(const [args,target] of [
@@ -707,7 +708,7 @@ test('a --live compile warns on stderr and keeps --json stdout one document',{ti
   await put('shop.yaml',{scenarios:{shop:{browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'4s'},
     steps:[{go:base+'/product'},{ai:'Does the shop look right?'}]}}});
   const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json','--progress',
-    ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true}]}));
+    ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true,left:[]}]}));
   assert.equal(JSON.parse(stdout).schemaVersion,'1.2.0');
   // With --json --progress stderr is one JSON object per line, warnings included.
   const lines=stderr.split('\n').filter(Boolean).map(line=>JSON.parse(line));

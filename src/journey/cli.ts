@@ -85,7 +85,9 @@ const help = `miniperf plan|compile|run [project.yaml]
   --live                Always run each scenario once in a browser during compile. Without it, compile runs a browser only for lines that need the page: after one question on a terminal, or with --allow-generated
   --evaluate-runtime    Allow runtime AI decisions with masked screenshots during a browser pass
   --suggest-pages       Preview local page maps with --live --json
-  --no-share-page       Never send the page to the compile provider. By default compile and run send its URL path, heading\n                        selectors, form labels and button and link names when a line needs the page (--share-page is accepted)
+  --no-share-page       Send nothing of your site to the compile provider. By default compile and run send what the page
+                        shows, as text and if needed as a screenshot, and may read GET addresses for HTTP steps.
+                        Passwords and field values are left out (--share-page is accepted)
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
   Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run on one worker. With a fail rule, a user goes on after a failed step
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
@@ -227,7 +229,7 @@ function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][
 /** What each new line will do, for review before it runs. */
 function describeLines(rows:(CompiledLine&GateRow)[]){
   return rows.map(row=>'  '+(row.line??'?')+'  '+safe(row.text)+(row.actions?
-    row.actions.map(action=>'\n      '+safe(readable(action))).join(''):
+    row.actions.map((action,i)=>'\n      '+safe(readable(action))+(row.explored?.includes(i)?'  (used to find the target)':'')).join(''):
     '  →  '+(row.predicate?safe(row.predicate.cases.map(checkText).join(', ')):'decided by AI during the run'))).join('\n')+'\n';
 }
 function explainLines(rows:(CompiledLine&GateRow)[]){
@@ -824,12 +826,27 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(command==='run'&&openLines.length&&source&&!v.json)
       console.error('Compiling '+openLines.length+' step'+(openLines.length===1?'':'s')+' with '+providerName+'…');
     let pagesApproved=false,saved=false;
+    // What the question about the page and, without a terminal, the line on stderr say.
+    const sent='send what the page shows, as text and if needed as a screenshot, to '+providerName+'. Passwords and field values are left out.';
+    const tries='It may also try menus and buttons to find a target; what it uses is saved and repeated on each run.';
+    let reading:Promise<boolean>|undefined;
+    const warn=(message:string)=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message);
     const sharing={
       sharePage:v['no-share-page']?false:v['share-page']||undefined,
       onPageShare:()=>{
-        const notice='Sending what the page shows to '+providerName+'. Turn this off with --no-share-page.';
-        if(!pagesApproved)console.error(v.json&&v.progress?JSON.stringify({warning:notice}):notice);
+        if(!pagesApproved)warn('MiniPerf will '+sent+' '+tries+' Turn this off with --no-share-page.');
       },
+      // A question about an unclear sentence needs no option on a terminal.
+      askUser:terminal&&!v.frozen&&!v.preview?terminalQuestions(!!v.json):undefined,
+      // Asked once per command, before the first read of an HTTP address.
+      confirmHttpLook:(origins:string[])=>reading??=(async()=>{
+        const from=safe(origins.join(', '));
+        if(v['allow-generated']){
+          warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
+          return true;
+        }
+        return terminal&&await yes('MiniPerf can read from '+from+' to find the path, and send what it reads to '+providerName+'. Continue? [y/N] ');
+      })(),
       // On a terminal a line that needs the page is asked about once; --allow-generated answers in advance.
       confirmPage:!terminal||v.live||v.frozen||v.preview||command==='compile'&&v['allow-generated']?undefined:
         async(open:(OpenLine&GateRow)[],compiled:CompiledLine[])=>{
@@ -843,8 +860,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           url??=before.flatMap(line=>(line.actions??[]) as {go?:string}[]).map(action=>action.go).find(Boolean);
           process.stderr.write(open.length+(open.length===1?' step needs':' steps need')+' to see the page:\n'+
             open.map(row=>'  '+row.file+':'+row.line+'  '+safe(row.text)).join('\n')+
-            '\nMiniPerf can open '+safe(String(url??'the site'))+' in a browser, run the steps once, and send the names of\n'+
-            'buttons, links and fields to '+providerName+'. The steps really happen there, for example an order.\n'+
+            '\nMiniPerf can open '+safe(String(url??'the site'))+' in a browser, run the steps once, and '+sent+'\n'+
+            tries+' The steps really happen there, for example an order.\n'+
             (before.length?'These run in the browser first:\n'+before.map(row=>'  '+row.file+':'+row.line+'  '+
               safe(row.actions?row.actions.map(readable).join(', '):row.text)).join('\n')+'\n':''));
           if(!await yes('Continue? [y/N] '))
@@ -857,7 +874,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       // One user once: the page question already allowed the browser to do this. Any repetition is asked again.
       const once=pagesApproved&&planJourney(file,{...selection,lenient:true}).every(plan=>
         plan.concurrency*plan.browsers.length===1&&plan.iterations===1&&plan.durationMs===null);
-      if(!v['allow-generated']&&!once&&!await yes('Run these actions? [y/N] '))
+      // Actions the AI chose to find a target are asked about even for one user.
+      if(!v['allow-generated']&&(!once||lines.some(line=>line.explored))&&!await yes('Run these actions? [y/N] '))
         throw new Declined('Nothing was run. The lock is unchanged. Change the step, or write it as an explicit step, and run again.');
       saved=true;
     };
@@ -872,13 +890,19 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const recordings=v.correlate?parseCorrelationJson(await readApiFile(v.correlate,8*1024*1024)):undefined;
       let compiledLines:CompiledLine[]=[];
       const {steps,scenarios,suggestions,linked}=await compileJourney(file,{
-        ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
+        ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},
+        // Like run: a check of a response that no fixed rule can express is decided by the AI during the run.
+        authorizeRuntimeControl:(_,action)=>action==='assert'&&
+          typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
         suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live?true:undefined,onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),allowGenerated:v['allow-generated'],profile:v.profile,
         preview:v.preview,step:v.step,until:v.until,changed:v.changed,
-        onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
-          JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
+        onProgress:event=>{
+          if(v.progress)console.error(v.json?JSON.stringify(event):
+            JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+(event.activity??event.decision));
+          else if(event.activity&&!v.json)console.error(safe(event.activity));
+        }
       });
       const modes=scenarios.some(s=>s.controls?.some(c=>c.executionMode));
       const rows=located(file,compiledLines);
@@ -947,7 +971,12 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,...sharing,confirmActions,onPrepared:openView,onSummary:run=>{outcome=run;},expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,...sharing,confirmActions,
+          onProgress:event=>{
+            if(!event.activity)return;
+            if(v.progress&&v.json)console.error(JSON.stringify(event));
+            else if(!v.json)console.error(safe(event.activity));
+          },onPrepared:openView,onSummary:run=>{outcome=run;},expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));

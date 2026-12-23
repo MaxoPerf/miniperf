@@ -1,0 +1,36 @@
+[
+  {
+    "id": "journey-lock",
+    "version": "1.5.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "shop": {
+          "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "steps": [
+            {
+              "id": "steps[0]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "provider",
+              "actions": [
+                {
+                  "hover": {
+                    "css": "#menu"
+                  }
+                },
+                {
+                  "select": {
+                    "css": "#country",
+                    "option": "France"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

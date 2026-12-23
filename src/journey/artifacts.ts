@@ -57,7 +57,14 @@ const priorActions = z.union([actions, z.tuple([scheduled])]);
 export const deferredActions = z.union([...priorActions.options, deferredAssertion]);
 // A stated pause is compiled locally and is always the only action of its step.
 export const pauseActions = z.tuple([pauseAction]);
-export const compiledActions = z.union([actions, pauseActions]);
+// Lock 1.5.0 adds choosing in a list and hovering, which a provider asks for by element.
+const pointerActions=[
+  z.strictObject({select:z.strictObject({css:text,option:text})}),
+  z.strictObject({hover:z.strictObject({css:text})}),
+] as const;
+const currentActions=z.array(z.union([...action.options,...pointerActions])).min(1).max(maxCompiledActions);
+export const compiledActions = z.union([currentActions, pauseActions]);
+export {currentActions};
 export const scriptActions = z.tuple([scriptAction]);
 // HTTP scenarios compile to requests. A browser step never replays them.
 export const requestAction = z.strictObject({request:z.strictObject({
@@ -81,7 +88,7 @@ export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateS
   domain:z.literal('http'),
   cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
 })})]);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions]);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,

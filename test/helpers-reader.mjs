@@ -59,8 +59,10 @@ export const reader={
 reader.compile=reader.compile.bind(reader);
 reader.compilePredicate=reader.compilePredicate.bind(reader);
 
-/** The same answers in the reply form of a real provider. */
-function reply(data){
+/** The same answers in the reply form of a real provider. An open page asks for the end of the line; so does a system prompt that names "left". */
+function reply(data,system){
+  if(data.view)return {steps:[...steps(data.instruction),{done:true,left:[]}]};
+  if(system.includes('"left"'))return {...reply(data,''),left:[]};
   if(typeof data.question==='string')return {predicate:predicate(data)};
   if(typeof data.instruction!=='string')refuse(data);
   return {steps:data.allow?requests(data.instruction):paged(steps(data.instruction),data.page)};
@@ -73,11 +75,12 @@ if(!isMainThread&&workerData?.reader){
     let body='';
     for await(const chunk of req)body+=chunk;
     try{
-      const content=JSON.parse(body).messages.at(-1).content;
+      const [system,user]=JSON.parse(body).messages;
+      const content=user.content;
       const data=JSON.parse(typeof content==='string'?content:content[0].text);
       // Posted before the reply, so the call is readable as soon as the command ends.
       port.postMessage(data);
-      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply(data))},finish_reason:'stop'}]}));
+      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply(data,system.content))},finish_reason:'stop'}]}));
     }catch(error){res.writeHead(400).end(error.message);}
   });
   server.listen(0,'127.0.0.1');

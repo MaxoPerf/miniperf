@@ -1,4 +1,5 @@
 import {formMasks} from './form-masks.js';
+import {pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -41,9 +42,17 @@ type Settings={
   forced?:boolean;evaluateRuntime?:boolean;evaluator?:Partial<Evaluator> & {decideControl?:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>};freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
   suggestions?:PageSuggestion[];
+  /** The compile provider looks at the page itself and picks among equal targets. */
+  looking?:boolean;
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
 };
+
+/** A selector that reads field values would tell the provider what they are. Escapes, namespaces and
+ *  comments can hide the attribute name, and >> starts another selector engine. */
+function noValueSelector(css:unknown){
+  if(typeof css==='string'&&/>>|\/\*|\[\s*(?:\*?\|\s*)?value\b|\[[^\]]*\\/i.test(css))throw Error('a selector may not read field values');
+}
 
 // The browser is intentionally opt-in. Never infer a control-flow path or replay
 // an interrupted action in order to recover a missing target.
@@ -142,7 +151,8 @@ export function liveDriver(bundle:Project,options:Settings){
         }else if(Array.isArray(ai.action)||ai.action==='click'){
           if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval')
             throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
-        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
+        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert'&&
+          !(options.looking&&ai.action==='type'))throw unsupported();
         // Instructions and directives name the origins a browser pass may visit.
         for(const text of [typeof step.ai==='string'?step.ai:ai.instruction,...(Array.isArray(ai.directives)?ai.directives:[])])
           for(const [url] of String(text??'').matchAll(/https?:\/\/[^\s"'`<>)\]]+/g))allowOrigin(url.replace(/[.,;:!?]+$/,''));
@@ -494,7 +504,76 @@ export function liveDriver(bundle:Project,options:Settings){
     pending=undefined;
     await release();
   }
+  // What the compile provider may see of the open page. Local input values are hidden like secrets.
+  let seen:Seen|undefined;
+  const local:string[]=[];
+  const secrets=()=>[...new Set([...sensitive,...vars.sensitive,...local])].filter(value=>value.length>=3);
+  async function opened(){
+    const active=await session();
+    await active.settle();
+    await Promise.all(tabChecks);
+    checkOrigin(active.page.url());
+    return active.page;
+  }
+  const looks={
+    hide(values:readonly string[]){local.push(...values);},
+    async view(maxBytes:number){
+      await forget();
+      await seen?.dispose().catch(()=>{});
+      seen=await pageView(await opened(),secrets(),maxBytes);
+      return seen.view;
+    },
+    async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
+    async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
+    // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
+    // and requires exactly one element on the live page, so nothing is sent otherwise.
+    async target(action:Fields):Promise<Fields>{
+      const [kind,value]=Object.entries(action)[0]??[];
+      if(Object.keys(action).length!==1||!value||typeof value!=='object'||Array.isArray(value))return action;
+      const {ref,css,role,name,...rest}=value as Fields;
+      const page=await opened();
+      noValueSelector(css);
+      const absent=kind==='wait'&&['notvisible','notpresent'].includes(String(rest.condition));
+      const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
+        const count=await locator.count().catch(()=>-1);
+        if(count<0)throw Error('invalid selector '+what);
+        if(count!==1&&!(absent&&!count))throw Error(what+' matches '+count+' elements, not one');
+      };
+      let found:Fields;
+      // Alternatives written in the instruction: one of them must name exactly one element.
+      const {locators}=value as {locators?:{by:string;value:string}[]};
+      if(Array.isArray(locators)){
+        for(const item of locators)noValueSelector(item.value);
+        const named=locators.filter(item=>item.by==='id'||item.by==='css').map(item=>item.by==='id'?'[id="'+item.value+'"]':item.value);
+        const counts=await Promise.all(named.map(css=>page.locator('css='+css).count().catch(()=>0)));
+        if(named.length&&!counts.includes(1))throw Error('no locator matches exactly one element');
+        return action;
+      }
+      if(ref!==undefined){
+        const item=await seen?.element(Number(ref));
+        if(!item)throw Error('['+String(ref)+'] is not in the current view');
+        // A role and name form only fits a click, so other kinds get a CSS selector.
+        const selector=await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
+        if(!selector)throw Error('no selector finds only ['+String(ref)+']');
+        found=selector;
+      }else if(typeof css==='string'){
+        await one(page.locator('css='+css),css);
+        found={css};
+      }else if(kind==='click'&&(role==='button'||role==='link')&&typeof name==='string'){
+        await one(page.getByRole(role,{name,exact:true}),role+' "'+name+'"');
+        found={role,name};
+      }else throw Error(String(kind)+' needs a ref or a css selector');
+      if(kind==='select'){
+        const offered=await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLSelectElement
+          ?[...node.options].flatMap(option=>[option.label,option.value]):undefined,undefined,{timeout:2000});
+        if(!offered)throw Error('select needs a list; open this one with click');
+        if(!offered.includes(String(rest.option)))throw Error('the list has no option "'+String(rest.option)+'"');
+      }
+      return {[kind]:{...found,...rest,...(kind==='wait'&&{condition:rest.condition??'visible',timeout:rest.timeout??'30s'})}};
+    }
+  };
   return {
+    looks,
     forced:!!options.forced,
     forget,
     async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,range?:ReadonlySet<string>){
@@ -512,8 +591,10 @@ export function liveDriver(bundle:Project,options:Settings){
       if(matches.length===1) return {actions:[{click:matches[0]}]};
       if(matches.length<2) return;
       const ambiguous=()=>Error('Ambiguous live target. Supply an explicit selector or use --ask with uniquely identified controls.');
-      if(!options.onQuestion||matches.length>10) throw ambiguous();
-      const choices=[];
+      // A provider that looks at the page tells equal targets apart itself.
+      if(!options.onQuestion||matches.length>10){if(options.looking)return;throw ambiguous();}
+      const choices:{id:string;role:'button'|'link';element:ElementHandle}[]=[];
+      try{
       for(const role of new Set(matches.map(item=>item.role))){
         const elements=await current.page.getByRole(role,{name,exact:true}).elementHandles();
         handles.push(...elements);
@@ -526,6 +607,11 @@ export function liveDriver(bundle:Project,options:Settings){
         }
       }
       if(choices.length!==matches.length) throw ambiguous();
+      }catch(error){
+        if(!options.looking)throw error;
+        await release();
+        return;
+      }
       const answer=await chooseTarget(path,choices,options.onQuestion,currentSignal);
       const selected=choices.find(c=>c.id===answer.optionId)!;
       const target={role:selected.role,name};
