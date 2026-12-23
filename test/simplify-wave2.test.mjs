@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {chmodSync,cpSync,existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {parse,stringify} from 'yaml';
 import {x} from 'tar';
@@ -79,14 +79,14 @@ async function workspace(t){
       for await(const chunk of req)body+=chunk;
       asked.push(body);
       const content=JSON.parse(body).messages.at(-1).content;
-      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply(JSON.parse(typeof content==='string'?content:content[0].text)))},
-        finish_reason:'stop'}]}));
+      const said=await reply(JSON.parse(typeof content==='string'?content:content[0].text));
+      res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(said)},finish_reason:'stop'}]}));
     });
     mkdirSync(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
     writeFileSync(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),
       JSON.stringify({compile:{provider:'local',model:'m',endpoint:url+'/v1'}}));
   };
-  return {dir,home,env,base,seen,asked,write,read,run,terminal,provider};
+  return {dir,home,env,base,seen,asked,write,read,exec,run,terminal,provider};
 }
 
 const journey=(steps,more={},row={iterations:1})=>({version:1,execution:[{executor:'http',scenario:'shop',...row}],
@@ -471,4 +471,109 @@ process.exitCode=script.includes('broken script')?17:0;
     assert.match(refused.all,/passing\.yaml is a workload file/);
   }
   assert.equal(readFileSync(started,'utf8'),'xxxxxx','nothing started');
+});
+
+const chrome=process.env.MINIPERF_TEST_CHROME;
+const browserTest=(name,fn)=>test(name,{skip:!chrome,timeout:130000},fn);
+const typed=['password-31337','field-value-31337'],projectSecret='project-secret-31337',savedSecret='saved-secret-31337';
+const end={done:true,left:[]};
+const ref=(data,pattern)=>Number(/^\[(\d+)\]/.exec(data.view.elements.find(item=>pattern.test(item)))[1]);
+
+/** A page that holds a password, a filled field and both secrets, and a browser project with one sentence. */
+async function profile(t,w,sentence){
+  const hits=[];
+  const url=await listen(t,(req,res)=>{
+    if(req.url!=='/favicon.ico')hits.push(req.url);
+    res.setHeader('content-type','text/html');
+    res.end(`<!doctype html><title>Profile</title><h1>Profile ${projectSecret}</h1><p>Key ${savedSecret}</p>
+<input type="password" aria-label="Password" value="${typed[0]}"><input aria-label="Name" value="${typed[1]}">
+<button onclick="fetch('/menu');document.getElementById('out').hidden=false">Account</button>
+<button id="out" hidden>Log out</button>`);
+  });
+  w.write('shop.yaml',{version:1,execution:[{scenario:'shop',iterations:1}],scenarios:{shop:{browser:{executablePath:chrome,timeout:'3s'},
+    steps:[{go:url+'/'},{ai:sentence},{if:'1 == 2',then:[{type:{css:'input',value:'${secret.SAVED}'}}]}]}}});
+  const set=await w.run(['secret','set','SAVED','--for','shop.yaml'],{},savedSecret+'\n');
+  assert.equal(set.status,0,set.all);
+  // Chrome's launcher script needs the system tools.
+  const extra={PATH:w.env.PATH+':/usr/bin:/bin',PIN:projectSecret};
+  const args=['compile','shop.yaml','--allow-generated','--trust-tools','--secret','PIN'];
+  return {url,hits,extra,args,lock:join(w.dir,'shop.lock.yaml')};
+}
+const noValues=bodies=>{
+  assert.ok(bodies.length);
+  for(const body of bodies){
+    const text=body.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g,'');
+    for(const value of [...typed,projectSecret,savedSecret])assert.ok(!text.includes(value),value+' was sent');
+  }
+};
+
+browserTest('AC37 the AI looks at the DOM and a screenshot, acts and looks again',async t=>{
+  const w=await workspace(t);
+  const replies=[
+    {look:'dom'},{look:'screenshot'},
+    data=>({steps:[{click:{ref:ref(data,/button "Account"/)}},{continue:true}]}),
+    data=>({steps:[{click:{ref:ref(data,/button "Log out"/)}},end]}),
+  ];
+  const data=[];
+  await w.provider(request=>{
+    if(!request.view)return {steps:[],left:[]};
+    data.push(request);
+    const next=replies.shift();
+    return typeof next==='function'?next(request):next??{};
+  });
+  const p=await profile(t,w,'Log out in the account menu');
+  const result=await w.run(p.args,p.extra);
+  assert.equal(result.status,0,result.all);
+  assert.match(data[1].look.dom,/Profile \[redacted\]|<h1>Profile/);
+  assert.equal(w.asked.filter(body=>body.includes('data:image/png;base64,')).length,1,'the screenshot was sent');
+  assert.ok(p.hits.includes('/menu'),'the action reached the page');
+  assert.match(w.read('shop.lock.yaml'),/click/);
+  noValues(w.asked);
+});
+
+browserTest('AC38 a question, a no and a part left out never pass',async t=>{
+  for(const [reply,expected] of [
+    [{ask:{question:'Which menu?',choices:['Account','Help']}},/can mean Account or Help\. Say which one\. Answer of the AI: Which menu\?/],
+    [{cannot:{reason:'There is no archive button'}},/this step cannot be done\. Answer of the AI: There is no archive button/],
+    [{steps:[{done:true,left:['archive it']}]},/not done: archive it\./],
+  ]){
+    const w=await workspace(t);
+    await w.provider(request=>request.view?reply:{steps:[],left:[]});
+    const p=await profile(t,w,'Archive it in the menu');
+    const result=await w.run(p.args,p.extra);
+    assert.equal(result.status,1,result.all);
+    assert.match(result.all,expected);
+    assert.equal(existsSync(p.lock),false);
+    noValues(w.asked);
+  }
+});
+
+browserTest('AC39 the page is shared unless turned off, and said so first',async t=>{
+  const w=await workspace(t);
+  const shared=/MiniPerf will send what the page shows, as text and if needed as a screenshot, to local\. Passwords and field values are left out\./;
+  let stderr='',saidFirst;
+  await w.provider(async request=>{
+    if(!request.view)return {steps:[],left:[]};
+    await new Promise(done=>setTimeout(done,500));
+    saidFirst??=shared.test(stderr);
+    return {steps:[{click:{ref:ref(request,/button "Account"/)}},end]};
+  });
+  const p=await profile(t,w,'Open the account menu');
+  const child=spawn(process.execPath,[cli,...p.args],{cwd:w.dir,env:{...w.env,...p.extra},timeout:90000});
+  child.stderr.on('data',chunk=>{stderr+=chunk;});
+  child.stdout.resume();
+  const [status]=await once(child,'close');
+  assert.equal(status,0,stderr);
+  assert.equal(saidFirst,true,'the line comes before the first request with page data\n'+stderr);
+  assert.ok(w.asked.some(body=>body.includes('Account')&&body.includes('elements')),'the page was sent');
+  noValues(w.asked);
+  rmSync(p.lock);
+  w.asked.length=0;
+  p.hits.length=0;
+  const off=await w.run([...p.args,'--no-share-page'],p.extra);
+  assert.notEqual(off.status,0,off.all);
+  assert.doesNotMatch(off.all,shared);
+  // Whatever was sent holds nothing of the page: no view, no look, none of its words.
+  for(const body of w.asked)assert.doesNotMatch(body,/Log out|Profile|elements|data:image|31337/);
+  assert.deepEqual(p.hits,[]);
 });
