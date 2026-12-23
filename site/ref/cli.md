@@ -246,7 +246,7 @@ Look for two transactions with zero known failures and both book names in the se
 | Operation | Options | Usage and limits |
 | --- | --- | --- |
 | `browser list` | | List local browsers and installation status. |
-| `browser sessions PROVIDER ACTION [SESSION]` | | Development build. Use `fleet` or `third-party`. Choose `list`, or supply a session ID for `inspect`, `pause`, `takeover`, `resume` or `close`. |
+| `browser sessions PROVIDER ACTION [SESSION]` | | Use `fleet` or `third-party`. Choose `list`, or supply a session ID for `inspect`, `pause`, `takeover`, `resume` or `close`. |
 | `browser install NAME` | | Download a Playwright build for `chromium`, `firefox` or `webkit`. |
 | `watch check FILE` | `--json` | Repeat validation on save. This is the default watch action. The file defaults to `miniperf.yaml`. |
 | `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |

@@ -57,6 +57,8 @@ test('long forms fail on an ordinary page and pass on an allowed one',()=>{
     assert.equal(run(text).errors.length,1,text);
     assert.deepEqual(run(text,'docs/journey-syntax.md').errors,[]);
   }
+  assert.deepEqual(run('| Adapter | `--provider` |\nminiperf judge calibrate c.json --provider NAME\nminiperf assistant author --provider claude\n'+
+    '```yaml\ncriteria:\n- {subject: fail, condition: ">", threshold: 0, tier: request}\n- {subject: p95, label: a, optional: true}\n```\n').errors,[]);
   assert.deepEqual(run('```yaml\nsteps:\n- ai: {instruction: Buy, directives: [Guest]}\n- request: {url: /a, status: 200}\ncriteria: [fail>0]\n'+
     'monitor:\n  criteria:\n  - {source: q, metric: lag, above: 1}\n```\n```bash\nminiperf ai probe --provider codex --check compile\nminiperf run URL --runtime-provider codex\n```\n').errors,[]);
 });

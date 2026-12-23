@@ -113,7 +113,7 @@ The registry dispatches a declared `resource` using MCP `resources/read` before 
 
 ### Trace a control visit
 
-Development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
+Journeys with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) validate the expanded tree, including dormant cases, and budget its maximum path before execution. The static source path identifies the condition. A visit ties the run, user, iteration and loop occurrence to its observations. Every attempt gets a new observation ID. The host checks a typed [version 3 decision](api-runtime.md#return-a-typed-decision) before dispatching an authored path. Final completion records the body count and skipped paths separately from the last observation.
 
 [Native control exports](https://miniperf.io/library/ref-cli.html#native-ai-control-exports) carry a source map with the reviewed revision, plugin revision and `aiControlV1` capability. The local host checks the exported files and negotiates the capability before target traffic. Provider credentials stay outside the program. Control messages and inference time stay outside application measurements. A missing terminal cannot stand in for skipped work.
 
@@ -462,7 +462,7 @@ Expect one lookup, one compiled click and visits to `/` and `/done`. The script 
 
 ### Inspect the tool dependencies of a frozen copy
 
-The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The native compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
+The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
 
 `resourceReview` observes `checkProject` after compilation. The static traversal counts direct and scheduled reads under `worker` and required runtime lookups under `evidence`. A complete review needs only the tools permission, at most 32 distinct read methods, fixed resources with no arguments, a named tunnel and an expected server version. Additional servers, unreferenced methods and model-selected calls prevent a summary. No registry is instantiated.
 

@@ -38,7 +38,7 @@ Generated Selenium steps run in Chrome or Firefox (`scenario.browser`, `modules.
 and accept `if`, `loop` and `foreach` blocks, frame and window actions, `drag` and `typeSecret`.
 Named screenshots in a loop get `-2`, `-3` suffixes. Unsupported `moz:firefoxOptions` keys
 (only `args`, `binary`, `prefs`) and `loopOverData` are rejected. Failed response capture and proxy recording require Chrome.
-Development builds can use Safari on macOS with Remote Automation enabled. Set
+Journeys can use Safari on macOS with Remote Automation enabled. Set
 `scenario.browser` to `safari` and `modules.selenium.headless` to `false`. Use one visible
 user per Mac. Native Safari qualification is pending. See
 `docs/executors.md` under "Branches, loops, frames and windows" before editing such a journey.
@@ -701,18 +701,7 @@ labels, executor and time window. For example, add `--tier request --filter fail
 to isolate assertion failures. Check `results.evidence.filter` and compare the selected,
 all and passed populations. A missing count is unknown. Never report it as zero.
 See the [CLI and MCP filter table](../docs/assistants.md) for all nine fields.
-For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider
-request and review its destination and context. Only send the approved request with
-`--send --approve-digest DIGEST`. Choose an OpenAI-compatible endpoint, `--provider anthropic`, or an
-installed agent with `--provider codex`, `claude`, `agy` or `cursor`. See
-[Claude and agent providers](../docs/assistants.md#ask-claude-or-an-installed-agent). For a provider to see KPI totals during diagnosis
-or explanation, approve `--include-result-summary` separately. For comparisons use
-`--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all
-minus passed, in milliseconds). MCP `results_explain` and the Node.js library's
-`explainResults` accept `includeResultComparison: true` to produce the same
-`comparison` object. Never send the full report as context. For hosted authoring or
-diagnosis, check `miniperf assistant hosted --help` and review the exact account or run
-before sending. Treat suggestions as proposals and validate edits separately.
+For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider request and review its destination and context. Only send the approved request with `--send --approve-digest DIGEST`. Choose an OpenAI-compatible endpoint, `--provider anthropic`, or an installed agent with `--provider codex`, `claude`, `agy` or `cursor`. See [Claude and agent providers](../docs/assistants.md#ask-claude-or-an-installed-agent). For a provider to see KPI totals during diagnosis or explanation, approve `--include-result-summary` separately. For comparisons use `--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all minus passed, in milliseconds). MCP `results_explain` and the Node.js library's `explainResults` accept `includeResultComparison: true` to produce the same `comparison` object. Never send the full report as context. For hosted authoring or diagnosis, check `miniperf assistant hosted --help` and review the exact account or run before sending. Treat suggestions as proposals and validate edits separately.
 
 ## Exchange projects and recover cloud runs
 

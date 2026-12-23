@@ -209,7 +209,7 @@ For a fill with a `by` selector, write `type: {target: {by: name, value: email},
 
 ## Waits and assertions
 
-For an [AI condition](journey.md#poll-or-repeat-with-a-limit), use `waitFor: {ai: "Is the summary visible?", maxAttempts: 3, timeout: 12s}` with an explicitly approved vision provider. Each check takes a fresh observation in an isolated Chromium context. The built-in runner accepts Chrome (default), Chromium or Edge. Firefox, WebKit and any matrix containing either fail admission. For [native control exports](cli.md#native-ai-control-exports), select one Chrome or Chromium browser. Install the selected browser and, for Selenium, its matching ChromeDriver. Use a development build with AI controls.
+For an [AI condition](journey.md#poll-or-repeat-with-a-limit), use `waitFor: {ai: "Is the summary visible?", maxAttempts: 3, timeout: 12s}` with an explicitly approved vision provider. Each check takes a fresh observation in an isolated Chromium context. The built-in runner accepts Chrome (default), Chromium or Edge. Firefox, WebKit and any matrix containing either fail admission. For [native control exports](cli.md#native-ai-control-exports), select one Chrome or Chromium browser. Install the selected browser and, for Selenium, its matching ChromeDriver.
 
 For selector waits, `wait` and `waitFor` accept the same target, optional `condition` and optional `timeout`. Use `pauseFor: 250ms` for a fixed delay. Prefer a positive wait for an application state over a fixed delay or a disappearance check that could pass before the indicator appears.
 

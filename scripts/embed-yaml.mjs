@@ -13,6 +13,7 @@ const longFormPages=new Set([
   'docs/journey-syntax.md',           // the list of accepted spellings
   'docs/cli-reference.md',
   'docs/inference-providers.md',      // choosing a provider for one run
+  'docs/assistants.md',               // the assistant takes a provider kind, not the saved one
   'docs/local-agents.md',
   'site/guides/choose-provider.md',
   'site/guides/local-agents.md',
@@ -84,7 +85,8 @@ function longForms(text){
       if(name==='criteria'){
         for(const item of value?.items??[]){
           const node=item?.value??item;
-          if(isMap(node)&&keys(node).includes('subject'))add(node,'write the criterion as text, for example "p95 of Checkout > 500ms"');
+          // A text rule cannot set a tier or be optional.
+          if(isMap(node)&&keys(node).includes('subject')&&!keys(node).some(key=>key==='tier'||key==='optional'))add(node,'write the criterion as text, for example "p95 of Checkout > 500ms"');
         }
       } else if(isMap(value)&&name==='ai'&&keys(value).join()==='instruction')add(value,'write the sentence as the step, without "ai:" and "instruction:"');
       else if(isMap(value)&&name==='request'&&keys(value).join()==='url')add(value,'write "request: ADDRESS"');
@@ -102,7 +104,8 @@ export function checkPage(page,source,read,names=[]){
   source.split('\n').forEach((text,index)=>{
     const comment=/^\s*<!-- file: \S+ -->/.test(text);
     if(comment&&!used.has(index+1))fail(index+1,'put a fenced yaml block right under this comment');
-    if(!longFormPages.has(page)&&/(?<![\w-])--provider(?![\w-])/.test(text)&&!/\bai probe\b/.test(text))
+    // ai probe, assistant and judge calibrate take no saved provider; a table row lists the option.
+    if(!longFormPages.has(page)&&/(?<![\w-])--provider(?![\w-])/.test(text)&&!/\b(ai probe|assistant|judge calibrate)\b|^\|/.test(text))
       fail(index+1,'remove --provider: the saved or installed provider is used ("miniperf ai use" changes it)');
   });
   for(const block of all){

@@ -526,7 +526,7 @@ def render(out,mp,tracked,pages,revision):
     first='library/guide-first-api.html' if 'first-api' in short else 'library/guide-install.html'
     paths=tiles([
         (first,'API','Install MiniPerf and check a local response.'),
-        ('library/guide-performance.html','Load','Add virtual users and check thresholds.'),
+        ('library/guide-performance.html','Load','Add virtual users and failure criteria.'),
         ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
         ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
         ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),
