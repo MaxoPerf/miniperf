@@ -100,7 +100,7 @@
 - { id: MUL-009, lines: [ Remember the first order number as FIRST, Type the remembered FIRST into the filter orders box, Press Enter in the filter orders box ], hosted: [ needs_page, needs_page, needs_page ], actions: [ storeText, type, keys ], steps: [ provider, provider, provider ], unsupported: [ storeText ] }
 - { id: MUL-010, lines: [ Type demo_user into the username field, Type the password using the secret LOGIN_PASSWORD, Tick the Remember me checkbox, Click Sign in, Ensure the page says Welcome back ], hosted: [ needs_page, needs_page, needs_page, needs_page, assert_text ], actions: [ type, typeSecret, click, click ], rejected: use a secret reference for sensitive instructions }
 - { id: MUL-011, lines: [ Click the General tab, Turn off Email notifications, Pick 12 March 2026 as the delivery date, Click Save changes, Wait for the Settings saved message to show ], hosted: [ needs_page, needs_page, needs_page, needs_page, needs_page ], actions: [ click, click, type, click, waitFor ], steps: [ provider, provider, provider, provider, provider ] }
-- { id: MUL-012, lines: [ Go to https://shop.example.com, Maximize the window, Take a screenshot, Clear the cookies, Pause for 1 second ], hosted: [ native, native, native, native, native ], actions: [ go, maximizeWindow, screenshot, clearCookies, pauseFor ], steps: [ { native: [ { go: https://shop.example.com } ] }, provider, provider, provider, { native: [ { pauseFor: 1s } ] } ], unsupported: [ clearCookies, maximizeWindow, screenshot ] }
+- { id: MUL-012, lines: [ Go to https://shop.example.com, Maximize the window, Take a screenshot, Clear the cookies, Pause for 1 second ], hosted: [ native, native, native, native, native ], actions: [ go, maximizeWindow, screenshot, clearCookies, pauseFor ], rejected: a sentence cannot clear cookies }
 - { id: MUL-901, lines: [ Sign in as jane and keep me signed in ], hosted: [ needs_page ], actions: [ type, click, click ], steps: [ provider ] }
 - { id: MUL-902, lines: [ Create an account for me ], hosted: [ needs_page ], actions: [], steps: [ provider ] }
 - { id: MUL-903, lines: [ "Press the button that signs me in, whatever it is called today" ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
@@ -126,7 +126,7 @@
 - { id: OUT-002, lines: [ Echo done ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-003, lines: [ Take a screenshot ], hosted: [ native ], actions: [ screenshot ], steps: [ provider ], unsupported: [ screenshot ] }
 - { id: OUT-004, lines: [ Take a screenshot of the checkout ], hosted: [ native ], actions: [ screenshot ], steps: [ provider ], unsupported: [ screenshot ] }
-- { id: OUT-005, lines: [ Clear the cookies ], hosted: [ native ], actions: [ clearCookies ], steps: [ provider ], unsupported: [ clearCookies ] }
+- { id: OUT-005, lines: [ Clear the cookies ], hosted: [ native ], actions: [ clearCookies ], rejected: a sentence cannot clear cookies }
 - { id: OUT-006, lines: [ Log "starting checkout" ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-007, lines: [ Echo the remembered ORDER ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-008, lines: [ Maximize the window and take a screenshot ], hosted: [ native ], actions: [ maximizeWindow, screenshot ], steps: [ provider ], unsupported: [ maximizeWindow, screenshot ] }

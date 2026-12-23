@@ -46,7 +46,7 @@ test('every single-line directive example imports as one authored instruction or
   for(const {id,example} of single){
     assert.deepEqual(parseAiStepLines(example).map(line=>line.text),[example],id);
     if(refused.includes(id)){
-      assert.throws(()=>importAIInstructions(example),/use a secret reference for sensitive instructions/,id);
+      assert.throws(()=>importAIInstructions(example),id==='clearCookies'?/Write the step - \{clearCookies: true\}/:/use a secret reference for sensitive instructions/,id);
       continue;
     }
     const steps=Object.values(parse(importAIInstructions(example).yaml).scenarios).flatMap(scenario=>scenario.steps).flatMap(block=>block.steps);
