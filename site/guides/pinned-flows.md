@@ -217,12 +217,6 @@ Your `miniperf.yaml` may look like this:
 <!-- file: miniperf.yaml -->
 ```yaml
 version: 1
-workspace:
-  team:
-    maxoperf: https://app.maxoperf.example
-    account: ACCOUNT_ID
-    workspace: WORKSPACE_ID
-    tokenEnv: MAXOPERF_TOKEN
 scenarios:
   reader:
     steps:
