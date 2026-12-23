@@ -11052,6 +11052,28 @@
                           }
                         ]
                       }
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 40,
+                      "items": {
+                        "type": "object"
+                      },
+                      "contains": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "select"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "hover"
+                            ]
+                          }
+                        ]
+                      }
                     }
                   ],
                   "description": "Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once."
@@ -12577,7 +12599,7 @@
         }
       ]
     },
-    "digest": "sha256:d1f96f9276cf0f2a73e3860cf6710a27153675084122c89c9f074f7d5fac1de4",
-    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step."
+    "digest": "sha256:5a45515cfb367eaa45d500df91446443b25063cd306a14f9a4526072ae29b39d",
+    "changes": "Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select and hover in ai.compiled."
   }
 ]

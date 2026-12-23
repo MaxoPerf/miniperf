@@ -540,6 +540,14 @@ test('an agent CLI may put a sentence before its answer to the page conversation
   assert.deepEqual(await ask(),[{click:{ref:17}},{continue:true}]);
   await say(answer+'\nThat opens it.');
   await assert.rejects(ask(),{code:'invalid_response'});
+  // Only "check" of the kind of a line is passed on.
+  await say('{"steps":[{"done":true,"left":[]}],"line":"check"}');
+  assert.deepEqual(await ask(),[{line:'check'},{done:true,left:[]}]);
+  await say('{"steps":[{"done":true,"left":[]}],"line":"do"}');
+  assert.deepEqual(await ask(),[{done:true,left:[]}]);
+  const verdict={schemaVersion:2,observationId:'o1',kind:'assertion',outcome:'pass'};
+  await say(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'The button is greyed out.\n\n'+JSON.stringify(verdict)}));
+  assert.deepEqual(await client.decide('it is greyed out',{observationId:'o1',pngBase64:'iVBORw0KGgo='}),verdict);
 });
 
 

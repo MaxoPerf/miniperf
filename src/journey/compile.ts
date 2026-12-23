@@ -22,6 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
+import {isCheckLine,provesState} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -569,7 +570,7 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
   const expected=actions.flatMap(action=>'assertText' in action?[action.assertText.expected]:[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value));
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>provesState(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
@@ -1291,8 +1292,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const plainAssertion=generatingBrowser&&ai.action===undefined&&/^(?:assert|verify)\s/i.test(instruction)&&
           !/(?:^|[\n.;]|\band(?: then)?|\bthen)\s*(?:click|tap|type|enter|fill|open|visit|navigate|go|wait|press)\s/im.test(guidance);
         // A wait may only lead up to the check that proves the sentence.
-        if((ai.action==='assert'||plainAssertion)&&output.some((action,i)=>!('assertText' in action)&&
-            !(generatingBrowser&&'wait' in action&&output.slice(i+1).some(next=>'assertText' in next))&&
+        const proof=(action:object)=>'assertText' in action||provesState(action,instruction);
+        if((ai.action==='assert'||plainAssertion)&&output.some((action,i)=>!proof(action)&&
+            !(generatingBrowser&&'wait' in action&&output.slice(i+1).some(proof))&&
             !(plainAssertion&&'runtime' in action)))
           throw Error(where+': expected only text assertions for this generated AI check');
       }
@@ -1637,6 +1639,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const kinds=ai.action==='type'?['type']:sequence;
               const used:string[]=[];
               let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
+              // The word list or the AI can make this a check. Neither can take that back.
+              let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               let failures=0,looks=0;
               const failed=(error:unknown)=>{
                 signal.throwIfAborted();
@@ -1659,6 +1663,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   continue;
                 }
                 note=image=look=undefined;
+                if(isMap(reply[0])&&reply[0].line==='check'){checking=true;reply=reply.slice(1);}
                 if(await refuse(reply))continue;
                 const only=single(reply);
                 if(only&&'look' in only){
@@ -1694,7 +1699,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                   let action:Entry['actions'][number];
                   try{
-                    if(checkLine&&!('assertText' in raw)&&!('wait' in raw))throw Error('a check line may only assert or wait');
+                    if(checking&&!('assertText' in raw)&&!('wait' in raw))throw Error('a check line may only assert or wait');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
                     const [bound]=bindLocalInputs([await looking.looks.target(raw)],form,input);
                     action=validate([...done,bound],instruction,where,form,input,true).at(-1)!;
@@ -1728,8 +1733,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               await looking.forget?.();
               if(!done.length)throw empty();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form,input);
-              // A wait proves nothing on its own.
-              if(checkLine&&!('runtime' in resolved[0])&&!('assertText' in resolved.at(-1)!))throw invalid();
+              // A wait proves nothing on its own, unless the sentence is about the state it waits for.
+              const last=resolved.at(-1)!;
+              if(checking&&!('runtime' in resolved[0])&&!('assertText' in last)&&!provesState(last,instruction))throw invalid();
               checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);

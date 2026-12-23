@@ -973,6 +973,11 @@ function shortFormSchema(){
   let step=schema.$defs.step;
   while(!step.anyOf)step=step.else as Shape;
   (step.anyOf as Shape[]).push({type:'string',maxLength:2000,pattern:'\\S',description:'Any sentence is a step in the author\'s words.'});
+  // freeze pins a choice in a list and a hover too. The reader checks each pin of such a list.
+  const pointers={type:'array',minItems:1,maxItems:maxCompiledActions,items:{type:'object'},
+    contains:{anyOf:[{required:['select']},{required:['hover']}]}};
+  // Only the newer of the two ai forms grows. The other stays as published.
+  (schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:unknown[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf.push(pointers);
   const mapping=(step.anyOf as Shape[])[1].properties as Record<string,Shape>;
   describe(mapping,'label','Name of the step in results and failure criteria.');
   mapping.request={description:'An address sends GET. A mapping sets the method, headers, checks and extractions; assertJsonpath may map a path to its expected value.',
@@ -998,7 +1003,7 @@ function shortFormSchema(){
 export const journeyContracts = [
   {
     kind:'project', version:'1.34.0' as const,
-    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step.',
+    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select and hover in ai.compiled.',
     schema:shortFormSchema(),
   },
   {

@@ -140,6 +140,8 @@ function detached(input:string,scenario:string,step:string){
   const prefix=(typeof call.id==='string'?call.id:step)+'.';
   function move(item:unknown):unknown{
     let next=typeof item==='string'?named(item)??item:item;
+    // A plain sentence has no place for what it inherits, so it becomes an ai step.
+    if(typeof next==='string'&&(inherited.length||mode!==undefined))next={ai:next};
     if(!record(next))return next;
     if(typeof next.ai==='string'){const use=named(next.ai);if(use){const {ai:_,...rest}=next;next={...rest,...use};}}
     const result={...next as Fields};
