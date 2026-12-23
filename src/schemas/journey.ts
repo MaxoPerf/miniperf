@@ -5,7 +5,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions} from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -596,12 +596,15 @@ function pausedScriptLockSchema(includeReads=false){
 // 1.5.0: select and hover.
 function pointerLockSchema(){
   const schema=predicateLockSchema();
-  const {$schema,...added}=z.toJSONSchema(currentActions);
+  const added=[currentActions,answeredActions].map(item=>{
+    const {$schema,...definition}=z.toJSONSchema(item);
+    return definition;
+  });
   function visit(node:unknown){
     if(!node||typeof node!=='object')return;
     Object.values(node).forEach(visit);
     const {properties}=node as {properties?:Record<string,unknown>};
-    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(added);
+    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(...added);
   }
   visit(schema);
   return {...schema,$id:'urn:miniperf:journey-lock:1.5.0'};
