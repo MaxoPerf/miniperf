@@ -4,7 +4,7 @@ Revision `78037837`, built with `npm run build`, measured on 2026-12-23 with Nod
 
 ## Scaling: target not met on this host
 
-The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. This host was not idle. The measured factor was 1.98 to 2.13, so the target is **not met** here and stays unproven on an idle host.
+The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. This host was not idle. The measured factor was 1.98 to 2.13, and 2.08 in a later run at load 15 (3,678, 6,118 and 7,661 requests per second), so the target is **not met** here and stays unproven on an idle host.
 
 `node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --duration 6000`, three runs in a row. The load average is that of the minute before each run.
 
