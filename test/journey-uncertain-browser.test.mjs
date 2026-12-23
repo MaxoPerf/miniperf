@@ -165,6 +165,16 @@ for(const [name,options,skip] of [
     await notSent(s,'uncheck','#hon',reasons.hidden);
   });
 
+  test(`P1 ${name}: a control already in the requested state is recognised while the page is busy`,{skip,timeout:60000},async t=>{
+    const {s,evaluate}=await open(t);
+    // The page cannot answer for 1.5 s, longer than one state probe: the shortcut must ask again, not enter the visibility gate.
+    await evaluate("setTimeout(()=>{const end=Date.now()+1500;while(Date.now()<end);},0)");
+    const start=Date.now();
+    await s.execute({check:{target:'#hon',timeout:'10s'}});
+    assert.ok(Date.now()-start<8000,'took '+(Date.now()-start)+'ms');
+    assert.equal(await evaluate("document.getElementById('hon').checked"),true);
+  });
+
   test(`P1 ${name}: strict-mode and invalid selectors are failures, not uncertain`,{skip},async t=>{
     const {s}=await open(t);
     for(const target of ['.dup','css=[[[']) {
