@@ -6,6 +6,7 @@ import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
+    'engine-plugins': ('example-extensions-engine-plugin-journey-yaml', 'engine plugin example', 'The engine plugin example runs one part of every kind against its local shop, with no failed iteration.'),
     'extending': ('sdk-scaffold', 'miniperf sdk scaffold', 'Create a TypeScript plugin package with the SDK'),
     'draft-instructions': ('cmd-project-import-ai', 'miniperf project import-ai', 'The draft maps five numbered instruction lines to stable YAML step IDs.'),
     'record-browser': ('cmd-record', 'miniperf record', 'Chrome captured the visit and the Reserve book click as two YAML steps.'),

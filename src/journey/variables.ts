@@ -5,6 +5,7 @@ import {readFileSync, realpathSync, statSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {durationMs} from '../plan.js';
 import {parseCsvRows} from '../csv.js';
+import type {DataSource} from '@maxoperf/miniperf-sdk';
 
 // A resolved value can be an echoed credential (including an encoded one).
 // The general configuration parser includes the original input in its errors.
@@ -295,6 +296,10 @@ export function parseDatasetCsv(text:string):Scope[]{
   });
 }
 
+/** Only a run loads plugins, so nothing else can read rows from one. */
+export class PluginDatasetUnavailable extends Error {
+  constructor(name:string){super('Dataset '+name+' comes from a plugin and is available only during a run.');}
+}
 export class DatasetExhausted extends Error {
   readonly diagnostic;
   constructor(name:string,required?:number,available?:number){
@@ -306,24 +311,35 @@ export class DatasetExhausted extends Error {
   }
 }
 
-function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition']) {
+function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition'], source?:DataSource) {
   checkKey(name);
   const spec = mapping(raw,'Dataset '+name);
   const allocation = spec.allocation ?? 'unique-per-user';
   const exhaustion = spec.exhaustion ?? 'error';
   if ((allocation!=='unique-per-user' && allocation!=='unique-per-iteration') ||
       (exhaustion!=='error' && exhaustion!=='reuse') ||
-      ['rows','file','generate'].filter(k=>Object.hasOwn(spec,k)).length!==1 ||
-      Object.keys(spec).some(k=>!['rows','file','generate','allocation','exhaustion'].includes(k)))
+      ['rows','file','generate','plugin'].filter(k=>Object.hasOwn(spec,k)).length!==1 ||
+      (Object.hasOwn(spec,'with')&&!Object.hasOwn(spec,'plugin')) ||
+      Object.keys(spec).some(k=>!['rows','file','generate','plugin','with','allocation','exhaustion'].includes(k)))
     throw new Error('Invalid dataset declaration: '+name);
   const generated=spec.generate===undefined ? undefined : mapping(spec.generate,'Dataset generator');
-  const rows=generated ? [] : spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
+  const plugin=spec.plugin!==undefined;
+  if (plugin&&!source) return {name,allocation,requireRows(_count:number){},next(_plannedIndex?:number):unknown{
+    throw new PluginDatasetUnavailable(name);
+  }};
+  const rows=generated||source ? [] : spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
   if (!Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
+  // A source without a length can only be read until it ends.
+  const count=source ? source.length??Infinity : rows.length;
+  if (source&&source.length!==undefined&&(!Number.isSafeInteger(source.length)||source.length<0))
+    throw new Error('Dataset '+name+': the data source length must be a whole number');
+  if (source&&exhaustion==='reuse'&&source.length===undefined)
+    throw new Error('Dataset '+name+': exhaustion: reuse needs a data source with a length');
   let cursor=0;
-  return {name,allocation, requireRows(count:number){
-    const required=exhaustion==='reuse'?1:count;
-    if (!generated && rows.length<required)
-      throw new DatasetExhausted(name,required,rows.length);
+  return {name,allocation, requireRows(wanted:number){
+    const required=exhaustion==='reuse'?1:wanted;
+    if (!generated && count<required)
+      throw new DatasetExhausted(name,required,count);
   }, next(plannedIndex?:number) {
     // Timed sessions consume a worker-local stripe. Fixed plans can address
     // the original rows directly, even when workers have unequal demand.
@@ -335,12 +351,15 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
     if (!Number.isSafeInteger(row+1)||row<0) throw new Error('Invalid dataset index: '+name);
     if (generated) return interpolate(generated,{row:{id:row+1}});
     // A reusing dataset with fewer rows than workers gives this worker's stripe nothing, so share the whole file.
-    const whole=exhaustion==='reuse'&&rows.length>0&&start>=rows.length;
+    const whole=exhaustion==='reuse'&&count>0&&start>=count;
     const first=whole?0:start,step=whole?1:stride;
-    const available=Math.ceil((rows.length-first)/step);
+    const available=Math.ceil((count-first)/step);
     if (available<=0 || (index>=available && exhaustion!=='reuse'))
       throw new DatasetExhausted(name);
-    return structuredClone(mapping(rows[first+(index%available)*step],'Dataset row'));
+    const at=first+(index%available)*step;
+    const found=source ? source.row(at) : rows[at];
+    if (source&&found===undefined) throw new DatasetExhausted(name);
+    return structuredClone(mapping(found,'Dataset row'));
   }};
 }
 
@@ -387,8 +406,9 @@ export function profileValues(project:Scope,profile?:string){
   return {raw,sources};
 }
 
-export function prepareDatasets(project:Scope,root:string,plans:Journey[],partition={index:0,count:1}){
-  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+export function prepareDatasets(project:Scope,root:string,plans:Journey[],partition={index:0,count:1},
+  sources?:ReadonlyMap<string,DataSource>){
+  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition,sources?.get(name)));
   // Each fixed execution reserves a contiguous block in document order.
   // Partitioning changes who runs a slot, never which record it consumes.
   const blocks=new Map<Journey,{start:number;firstUser:number;width:number}>();

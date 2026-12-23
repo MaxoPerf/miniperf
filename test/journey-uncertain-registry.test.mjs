@@ -21,11 +21,13 @@ const registry=[
   ...sites('P3',apiRuntimeTest,'src/journey/api-runtime.ts',{"_UNCERTAIN'":2,"'uncertain'":1},'one reservation per attempted call, including uncertainty'),
   ...sites('P4',producers,'src/journey/tools.ts',{"'UncertainError'":2,'uncertain:true':1}),
   ...sites('P5',producers,'src/journey/http.ts',{"'UncertainError'":1}),
-  ...sites('P6',producers,'src/journey/protocols.ts',{"'UncertainError'":1,'uncertain()':4}),
+  ...sites('P6',producers,'src/journey/protocols.ts',{"'UncertainError'":1,'uncertain()':5}),
   ...sites('P7',producers,'src/journey/engine.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,"'uncertain'":1}),
   ...sites('P8',producers,'src/journey/native-journey.ts',{"'UNCERTAIN'":1}),
   ...sites('P9',producers,'src/connect.ts',{"'uncertain'":2}),
   ...sites('P10',producers,'src/journey/outcomes.ts',{"'UncertainError'":1,"_UNCERTAIN'":1,"'uncertain'":3}),
+  // A plugin step that was cut off by its time limit may already have applied its effect.
+  ...sites('P11','test/engine-plugin-request.test.mjs','src/journey/protocols.ts',{'uncertain:true':1},'a plugin step fails like a tool call, masked and bounded'),
 ];
 // Data-only mentions: they name the outcome or a code, they never produce one.
 const allowed=[
@@ -64,7 +66,7 @@ test('every registered producer has a test case titled with its id, or a named e
   const texts=new Map();
   for(const e of registry)if(!texts.has(e.test))texts.set(e.test,await readFile(e.test,'utf8'));
   assert.deepEqual(missingTitles(file=>texts.get(file)),[]);
-  assert.deepEqual([...new Set(registry.map(e=>e.id))],['P1','P2','P3','P4','P5','P6','P7','P8','P9','P10']);
+  assert.deepEqual([...new Set(registry.map(e=>e.id))],['P1','P2','P3','P4','P5','P6','P7','P8','P9','P10','P11']);
 });
 
 test('the guard is red for an unregistered site, a vanished site and a missing title',async t=>{
@@ -80,7 +82,7 @@ test('the guard is red for an unregistered site, a vanished site and a missing t
   await writeFile(file,original);
   const protocols=join(root,'src/journey/protocols.ts'),protocolsText=await readFile(protocols,'utf8');
   await writeFile(protocols,protocolsText+"\nexport const stray=()=>{throw uncertain();};\n");
-  assert.deepEqual(diff(await scan(root)),["src/journey/protocols.ts uncertain(): found 5, registered 4"]);
+  assert.deepEqual(diff(await scan(root)),["src/journey/protocols.ts uncertain(): found 6, registered 5"]);
   await writeFile(protocols,protocolsText);
   assert.deepEqual(diff(await scan(root)),[]);
   const titled=missingTitles(()=>"test('P1 x')");

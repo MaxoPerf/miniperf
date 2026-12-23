@@ -8,6 +8,12 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 type Fields=Record<string,unknown>;
 const record=(v:unknown):v is Fields=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const own=(v:unknown,k:string)=>record(v)&&Object.hasOwn(v,k)?v[k]:undefined;
+/** A `plugins` entry is a file when it is written as a path. Everything else is a package name. */
+export const isPluginFile=(entry:string)=>entry.startsWith('.')||isAbsolute(entry);
+/** An entry the caller passes (`--plugin`, SDK `plugins`) is also a file when it names one, as a shell completes it.
+ *  Only a path or a module file name counts, so a package name stays a package. */
+export const isCallerPluginFile=(entry:string)=>isPluginFile(entry)||
+  /\/|\.(?:ts|mts|js|mjs|cjs)$/.test(entry)&&!!statSync(entry,{throwIfNoEntry:false})?.isFile();
 
 function declaration(value:unknown) {
   const serialized=JSON.stringify(value,(_,v)=>record(v)?
@@ -144,7 +150,7 @@ function importTarget(value:unknown):string|undefined {
 }
 
 /** Snapshot only the expanded scenario. No imports, subprocesses or network discovery. */
-export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknown[],use?:(key:string,path:string)=>void):Record<string,string> {
+export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknown[],use?:(key:string,path:string)=>void,plugins:string[]=[]):Record<string,string> {
   const base=realpathSync(root);
   const pins=new Map<string,string>();
   const first=new Map<string,string>();
@@ -225,6 +231,19 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
       if(!isAbsolute(arg)||inside(arg)) pin(arg,script&&node?'module':'auto');
     }
   }
+  function follow() {
+    while(pending.length) {
+      const {path,commonJS,directory}=pending.pop()!;
+      pin(commonJS?resolveRequire(path,directory):path,'module');
+    }
+  }
+  // Project plugin files are part of the revision. They are parsed here, never imported.
+  for(const file of plugins) {
+    try { pin(file,'module'); follow(); }
+    catch {
+      throw Error('Cannot pin plugin file '+file+'. Check that it and its imports are files in the journey folder, with literal imports.');
+    }
+  }
   // Namespaces are visited in source order. The first importer also owns
   // dependencies shared through the transitive module cache.
   for(const name of referencedToolNamespaces(project,scenario,steps,first)) {
@@ -250,11 +269,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
         if(!isAbsolute(entry)) throw Error('Expected installed package');
         pin(entry,'module');
       }
-      while(pending.length) {
-        const {path,commonJS,directory}=pending.pop()!;
-        const file=commonJS?resolveRequire(path,directory):path;
-        pin(file,'module');
-      }
+      follow();
     } catch {
       throw Error('Cannot pin tool '+name+'. Check workspace files and dependencies, use literal imports and keep tool source files within 8 MiB.');
     }

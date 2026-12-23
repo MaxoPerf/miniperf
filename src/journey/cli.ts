@@ -120,7 +120,8 @@ const help = `miniperf plan|compile|run [project.yaml]
                         automatically; set values with 'miniperf secret set NAME'
   --env NAME            Expose one named environment variable (repeatable)
   --allow-generated      Authorize native programs or model-generated actions
-  --trust-tools         Allow the project's tools and hooks to execute
+  --trust-tools         Allow the project's tools, hooks and plugins to execute
+  --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
   --output DIR          Save run samples or write a new native export directory
@@ -168,7 +169,7 @@ export async function journeyCommand(command:string,args:string[]) {
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true}
+    'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true}
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -194,6 +195,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated --share-page');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
+  if(v.plugin&&(command!=='run'||v.executor!==undefined)) throw Error('Use --plugin with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
@@ -744,7 +746,7 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,onSummary:run=>{outcome=run;},expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin}),onSummary:run=>{outcome=run;},expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
@@ -794,7 +796,8 @@ export async function journeyCommand(command:string,args:string[]) {
       }
     })();
     if(!result) {
-      if(explains&&outcome)process.stdout.write(closing('stopped'));
+      // Without a sample no result was printed above, so say here that the run stopped.
+      if(explains&&outcome?.samples)process.stdout.write(closing('stopped'));
       else console.log('Run stopped before it finished. Results: '+directory);
       return 1;
     }
@@ -809,7 +812,8 @@ export async function journeyCommand(command:string,args:string[]) {
         return 3;
       }
     }
-    const completed='Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'.';
+    const loaded='plugins' in result?'Plugins: '+(result.plugins as string[]).join(', ')+'\n':'';
+    const completed=loaded+'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'.';
     if(v.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)));
     else if(explains&&outcome)process.stdout.write(completed+'\n'+closing(stoppedByUser?'stopped':'passed'));
     else console.log(completed+' Results: '+directory);

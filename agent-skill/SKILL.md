@@ -111,6 +111,18 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## Change the HTTP engine with a plugin
+
+Use a one-file plugin when a journey needs its own load shape, protocol client, request signature, step, extraction, check, data source or result output. The contracts are in preview, need Node.js 22.18 for `.ts` files and run in local MiniPerf only.
+
+```sh
+miniperf sdk scaffold ./plugins/burst.ts --kind scheduler
+miniperf sdk check ./plugins/burst.ts
+miniperf run journey.yaml --trust-tools
+```
+
+Kinds are `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` and `output`. List the file under `plugins`, then name the part as `{plugin: "burst:waves", with: {...}}` under `execution[].scheduler`, `scenarios.X.transport`, `scenarios.X.requestHooks`, a `- plugin:` step, `datasets.X`, `extract.NAME`, `assert[]` or `outputs[]`. A scheduler needs a `duration`. Read the file before `sdk check` or `--trust-tools`, because both run its code, and ask before doing so for a file you did not write. `check` and `plan` never load it. A package that the journey names also needs `--trust-tools`, since its signature does not cover its dependencies. `miniperf ci`, managed runs and script drivers refuse plugins that a journey names. `transport` and `requestHooks` do not apply to `websocket` or `grpc` steps. See the [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md).
+
 ## Choose a functional execution mode
 
 - Use `iterations` for repeated Mocha suites. Use `caseIsolation: true` only for independent cases that need live scaling. Scheduled passes reject implicit configuration. Preserve CommonJS setup per pass and account for cached ESM dependencies.

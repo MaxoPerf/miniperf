@@ -12,6 +12,12 @@ import {apiIntentRequest} from './api-intent.js';
 import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
+import {loadPluginFile} from '../plugin-files.js';
+import {isCallerPluginFile,isPluginFile} from './tool-pins.js';
+import {pluginRefs,resolveParts,skippedPartWarnings,whereIs,type EngineParts} from './engine-parts.js';
+import {bounded,defaultPartLimitMs,markEnginePlugins} from './part-limits.js';
+import {randomUUID} from 'node:crypto';
+import type {DataSource,DataSourceFactory} from '@maxoperf/miniperf-sdk';
 import {compiledTwin,runtimeAction} from './twin.js';
 import {deterministic} from './deterministic.js';
 import {nativeDemand} from './native-journey.js';
@@ -208,6 +214,85 @@ function compilationSession(bundle:Project,explicit=false){
 async function pluginRunner({plugins,pluginDir,pluginTimeoutMs}:Pick<CompileSettings,'plugins'|'pluginDir'|'pluginTimeoutMs'>) {
   const {registry}=await loadPlugins({projectDir:pluginDir??process.cwd(),packages:[...plugins!],capabilities:runtimePluginCapabilities});
   return new PluginHookRunner(registry.hooks,pluginTimeoutMs);
+}
+
+/** Load what the journey and the caller name, then resolve every reference. Nothing is imported for a managed run,
+ *  and no project file is imported without consent. */
+export async function loadParts(bundle:Project,options:Pick<CompileSettings,'plugins'|'pluginDir'|'pluginTimeoutMs'|'trustTools'|'secrets'|'env'>&{assignment?:unknown;pluginHooks?:PluginHookRunner}) {
+  const listed=(bundle.project.plugins??[]) as string[];
+  if(options.assignment&&(listed.length||pluginRefs(bundle).length))
+    throw Error('Engine plugins run only in local MiniPerf. Remove plugins from the journey or run it locally.');
+  // The journey names files and packages from its own folder, the caller from the working folder.
+  const packages=new Map<string,string>(),files=new Map<string,string>();
+  let named:string|undefined;
+  for(const [entries,base,isFile] of [[options.plugins??[],process.cwd(),isCallerPluginFile],[listed,bundle.root,isPluginFile]] as const)
+    for(const entry of entries){
+      if(isFile(entry))files.set(resolve(base,entry),entry);
+      // A package that the caller names keeps the caller's folder, and needs only its signature.
+      else if(!packages.has(entry)){
+        packages.set(entry,resolve(options.pluginDir??base));
+        if(entries===listed)named??=entry;
+      }
+    }
+  const [first]=files.values();
+  if(first!==undefined&&!options.trustTools)
+    throw Error('Plugin file '+first+' runs code from this project. Review it, then use --trust-tools.');
+  // A signature does not cover what a package imports, and the journey folder can supply that.
+  if(named!==undefined&&!options.trustTools)
+    throw Error('Plugin package '+named+' is named by this project and runs code. Review it, then use --trust-tools.');
+  const loaded=packages.size||files.size?await loadPlugins({projectDir:options.pluginDir??process.cwd(),
+    packages:[...packages.keys()],packageDirs:packages,capabilities:runtimePluginCapabilities,
+    files:[...files].map(([file,name])=>({name,load:()=>loadPluginFile(bundle.root,file,name)}))}):undefined;
+  const parts=resolveParts(bundle,loaded,options);
+  return {parts,plugins:loaded?.resolved.map(plugin=>plugin.id)??[],
+    pluginHooks:loaded?new PluginHookRunner(loaded.registry.hooks,options.pluginTimeoutMs):options.pluginHooks};
+}
+
+/** The data sources of a run. They exist before the datasets, so before the engine. */
+function dataSources(bundle:Project,parts:EngineParts|undefined,
+  {signal,runId,limit,warn}:{signal:AbortSignal;runId:string;limit:number;warn:(message:string)=>void}) {
+  const sources=new Map<string,DataSource>();
+  const failed=(plugin:string,call:string,path:string,error:unknown)=>{
+    const at=' at '+path+' ('+whereIs(bundle,path)+')';
+    if(error instanceof Error&&error.name==='PluginTimeoutError'){error.message+=at;return error;}
+    return Error('Plugin '+plugin+' '+call+'() failed'+at+': '+parts!.mask(error instanceof Error?error.message:String(error)));
+  };
+  const closers:(()=>Promise<void>)[]=[];
+  return {
+    sources,
+    async create(){
+      for(const {kind,ref,path} of pluginRefs(bundle)){
+        if(kind!=='dataSources')continue;
+        const factory=parts!.get('dataSources',ref,path) as DataSourceFactory;
+        const settings=parts!.options('dataSources',ref,path);
+        try {
+          const source=await bounded(()=>factory.create(settings,{signal,runId,scenario:'',partition:{index:0,count:1}}),
+            limit,signal,ref.plugin+' create()');
+          if(source?.close)closers.push(async()=>{
+            try {await bounded(()=>source.close!(),limit,undefined,ref.plugin+' close()');}
+            catch(error){warn(failed(ref.plugin,'close',path,error).message);}
+          });
+          if(typeof source?.row!=='function')throw Error('the data source has no row()');
+          // Rows are read while users run, so a failure there is masked here.
+          sources.set(path.slice('datasets.'.length),{length:source.length,row(index){
+            let row:ReturnType<DataSource['row']>;
+            try {row=source.row(index);}
+            catch(error){throw failed(ref.plugin,'row',path,error);}
+            if(typeof (row as {then?:unknown}|undefined)?.then==='function'){
+              // Handled here, so that a rejection cannot end the process.
+              (row as unknown as PromiseLike<unknown>).then(undefined,()=>{});
+              throw failed(ref.plugin,'row',path,'it must return a value, not a promise');
+            }
+            return row;
+          }});
+        }catch(error){
+          if(signal.aborted)throw signal.reason;
+          throw failed(ref.plugin,'create',path,error);
+        }
+      }
+    },
+    async [Symbol.asyncDispose](){await Promise.all(closers.splice(0).map(close=>close()));},
+  };
 }
 
 const browserPass=(options:CompileSettings)=>options.live===true||options.live===undefined&&!options.preview&&!options.frozen&&
@@ -560,6 +645,12 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
   if(!options.lenient)requireValid(bundle,options.onWarning);
   checkAuthoredDrivers(bundle,options.trustTools);
+  // A live pass sends real requests, so it would leave out what an engine plugin adds to them.
+  if(browserPass(options)){
+    const used=pluginRefs(bundle).find(({kind})=>['transports','requestHooks','steps','extractors','checks'].includes(kind));
+    if(used)throw Error('Live compilation cannot use engine plugins ('+used.ref.plugin+' at '+whereIs(bundle,used.path)+
+      '). Compile without them, or write these steps by hand.');
+  }
   if(options.live)for(const plan of bundle.plans){
     if(!plan.controls?.some(node=>(node.mode??'runtime')==='runtime'))continue;
     if(!options.evaluateRuntime)throw Error('Live compilation of AI controls requires --evaluate-runtime.');
@@ -593,6 +684,10 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if((options.correlation?.force===true||options.correlation?.recordings!==undefined)&&options.correlation?.off!==true&&!options.live&&!options.preview&&!options.frozen){
     for(const [name,{plans:[plan],authoredSteps}] of session.targets){
       if(plan.executor!=='http')continue;
+      if(plan.scenario.transport!==undefined||(plan.scenario.requestHooks as unknown[]|undefined)?.length){
+        linked.warnings.push('Skipped correlation for '+plan.name+': it uses engine plugins.');
+        continue;
+      }
       const found=await linkResponses(compiledRequests(bundle.file,name,authoredSteps),(compiler??{}) as Parameters<typeof linkResponses>[1],options.signal,{recordings:options.correlation?.recordings});
       if(found.recordings)linked.recordings=found.recordings;
       if(found.links.length)linkCompiledRequests(bundle.file,name,found.links);
@@ -641,10 +736,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // Snapshot static bindings before the first await, so the caller cannot swap a
   // reviewed origin mid-run. Managed workers must never invoke local tunnel factories.
   let tunnels:TunnelBindings|undefined=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
-  if(options.plugins?.length){
-    if(options.assignment) throw Error('Plugin hooks cannot run in managed workers: remove plugins or run locally');
-    options={...options,pluginHooks:await pluginRunner(options)} as typeof options;
-  }
+  if(options.plugins?.length&&options.assignment)
+    throw Error('Plugin hooks cannot run in managed workers: remove plugins or run locally');
   const hooked=<T>(phase:'Load'|'Validate'|'Resolve'|'Compile',work:()=>T|Promise<T>)=>
     options.pluginHooks?options.pluginHooks.around(phase,options.signal,work):work();
   const revision=options.projectRevision;
@@ -655,18 +748,36 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
-  const bundle=await hooked('Load',()=>{
-    try{return readProject(resolve(path),options.scenario,options.browsers,options.directives);}
-    catch(error){throw options.assignment?withoutAuthoredText(error):error;}
-  });
-  // A local run stops before traffic on errors. A saved cloud test must not break on a runner update.
-  if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
-  else{
-    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file)+
-      (problem.code==='unknown_key'?' This will be an error in the next minor release.':''));
-    if(bundle.problems.some(problem=>problem.severity==='error'))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
-    for(const line of lines)options.onWarning?.(line);
+  // The journey names plugins, so it is read before they load. A read error still reaches the caller's hook plugins.
+  let read:Project|undefined,unreadable:{error:unknown}|undefined;
+  try {read=readProject(resolve(path),options.scenario,options.browsers,options.directives);}
+  catch(error){unreadable={error:options.assignment?withoutAuthoredText(error):error};}
+  // A local run stops before traffic, and before any plugin code, on errors. A saved cloud test must not break on a runner update.
+  const lines=options.assignment?[]:read?.problems.map(problem=>describeProblem(problem,read!.file)+
+    (problem.code==='unknown_key'?' This will be an error in the next minor release.':''))??[];
+  const invalid=!options.assignment&&read?.problems.some(problem=>problem.severity==='error')?
+    Object.assign(new InvalidJourney(lines.join('\n')),{problems:read.problems}):undefined;
+  let engine:{parts:EngineParts;plugins:string[]}|undefined;
+  if(read&&!invalid){
+    // Set before any import: a plugin may leave work running even when loading fails.
+    if((read.project.plugins as unknown[]|undefined)?.length||options.plugins?.length)markEnginePlugins();
+    const {pluginHooks,...loaded}=await loadParts(read,options);
+    engine=loaded;
+    // Hooks need a signal, also when an SDK caller of a journey with plugins gives none.
+    if(pluginHooks)options={...options,pluginHooks,signal:options.signal??new AbortController().signal};
   }
+  else {
+    // The caller's hook packages still see the Load event. A file is a project plugin, which this cannot load.
+    const packages=options.plugins?.filter(entry=>!isCallerPluginFile(entry));
+    if(packages?.length)options={...options,pluginHooks:await pluginRunner({...options,plugins:packages})};
+  }
+  const bundle=await hooked('Load',()=>{
+    if(unreadable)throw unreadable.error;
+    return read!;
+  });
+  if(invalid)throw invalid;
+  if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
+  for(const line of lines)options.onWarning?.(line);
   // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.
   let warned=false;
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning){warned=true;options.onWarning?.(warning);}}
@@ -812,12 +923,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
   }
   if(!assignment&&!warned){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
+  for(const warning of skippedPartWarnings(bundle))options.onWarning?.(warning);
   if(hookSnapshot){
     if(previewJourneyBundle(path).revision!==hookSnapshot.summary.revision)
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
-  const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition));
+  // Data sources get the run id, so it is chosen before the engine starts.
+  const runId=assignment?undefined:options.controls?.runId??randomUUID();
+  await using data=dataSources(bundle,engine?.parts,{signal:signal??new AbortController().signal,runId:runId??'',
+    limit:options.pluginTimeoutMs??defaultPartLimitMs,warn:options.onWarning??(message=>process.emitWarning(message))});
+  await data.create();
+  const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition,data.sources));
   if(revision!==undefined){
     if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
     const directory=resolve(options.directory);
@@ -908,8 +1025,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
         ruleOffset:rules?.length});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,onStepFailure:collected?.add},
-        assignment,datasets,undefined,executeBrowserControls);
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,onStepFailure:collected?.add,
+        parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
       try {report=await execute(AbortSignal.any([...(signal?[signal]:[]),monitors.signal]));}
@@ -941,13 +1058,14 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         throw new CriteriaExit(3,`Failure criterion ${index+1}${label} ${problem} (${description})${detail}`,{rule:index+1});
       }
     }
-    return report;
+    return {...report,...(engine?.plugins.length?{plugins:engine.plugins}:{})};
     } finally {
       // Also after a failed step. A summary that cannot be written never replaces the run's own error.
       if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));
     }
   };
-  return assignment?run():withJourneyVerdict(signal,run);
+  // Awaited here, so the data sources close after the run.
+  return await (assignment?run():withJourneyVerdict(signal,run));
 }
 
 export async function withJourneyVerdict<T>(signal:AbortSignal,run:(onOutput:NonNullable<Runtime['onOutput']>)=>Promise<T>){

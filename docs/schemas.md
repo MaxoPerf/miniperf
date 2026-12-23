@@ -105,6 +105,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.34.0 | miniperf | `sha256:4bb6c2f59d5edf64ed1f05b94fa05dc7acadc103f834dc45edbc34a64a2436ec` | Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs. |
 | journey-project | 1.33.0 | miniperf | `sha256:9f9d684e1d24fc624d3adf840124b76baf841e850063d56e80bfc1316ad3617f` | Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. |
 | journey-project | 1.32.0 | miniperf | `sha256:399f8fc29d39931c96d51d76e617d4b36bba9fcb93949c694846f036503a037e` | Add bounded AI decision, branch and loop controls. |
 | journey-project | 1.31.0 | miniperf | `sha256:002a51079a96c1e1581cc84917420eca3f100e37b76c7514cdb840b71fe09963` | Select a cloud browser provider with browser.provider, capabilities and credentialsRef. |
@@ -190,6 +191,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-native-groups | 1.0.0 | miniperf | `sha256:816f8416b79eecdf497fedfab171d4822c27144d5ab6669cceec7ed0f6ec8984` | Initial version of the plan and compile --executor --json output. |
 | journey-freeze-receipt | 1.0.0 | miniperf | `sha256:56f53c07a793696795c5a49bf87ea12c3ed51ea541f4ae44c66ea27ff7d0240c` | Initial version of the project freeze --json output. |
 | journey-activate-review | 1.0.0 | miniperf | `sha256:5f9f84381ec93acff4a19afd2e8d9ffba77aea9736d658851f9c812e7d45019d` | Initial version of the project activate --json output. |
+| journey-run-result | 1.1.0 | miniperf | `sha256:0249dfd288ce4dc3cd3506e6fc2902708adea7cdb7c009855e5aa3626d67b4b9` | List the plugins a run loaded in the optional plugins field. |
 | cloud-review-file | 1.1.0 | miniperf | `sha256:90305315876f606650a08530b21d47cb14b27cc4cb4cd18aeed84076571a2c58` | Save the private approval for decision tests, including their inspected controls, grant and synchronized start requirement. |
 | monitor-recording | 1.1.0 | miniperf | `sha256:f41e68c96d566321d60c722a0e37031c6fed948b5f4be4e456296be7035be69d` | Add optional gap reason, which recordings already carried. |
 | monitor-recording | 1.2.0 | miniperf | `sha256:e4f308c2477c284797f435aa864aebc0c495ebe562dab3ccc70f085a553a88be` | Add the clock-skew gap reason for readings stamped ahead of the polling worker. |

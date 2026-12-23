@@ -1,0 +1,25 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Starts `size` users every `everyMs` milliseconds. */
+export const contributions: PluginContributions = {
+  schedulers: {
+    waves: {
+      schema: {
+        type: 'object',
+        properties: { everyMs: { type: 'number', minimum: 0 }, size: { type: 'integer', minimum: 1 } },
+        examples: [{ everyMs: 1000, size: 2 }],
+      },
+      create({ everyMs = 30_000, size = 50 }) {
+        return {
+          // `slot` counts from 0 in this execution row, `iteration` from 1. Always pass the signal to what you wait for.
+          async admit(slot, iteration, { startsAtMs, signal }) {
+            const wave = Math.floor(slot / Number(size)) + iteration - 1;
+            await sleep(Math.max(0, startsAtMs + wave * Number(everyMs) - Date.now()), undefined, { signal });
+            return true;
+          },
+        };
+      },
+    },
+  },
+};

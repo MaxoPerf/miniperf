@@ -2,7 +2,7 @@
 
 See [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) to choose between a project tool, a lifecycle hook and an SDK plugin.
 
-The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Starting with MiniPerf 0.1.1, run `npm install -g @maxoperf/miniperf` for the CLI and use `@maxoperf/miniperf` as the peer dependency of an extension. The generated project declares this dependency. The public SDK entry point is `@maxoperf/miniperf/sdk`. Only check trusted plugins because the checker loads and exercises their code. A plugin is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
+The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Starting with MiniPerf 0.1.1, run `npm install -g @maxoperf/miniperf` for the CLI and use `@maxoperf/miniperf` as the peer dependency of an extension. The generated project declares this dependency. The public SDK entry point is `@maxoperf/miniperf/sdk`. Only check trusted plugins because the checker loads and exercises their code. A plugin package is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
 
 Extensions are JavaScript or TypeScript packages. Python and JVM extensions are not supported: a Python or Java tool can only be reached as a project tool (`--python`, `--command`) or through an HTTP or MCP endpoint, never as an in-process executor, reporter, service or provider.
 
@@ -87,13 +87,43 @@ A plugin provides these under `contributions.aggregators` and `contributions.lis
 
 ## Contribution kinds
 
-`contributions.services` adds services that live for a run, `contributions.reporters` adds reports, `contributions.executors` adds workload engines, `contributions.panels` adds terminal views and `contributions.inferenceProviders` adds AI providers. The sections below cover the other kinds.
+`contributions.services` adds services that live for a run, `contributions.reporters` adds reports, `contributions.executors` adds workload engines, `contributions.panels` adds terminal views and `contributions.inferenceProviders` adds AI providers. [Engine parts](#engine-parts) replace or extend the HTTP engine. The sections below cover the other kinds.
+
+## Engine parts
+
+Engine plugin contracts are in preview. They may change in a minor release, with a changelog entry. Engine plugins run in local MiniPerf only. A managed run refuses them before it loads them, and browser and script driver scenarios do not take every part.
+
+Start with one TypeScript file next to the journey. It needs no package and no build, and Node.js 22.18 or later.
+
+```sh
+miniperf sdk scaffold ./plugins/burst.ts --kind scheduler
+miniperf sdk check ./plugins/burst.ts
+```
+
+`scaffold --kind` never overwrites a file. The file exports `contributions`, and its name without the extension is the plugin ID. A journey lists the file under `plugins` and names a part as `{plugin: "burst:waves", with: {...}}`. A run imports a project file, or a package that the journey names, only with `--trust-tools`, so review it first. An installed package also keeps its signature check. A package that you name with `--plugin` needs only the signature.
+
+| `--kind` | Contribution | Part it writes | Journey key | What `sdk check` proves |
+| --- | --- | --- | --- | --- |
+| `scheduler` | `schedulers` | `waves` | `execution[].scheduler` | `admit` returns a boolean and stops within 2 seconds of an abort |
+| `transport` | `transports` | `node` | `scenarios.X.transport` | GET and POST against a loopback server keep status, headers and body bytes. Abort and a refused connection reject |
+| `request-hook` | `requestHooks` | `header` | `scenarios.X.requestHooks` | Changes apply to the request it receives, and the origin, method and presence of a body stay |
+| `step` | `steps` | `echo` | `- plugin: burst:echo` | Runs with its sample options and stops within 2 seconds of an abort |
+| `extractor` | `extractors` | `field` | `extract.NAME` | Returns a value, not a promise, and handles an empty body |
+| `check` | `checks` | `status` | `assert[]` | Returns `true` or a reason, not a promise, and handles an empty body |
+| `data-source` | `dataSources` | `users` | `datasets.X` | `row(0)` twice gives equal rows and `row(length)` is undefined |
+| `output` | `listeners` | `csv` | `outputs[]` | Receives a sample and closes |
+
+`sdk check` runs the plugin code, so check only code you trust. Sample options come from the first entry of a part's `schema.examples`, or `{}`. Outputs receive the plugin options, from `--valid` or `configSchema.examples`. A packaged plugin without either skips its outputs when it has something else to check. Each asynchronous call has 2 seconds. Extractors, checks and `row` are synchronous, so no time limit can stop them. A passing check cannot prove that a plugin is correct under load.
+
+`close` must release every timer and connection. `miniperf ci` has no `--trust-tools` and no `--plugin`, so it refuses a journey that names plugins. A CLI older than these contracts answers `Invalid contribution kind`.
+
+The [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md) starts with one file. The [engine plugin example](https://github.com/MaxoPerf/miniperf/tree/main/examples/extensions/engine-plugin) has one part of every kind.
 
 ## Hooks
 
 `hooks` contributions run at journey project events (`beforeRun`, `afterRequest`, `onFailure`, `onCancel`, `teardown` and the rest of the project event list). Each hook subscribes with `events`, orders itself with `priority` (lower first, then by id), and may set `timeoutMs`, `retries` (0 to 5) and `onFailure: 'skip'`. `permissions` must be a subset of the manifest `capabilities`.
 
-A failing hook ends a `before` phase. Cleanup events (`after*`, `onFailure`, `onCancel`, `teardown`) run every hook on a fresh timeout-only signal even after cancellation, then report the first failure. The context carries a copy of the run and user only, never secrets or environment bindings. Hooks run in local runs; a managed worker refuses them.
+A failing hook ends a `before` phase. Cleanup events (`after*`, `onFailure`, `onCancel`, `teardown`) run every hook on a fresh timeout-only signal even after cancellation, then report the first failure. `run` gets one `PluginHookContext`: `event`, `attempt`, `signal`, `draining` (true for cleanup events), `scope` and `permissions`. It carries a copy of the run and user only, never secrets or environment bindings. Hooks run in local runs; a managed worker refuses them.
 
 ```ts
 hooks: { gate: { events: ['beforeRun'], priority: -1, timeoutMs: 5000, run: ({attempt, signal}) => {} } }

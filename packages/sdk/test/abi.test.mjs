@@ -33,3 +33,13 @@ test('the changelog has an entry for the current SDK version, the tool ABI and p
   for(const heading of ['### Tool ABI','### Plugin contributions','### Guidance for plugin authors']) assert.ok(log.includes(heading),heading);
   assert.ok(JSON.parse(readFileSync('packages/sdk/package.json','utf8')).files.includes('CHANGELOG.md'));
 });
+
+test('preview engine contracts are exported beside the frozen ABI',()=>{
+  const types=declared('engine.d.ts');
+  for(const name of ['PluginRef','EngineContext','StepInfo','AdmitContext','Scheduler','SchedulerFactory','TransportRequest','TransportResponse',
+    'Transport','TransportFactory','RequestHook','RequestHookFactory','ResponseView','Extractor','ResponseCheck','StepType','DataSource',
+    'DataSourceFactory','EngineContributions']) assert.match(types,new RegExp('^export interface '+name+'\\b','m'),name);
+  assert.match(types,/Preview/);
+  assert.match(declared('index.d.ts'),/export type \* from '\.\/engine\.js'/);
+  assert.match(declared('index.d.ts'),/interface PluginContributions extends EngineContributions/);
+});

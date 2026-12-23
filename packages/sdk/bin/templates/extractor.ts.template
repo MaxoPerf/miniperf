@@ -1,0 +1,18 @@
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Reads one field of a JSON response. Undefined means the value is missing. */
+export const contributions: PluginContributions = {
+  extractors: {
+    field: {
+      schema: { type: 'object', properties: { field: { type: 'string' } } },
+      // Return a value, not a promise.
+      extract(response, { field = 'id' }) {
+        try {
+          return JSON.parse(response.body)?.[String(field)];
+        } catch {
+          return undefined;
+        }
+      },
+    },
+  },
+};

@@ -149,7 +149,7 @@ const protocolActions = ['websocket', 'grpc'];
 const step = {
   type: 'object',
   properties: fields,
-  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while'].includes(key)), 'action', ...baseActions]),
+  ...one([...controlActions.filter((key) => ![...protocolActions, 'decide', 'switch', 'while', 'plugin'].includes(key)), 'action', ...baseActions]),
   allOf: [
     { if: { required: ['transaction'] }, then: { required: ['steps'] } },
     { if: { required: ['if'] }, then: { required: ['then'] } },
@@ -942,7 +942,37 @@ function release130Schema(){
     description:'CSS selectors masked out of the step screenshot by miniperf run --deterministic. Compile and freeze ignore it.'};
   return schema;
 }
+function enginePluginSchema(){
+  const schema=controlProject(true);
+  schema.$id='urn:miniperf:journey-project:1.34.0';
+  const plugin=object({plugin:{type:'string',pattern:'^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$',
+    description:'Engine part as PLUGIN_ID:NAME.'},with:{...mapping,description:'Options of the part.'}},['plugin']);
+  Object.assign(schema.properties as Shape,{
+    plugins:{...list(string),description:'Plugin packages or project files, such as ./plugins/burst.ts, to load.'},
+    outputs:{...list(plugin),description:'Listener plugins that receive the results.'},
+  });
+  const defs=schema.$defs as Record<string,any>;
+  defs.execution.properties.scheduler={...plugin,description:'A plugin that decides when users start.'};
+  const scenario=withYamlAliases({type:'object',properties:{
+    transport:{...plugin,description:'A plugin that sends the HTTP requests.'},
+    requestHooks:{...list(plugin),description:'Plugins that change each request and response.'},
+  }});
+  Object.assign(defs.scenario.properties,scenario.properties);
+  defs.scenario.allOf=[...defs.scenario.allOf??[],...scenario.allOf as Shape[]??[]];
+  let step=defs.step;
+  while(step.else)step=step.else;
+  const row=step.anyOf[1];
+  row.properties.plugin={...(plugin.properties as Record<string,Shape>).plugin,description:'Run a step type of a plugin.'};
+  row.properties.timeout??=duration;
+  row.oneOf.push({required:['plugin']});
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.34.0' as const,
+    changes:'Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs.',
+    schema:enginePluginSchema(),
+  },
   {
     kind:'project', version:'1.33.0' as const,
     changes:'Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests.',

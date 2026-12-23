@@ -1,0 +1,14 @@
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Fails a response with a status above `max`. */
+export const contributions: PluginContributions = {
+  checks: {
+    status: {
+      schema: { type: 'object', properties: { max: { type: 'integer' } } },
+      // Return true, or the reason for the failure. Not a promise.
+      check(response, { max = 399 }) {
+        return response.status <= Number(max) || `status ${response.status} is above ${max}`;
+      },
+    },
+  },
+};

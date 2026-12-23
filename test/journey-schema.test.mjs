@@ -465,3 +465,32 @@ test('whole header maps select the same reader at project and scenario scope', a
   request.headers = '${localHeaders}';
   assert.ok(validate(id, latest, value).length);
 });
+
+test('engine plugin keys need journey-project 1.34.0 and keep earlier versions strict',async()=>{
+  const {minimumVersion,validate}=await import('../dist/schemas/index.js');
+  const step={request:{url:'https://example.test/'}};
+  const base={version:1,execution:[{scenario:'a'}],scenarios:{a:{steps:[step]}}};
+  const part={plugin:'p:n',with:{'keep-this':1}};
+  const cases={
+    plugins:{...base,plugins:['./plugins/a.ts']},
+    outputs:{...base,outputs:[part]},
+    scheduler:{...base,execution:[{scenario:'a',duration:'1s',scheduler:part}]},
+    transport:{...base,scenarios:{a:{transport:part,steps:[step]}}},
+    requestHooks:{...base,scenarios:{a:{requestHooks:[part],steps:[step]}}},
+    'request-hooks':{...base,scenarios:{a:{'request-hooks':[part],steps:[step]}}},
+    step:{...base,scenarios:{a:{steps:[{plugin:'p:n',with:{a:1},save:'x',timeout:'1s'}]}}},
+    extract:{...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',extract:{id:part}}}]}}},
+    check:{...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',assert:[part]}}]}}},
+    dataset:{...base,datasets:{users:part}},
+  };
+  for(const [name,value] of Object.entries(cases)){
+    assert.equal(minimumVersion('journey-project',value),'1.34.0',name);
+    assert.deepEqual(validate('journey-project','1.34.0',value),[],name);
+    assert.notDeepEqual(validate('journey-project','1.33.0',value),[],name);
+  }
+  // A payload key called plugin is data, not a reference.
+  const data={...base,scenarios:{a:{steps:[{request:{url:'https://example.test/',body:{plugin:'p:n'}}}]}}};
+  assert.notEqual(minimumVersion('journey-project',data),'1.34.0');
+  assert.notDeepEqual(validate('journey-project','1.34.0',{...base,scenarios:{a:{requestHooks:[],'request-hooks':[],steps:[step]}}}),[]);
+  assert.notDeepEqual(validate('journey-project','1.34.0',{...base,scenarios:{a:{transport:{with:{}},steps:[step]}}}),[]);
+});

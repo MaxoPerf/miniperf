@@ -136,10 +136,11 @@ Supply a new directory name. The default template is a JavaScript executor.
 | --- | --- |
 | `--monitor` | Create a [queue reader](../guides/monitor-extension.md). |
 | `--typescript` | Use TypeScript for either template. |
+| `--kind KIND` | Write one TypeScript [engine plugin](../guides/engine-plugins.md) file instead of a package. Takes a new `.ts` path and no other flag. |
 
 ### miniperf sdk check
 
-Supply the built plugin entry file. This loads and runs JavaScript. Check only a trusted plugin.
+Supply the built plugin entry file, or a one-file [engine plugin](../guides/engine-plugins.md). This loads and runs JavaScript. Check only a trusted plugin.
 
 | Flag | Effect |
 | --- | --- |
@@ -173,7 +174,7 @@ miniperf sdk check dist/index.js
 
 To run an external executor, install its npm package in the project containing your configuration and list it in `settings.plugins`. Select the executor using its manifest ID and contribution name, for example `example:local`. An unregistered executor produces an error before execution. The [SDK guide](../../packages/sdk/README.md) describes how to build a plugin.
 
-Plugins must be signed. MiniPerf refuses, before running any plugin code, a plugin package without a `miniperf-plugin.sig` file, with a signature no trusted key verifies, or whose files changed after signing. The signature is the base64 Ed25519 signature, in a JSON `signature` field, over the SHA-256 digest of every package file path and content (excluding `node_modules` and the signature file).
+Plugins must be signed. MiniPerf refuses, before running any plugin code, a plugin package without a `miniperf-plugin.sig` file, with a signature no trusted key verifies, or whose files changed after signing. The signature is the base64 Ed25519 signature, in a JSON `signature` field, over the SHA-256 digest of every package file path and content (excluding `node_modules` and the signature file). A signature therefore does not cover the package's dependencies. For that reason an engine plugin package that a journey names under `plugins` also needs `--trust-tools`.
 
 Trusted keys are the built-in MaxoPerf plugin root public key (`keys/maxoperf-plugin-root.pub.pem`, generated once by `node scripts/generate-plugin-root-key.mjs <private-key-path-outside-the-repo>` and committed before a release, which the staging workflow requires; the private key is never committed), the keys listed in `settings.pluginTrust.keys` (inline PEM text or file paths) and the Ed25519 public-key PEM files named by `MINIPERF_PLUGIN_TRUSTED_KEYS` (separated by `:` on Linux and macOS, `;` on Windows).
 
