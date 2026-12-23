@@ -11,6 +11,7 @@ import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {chooseCores,runOnCores} from '../dist/journey/cores.js';
+import {collectFailures} from '../dist/journey/failures.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {parseProject} from '../dist/journey/project.js';
 import {createPacer,parsePacing} from '../dist/journey/pacing.js';
@@ -422,22 +423,28 @@ test('a thread holds its users while 16 batches are unacknowledged, and abort fr
 
 test('a busy thread drops a command that timed out before the thread could read it',{timeout:60000},async t=>{
   target(t);
-  const {project,plans,root,file}=bundle(journey({row:'concurrency: 2\n    duration: 20s',step:'\n        think-time: 1ms'}));
+  // The first step keeps the thread busy until a file says that both messages were sent.
+  const home=plugged(t,'{}',journey({top:'plugins: [./burst.mjs]',row:'concurrency: 2\n    duration: 20s',
+    steps:`    - plugin: burst:hold\n    - request: {url: "${url}", think-time: 1ms}`}));
+  writeFileSync(join(home.root,'burst.mjs'),`import {existsSync,writeFileSync} from 'node:fs';
+const file=name=>new URL(name,import.meta.url);
+export const contributions={steps:{hold:{run(){writeFileSync(file('./busy'),'');while(!existsSync(file('./sent')));}}}};`);
+  const {project,plans,root,file}=parseProject(readFileSync(join(home.root,'load.yaml'),'utf8'),join(home.root,'load.yaml'));
   const worker=new Worker(new URL('../dist/journey/core-worker.js',import.meta.url),
-    {workerData:{bundle:{project,plans,root,file},partition:{index:0,count:2},runId:'run-1',options:{},plugins:[],slots:new BigInt64Array(2)}});
+    {workerData:{bundle:{project,plans,root,file},partition:{index:0,count:2},runId:'run-1',options:{trustTools:true},plugins:[],slots:new BigInt64Array(2)}});
   t.after(()=>worker.terminate());
   const answers=new Map();
-  let running=false;
   const finished=new Promise(resolve=>worker.on('message',message=>{
     if(message.type==='ready')worker.postMessage({type:'start',atUnixMs:Date.now()});
-    else if(message.type==='samples'){running=true;worker.postMessage({type:'ack',batch:message.batch});}
+    else if(message.type==='samples'){worker.postMessage({type:'ack',batch:message.batch});}
     else if(message.type==='control')answers.set(message.id,message);
     else if(message.type==='done')resolve(message);
   }));
-  await until(()=>running,finished);
-  // Both messages wait in the queue of a busy thread.
+  await until(()=>existsSync(join(home.root,'busy')),finished);
   worker.postMessage({type:'control',id:1,execution:0,command:{kind:'pause'}});
+  await delay(20);
   worker.postMessage({type:'cancel',id:1});
+  writeFileSync(join(home.root,'sent'),'');
   await until(()=>answers.has(1),finished);
   assert.equal(answers.get(1).pool.paused,false);
   worker.postMessage({type:'control',id:2,execution:0,command:{kind:'pause'}});
@@ -615,6 +622,22 @@ test('a run on two cores explains its failed steps like a run on one',async t=>{
   assert.equal(two.failures[0].actual,'"open"');
   assert.deepEqual(rows(two),rows(one));
   assert.equal(two.saved.failures[0].count,6);
+});
+
+test('failed steps of several threads are listed in the order they first failed',async()=>{
+  const thread=async(...labels)=>{
+    const found=collectFailures();
+    for(const label of labels){
+      found.add({error:Error('x'),scenario:'buy',step:{label,request:'/'+label},label,elapsedMs:1,secrets:()=>[]});
+      await delay(5);
+    }
+    return found.keyed(()=>({path:'steps',file:''}));
+  };
+  const early=await thread('b','c'),late=await thread('a','b'),all=collectFailures();
+  // The thread that failed last ends first.
+  all.merge(late);
+  all.merge(early);
+  assert.deepEqual(all.list(()=>({path:'steps',file:''})).map(({failure})=>[failure.step,failure.count]),[['b',2],['c',1],['a',1]]);
 });
 
 test('two cores keep failing steps apart that differ only in their body',async t=>{

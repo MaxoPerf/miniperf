@@ -5,7 +5,9 @@ import {basename} from 'node:path';
 import type {EngineContributions,PluginContributions,PluginHook,PluginRef} from '@maxoperf/miniperf-sdk';
 import {Ajv2020} from 'ajv/dist/2020.js';
 import {isAlias,isMap,isNode,isScalar,isSeq,LineCounter,parseDocument} from 'yaml';
-import {ownOptions,type PluginRegistry} from '../plugins.js';
+import type {PluginRegistry} from '../plugins.js';
+import {ownOptions} from '../plugin-package.js';
+import {isBuiltinPart,isDefaultPart} from './builtin-parts.js';
 import {childSlots} from './control.js';
 import {normalizeTiming} from './timing-keys.js';
 import {interpolate} from './variables.js';
@@ -73,9 +75,10 @@ export function whereIs({plans,file}:Bundle,path:string,text=readFileSync(file,'
   return locate(text,basename(file),path).replace(/:\d+$/,'');
 }
 
-/** Every reference in a project, with its kind and path. Used by run, live compile and the engine guard. */
+/** Every reference to an external part, with its kind and path. Used by run, live compile and the engine guard.
+ *  The two built-in names select the default, so they are not plugins to anything that reads this. */
 export function pluginRefs(bundle:Project):Found[] {
-  return found(bundle).map(({kind,value,path})=>({kind,path,
+  return found(bundle).filter(({kind,value})=>!isDefaultPart(kind,value)).map(({kind,value,path})=>({kind,path,
     ref:{plugin:value.plugin as string,...(value.with!==undefined&&{with:value.with as Fields})}}));
 }
 
@@ -131,7 +134,7 @@ export function skippedPartWarnings({plans}:Pick<Bundle,'plans'>):string[] {
     [value,...record(value.ai)?[value.ai.compiled].flat().filter(record):[]].some(step=>step.websocket!==undefined||step.grpc!==undefined)||
     childSlots(value).some(slot=>other(slot.steps))));
   return [...new Set(plans.filter(({scenario,steps})=>
-    (scenario.transport!==undefined||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
+    (scenario.transport!==undefined&&!isDefaultPart('transports',scenario.transport)||rows(scenario.requestHooks).length>0)&&other(steps)).map(plan=>plan.name))]
     .map(name=>'Scenario '+name+': transport and requestHooks apply to HTTP request steps only, not to websocket or grpc steps.');
 }
 
@@ -154,6 +157,12 @@ export function checkPluginUse(bundle:Bundle,text:string){
   for(const {kind,value,path,extra} of refs){
     if(typeof value.plugin!=='string'||!/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/.test(value.plugin))
       fail(path,'expected {plugin: "id:name", with: {...}}');
+    const name=value.plugin as string;
+    if(isDefaultPart(kind,value)){
+      if(value.with!==undefined)fail(path,name+' takes no options. '+(kind==='schedulers'
+        ?'Use concurrency, rampUp, arrivalRate and pacing.':'Use headers, headerRules and the request keys.'));
+    }else if(isBuiltinPart(kind,name))
+      fail(path,name+' is built in and has a short form. See https://miniperf.io/library/guide-engine-plugins.html');
     if(value.with!==undefined&&!record(value.with))fail(path,'with must be a mapping');
     const unknown=Object.keys(value).find(key=>key!=='plugin'&&key!=='with'&&!extra.includes(key));
     if(unknown)fail(path,'unsupported option '+unknown);
@@ -162,7 +171,7 @@ export function checkPluginUse(bundle:Bundle,text:string){
 
   const selected=new Set(plans.map(plan=>plan.name));
   rows(project.execution).forEach((row,i)=>{
-    if(!record(row)||row.scheduler===undefined||!selected.has(row.scenario as string))return;
+    if(!record(row)||row.scheduler===undefined||isDefaultPart('schedulers',row.scheduler)||!selected.has(row.scenario as string))return;
     const path='execution['+i+'].scheduler';
     if(plans.some(plan=>plan.name===row.scenario&&plan.scenario.load!==undefined))
       throw new InvalidJourney('Scenario '+row.scenario+' splits its users with load. Remove the scheduler.');
@@ -182,7 +191,8 @@ export function checkPluginUse(bundle:Bundle,text:string){
     if(plan.executor==='http'&&!plan.mixed)continue;
     let browser=plan.executor==='browser'||plan.scenario.load!==undefined||!!plan.controls?.length;
     countSteps(plan.steps,(row,kind)=>{browser||=requiresBrowser(row,kind);},plan.name);
-    const key=browser&&['transport','requestHooks'].find(name=>plan.scenario[name]!==undefined);
+    const key=browser&&['transport','requestHooks'].find(name=>
+      plan.scenario[name]!==undefined&&!isDefaultPart('transports',plan.scenario[name]));
     if(key)throw new InvalidJourney(key+' applies only to HTTP requests. Scenario '+plan.name+' runs a browser.');
   }
 }

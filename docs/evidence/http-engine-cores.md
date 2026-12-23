@@ -2,13 +2,39 @@
 
 Revision `78037837`, built with `npm run build`, measured on 2026-12-23 with Node 22.22.0 on a shared Linux 7.0 virtual machine with 16 AMD EPYC-Rome virtual CPUs. Other work kept the load average between 15 and 25, above the number of CPUs for most runs. No test of this change ran during a measurement. `docs/journey-benchmark.md` describes the workloads.
 
-## Scaling: not verified on an idle host
+## Scaling
 
-The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. No idle host was available, so these are observations under load.
+The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. It is met in the runs below: 3.79 to 3.96 times.
+
+Revision `0fe713e6`, measured later on 2026-12-23 on the same machine when it was 74% to 87% idle, so about 12 of its 16 CPUs were free. It was not fully idle. `node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --users 256 --duration 6000`, three runs:
+
+| Idle before and after | 1 core, requests/s | 2 cores | 4 cores | 4 cores to 1 | 4 cores to the best 1 core |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 79%, 79% | 2,796 | 4,629 | 10,605 | 3.79 | 2.84 |
+| 81%, 87% | 2,969 | 5,290 | 11,771 | 3.96 | 3.15 |
+| 83%, 74% | 3,085 | 5,238 | 11,799 | 3.82 | 3.16 |
+
+The best rate of one core is 3,735 requests per second, with 64 users. With 64 users four cores reach 7,419, a factor of 1.99, for the reason given below. No request failed.
+
+```json
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":256,"head":[{"cores":1,"requestsPerSecond":2796},{"cores":2,"requestsPerSecond":4629},{"cores":4,"requestsPerSecond":10605}],"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":256,"head":[{"cores":1,"requestsPerSecond":2969},{"cores":2,"requestsPerSecond":5290},{"cores":4,"requestsPerSecond":11771}],"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":256,"head":[{"cores":1,"requestsPerSecond":3085},{"cores":2,"requestsPerSecond":5238},{"cores":4,"requestsPerSecond":11799}],"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"head":[{"cores":1,"requestsPerSecond":3735},{"cores":2,"requestsPerSecond":5592},{"cores":4,"requestsPerSecond":7419}],"failedRequests":0}
+```
+
+CPU per request against `93389c2a` in the same conditions, 5 rounds each: `get` 0.48 (760 to 366 µs, limit 0.50) and `flow` 0.45 (1,090 to 496 µs, limit 0.70).
+
+```json
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":5,"base":{"cpuUsPerRequest":[795,743,760,767,752],"median":760,"requestsPerSecond":1847},"head":{"cpuUsPerRequest":[372,366,366,354,342],"median":366,"requestsPerSecond":3548},"ratio":0.48,"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"flow","users":64,"rounds":5,"base":{"cpuUsPerRequest":[1080,1090,1121,1086,1113],"median":1090,"requestsPerSecond":1320},"head":{"cpuUsPerRequest":[489,532,496,510,496],"median":496,"requestsPerSecond":2717},"ratio":0.45,"failedRequests":0}
+```
+
+### Under load
 
 The first measurement used 64 users and gave a factor of 1.98 to 2.13. Each user waits for its response, and the server answers after 5 ms, so 64 users can send at most 12,800 requests per second, and 7,000 when a response takes 9 ms. That run measures response time as much as cores. With 256 users the cores are the limit, and the factor is 3.25 to 3.68. The benchmark script got `--users` in `8bcd7761`, which changes no source of the engine.
 
-One core is slower with 256 users than with 64, which raises the factor. The last column therefore divides by the best rate of one core with 64 users, 3,678 requests per second. It is 2.51 to 2.91. An idle host can give other numbers.
+One core is slower with 256 users than with 64, which raises the factor. The last column therefore divides by the best rate of one core with 64 users, 3,678 requests per second. It is 2.51 to 2.91.
 
 `node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --users 256 --duration 6000`, three runs in a row:
 

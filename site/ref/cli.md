@@ -71,6 +71,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | --- | --- |
 | `plugin search QUERY [--kind KIND] [--json] [--offline]` | Match registry entries by name or summary; `--kind` filters by contributed kind. `--offline` reads the cached index. |
 | `plugin list [--json]` | List plugins installed in the project and whether each signature verifies. |
+| `plugin list --built-in [--json]` | List the parts that ship with MiniPerf, one kind and id per line: Workload modules, journey parts, AI and browser session providers, report readers and MCP tool areas. They form the plugin `miniperf`, which is always loaded and needs no `plugins` entry. In a Workload file a module name such as `jmeter` means `miniperf:jmeter`. AI providers, browser providers and report formats take the short name only. |
 | `plugin verify PATH` | Check a package folder's signature and manifest without running its code. |
 | `plugin install NAME[@VERSION] [--yes] [--file PATH]` | Preview the package, publisher and capabilities, then install it. Without `--yes` nothing is installed. `--file` installs a local tarball. |
 | `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |

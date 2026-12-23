@@ -311,7 +311,14 @@ export class DatasetExhausted extends Error {
   }
 }
 
-function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition'], source?:DataSource) {
+/** `miniperf:rows` and `miniperf:file`: where the rows of a dataset without `generate` or a plugin come from. */
+export const builtinDataSources={
+  rows:(spec:Scope,_root:string):unknown=>spec.rows,
+  file:(spec:Scope,root:string):unknown=>rowsFromFile(root,spec.file),
+};
+
+function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition'], source?:DataSource,
+  read=builtinDataSources) {
   checkKey(name);
   const spec = mapping(raw,'Dataset '+name);
   const allocation = spec.allocation ?? 'unique-per-user';
@@ -327,7 +334,7 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
   if (plugin&&!source) return {name,allocation,requireRows(_count:number){},next(_plannedIndex?:number):unknown{
     throw new PluginDatasetUnavailable(name);
   }};
-  const rows=generated||source ? [] : spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
+  const rows=generated||source ? [] : read[spec.file===undefined?'rows':'file'](spec,root);
   if (!Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
   // A source without a length can only be read until it ends.
   const count=source ? source.length??Infinity : rows.length;
@@ -407,8 +414,8 @@ export function profileValues(project:Scope,profile?:string){
 }
 
 export function prepareDatasets(project:Scope,root:string,plans:Journey[],partition={index:0,count:1},
-  sources?:ReadonlyMap<string,DataSource>){
-  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition,sources?.get(name)));
+  sources?:ReadonlyMap<string,DataSource>,read=builtinDataSources){
+  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition,sources?.get(name),read));
   // Each fixed execution reserves a contiguous block in document order.
   // Partitioning changes who runs a slot, never which record it consumes.
   const blocks=new Map<Journey,{start:number;firstUser:number;width:number}>();

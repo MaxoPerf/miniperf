@@ -48,20 +48,135 @@ export const pacerControls:NativeControlRegistration['capabilities']=[{kind:'pau
 /** The live control actor of one execution. Execution rows can repeat a scenario, so it is unique and filesystem-safe. */
 export const journeyActor=(plan:{scenarioId?:string},index:number)=>'journey-'+(plan.scenarioId??'local-'+(index+1));
 
-/** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
-export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
-  group?:{start:number;first:number;stride:number;total:number;
-    /** Threads of one local run share one arrival grid: the next free slot, and how many users wait in all of them. */ slots?:BigInt64Array;
-    /** The common start time of those threads. */ atUnixMs?:number},
-  /** Decides when users start, instead of ramp and arrival waits. `fail` records the failure and returns it. */
-  scheduler?:{part:Scheduler;fail:(call:string,error:unknown)=>Error}) {
-  if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
-  const start=group?.start??performance.now();
-  const deadline=start+(settings.durationMs??Infinity);
+// Retirement wakes a paused or queued admission without releasing any siblings.
+function interruptible<T>(work:Promise<T>,wait:AbortSignal){
+  return new Promise<T>((resolve,reject)=>{
+    const cancel=()=>reject(wait.reason);
+    wait.addEventListener('abort',cancel,{once:true});
+    work.then(resolve,reject).finally(()=>wait.removeEventListener('abort',cancel));
+    if(wait.aborted)cancel();
+  });
+}
+async function waitUntil(at:number,signal:AbortSignal) {
+  // Recheck the monotonic clock after early wake-ups. Node wraps delays above 2^31-1.
+  for(let left=at-performance.now();left>0;left=at-performance.now())
+    await sleep(Math.min(2147483647,Math.ceil(left)),undefined,{signal});
+  signal.throwIfAborted();
+}
+
+type Group={start:number;first:number;stride:number;total:number;
+  /** Threads of one local run share one arrival grid: the next free slot, and how many users wait in all of them. */ slots?:BigInt64Array;
+  /** The common start time of those threads. */ atUnixMs?:number};
+/** What the host gives its own pacing. Pause, stop and the deadline stay with the host. */
+export interface PacingHost {
+  settings:ReturnType<typeof parsePacing>; users:number; start:number; deadline:number; group:Group|undefined;
+  /** Users who are waiting to be admitted. */
+  pending:ReadonlySet<number>;
+  /** Resolves when a pause ends. Undefined while the run is not paused. */
+  gate:()=>Promise<void>|undefined;
+  admitted:()=>void;
+}
+
+/** `miniperf:pacing`: the ramp-up of each first iteration, and the arrival grid. It has host access, because the
+ *  shared arrival grid is not part of the public scheduler contract. */
+export function builtinPacing({settings,users,start,deadline,group,pending,gate,admitted}:PacingHost) {
   const interval=settings.arrivalRate===null ? 0 : 1000/settings.arrivalRate;
   // Each partition takes every Nth arrival. Never multiply a project rate by worker count.
   const stride=group?.stride??1;
   const period=interval*stride;
+  let next=start+(group?.first??0)*interval;
+  let queue=Promise.resolve();
+
+  async function ramp(userIndex:number,signal:AbortSignal) {
+    const globalIndex=(group?.first??0)+userIndex*stride;
+    // Stripe logical workers exactly as executeProject does, including
+    // locally when a single process owns every slot. The default ramp
+    // spans the whole execution, even on a partitioned fleet.
+    const workers=settings.rampWorkers??1;
+    const total=group?.total??users;
+    const workerUsers=Math.ceil((total-globalIndex%workers)/workers);
+    const position=Math.floor(globalIndex/workers);
+    await waitUntil(start+settings.rampMs*position/workerUsers,signal);
+  }
+
+  async function takeSlot(signal:AbortSignal,asked:number) {
+    signal.throwIfAborted();
+    if(performance.now()>=deadline) return false;
+    // Catch-up rule: slots that fell due while a user was already asking (a stalled loop) are admitted
+    // back to back (another user was already waiting). Slots that fell due before anyone asked, or while
+    // paused, are idle time and are skipped.
+    const local=!group;
+    if(local&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
+    for(;;){
+      // Keep each worker on the shared grid after a late start or pause. Allow
+      // timer jitter at the boundary without replaying a backlog of missed slots.
+      const late=performance.now()-next-Math.min(100,interval/4);
+      if(!local&&late>0)next+=Math.ceil(late/period)*period;
+      await waitUntil(Math.min(next,deadline),signal);
+      signal.throwIfAborted();
+      let paused=gate();
+      if(!paused)break;
+      for(;paused;paused=gate())await (settings.initialConcurrency===undefined?paused:interruptible(paused,signal));
+      signal.throwIfAborted();
+      if(local){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
+      if(!group||performance.now()>=deadline)break;
+    }
+    const now=performance.now();
+    if(now>=deadline) return false;
+    // The schedule is an absolute grid: a late wake-up never moves later slots.
+    next+=period;
+    admitted();
+    return true;
+  }
+
+  /** The same rules on the grid that the threads share, so a free user in any thread takes the next slot. */
+  async function takeShared(slots:BigInt64Array,signal:AbortSignal,asked:number) {
+    const slack=Math.min(100,interval/4);
+    let idle=Atomics.load(slots,1)<2n;
+    for(;;){
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      let slot:bigint,free:bigint;
+      do {
+        slot=free=Atomics.load(slots,0);
+        const late=idle?asked-(start+Number(slot)*interval)-slack:0;
+        if(late>0)slot+=BigInt(Math.ceil(late/interval));
+      } while(Atomics.compareExchange(slots,0,free,slot+1n)!==free);
+      const at=start+Number(slot)*interval;
+      await waitUntil(Math.min(at,deadline),signal);
+      let paused=gate();
+      const held=!!paused;
+      for(;paused;paused=gate())await paused;
+      signal.throwIfAborted();
+      if(performance.now()>=deadline)return false;
+      // A slot that passed during a pause is idle time.
+      if(!held||performance.now()-at<=slack){admitted();return true;}
+      idle=true;
+      asked=performance.now();
+    }
+  }
+
+  return {
+    ramp:group||settings.rampMs?ramp:undefined,
+    // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
+    arrival:interval?(signal:AbortSignal,retire?:AbortSignal)=>{
+      const asked=performance.now();
+      const admission=queue.then(()=>group?.slots?takeShared(group.slots,signal,asked):takeSlot(signal,asked));
+      queue=admission.then(()=>{},()=>{});
+      return retire?interruptible(admission,signal):admission;
+    }:undefined,
+  };
+}
+
+/** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
+export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
+  group?:Group,
+  /** Decides when users start, instead of ramp and arrival waits. `fail` records the failure and returns it. */
+  scheduler?:{part:Scheduler;fail:(call:string,error:unknown)=>Error},
+  pacing=builtinPacing) {
+  if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
+  const start=group?.start??performance.now();
+  const deadline=start+(settings.durationMs??Infinity);
   const pending=new Set<number>();
   const drain=new AbortController();
   const stopped=runDrain?AbortSignal.any([runDrain,drain.signal]):drain.signal;
@@ -120,80 +235,8 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   };
   const control=scheduler?.part.control?withSchedulerControl(host,scheduler.part.control,snapshot,
     request=>request.aborted||signal.aborted||performance.now()>=deadline):host;
-  const shared=interval?group?.slots:undefined;
-  let next=start+(group?.first??0)*interval;
-  let queue=Promise.resolve();
-
-  // Retirement wakes a paused or queued admission without releasing any siblings.
-  function interruptible<T>(work:Promise<T>,wait:AbortSignal){
-    return new Promise<T>((resolve,reject)=>{
-      const cancel=()=>reject(wait.reason);
-      wait.addEventListener('abort',cancel,{once:true});
-      work.then(resolve,reject).finally(()=>wait.removeEventListener('abort',cancel));
-      if(wait.aborted)cancel();
-    });
-  }
-  async function waitUntil(at:number,signal:AbortSignal) {
-    // Recheck the monotonic clock after early wake-ups. Node wraps delays above 2^31-1.
-    for(let left=at-performance.now();left>0;left=at-performance.now())
-      await sleep(Math.min(2147483647,Math.ceil(left)),undefined,{signal});
-    signal.throwIfAborted();
-  }
-
-  async function takeSlot(signal:AbortSignal,asked:number) {
-    signal.throwIfAborted();
-    if(performance.now()>=deadline) return false;
-    // Catch-up rule: slots that fell due while a user was already asking (a stalled loop) are admitted
-    // back to back (another user was already waiting). Slots that fell due before anyone asked, or while
-    // paused, are idle time and are skipped.
-    const local=!group;
-    if(local&&pending.size<2){const idle=asked-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
-    for(;;){
-      // Keep each worker on the shared grid after a late start or pause. Allow
-      // timer jitter at the boundary without replaying a backlog of missed slots.
-      const late=performance.now()-next-Math.min(100,interval/4);
-      if(!local&&late>0)next+=Math.ceil(late/period)*period;
-      await waitUntil(Math.min(next,deadline),signal);
-      signal.throwIfAborted();
-      if(!gate)break;
-      while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
-      signal.throwIfAborted();
-      if(local){const idle=performance.now()-next-Math.min(100,interval/4);if(idle>0)next+=Math.ceil(idle/period)*period;}
-      if(!group||performance.now()>=deadline)break;
-    }
-    const now=performance.now();
-    if(now>=deadline) return false;
-    // The schedule is an absolute grid: a late wake-up never moves later slots.
-    next+=period;
-    admitted++;
-    return true;
-  }
-
-  /** The same rules on the grid that the threads share, so a free user in any thread takes the next slot. */
-  async function takeShared(slots:BigInt64Array,signal:AbortSignal,asked:number) {
-    const slack=Math.min(100,interval/4);
-    let idle=Atomics.load(slots,1)<2n;
-    for(;;){
-      signal.throwIfAborted();
-      if(performance.now()>=deadline)return false;
-      let slot:bigint,free:bigint;
-      do {
-        slot=free=Atomics.load(slots,0);
-        const late=idle?asked-(start+Number(slot)*interval)-slack:0;
-        if(late>0)slot+=BigInt(Math.ceil(late/interval));
-      } while(Atomics.compareExchange(slots,0,free,slot+1n)!==free);
-      const at=start+Number(slot)*interval;
-      await waitUntil(Math.min(at,deadline),signal);
-      const held=!!gate;
-      while(gate)await gate;
-      signal.throwIfAborted();
-      if(performance.now()>=deadline)return false;
-      // A slot that passed during a pause is idle time.
-      if(!held||performance.now()-at<=slack){admitted++;return true;}
-      idle=true;
-      asked=performance.now();
-    }
-  }
+  const shared=settings.arrivalRate===null?undefined:group?.slots;
+  const {ramp,arrival}=pacing({settings,users,start,deadline,group,pending,gate:()=>gate,admitted(){admitted++;}});
 
   const sessionSignals=new WeakMap<AbortSignal,AbortSignal>();
   function sessionSignal(retire?:AbortSignal){
@@ -221,17 +264,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     pending.add(userIndex);
     if(shared)Atomics.add(shared,1,1n);
     try {
-      if(iteration===1 && (group||settings.rampMs)){
-        const globalIndex=(group?.first??0)+userIndex*stride;
-        // Stripe logical workers exactly as executeProject does, including
-        // locally when a single process owns every slot. The default ramp
-        // spans the whole execution, even on a partitioned fleet.
-        const workers=settings.rampWorkers??1;
-        const total=group?.total??users;
-        const workerUsers=Math.ceil((total-globalIndex%workers)/workers);
-        const position=Math.floor(globalIndex/workers);
-        await waitUntil(start+settings.rampMs*position/workerUsers,signal);
-      }
+      if(iteration===1&&ramp)await ramp(userIndex,signal);
       // A journey of synchronous steps must still let timers and cancellation run.
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();
@@ -241,7 +274,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
         signal.throwIfAborted();
         if(expired()) return false;
         const wait=retire?AbortSignal.any([dueSignal!,retire]):dueSignal!;
-        const user=(group?.first??0)+userIndex*stride;
+        const user=(group?.first??0)+userIndex*(group?.stride??1);
         let go:unknown;
         try {go=await bounded(()=>scheduler.part.admit(user,iteration,{startsAtMs,signal:wait}),undefined,wait,'');}
         catch(error){
@@ -258,18 +291,14 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
         admitted++;
         return true;
       }
-      if(!interval){
+      if(!arrival){
         while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
         signal.throwIfAborted();
         if(expired()) return false;
         admitted++;
         return true;
       }
-      // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
-      const asked=performance.now();
-      const admission=queue.then(()=>shared?takeShared(shared,signal,asked):takeSlot(signal,asked));
-      queue=admission.then(()=>{},()=>{});
-      return await (retire?interruptible(admission,signal):admission);
+      return await arrival(signal,retire);
     } catch(error) {
       if((stopped.aborted||retire?.aborted)&&!parent.aborted) return false;
       throw error;

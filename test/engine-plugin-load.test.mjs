@@ -434,6 +434,19 @@ test('the command closes a process that a plugin keeps open, and lists the plugi
   assert.notDeepEqual(validate('journey-run-result','1.3.0',{...result,plugins:[1]}),[]);
 });
 
+test('a project whose package.json has no type loads a plugin file without a Node.js warning',{timeout:40000},async t=>{
+  const root=project(t,'plugins: [./burst.js]\n'+
+    'execution:\n  - {scenario: buy, iterations: 1}\nscenarios:\n  buy: {steps: [{request: {url: "'+url+'"}}]}\n',undefined,
+  {'package.json':'{"name":"shop"}','burst.js':"process.emitWarning('from the plugin');\nexport const contributions={steps:{pay:{async run(){return {};}}}};\n"});
+  for(const args of [['run','buy.yaml','--trust-tools'],['sdk','check','./burst.js']]){
+    const {error,stderr}=await new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:root},
+      (error,stdout,stderr)=>done({error,stderr})));
+    assert.equal(error,null,stderr);
+    assert.doesNotMatch(stderr,/no type|not specified|MODULE_TYPELESS/);
+    assert.match(stderr,/from the plugin/);
+  }
+});
+
 test('miniperf ci refuses a journey that names a package and still runs the later file',{timeout:60000},async t=>{
   const slow=`version: 1
 execution:

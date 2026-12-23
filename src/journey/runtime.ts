@@ -1,3 +1,4 @@
+import {captureFailed} from './baseline-diff.js';
 import {evaluatePredicate} from './predicate.js';
 import {validControlLabels} from './control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
@@ -239,8 +240,7 @@ export async function capture(page:Page,url:string,deadline:number,signal:AbortS
     const shot=()=>page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
     const png=await shot().catch((error:unknown)=>{
       // Retry only a failed Chrome capture, within the original decision deadline.
-      if(!(error instanceof Error)||!error.message.includes('Protocol error (Page.captureScreenshot): Unable to capture screenshot')||
-          signal.aborted||Date.now()>=deadline||page.url()!==url) throw error;
+      if(!captureFailed(error)||signal.aborted||Date.now()>=deadline||page.url()!==url) throw error;
       return shot();
     });
     if(png.length>2*1024*1024 || png.readUInt32BE(16)!==metadata.viewport.width || png.readUInt32BE(20)!==metadata.viewport.height)

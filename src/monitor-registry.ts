@@ -70,7 +70,7 @@ export async function monitorSourceRegistry(projectDir: string, plugins: readonl
     const { registry, resolved, configSchemas } = await loadPlugins({ projectDir, packages: [name] });
     const { id, version, sdkVersion } = resolved[0];
     const schema = configSchemas.get(id)!;
-    for (const key of registry.monitorSources.keys())
+    for (const key of [...registry.monitorSources.keys()].filter(key => !key.startsWith('miniperf:')))
       sources.push({ id: key, origin: 'plugin', version, sdkVersion, permission: 'explicit', schema });
   }
   return { version: 1 as const, sources };

@@ -52,9 +52,18 @@ export function compareToBaseline(expected:Buffer,actual:Buffer):
     changedRegions:regions.map(r=>({x:r.x0,y:r.y0,w:r.x1-r.x0+1,h:r.y1-r.y0+1}))};
 }
 
+/** Chrome sometimes fails to capture a healthy page. The next capture works. */
+export const captureFailed=(error:unknown)=>error instanceof Error&&
+  error.message.includes('Protocol error (Page.captureScreenshot): Unable to capture screenshot');
+
 /** CSS-pixel screenshot with `ignore` selectors masked and animations off. */
 export async function captureStepScreenshot(page:Page,ignore:string[],limit:number):Promise<Buffer> {
-  const png=await page.screenshot({mask:ignore.map(selector=>page.locator(selector)),maskColor:'#000',scale:'css',animations:'disabled',caret:'hide',timeout:Math.max(1,limit)});
+  const deadline=Date.now()+limit;
+  const shot=()=>page.screenshot({mask:ignore.map(selector=>page.locator(selector)),maskColor:'#000',scale:'css',animations:'disabled',caret:'hide',timeout:Math.max(1,deadline-Date.now())});
+  const png=await shot().catch((error:unknown)=>{
+    if(!captureFailed(error)||Date.now()>=deadline) throw error;
+    return shot();
+  });
   if(png.length>MAX_PNG_BYTES) throw Error('The baseline screenshot is larger than '+MAX_PNG_BYTES+' bytes. Narrow the viewport.');
   return png;
 }

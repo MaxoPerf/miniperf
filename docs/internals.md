@@ -44,6 +44,7 @@ MCP ─┘        │
 | Driver adapters | `executors/`, `journey/http.ts`, `journey/browser.ts`, `journey/native-journey.ts` | One adapter per tool turns native output into common samples |
 | AI evidence and receipts | `journey/provider.ts`, `journey/runtime.ts`, `journey/decision-budget.ts`, `evidence.ts` | Decisions are bounded per step and run, each runtime step emits a receipt, saved evidence is redacted and size limited |
 | Tool registry | `tools.ts`, `journey/tools.ts`, `journey/tool-catalog.ts`, `journey/tool-pins.ts` | Tools are declared, listed and pinned by digest before use |
+| Plugin registry | `plugin-register.ts`, `plugins.ts`, `builtin-plugin.ts`, `builtin-hosts.ts`, `journey/builtin-parts.ts`, `journey/builtin-providers.ts` | One function registers built-in and external parts. A new built-in part needs an entry, and a test compares the entries with the source |
 | Process boundaries | `extension-worker.ts`, `mcp-plugin-worker.ts`, `provider-lifecycle.ts`, `plugin-trust.ts`, `stop-child.ts` | Plugin code runs behind a worker or child process boundary, not a security sandbox. Unsigned plugins need explicit opt-in |
 | Telemetry | `journey/trace.ts`, `kpi-gauges.ts`, `monitor-recording.ts`, `workspace-apm.ts` | Run tags and monitors are optional and never copy request data into tags |
 | Aggregation | `hdr.ts`, `consolidator-percentiles.ts`, `consolidator-filter.ts`, `mixed-output.ts` | Percentiles come from histograms. Do not average percentiles |
@@ -51,6 +52,16 @@ MCP ─┘        │
 | Distributed coordination | `journey/coordinator.ts`, `journey/worker-relay.ts`, `journey/shared-tls.ts` | One ordered stream per worker. Uncertain increments and dequeues are never replayed |
 | Compatibility | `schemas/`, `scripts/check-schemas.mjs`, `cli-aliases.ts` | Schemas are additive. Old spellings and old documents keep working |
 | Release qualification | `docs/distribution.md`, `docs/feature-matrix.json`, `.github/workflows/` | A passing local test is not a release qualification for another platform |
+
+## Built-in plugin
+
+`builtin-plugin.ts` holds every built-in part under the ID `miniperf`. A part whose shape differs from the public contract of its kind is a `HostPart` with one function, `load`. Only the built-in plugin can register one, and code that lists external plugins does not see it.
+
+Some entries only complete the list, because the session handles these parts itself: the `passfail` service, the `console` and `maxoperf` reporters, the aggregators and the `local` provisioner. Their `create` throws.
+
+Journey code registers only `journey/builtin-parts.ts` and `journey/builtin-providers.ts`, because it must not reach the Workload executors (`test/journey-native-purity.test.mjs`). The engine takes its parts from the registry once, before the first request.
+
+`test/fixtures/mcp-surface.json` records the tools of the MCP server for each combination of options. After a deliberate change, write the result of `mcpSurface(createMcpServer)` from `test/fixtures/mcp-surface.mjs` to that file.
 
 ## Precedence
 

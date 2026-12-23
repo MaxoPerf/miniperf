@@ -35,6 +35,16 @@ export function esModuleHint(file:string,error:unknown,name=file):string {
   return esModuleName(file)?' The nearest package.json says "type": "commonjs". Rename the file to '+name.replace(/\.(ts|js)$/,'.m$1')+'.':'';
 }
 
+/** Import a plugin file. Node.js warns when package.json has no "type", but the file loads and its author has nothing to do. */
+export async function importPluginFile(url:string):Promise<Record<string,unknown>> {
+  const warn=process.emitWarning;
+  process.emitWarning=((...args:unknown[])=>{
+    if((args[1] as {code?:string}|undefined)?.code!=='MODULE_TYPELESS_PACKAGE_JSON')Reflect.apply(warn,process,args);
+  }) as typeof warn;
+  try { return await import(url) as Record<string,unknown>; }
+  finally { process.emitWarning=warn; }
+}
+
 /**
  * The plugin a one-file project module stands for. `module` is the imported file.
  * Throws the rename message or `Expected an exported contributions object`.

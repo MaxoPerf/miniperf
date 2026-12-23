@@ -5,6 +5,7 @@ import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import type {SampleObservation} from '../results.js';
 import {dataSources,loadParts} from './api.js';
+import {journeyParts} from './builtin-parts.js';
 import type {CoreStart,Pool,ToParent,ToWorker} from './cores.js';
 import {executeProject,type Core} from './engine.js';
 import {collectFailures} from './failures.js';
@@ -160,7 +161,7 @@ try {
   await data.create();
   const report=await executeProject(bundle as Project,{...options,directory:'',signal:abort.signal,drainSignal:drain.signal,
     controls,core,parts,runId,tolerates:toleratedBy(tolerated??[]),onWarning:warn,onStepFailure:failures.add,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
-    prepareDatasets(project,root,plans,partition,data.sources));
+    prepareDatasets(project,root,plans,partition,data.sources,(await journeyParts()).dataSources));
   totals={users:report.users,completed:report.completed,failed:report.failed,cancelled:'cancelled' in report?Number(report.cancelled):0,
     failedIterations:'failedIterations' in report?Number(report.failedIterations):0};
 } catch(error) {

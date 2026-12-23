@@ -50,8 +50,9 @@ test('review model proposals once and replay fresh values without inference', {t
   ]);
   await writeFile(join(cwd,'api.yaml'),yaml);
   await writeFile(join(cwd,'visits.json'),JSON.stringify(visits));
+  // Not the AI settings of the user who runs this test.
   async function cli(...args){
-    const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{cwd,timeout:65000});
+    const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{cwd,timeout:65000,env:{...process.env,HOME:cwd,XDG_CONFIG_HOME:cwd}});
     assert.doesNotMatch(stdout,/recorded-/);
     return JSON.parse(stdout);
   }
@@ -200,7 +201,7 @@ test('indexed order correlation survives model review and explicit approval with
   const cli=async (action,...args)=>{
     const {stdout,stderr}=await promisify(execFile)(process.execPath,[
       resolve('dist/cli.js'),action,'api.yaml','--correlate','visits.json',...args,'--json'
-    ],{cwd,timeout:15000});
+    ],{cwd,timeout:15000,env:{...process.env,HOME:cwd,XDG_CONFIG_HOME:cwd}});
     assert.doesNotMatch(stdout+stderr,captured);
     return JSON.parse(stdout);
   };

@@ -31,6 +31,7 @@ import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {MixedState} from './mixed-load.js';
+import {journeyParts} from './builtin-parts.js';
 import {createPacer,journeyActor,pacerControls,parseThinkTime} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -457,7 +458,7 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
 }
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
-  datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
+  prepared?:ReturnType<typeof prepareDatasets>,
   verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
   const {project,plans,root}=bundle;
   // A plugin with only hooks has no reference, so the list counts by itself.
@@ -466,6 +467,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     throw Error('This entry point cannot run engine plugins. Use miniperf run.');
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control journey');
+  // Every built-in part comes from the registry here, before the run. Requests look nothing up.
+  const builtin=await journeyParts();
+  const datasets=prepared??prepareDatasets(project,root,plans,assignment?.partition,undefined,builtin.dataSources);
   const {provider,drainGraceMs=30000}=options;
   if(!Number.isSafeInteger(drainGraceMs)||drainGraceMs<0||drainGraceMs>2147483647)
     throw Error('drainGraceMs must be an integer from 0 to 2147483647 milliseconds');
@@ -524,7 +528,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const writer=core?{add:core.add,finalize:async()=>{},kpiPath:''} as unknown as LdjsonWriter:await LdjsonWriter.create({directory:options.directory,
     ...(nativeResults&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
     // Threads bound what can be written, so the parent flushes by their progress.
-    ...(options.spread&&{flushIntervalMs:0,maxBufferedSamples:options.spread.count*1_000_000}),
+    ...(options.spread&&{flushIntervalMs:0}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   // Journey capture is off by default. A local run asks with the same variable a managed worker uses.
   const asked=!assignment&&!core&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
@@ -712,7 +716,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
           const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
-            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,
+            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,builtin,
             parts:requestParts(stepPath(s)+'.'+kind,label)},step);
           if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
           return reply;
@@ -726,7 +730,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           currentSignal().throwIfAborted();
           const step=fields(scope.step,'step');
           const reply=await checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
-            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,parts:requestParts(path,label),async onRetry(status,attempt){
+            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,builtin,parts:requestParts(path,label),async onRetry(status,attempt){
               step.retry={status,attempt};
               await hooks.event('onRetry');
             }},context,step,capture);
@@ -1282,7 +1286,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           await measure(position,'step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
             currentSignal().throwIfAborted();
-            const result=await handlers[kind](s,position,label);
+            // A `plugin` step runs an external step type. Every other leaf step is a built-in part.
+            const result=await handlers[kind==='plugin'?kind:builtin.steps[kind]!](s,position,label);
             if(typeof s.save==='string'){
               if(s.sensitive===true)onSensitive(result,true);
               assign(scope,s.save,result);
@@ -1437,7 +1442,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const scheduler=used?.schedulers.get(plan);
           const pacer=createPacer(plan.pacing,slots,signal,used?used.drain:options.drainSignal,
             start===undefined?undefined:{start,first,stride:partition.count,total:size,
-              ...(core&&{slots:core.slots.subarray(planIndex*2,planIndex*2+2),atUnixMs:release})},scheduler);
+              ...(core&&{slots:core.slots.subarray(planIndex*2,planIndex*2+2),atUnixMs:release})},scheduler,builtin.pacing);
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
           const actorId=journeyActor(plan,planIndex);

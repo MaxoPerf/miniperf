@@ -6,6 +6,7 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 | What you want to do | Where to start |
 | --- | --- |
 | Change how the HTTP engine schedules, sends, checks or reports | [Write an engine plugin in one file](engine-plugins.md) |
+| See which parts are built in and how they differ from yours | [List the built-in parts](engine-plugins.md#built-in-parts) |
 | Measure an operation and print its timing | [Build a Workload plugin](#measure-a-file-read) |
 | Run your function for each user, request or loop item | [Call a Journey function](#call-a-function-from-a-journey-hook) |
 | Share steps, page objects or scripts | [Choose a tool source](#choose-a-source-for-the-function) or [reuse a flow or Git library](#share-helpers-across-projects) |
