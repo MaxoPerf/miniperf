@@ -161,20 +161,20 @@ Managed and free evaluation support `assert` without tools. They reject the othe
 node examples/ai/http-runtime/server.mjs
 ```
 
-In a second terminal, compile the first request without a model. Then run the frozen steps with your local model.
+In a second terminal, compile the file with your provider. Then run the frozen steps with your local model.
 
 The file [`shop.yaml`](../../examples/ai/http-runtime/shop.yaml):
 
 <!-- file: examples/ai/http-runtime/shop.yaml -->
 ```yaml
-# Start server.mjs, then compile this file once and run it frozen with a runtime provider.
+# Start server.mjs, then set up a provider with miniperf ai use, compile this file once and run it frozen with a runtime provider.
 execution:
   - executor: http
     scenario: shop
 scenarios:
   shop:
     steps:
-      # A literal request compiles offline into shop.lock.yaml.
+      # Compile asks your AI provider once and saves the request in shop.lock.yaml.
       - ai:
           instruction: GET http://127.0.0.1:8787/orders and expect 200
           allow: {origins: ["http://127.0.0.1:8787"]}

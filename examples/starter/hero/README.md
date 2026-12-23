@@ -79,7 +79,8 @@ miniperf plan examples/starter/hero/checkout-ai.yaml --frozen --explain
 Keep the reviewed lock and directives beside the YAML. A live run can submit a guest order to the public demo store and send a screenshot to a billable vision provider. Run only with explicit permission for both operations, headed Chrome, an approved OpenAI-compatible HTTPS endpoint in `AI_ENDPOINT`, a vision model in `AI_MODEL` and a securely supplied `AI_API_KEY`. The recording used GPT-4o through OpenRouter. The guidance panel is an overlay.
 
 ```sh
-miniperf run examples/starter/hero/checkout-ai.yaml --frozen --runtime-provider byo --runtime-model "$AI_MODEL" --runtime-endpoint "$AI_ENDPOINT" --runtime-api-key-env AI_API_KEY
+miniperf ai use byo --model "$AI_MODEL" --endpoint "$AI_ENDPOINT" --api-key-env AI_API_KEY
+miniperf run examples/starter/hero/checkout-ai.yaml --frozen
 ```
 
 Press `q` to close the dashboard and unset the key after use.
