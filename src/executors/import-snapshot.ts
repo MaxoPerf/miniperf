@@ -36,6 +36,7 @@ import {globSync} from 'node:fs';
 import {relative} from 'node:path';
 import {importCapture,captureVersions} from './import-capture.js';
 import {importReport,reportSchemaVersions} from './import-report.js';
+import {hostPart,type ReportReader} from '../builtin-hosts.js';
 
 type Reader=(data:Buffer,scenarioId:string,scenarioRef?:string)=>Iterable<SampleEvent>;
 const functional=(name:Parameters<typeof importFunctional>[3]):Reader=>(data,id,ref)=>importFunctional(data,id,ref,name);
@@ -104,6 +105,7 @@ const maxStreamEventBytes=64*1024*1024;
 const aggregateFormats=['miniperf-ldjson','locust-workers','miniperf-report'];
 const explicit=[...Object.keys(remoteReports),'locust-workers','manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats];
 const manifestFormats=[...Object.keys(detectedReaders),...explicit.filter(name=>name!=='manifest-v1')];
+const readerPart=(format:NativeReportFormat)=>hostPart<Promise<ReportReader>>('readers',format);
 type CompletedReader=(format:string,data:Shard['data'],ctx:LifecycleContext)=>Promise<void>;
 export function replayFormats(){
   return {
@@ -301,7 +303,7 @@ async function collectShards(spool:EventSpool,shards:Shard[],id:string,ref:strin
     if(!Buffer.isBuffer(data)){
       await readCompleted(format,data,{...ctx,signal,emit:collect});
     }else if(reader){
-      for(const row of readNativeReport(reader,data,id,ref,reader==='gatling-binary'?{gatlingGroups:mode}:undefined))await collect(row);
+      for(const row of (await readerPart(reader))(data,id,ref,reader==='gatling-binary'?{gatlingGroups:mode}:undefined))await collect(row);
     }else if(format==='phantom-phout'){
       const scope={scenarioId:id,scenarioRef:ref,executor:'external-results-loader'};
       for(const sample of readPhantomSamples(data))await collect(phantomObservation(sample,scope));
@@ -383,7 +385,8 @@ export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manif
     // Line formats above the snapshot bound are read in blocks, twice, with no retained rows.
     if(isLineFormat(format) && (await lstat(path)).size>maxBytes)return largeReport(format,path,id,ref,ctx.signal);
     const data=await snapshot(path,ctx.signal);
-    const read=()=>readNativeReport(format,data,id,ref,{gatlingGroups:mode});
+    const reader=await readerPart(format);
+    const read=()=>reader(data,id,ref,{gatlingGroups:mode});
     // Preflight the same immutable bytes before publishing any partial success.
     // Two passes avoid retaining a second in-memory array of observations.
     let count=0;

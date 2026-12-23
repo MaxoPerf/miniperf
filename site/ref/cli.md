@@ -73,6 +73,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | --- | --- |
 | `plugin search QUERY [--kind KIND] [--json] [--offline]` | Match registry entries by name or summary; `--kind` filters by contributed kind. `--offline` reads the cached index. |
 | `plugin list [--json]` | List plugins installed in the project and whether each signature verifies. |
+| `plugin list --built-in [--json]` | List the parts that ship with MiniPerf, one kind and id per line: Workload modules, journey parts, AI and browser session providers, report readers and MCP tool areas. They form the plugin `miniperf`, which is always loaded and needs no `plugins` entry. In a Workload file a module name such as `jmeter` means `miniperf:jmeter`. AI providers, browser providers and report formats take the short name only. |
 | `plugin verify PATH` | Check a package folder's signature and manifest without running its code. |
 | `plugin install NAME[@VERSION] [--yes] [--file PATH]` | Preview the package, publisher and capabilities, then install it. Without `--yes` nothing is installed. `--file` installs a local tarball. |
 | `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
@@ -269,6 +270,16 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | `--kind KIND` | With `sdk scaffold`, write one project file with an engine part. Choose `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
 | `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
 | `--trust-tools` | With `run`, allow the project's plugin files and packages, tools and hooks to execute. |
+
+## Cores
+
+| Option | Effect |
+| --- | --- |
+| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when something in the journey keeps `auto` at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+
+```sh
+miniperf run journey.yaml --cores 4
+```
 
 ## Logging
 

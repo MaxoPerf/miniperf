@@ -33,6 +33,12 @@ Expect a GET in the plan. If parsing fails, restore the secret reference. This p
 
 [Watch the offline GET preview](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-maxoperf-walkthrough-miniperf-yaml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-maxoperf-walkthrough-miniperf-yaml.png)
 
+The clip runs, from the folder that holds `examples`:
+
+```sh
+SHOP_API_KEY=demo miniperf run examples/integrations/maxoperf-walkthrough/miniperf.yaml --secret SHOP_API_KEY
+```
+
 ## Project files
 
 - [Run one project locally and in the cloud](miniperf.yaml)

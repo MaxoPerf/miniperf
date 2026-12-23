@@ -198,3 +198,21 @@ test('under 20 samples the summary has no percentiles or histogram, from 20 it h
       assert.equal(part.test(text),full,count+' samples: '+part);
   }
 });
+
+test('a run that reports requests only is summarized by its requests',async()=>{
+  const {ResultAggregator,measuredTier}=await import('../dist/results.js');
+  const {runSummary}=await import('../dist/terminal/report.js');
+  const {detectLook}=await import('../dist/terminal/chart.js');
+  const aggregate=new ResultAggregator();
+  const add=(sampleKind,timestampMs)=>aggregate.add({timestampMs,scenarioId:'books',executor:'locust',label:'/record',
+    sampleKind,elapsedMs:40,outcome:'passed'});
+  for(let second=0;second<4;second++)add('request',1000*second+1000);
+  assert.equal(measuredTier(aggregate),'request');
+  assert.equal(measuredTier(aggregate,5),'transaction','a live view waits before it leaves the transactions');
+  const summary=()=>runSummary(aggregate,{look:detectLook({isTTY:false}),columns:100},{exitCode:0});
+  assert.match(summary(),/4 requests in 00:04 · 1 req\/s avg/);
+  assert.match(summary(),/── Requests/);
+  add('transaction',2000);
+  assert.equal(measuredTier(aggregate),'transaction');
+  assert.match(summary(),/1 transaction in/);
+});

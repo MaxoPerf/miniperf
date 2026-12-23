@@ -1,0 +1,22 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:aa9e14a8efd5672979bc21a4e12b8f3181497d64073442e230e160363ebf017a
+    steps: []
+    controls:
+      - id: shop.steps[1]
+        path: steps[1]
+        sourceHash: sha256:85c5b4b3e33e14be448e65d557874b19f33ba029940042c48796f0d6adfc7fd7
+        provider: claude
+        mode: compiled
+        predicate:
+          version: 1
+          domain: http
+          cases:
+            - test:
+                kind: json
+                path: $.status
+                equals: confirmed
+              value: true
+        outputHash: sha256:8274cf1c846543bd422b1b7ca6ebc407ec627c72dcb7973eabea0f46c6c3204f

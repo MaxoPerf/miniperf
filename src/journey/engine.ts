@@ -31,7 +31,8 @@ import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {MixedState} from './mixed-load.js';
-import {createPacer,parseThinkTime} from './pacing.js';
+import {journeyParts} from './builtin-parts.js';
+import {createPacer,journeyActor,pacerControls,parseThinkTime} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
@@ -69,7 +70,31 @@ function healFromStep(value:unknown){
     reviewDiff:typeof h.review_diff==='boolean'?h.review_diff:healDefaults.reviewDiff};
 }
 
+/** One thread of a run on several cores. It runs its share of the users and writes no files. */
+export interface Core {
+  partition:{index:number;count:number};
+  /** Shared by all threads. Two numbers for each execution, see `createPacer`. */
+  slots:BigInt64Array;
+  add:(sample:SampleObservation)=>Promise<number>;
+  outcome:ReturnType<typeof outcomeWriter>['record'];
+  failed:(execution:number,slot:number,error:{name:string;message:string})=>void;
+  /** Resolves with the common start time of all threads. */
+  ready:(controls:import('@maxoperf/miniperf-sdk').NativeControlRegistration['capabilities'][])=>Promise<number>;
+  /** A plugin failed for the whole run: every thread stops its new iterations. */
+  broken:(error:Error)=>void;
+  /** The live counts of one execution, which a scheduler's own snapshot may only give later. */
+  pacer:(execution:number,snapshot:ReturnType<typeof createPacer>['snapshot'])=>void;
+  /** Set while the parent is behind. Users wait for it before their next step. */
+  held:()=>Promise<void>|undefined;
+}
+
 interface RunOptions {
+  /** Internal: this process is one thread of a run on several cores. */
+  core?:Core;
+  /** Internal: `run` runs the users on `count` threads, and this process only writes. */
+  spread?:{count:number;run:(host:{runId:string;signal:AbortSignal;writer:LdjsonWriter;record:Core['outcome'];
+    output?:(sample:SampleObservation)=>Promise<unknown>})=>
+    Promise<{users:number;completed:number;failed:number;cancelled:number;failedIterations:number}>};
   /** Run-level frozen replay: browser steps never enter the AI fallback rungs. */
   frozen?:boolean;
   onWarning?:(message:string)=>void;
@@ -381,6 +406,8 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
         ...(part.control&&{control:masked(part.control,plugin,path)})},
       fail(call,error){
         broken??=failed(plugin,call,path,error);
+        // The other threads of the run stop their new iterations too.
+        options.core?.broken(broken);
         stop.abort();
         return broken;
       }
@@ -396,7 +423,8 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
       const mask=(text:string)=>parts.mask(redact(text));
       return {...row,step,redact:mask,...(inspected&&{inspect:inspectors(parts,path,mask,place)})};
     },
-    outputs:refs.some(found=>found.kind==='listeners')?outputs:undefined,
+    // Only the process that writes has outputs.
+    outputs:!options.core&&refs.some(found=>found.kind==='listeners')?outputs:undefined,
     /** A failed scheduler stops new iterations. Users finish the one they are in. */
     drain:AbortSignal.any([stop.signal,...(options.drainSignal?[options.drainSignal]:[])]),
     get broken(){return broken;},
@@ -406,7 +434,8 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
       const names=new Set(bundle.plans.map(plan=>plan.name));
       const rows=((bundle.project.execution??[]) as Fields[]).flatMap((row,i)=>names.has(row.scenario as string)?[i]:[]);
       let row=-1;
-      for(const [index,plan] of bundle.plans.entries()){
+      // On several cores the threads create the parts that send and schedule.
+      for(const [index,plan] of options.spread?[]:bundle.plans.entries()){
         const before=bundle.plans[index-1];
         if(!(plan.mixed==='browser'&&before?.mixed==='protocol'&&before.name===plan.name))row++;
         await create(plan,'execution['+rows[row]+'].scheduler');
@@ -414,7 +443,7 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
           requestRows.set(plan,await createRequestParts(parts,plan.scenario,
             {signal,runId:run.runId,scenario:plan.name,partition:run.partition},limit,where));
       }
-      await outputs.start();
+      if(!options.core)await outputs.start();
     },
     /** All parts close at the same time and once. A problem is reported and replaces no other error. */
     close(){
@@ -429,7 +458,7 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
 }
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
-  datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition),
+  prepared?:ReturnType<typeof prepareDatasets>,
   verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
   const {project,plans,root}=bundle;
   // A plugin with only hooks has no reference, so the list counts by itself.
@@ -438,6 +467,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     throw Error('This entry point cannot run engine plugins. Use miniperf run.');
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control journey');
+  // Every built-in part comes from the registry here, before the run. Requests look nothing up.
+  const builtin=await journeyParts();
+  const datasets=prepared??prepareDatasets(project,root,plans,assignment?.partition,undefined,builtin.dataSources);
   const {provider,drainGraceMs=30000}=options;
   if(!Number.isSafeInteger(drainGraceMs)||drainGraceMs<0||drainGraceMs>2147483647)
     throw Error('drainGraceMs must be an integer from 0 to 2147483647 milliseconds');
@@ -462,7 +494,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const mixedVus=plans.some(plan=>plan.mixed)?{mixedVus:{protocol:count('protocol'),browser:count('browser')}}:{};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{}),...Object.values(options.browserEndpoint??{}),...formMasks(plans)];
   const run={id:assignment?.runId??options.runId??options.controls?.runId??randomUUID()};
-  const partition=assignment?.partition??{index:0,count:1};
+  const partition=assignment?.partition??options.core?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
@@ -488,20 +520,23 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       remaining<=0||remaining>2147483647)throw Error('Invalid or expired managed MCP resource grant');
     signal=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
   }
-  await mkdir(options.directory,{recursive:true});
+  const core=options.core;
+  if(!core)await mkdir(options.directory,{recursive:true});
   const native=nativeProjection(bundle);
   // Native workers can deliver earlier seconds until every process has drained its output.
   const nativeResults=native!==undefined||plans[0].browserDriver!==undefined;
-  const writer=await LdjsonWriter.create({directory:options.directory,
+  const writer=core?{add:core.add,finalize:async()=>{},kpiPath:''} as unknown as LdjsonWriter:await LdjsonWriter.create({directory:options.directory,
     ...(nativeResults&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
+    // Threads bound what can be written, so the parent flushes by their progress.
+    ...(options.spread&&{flushIntervalMs:0}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   // Journey capture is off by default. A local run asks with the same variable a managed worker uses.
-  const asked=!assignment&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
+  const asked=!assignment&&!core&&process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1';
   if(asked&&!journeyEvidenceEligible)
     process.emitWarning('Failed-exchange capture is off: it requires HTTP request steps with stable labels and no privileged actions');
   const exchanges=(assignment?assignment.captureErrorBodies:asked&&journeyEvidenceEligible)
     ?journeyEvidence(options.directory,assignment?.runnerId??run.id):undefined;
-  const outcomes=outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
+  const outcomes=core?{path:'',record:core.outcome,close:async()=>{}}:outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
   const receipts:string[]=[];
   const operations=assignment?managedOperations():undefined;
   // Appended as calls finish, so a long load run holds none of them in memory.
@@ -681,7 +716,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
           const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
-            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,
+            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,builtin,
             parts:requestParts(stepPath(s)+'.'+kind,label)},step);
           if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
           return reply;
@@ -695,7 +730,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           currentSignal().throwIfAborted();
           const step=fields(scope.step,'step');
           const reply=await checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
-            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,parts:requestParts(path,label),async onRetry(status,attempt){
+            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,builtin,parts:requestParts(path,label),async onRetry(status,attempt){
               step.retry={status,attempt};
               await hooks.event('onRetry');
             }},context,step,capture);
@@ -1006,6 +1041,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       }
       for(const [index,raw] of steps.entries()) try {
         currentSignal().throwIfAborted();
+        const held=options.core?.held();
+        // Waiting for the parent is not part of a response time.
+        if(held)await brokerTime(()=>held);
         if(coordinator)await refresh();
         if(plan.mixed)mixed.sync(scope);
         scope.step={};
@@ -1248,7 +1286,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           await measure(position,'step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
             currentSignal().throwIfAborted();
-            const result=await handlers[kind](s,position,label);
+            // A `plugin` step runs an external step type. Every other leaf step is a built-in part.
+            const result=await handlers[kind==='plugin'?kind:builtin.steps[kind]!](s,position,label);
             if(typeof s.save==='string'){
               if(s.sensitive===true)onSensitive(result,true);
               assign(scope,s.save,result);
@@ -1381,7 +1420,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     if(participants)signal=AbortSignal.any([signal,participants.signal]);
     const report=await hooks.phase('Run',async()=>{
-      const release=assignment?.releasedAtUnixMs;
+      const release=core?await core.ready(plans.map(plan=>[...pacerControls,...used?.schedulers.get(plan)?.part.control?.capabilities??[]])):assignment?.releasedAtUnixMs;
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
         throw Error('Managed release window already ended');
@@ -1389,7 +1428,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       options.onExecutionStart?.();
       // With plugins, results are written inside the run so their events precede afterRun and teardown.
       try {return await hooks.phase('Worker',async()=>{
-        const jobs=plans.map(async (plan,planIndex)=>{
+        const outputs=used?.outputs;
+        const jobs=options.spread?[options.spread.run({runId:run.id,signal,writer,record:outcomes.record,
+          ...(outputs&&{output:(sample:SampleObservation)=>outputs.add(sample)})})
+          .then(total=>{({users:localUsers,completed,failed,cancelled,failedIterations}=total);})]:plans.map(async (plan,planIndex)=>{
           // Stripe the globally numbered user slots across workers, including browser matrices.
           const first=(partition.index-id%partition.count+partition.count)%partition.count;
           const size=plan.concurrency*plan.browsers.length;
@@ -1399,10 +1441,11 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
 
           const scheduler=used?.schedulers.get(plan);
           const pacer=createPacer(plan.pacing,slots,signal,used?used.drain:options.drainSignal,
-            start===undefined?undefined:{start,first,stride:partition.count,total:size},scheduler);
+            start===undefined?undefined:{start,first,stride:partition.count,total:size,
+              ...(core&&{slots:core.slots.subarray(planIndex*2,planIndex*2+2),atUnixMs:release})},scheduler,builtin.pacing);
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
-          const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
+          const actorId=journeyActor(plan,planIndex);
           const initial=plan.pacing.initialConcurrency;
           const pool=initial===undefined?undefined:journeyPool(pacer,
             Array.from({length:slots},(_,i)=>i).sort((a,b)=>
@@ -1417,6 +1460,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 started();
               });
             });
+          core?.pacer(planIndex,pacer.snapshot);
           options.controls?.registerNative(actorId,{
             runnerId:assignment?.runnerId??'local',scenarioId:plan.scenarioId??plan.name
           },pool?.control??pacer.control);
@@ -1429,7 +1473,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             });
             const results=await Promise.allSettled(users);
             const failure=results.find(r=>r.status==='rejected');
-            if(failure) throw failure.reason;
+            if(failure){
+              const {reason}=failure;
+              core?.failed(planIndex,first+results.indexOf(failure)*partition.count,
+                {name:reason instanceof Error?reason.name:'Error',message:vars.redact(reason instanceof Error?reason.message:'Journey failed')});
+              throw reason;
+            }
           } finally {
             options.controls?.unregister(actorId);
             pacer.dispose();

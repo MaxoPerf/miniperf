@@ -104,7 +104,7 @@ Run events need no key. A `hooks` contribution loads with its plugin from `plugi
 
 `--plugin FILE` or `--plugin PACKAGE` adds a plugin for one run without editing the journey. Repeat it to add more. A package named this way is resolved from the working folder, not from the journey's folder.
 
-`create` runs once in each MiniPerf process: for schedulers, transports and request hooks once per `execution` row, for data sources once per `datasets` entry, and for outputs once per `outputs` entry. All users share that instance. A step has no `create`, so one object serves the whole run.
+`create` runs once per `execution` row for schedulers, transports and request hooks, once per `datasets` entry for data sources, and once per `outputs` entry for outputs. All users share that instance. A step has no `create`, so one object serves the whole run. On [several cores](#several-cores) each thread has its own instances, except for outputs.
 
 In a project whose `package.json` says `"type": "commonjs"`, name a plugin file `.mts` (or `.mjs`) instead of `.ts` (or `.js`).
 
@@ -343,6 +343,68 @@ listeners: {
 ```yaml
 - {plugin: "shop:csv", with: {file: orders.csv}}
 ```
+
+## Built-in parts
+
+MiniPerf's own parts form one plugin named `miniperf`, registered by the same code as yours. This command lists them, one kind and name per line. Three of the lines are shown here.
+
+<!-- run -->
+```sh
+miniperf plugin list --built-in
+```
+
+The full list has the parts of journeys, the modules of [Workload files](https://miniperf.io/library/ref-modules.html), the AI and browser session providers, the report readers and the MCP tool areas.
+
+<!-- output -->
+```text
+extractors  miniperf:jsonpath
+schedulers  miniperf:pacing
+transports  miniperf:http
+```
+
+| | Built-in plugin `miniperf` | Your plugin |
+| --- | --- | --- |
+| Loads | Always, without a `plugins` entry | When you name it under `plugins` or with `--plugin` |
+| Permission | None | `--trust-tools` when the journey names it, and a signature for a package |
+| A journey selects a part with | Its short form, such as `rampUp`, `extract: {id: $.id}` or `assert` | `{plugin: "id:name"}` |
+| Works in | Every run | Local runs of the built-in engine |
+
+Two built-in names also work in a journey, `miniperf:pacing` as the `scheduler` and `miniperf:http` as the `transport`. In the built-in engine they mean the same as leaving the key out, so you can switch back from your own part without other edits. They take no options.
+
+<!-- file: default.yaml -->
+```yaml
+version: 1
+execution:
+  - scenario: browse
+    concurrency: 2
+    iterations: 1
+    scheduler: {plugin: "miniperf:pacing"}
+scenarios:
+  browse:
+    transport: {plugin: "miniperf:http"}
+    steps:
+      - request: http://127.0.0.1:4173/
+```
+
+<!-- run -->
+```sh
+miniperf run default.yaml
+```
+
+<!-- output -->
+```text
+✓ COMPLETED
+```
+
+Any other built-in journey part, such as `miniperf:jsonpath`, stops with a message that points to its short form. No plugin can use the ID `miniperf` or take over a built-in name.
+
+## Several cores
+
+A local run can [split its users over worker threads](pace-users.md#run-on-several-cores). Each thread loads the plugins again and creates its own schedulers, data sources, transports, request hooks, steps, extractors and checks, so module variables are not shared between users of different threads.
+
+`create` receives `partition: {index, count}`. Each thread creates its own data source and asks it for different rows, so `row(index)` must give the same row for the same index in every partition. A scheduler gets the same start time in every thread and only its own users. Divide a total rate by `partition.count`, both at the start and in a live `throughput` command. A scheduler given `perSecond` admits `perSecond / partition.count` starts per second in each thread.
+
+`outputs` run once, in the process that writes the results. A plugin with `hooks` keeps the run on one core. With a scheduler plugin `auto` stays at one core, so pass `--cores 2` once the scheduler divides its load.
 
 ## Options and errors
 

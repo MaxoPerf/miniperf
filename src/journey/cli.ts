@@ -8,6 +8,7 @@ import {parseCorrelationJson} from './api-correlation.js';
 import {freeRuntimeAllowance,freeExhaustedAdvice} from './free-runtime.js';
 import {runtimeAiMessage,runtimeAiWarning,runtimeDemand,sharedBudget,type estimateRuntime} from './decision-budget.js';
 import {runNativeApi} from './api-native-run.js';
+import type {NativeApiSample} from '../executors/load/api-host.js';
 import {apiExecutionCount,apiNativeGroups,previewApiGroups,runNativeApiGroups} from './api-native-groups.js';
 import {apiSourceMap,compileNativeApi,compileNativeShard,compilePortableApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
@@ -132,6 +133,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --allow-generated      Authorize native programs or model-generated actions
   --trust-tools         Allow the project's tools, hooks and plugins to execute
   --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
+  --cores N|auto        Run the users of a local HTTP journey on N worker threads, 1 to 64 (default: auto)
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
   --output DIR          Save run samples or write a new native export directory
@@ -280,7 +282,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true}
+    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -307,6 +309,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(v.ask&&!browserPass) throw Error('Use --ask with compile --live, or with --allow-generated');
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if(v.plugin&&(command!=='run'||v.executor!==undefined)) throw Error('Use --plugin with a journey run');
+  if(v.cores!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --cores with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
@@ -473,10 +476,37 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const compileKey=compiler?.key?bindings([compiler.key])[compiler.key]:undefined;
       if(compiler?.key&&!compileKey)throw Error('Empty compile provider key binding');
       const compileProvider=compiler?createProvider({...compiler,apiKey:compileKey,signal,inheritAgentKey:false}):undefined;
-      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,compileProvider,intentLock,onWarning:(message:string)=>console.error(message),
+      // The dashboard of a script run. It opens with the first sample, so a refused run prints as before.
+      const interactive=!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+      const aggregator=new ResultAggregator(),meta={title:basename(file)},warnings:string[]=[];
+      let view:ReturnType<typeof attachTerminal>|undefined;
+      const runOptions={signal,allowGenerated:true,runtime,freeRuntime,compileProvider,intentLock,
+        onWarning:(message:string)=>{if(view)warnings.push(message);else console.error(message);},
+        ...(interactive&&{sample:(row:NativeApiSample)=>{
+          if(!view){process.stdin.resume();view=attachTerminal({handoff:{project:file},aggregator,meta,onStop:stop});}
+          aggregator.add({scenarioId:meta.title,executor:v.executor!,label:row.label,sampleKind:'request',
+            timestampMs:row.timestampMs,elapsedMs:row.elapsedMs,outcome:row.passed?'passed':'failed_error_code',
+            ...(row.responseCode&&{responseCode:row.responseCode}),
+            ...(!row.passed&&{error:{code:row.responseCode??'STEP_FAILED',message:'Native HTTP request failed'}})});
+          view.refresh();
+        }}),
         ...(v['trust-tools']&&{trustTools:{root:dirname(file)}})};
+      // Keeps the finished dashboard open, then leaves its figures in the scrollback.
+      async function watched<T>(running:Promise<T>){
+        let ending:'completed'|'failed'='completed',notice:string|undefined;
+        try{return await running;}
+        catch(error){ending='failed';notice=error instanceof Error?error.message:String(error);throw error;}
+        finally{
+          if(view){
+            const end=notice===undefined?undefined:{notice,failed:true};
+            view.finish(ending,end);await view.hold();view.dispose();
+            attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title}).finish(ending,end);
+            for(const message of warnings)console.error(message);
+          }
+        }
+      }
       if(apiExecutionCount(source)>1){
-        const grouped=await runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi);
+        const grouped=await watched(runNativeApiGroups(source,v.executor,runOptions,expandDriverlessApi));
         console.log(v.json?JSON.stringify(grouped):[
           grouped.ok?'PASS':'FAIL',v.executor,grouped.summary.groups+' groups',grouped.observed.requests+' requests',
           grouped.observed.failed+' failed samples',grouped.runtime.passed+'/'+grouped.summary.runtimeCalls+' runtime checks passed',
@@ -484,7 +514,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         ].join(' · '));
         return grouped.ok?0:3;
       }
-      const result=await runNativeApi(expandDriverlessApi(source),v.executor,runOptions);
+      const result=await watched(runNativeApi(expandDriverlessApi(source),v.executor,runOptions));
       console.log(v.json?JSON.stringify(result):[
         result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
         result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
@@ -996,7 +1026,9 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,...sharing,...(v.plugin&&{plugins:v.plugin}),confirmActions,
+        const report=await runJourney(file,{...settings,...sharing,
+          // A managed worker keeps one core and its output unchanged.
+          cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin}),confirmActions,
           onProgress:event=>{
             if(!event.activity)return;
             if(v.progress&&v.json)console.error(JSON.stringify(event));
@@ -1067,6 +1099,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         return 3;
       }
     }
+    if(!v.json&&'cores' in result)console.log('Cores: '+result.cores+('coresReason' in result?' ('+result.coresReason+')':''));
     const {failedIterations}=result as {failedIterations?:number};
     const loaded='plugins' in result?'Plugins: '+(result.plugins as string[]).join(', ')+'\n':'';
     const completed=loaded+'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'.';

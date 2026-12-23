@@ -562,6 +562,7 @@ test('agent sign-in and quota failures keep a typed code without disclosing agen
   for(const [name,output,code] of [
     ['cursor',"process.stderr.write('Error: Authentication required. private-detail');process.exit(1);",'unauthorized'],
     ['agy',"console.log(JSON.stringify({event:'result',result:{status:'ERROR',error:'request failed (code 403): log in again private-detail'}}));process.exit(1);",'unauthorized'],
+    ['codex',"process.stderr.write('You have hit your usage limit. private-detail');process.exit(1);",'rate_limited'],
     ['codex',"process.stderr.write('429 Too Many Requests private-detail');process.exit(1);",'rate_limited'],
     ['claude',"process.stderr.write('segfault private-detail');process.exit(1);",'unavailable'],
   ]){

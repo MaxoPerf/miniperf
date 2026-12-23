@@ -10,6 +10,8 @@ import { CliArgumentError } from './arguments.js';
 import { longOption } from './cli-options.js';
 import { resolvePluginTrust, verifyPluginSignature, pluginSignatureFile } from './plugin-trust.js';
 import { validate } from './schemas/index.js';
+import { loadPlugins } from './plugins.js';
+import { registeredParts } from './plugin-register.js';
 
 export interface RegistryEntry { name: string; package: string; publisher: string; summary: string;
   kinds: readonly string[]; capabilities: readonly string[]; compatible: string; homepage?: string;
@@ -79,7 +81,7 @@ export async function installedPluginPackages(projectDir: string, env: NodeJS.Pr
   }
 }
 
-const usage = 'Usage: miniperf plugin search QUERY [--kind KIND] [--json] [--offline]\n       miniperf plugin list [--json]\n       miniperf plugin verify PATH\n       miniperf plugin install NAME[@VERSION] [--yes] [--file PATH]\n       miniperf plugin update [NAME] [--yes]\n       miniperf plugin remove NAME';
+const usage = 'Usage: miniperf plugin search QUERY [--kind KIND] [--json] [--offline]\n       miniperf plugin list [--built-in] [--json]\n       miniperf plugin verify PATH\n       miniperf plugin install NAME[@VERSION] [--yes] [--file PATH]\n       miniperf plugin update [NAME] [--yes]\n       miniperf plugin remove NAME';
 const execFileP = promisify(execFile);
 /** Every real node_modules mutation goes through here with --ignore-scripts: signatures cover only the top-level package. */
 const npm = async (args: string[], cwd: string) => (await execFileP('npm', args, { cwd, maxBuffer: 16 << 20 })).stdout;
@@ -221,13 +223,23 @@ export async function runPluginCommand(argv: string[], projectDir: string, env: 
     const a = longOption(rest[i]);
     if (a === '--kind' && rest[i + 1]) kind = rest[++i];
     else if (a === '--file' && rest[i + 1]) file = rest[++i];
-    else if (a === '--json' || a === '--offline' || a === '--yes') flags.add(a);
+    else if (a === '--json' || a === '--offline' || a === '--yes' || a === '--built-in' && sub === 'list') flags.add(a);
     else if (a.startsWith('--')) throw new CliArgumentError(usage);
     else positional.push(a);
   }
   if (sub === 'verify') {
     if (positional.length !== 1) throw new CliArgumentError(usage);
     await verifyPath(positional[0]); return 0;
+  }
+  if (sub === 'list' && flags.has('--built-in')) {
+    const { registry } = await loadPlugins({ projectDir, packages: [] });
+    const parts = registeredParts(registry);
+    // Code point order, so the list is the same under every locale.
+    const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+    parts.sort((a, b) => order(a.kind, b.kind) || order(a.id, b.id));
+    if (flags.has('--json')) out(JSON.stringify(parts));
+    else for (const part of parts) out(`${part.kind}  ${part.id}`);
+    return 0;
   }
   if (sub === 'list') {
     const plugins = await installedPluginPackages(projectDir, env);

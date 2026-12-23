@@ -1,5 +1,5 @@
 import {instantiateMonitor,monitorInclude} from './monitor-template.js';
-import {builtinClass} from './builtin-modules.js';
+import {bareKey,builtinClass,canonicalNames} from './builtin-modules.js';
 import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';
 import {CliArgumentError} from './arguments.js';
@@ -93,6 +93,8 @@ function applyOverride(config: Mapping, expression: string, literalMappings: Wea
   const equals = expression.indexOf('=');
   if (equals < 1) throw new Error('Invalid override');
   const path = expression.slice(0, equals).split('.');
+  // An override replaces the option of a module under either of its names.
+  if (path[0] === 'modules' && path[1]) path[1] = bareKey(path[1]);
   if (path.some(part => !part)) throw new Error('Invalid override path');
   const rhs = expression.slice(equals + 1);
   const normalizeValue = workloadOverride(path,config);
@@ -259,12 +261,27 @@ function validateValue(value: unknown, literalMappings?: WeakSet<Mapping>, ances
   ancestors.delete(value);
 }
 
+/** Names can select option spellings, so a renamed one gets its spellings read again. */
+function canonicalWorkload(config: Mapping): void {
+  if (canonicalNames(config)) Object.assign(config, workloadKeys(config));
+}
+
 export async function compileConfig(files: string[], options: ConfigOptions = {}): Promise<CompiledConfig> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const config: Mapping = {};
   const merged: Mapping = {};
   const sources: ConfigSource[] = [];
   const visited = new Set<string>();
+  // Module names as the user wrote them, to refuse one module under both names across documents.
+  const authored = new Set<string>();
+  // Each document uses bare built-in names before merging, so a full name meets its defaults.
+  const spelled = (value: Mapping, previous: Mapping) => {
+    canonicalNames(value);
+    return workloadKeys(value, previous);
+  };
+  const declare = (value: Mapping) => {
+    if (isMapping(value.modules)) for (const name of Object.keys(value.modules)) authored.add(name);
+  };
   const origins = new Map<string, string>();
   const searchPaths: string[] = [];
   const home = options.env?.HOME ?? process.env.HOME ?? homedir();
@@ -351,7 +368,8 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
           else services.push(service);
           continue;
         }
-        const normalized = workloadKeys(value,config);
+        declare(value);
+        const normalized = spelled(value,config);
         const includes = normalized['included-configs'];
         if (Array.isArray(includes)) for (const entry of includes) {
           if (typeof entry === 'string') origins.set(entry, actualPath);
@@ -369,14 +387,15 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   };
   for (const file of options.baseFilesBeforeDefaults ?? []) await load(file, 'base-file');
   if (options.defaults) {
-    validateValue(options.defaults); merge(config, workloadKeys(options.defaults,config));
+    validateValue(options.defaults); merge(config, spelled(structuredClone(options.defaults),config));
     sources.push({kind: 'defaults', id: 'defaults'});
   }
   for (const file of options.baseFiles ?? []) await load(file, 'base-file');
   for (const file of files) await load(file, 'file');
   for (const [index, document] of (options.generated ?? []).entries()) {
     validateValue(document);
-    const normalized = workloadKeys(document,config);
+    declare(document);
+    const normalized = spelled(structuredClone(document),config);
     merge(config, normalized); merge(merged, normalized);
     sources.push({kind: 'generated', id: String(index)});
   }
@@ -402,7 +421,12 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new CliArgumentError(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
     const value = aliases[alias];
     if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
-    merge(config, workloadKeys(structuredClone(value),config)); sources.push({kind: 'alias', id: safeLabel(alias)});
+    declare(value);
+    merge(config, spelled(structuredClone(value),config)); sources.push({kind: 'alias', id: safeLabel(alias)});
+  }
+  for (const name of authored) {
+    const bare = bareKey(name);
+    if (bare !== name && authored.has(bare)) throw new Error(`modules.${bare} and modules.${name} name the same module. Keep one.`);
   }
   // An include may declare the class after the service that uses it.
   Object.assign(config,workloadKeys(config));
@@ -414,7 +438,10 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   return { config, merged, sources, applyEnvironment(env, artifactsDir) {
     if (environmentApplied) throw new Error('Configuration environment has already been applied');
     environmentApplied = true;
+    // Names decide which `${...}` texts stay literal, and a name can itself come from the environment.
+    canonicalWorkload(config);
     expandEnvironment(config, env, artifactsDir);
+    canonicalWorkload(config);
     return config;
   } };
 }

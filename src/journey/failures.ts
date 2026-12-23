@@ -60,6 +60,7 @@ export function noteFailure<E>(error:E,detail:Detail|undefined):E {
 export function networkReason(text:string){
   if(/ECONNREFUSED|CONNECTION_REFUSED/.test(text))return 'connection refused';
   if(/ENOTFOUND|EAI_AGAIN|NAME_NOT_RESOLVED|UNKNOWN_HOST/.test(text))return 'host name not found';
+  if(/NETWORK_CHANGED|INTERNET_DISCONNECTED/.test(text))return 'network connection changed';
   if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL|SSL_ERROR/.test(text))return 'TLS certificate or handshake error';
 }
 // Only fixed texts of our own: an error message can hold a model's or a server's words.
@@ -192,9 +193,14 @@ export interface FailureEvent {
 /** `sentence`: the line as the author wrote it, when AI compiled it into the step that failed. */
 export interface Where {path:string;file:string;line?:number;sentence?:string}
 
+/** `at`: when the step first failed that way. */
+export type KeyedFailure=[key:string,row:LocalFailure,at:number];
+
 const maxGroups=1000,printed=10;
 export function collectFailures(){
-  const groups=new Map<string,Omit<FailureEvent,'error'>&{detail?:Detail;reason:string;parts:ReturnType<typeof authored>;count:number}>();
+  const groups=new Map<string,Omit<FailureEvent,'error'>&{detail?:Detail;reason:string;parts:ReturnType<typeof authored>;count:number;since:number}>();
+  // From the threads of a run on several cores. The step is still a path there.
+  const merged=new Map<string,{row:LocalFailure;at:number}>();
   return {
     add(event:FailureEvent){
       const detail=failureOf(event.error);
@@ -208,11 +214,27 @@ export function collectFailures(){
         const {error:_,...rest}=event;
         const kept=detail&&{...detail};
         if(groups.size>=printed)delete kept?.actual;
-        groups.set(key,{...rest,detail:kept,reason,parts,count:1});
+        groups.set(key,{...rest,detail:kept,reason,parts,count:1,since:Date.now()});
       }
     },
-    list(where:(scenario:string,step:Fields)=>Where):LocalFailure[] {
-      return [...groups.values()].map(({scenario,step,label,elapsedMs,status,secrets,detail,reason,parts,count})=>{
+    /** Adds what another thread collected. The same failure in two threads is one row, as on one core. */
+    merge(rows:readonly KeyedFailure[]){
+      for(const [key,row,at] of rows){
+        const known=merged.get(key);
+        // Only the first rows of each thread keep the value that is printed.
+        if(known)merged.set(key,{at:Math.min(known.at,at),
+          row:{...row,...known.row,failure:{...known.row.failure,count:known.row.failure.count+row.failure.count}}});
+        else if(merged.size<maxGroups)merged.set(key,{row,at});
+      }
+    },
+    /** The first to fail comes first. `where` gets the authored step, or its path when a thread collected it. */
+    list(where:(scenario:string,step:Fields|string)=>Where):LocalFailure[] {
+      return [...[...merged.values()].sort((a,b)=>a.at-b.at).map(({row})=>({...row,failure:{...row.failure,...where(row.failure.scenario,row.failure.path)}})),
+        ...this.keyed(where).map(([,row])=>row)];
+    },
+    /** For `merge` in another thread. The keys hold authored text, so they are never saved or shown. */
+    keyed(where:(scenario:string,step:Fields)=>Where):KeyedFailure[] {
+      return [...groups].map(([key,{scenario,step,label,elapsedMs,status,secrets,detail,reason,parts,count,since}])=>{
         const mask=masker([...secrets(),...detail?.secrets??[]]);
         const sensitive=!!detail?.sensitive||parts.subject!==undefined&&credentialName(parts.subject);
         const {sentence,...at}=where(scenario,step);
@@ -223,10 +245,10 @@ export function collectFailures(){
           ...(parts.expected!==undefined&&!sensitive&&{expected:typeof parts.expected==='string'?clean(parts.expected,address):shown(parts.expected,mask)}),count};
         const hide=(value:unknown)=>sensitive?'[redacted]':shown(value,mask);
         const expected=detail?.expected??parts.expected;
-        return {failure,...(sensitive&&{sensitive}),
+        return [key,{failure,...(sensitive&&{sensitive}),
           ...(detail&&'actual' in detail&&{actual:hide(detail.actual)}),
           ...(detail?.url!==undefined&&{resolvedAction:clean((detail.method?detail.method+' ':'')+detail.url,address)}),
-          ...(expected!==undefined&&{resolvedExpected:hide(expected)})};
+          ...(expected!==undefined&&{resolvedExpected:hide(expected)})},since];
       });
     },
   };

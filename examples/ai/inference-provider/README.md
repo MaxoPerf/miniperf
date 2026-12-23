@@ -11,4 +11,10 @@ Expect a text stream and completion. If the response lacks message content, the 
 
 [Watch a provider probe](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-ai-probe.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-ai-probe.png)
 
+The clip runs:
+
+```sh
+miniperf ai probe --provider local --model tiles --endpoint "$ENDPOINT" --check vision --send
+```
+
 [Extending MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/extending.md) · [All examples](../../README.md)

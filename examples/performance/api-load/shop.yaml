@@ -6,7 +6,7 @@
 # Compile sends real POST and GET probes and writes a local lock. Each frozen run
 # creates orders, calls AI per user and saves results under .miniperf/results/.
 # Start the target: node examples/performance/api-load/server.mjs
-# Compile: miniperf compile examples/performance/api-load/shop.yaml
+# Compile: miniperf compile examples/performance/api-load/shop.yaml --correlate
 # Review shop.lock.yaml before running the one-user test.
 # Run: miniperf run examples/performance/api-load/shop.yaml --frozen
 version: 1

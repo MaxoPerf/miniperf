@@ -6,6 +6,7 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 | What you want to do | Where to start |
 | --- | --- |
 | Change how the HTTP engine schedules, sends, checks or reports | [Write an engine plugin in one file](engine-plugins.md) |
+| See which parts are built in and how they differ from yours | [List the built-in parts](engine-plugins.md#built-in-parts) |
 | Measure an operation and print its timing | [Build a Workload plugin](#measure-a-file-read) |
 | Run your function for each user, request or loop item | [Call a Journey function](#call-a-function-from-a-journey-hook) |
 | Share steps, page objects or scripts | [Choose a tool source](#choose-a-source-for-the-function) or [reuse a flow or Git library](#share-helpers-across-projects) |
@@ -370,7 +371,28 @@ miniperf plugin search checkout
 miniperf plugin install checkout-asserts --yes
 ```
 
-After the install, add the printed package name to `settings.plugins` in your Workload. `list` shows the plugins in the project and whether their signature verifies against a trusted key.
+After the install, add the printed package name to `settings.plugins` in your Workload. The plugin in the recording adds a `checkout-asserts:summary` reporter. Save this as `shop.yaml` to run it against the local Books server from the [load lab](../../examples/engines/load-lab/server.mjs).
+
+<!-- file: shop.yaml -->
+```yaml
+settings:
+  plugins: [checkout-asserts]
+execution:
+  - concurrency: 1
+    iterations: 5
+    scenario: shop
+scenarios:
+  shop:
+    requests: ['http://127.0.0.1:8787/?item=atlas']
+reporting:
+  - module: checkout-asserts:summary
+```
+
+```sh
+miniperf run shop.yaml
+```
+
+`list` shows the plugins in the project and whether their signature verifies against a trusted key.
 
 ```sh
 miniperf plugin list

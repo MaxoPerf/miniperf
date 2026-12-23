@@ -112,12 +112,12 @@ For each item, project `beforeLoopItem` runs first, followed by local `beforeEac
 
 ## Check the example
 
-Inspect the plan for [loop-hooks.yaml](../../examples/api/journey/loop-hooks.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [loop-hooks.yaml](../../examples/api/journey/loop-hooks.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/loop-hooks.yaml --explain
+miniperf run examples/api/journey/loop-hooks.yaml --trust-tools
 ```
 
-Inspect the execution plan for loop-hooks.yaml.
+Run loop-hooks.yaml from the folder above.
 
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

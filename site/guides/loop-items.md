@@ -265,12 +265,12 @@ await compileJourney('examples/api/journey/mixed.yaml', {
 
 ## Check the example
 
-Inspect the plan for [counter.yaml](../../examples/api/journey/counter.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [counter.yaml](../../examples/api/journey/counter.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/counter.yaml --explain
+miniperf run examples/api/journey/counter.yaml --frozen --output counter-results
 ```
 
-Inspect the execution plan for counter.yaml.
+Run counter.yaml from the folder above.
 
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

@@ -416,12 +416,12 @@ Questions are opt-in. The local handler sees element IDs and roles, which can co
 
 ## Check the example
 
-Inspect the plan for [live.yaml](../../examples/api/journey/live.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [live.yaml](../../examples/api/journey/live.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 ```sh
-miniperf plan examples/api/journey/live.yaml --explain
+miniperf run examples/api/journey/live.yaml
 ```
 
-Inspect the execution plan for live.yaml.
+Run live.yaml from the folder above.
 
 [Intent YAML reference](https://miniperf.io/library/ref-intent.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

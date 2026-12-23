@@ -37,6 +37,7 @@ scenarios:
 
 ```sh
 miniperf compile compiled-branch.yaml
+miniperf run compiled-branch.yaml
 ```
 
  The rule compares the **current** response, not a saved answer. Its predicate contains this rule:

@@ -636,19 +636,22 @@ Changes:
 
 ## `journey-run-result`
 
-Version 1.2.0, owner miniperf. Extra fields are allowed.
+Version 1.3.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `completed` | integer | yes | none | minimum 0 |
 | `plugins` | array of string | no | none |  |
 | `failedIterations` | integer | no | none | minimum 1 |
+| `cores` | integer | no | none | minimum 1; maximum 64 |
+| `coresReason` | string | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the run --json output.
 - 1.1.0: List the plugins a run loaded in the optional plugins field. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 - 1.2.0: Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one. Migrating from 1.1.0: no declared field was removed, newly required or retyped.
+- 1.3.0: Add the number of worker threads of a local run and why it used one. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 
 ## `library-add`
 

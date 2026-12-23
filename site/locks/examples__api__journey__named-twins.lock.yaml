@@ -1,0 +1,8 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  reserve:
+    sourceHash: sha256:bc3e6b37891c9987833f72840488c00a96397f809b0bbb2a4daaec05021efecc
+    steps: []
+    dependencyHashes:
+      pages/library.yaml: 7d2c52d840487be76174fcd7f13203c26570809f094248d6ffcadb773ee1d24e

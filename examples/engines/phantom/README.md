@@ -11,4 +11,26 @@ Check the native case actually passes. A skipped case means the binary root is m
 
 [Watch a related results import](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-results.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-results.png)
 
+The clip runs:
+
+<!-- file: import.yaml -->
+```yaml
+settings:
+  artifactsDir: passed  # Save each import in a separate directory.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+scenarios:
+  checkout:
+    dataFile: good.jtl  # Resolve the source beside this YAML file.
+reporting:
+  - module: passfail
+    criteria:
+      - 'fail>0, continue as failed'  # Read every sample before failing.
+```
+
+```sh
+miniperf import.yaml
+```
+
 [All examples](../../README.md)

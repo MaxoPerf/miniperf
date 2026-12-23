@@ -1,7 +1,7 @@
 import { gatlingGroups } from './classic/gatling-groups.js';
 import { GatlingTextLog } from './classic/gatling-log.js';
 import { koFailure } from './classic/gatling-generated.js';
-import {isRemoteFormat} from './import-remote.js';
+import {hostPart,type ReplayReader} from '../builtin-hosts.js';
 import {maxShardBytes,streamBlockBytes,type ReportBlock} from './import-shards.js';
 import {createNativeImport,detectedReaders,nativeReportFormats,patternManifest,selectFormatVersion,supportsPatternImport} from './import-snapshot.js';
 import {functionalReplay} from './functional/replay.js';
@@ -95,8 +95,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   const selectedFormat=config['data-format']??scenario['data-format'];
   if(mode && selectedFormat!==undefined && selectedFormat!=='gatling-text')throw Error('gatling-groups requires a Gatling report');
   const functional=selectedFormat==='functional-ldjson';
-  if(selectedFormat!==undefined&&!functional&&
-     (typeof selectedFormat!=='string'||!Object.hasOwn(detectedReaders,selectedFormat)))
+  if(selectedFormat!==undefined&&replayReader(selectedFormat)!=='stream')
     throw Error('Unsupported data-format. See miniperf inspect --formats for supported names.');
   const expected=typeof selectedFormat==='string'&&!functional
     ? detectedReaders[selectedFormat as keyof typeof detectedReaders]:undefined;
@@ -462,6 +461,9 @@ async function createPluginReader(id:string,settings:Obj,file:unknown,scope:Exch
   };
 }
 
+/** How a built-in format is read, from its entry. A native report format answers with its own reader. */
+const replayReader=(format:unknown)=>typeof format==='string'?hostPart<ReplayReader|Promise<unknown>|undefined>('readers',format):undefined;
+
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config,context) {
     const settings=mapping(config,'replay execution'), scenario=replayScenario(settings);
@@ -469,9 +471,9 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
     const mode=gatlingGroups(settings,scenario);
-    if(mode && (settings['data-format']??scenario['data-format'])==='phantom-phout')throw Error('gatling-groups requires a Gatling report');
-    if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
-    const format=settings['data-format']??scenario['data-format'];
+    const format=settings['data-format']??scenario['data-format'],kind=replayReader(format);
+    if(mode && kind==='phantom')throw Error('gatling-groups requires a Gatling report');
+    if (kind === 'phantom') return createPhantomReplay(settings,scenario,scope);
     selectFormatVersion(format,settings['data-format-version']??scenario['data-format-version']);
     const pattern=settings['data-file-pattern']??scenario['data-file-pattern'];
     // A completed report format with a pattern imports every matching file, in name order, as separate workers.
@@ -487,7 +489,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       if(directory||settings.tail===true||errorFile!==undefined)throw Error('Reader plugins import one completed data-file without tail or sidecars');
       return createPluginReader(format,settings,mainFile,scope,context);
     }
-    const native=directory||isRemoteFormat(format)||format==='manifest-v1'||format==='locust-workers'?
+    const native=directory||kind==='completed'?
       (directory?'manifest-v1':format as 'manifest-v1'):nativeReportFormats.find(name=>name===format);
     if(directory && format===undefined)throw Error('A result directory requires data-format naming one completed report format');
     if(native)return createNativeImport(native,settings,scenario,(name,data,ctx)=>

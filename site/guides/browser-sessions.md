@@ -226,7 +226,7 @@ MaxoPerf exports static variable references for these three actions. Convert com
 
 ## Check the example
 
-Inspect the plan for [browsers.yaml](../../examples/api/journey/browsers.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+Run [browsers.yaml](../../examples/api/journey/browsers.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
 
 The file [`browsers.yaml`](../../examples/api/journey/browsers.yaml):
 
@@ -249,9 +249,8 @@ scenarios:
 ```
 
 ```sh
-miniperf plan examples/api/journey/browsers.yaml --explain
+miniperf run examples/api/journey/browsers.yaml
 ```
 
-Inspect the execution plan for browsers.yaml.
 
 [Compare the seven Books examples](../../examples/engines/load-lab/README.md#compare-the-seven-targets) · [MiniPerf browser reference](https://miniperf.io/library/ref-browser.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

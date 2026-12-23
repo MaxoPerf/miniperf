@@ -1,0 +1,48 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  sign-in:
+    sourceHash: sha256:7e245c14e265a2deb353d2707885c93f46762318ce10dbda84ab10f000e1a124
+    steps:
+      - id: steps[1]
+        sourceHash: sha256:a992f8d1ce5ea10a339aacf013b2732d3de3fcdfd6f84711c05b78df0910afa6
+        outputHash: sha256:332a52612e3d45fd5cfd75f3f33f2114dc3a3bcc32ef86e333cac0d5f166fa3b
+        provider: claude
+        actions:
+          - type:
+              css: "#login-email"
+              value: ${secret.SHOPPER_EMAIL}
+      - id: steps[2]
+        sourceHash: sha256:d9292f6568036f6fe7530df03b21e02fa9764100f0f0585a3453948ea79039af
+        outputHash: sha256:cc79ab4570da1f8ff1968b82162c758f8a29bf1df431e12ae5a583ec7d03d1af
+        provider: claude
+        actions:
+          - type:
+              css: "#login-password"
+              value: ${secret.SHOPPER_PASSWORD}
+      - id: steps[3]
+        sourceHash: sha256:0cb4b3bcb4a81440f69508d3fa256a81e167d95d0cec7e241dc5759e383258e4
+        outputHash: sha256:5b3cebe412d61ce4429b2e2807566559d193f817cc429b0502a47b26056a22b3
+        provider: claude
+        actions:
+          - click:
+              role: button
+              name: Sign in
+      - id: steps[4]
+        sourceHash: sha256:da0ff6a3545a5fff59951753e6c6ce7a0cb43091f83c215c6cf1f8b41cb0e9e5
+        outputHash: sha256:81c4460960b9ba5e8e1dcbc3099373f8f1797cf88f6cc8dcd2a020668c9b72fd
+        provider: claude
+        actions:
+          - assertText:
+              css: button:text-is("Logout")
+              expected: Logout
+      - id: steps[5]
+        sourceHash: sha256:60341219a1955871276bd1b2cfbcc491b5d923986ba717b4c16814d11572f544
+        outputHash: sha256:657d90cc50f307e36c22dda851a1e7573a3c6bd2d0e24fed544bafb154d3d070
+        provider: claude
+        actions:
+          - click:
+              role: button
+              name: Logout
+    dependencyHashes:
+      maxomart-shop.md: 3cb1dbcfa7c14072494ce81d8861dd4c41e6b00a30fbbdb18e9f3c97f7aae5b8

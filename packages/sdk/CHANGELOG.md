@@ -14,6 +14,10 @@ Changes after the published `@maxoperf/miniperf` 0.1.0.
 - An output may carry `schema` for its options, and a sample consumer needs no `check`. The first argument of `admit` is `slot`, the position in the `execution` row from 0.
 - `sdk check` accepts project files and tests every engine part and output against its contract. It runs the plugin code. A package whose listeners have no sample options, and that has something else to check, skips them with a message.
 
+### Built-in plugin
+
+- MiniPerf's own parts are registered as the plugin `miniperf`, so no other plugin can use that ID. `miniperf plugin list --built-in` lists them. The contracts for other plugins do not change.
+
 ### Capability negotiation
 
 - `ERROR_BODY_CAPTURE_CAPABILITY` (`capture:error-bodies`): an executor plugin lists it in `manifest.optionalCapabilities` when it emits `failed-exchange` events. With `captureErrorBodies` on, the host reports capture as unavailable for plugin executors that do not declare it.

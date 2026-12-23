@@ -50,7 +50,7 @@ function verifyExampleTests(installedRoot,zip){
 }
 function verifyInstructions(file){
   const text=read(file);
-  for(const snippet of ['node '+server,'miniperf run '+books+' --json','"completed":1,"failed":0','401','X-Reader','17','Ctrl+C']){
+  for(const snippet of ['node '+server,'miniperf run '+books,'no failures','401','X-Reader','17','Ctrl+C']){
     assert.ok(text.includes(snippet),file+' missing '+snippet);
   }
 }
@@ -169,8 +169,6 @@ try{
   const lesson=join(out,'library/guide-first-api.md');
   verifyInstructions(lesson);
   assert.ok(read(lesson).includes(read(books)),'Tutorial YAML differs from the runnable example');
-  const summary='{"users":1,"completed":1,"failed":0,"directory":"…"}';
-  assert.ok(readme.includes(summary)&&read(lesson).includes(summary));
   for(const file of ['signal/playground.html','assets/flows/browse.json','assets/flows/sign-in.json']){
     const text=read(join(out,file));
     const commands=file.endsWith('.json')?JSON.parse(text).commands:text;

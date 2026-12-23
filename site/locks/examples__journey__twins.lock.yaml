@@ -1,0 +1,6 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  reserve:
+    sourceHash: sha256:ac2860234f4c7e9935f4f0ca5a87eb23757074fae58d0cc9c10ca85e50cc645e
+    steps: []

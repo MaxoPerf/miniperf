@@ -20,8 +20,7 @@ import {isObject} from '../plan.js';
 import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './heal.js';
 import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
 import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
-import {cloudSessionProviders as vendorSessionProviders} from './session-providers-cloud.js';
-import {appiumProvider} from './session-providers-appium.js';
+import {providerPart,sessionProviderNames} from './builtin-providers.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -365,7 +364,8 @@ export function playwrightInstallCommand(id:string):string {
 }
 
 /** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
-export const cloudSessionProviders:BrowserSessionProvider[]=[...vendorSessionProviders(),appiumProvider()];
+export const cloudSessionProviders:BrowserSessionProvider[]=sessionProviderNames.filter(name=>!['installed','download','attach'].includes(name))
+  .map(name=>providerPart<()=>BrowserSessionProvider>('sessionProviders',name)());
 /** WebDriver-only vendors never serve journeys, even before an adapter exists. */
 const webDriverOnly=new Set(['saucelabs','appium']);
 const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';

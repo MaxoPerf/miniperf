@@ -31,7 +31,7 @@ export interface Scheduler {
   control?: NativeControlRegistration;
   close?(): Awaitable<void>;
 }
-/** `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
+/** `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface SchedulerFactory extends Part {
   /** `users` counts the whole execution, over all cores. */
   create(options: Options, context: EngineContext & { readonly users: number; readonly durationMs: number }): Awaitable<Scheduler>;
@@ -51,7 +51,7 @@ export interface TransportResponse {
 /** Sends one request. The host owns redirects, cookies, retries, signing and timeouts. */
 export interface Transport { send(request: TransportRequest): Promise<TransportResponse>; close?(): void | PromiseLike<void> }
 /** An error with `notSent: true` says the request never left the process. A write that fails with any other error counts as delivery unknown.
- *  `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
+ *  `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface TransportFactory extends Part { create(options: Options, context: EngineContext): Awaitable<Transport> }
 
 export interface RequestHook {
@@ -61,7 +61,7 @@ export interface RequestHook {
   afterResponse?(response: { readonly status: number; headers: Record<string, string>; body: string }, step: StepInfo): Awaitable<void>;
   close?(): Awaitable<void>;
 }
-/** `create` runs once for each `execution` row, in each MiniPerf process. All users of the row share the instance. */
+/** `create` runs once for each `execution` row, in each thread of the run. The users of the row in that thread share the instance. */
 export interface RequestHookFactory extends Part { create(options: Options, context: EngineContext): Awaitable<RequestHook> }
 
 /** `status`, `headers`, the `body` as text and the `url` of one response. `headers` are keyed by lowercase name.
@@ -72,7 +72,7 @@ export interface Extractor extends Part { extract(response: ResponseView, option
 /** True passes. A string is the failure reason. */
 export interface ResponseCheck extends Part { check(response: ResponseView, options: Options): true | string }
 
-/** One object serves every user and scenario of a run. There is no `create`: keep per-user state keyed by `user`. */
+/** One object serves every user and scenario of a thread. There is no `create`: keep per-user state keyed by `user`. */
 export interface StepType extends Part {
   run(options: Options, context: EngineContext & StepInfo): Awaitable<unknown>;
   /** Called once at the end of a run that used this step, to release what `run` opened. */
@@ -85,7 +85,7 @@ export interface DataSource {
   row(index: number): Record<string, unknown> | undefined;
   close?(): Awaitable<void>;
 }
-/** `create` runs once for each `datasets` entry, in each MiniPerf process. All users share the instance. */
+/** `create` runs once for each `datasets` entry, in each thread of the run. The users of that thread share the instance. */
 export interface DataSourceFactory extends Part { create(options: Options, context: EngineContext): Awaitable<DataSource> }
 
 /** Preview. */

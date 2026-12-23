@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compares the CPU cost of one HTTP request between two built checkouts, in alternating rounds on one host.
 //   node scripts/benchmark-http-engine.mjs --base DIR --head DIR --workload get|flow [--rounds 5] [--duration 4000]
-//   node scripts/benchmark-http-engine.mjs --head DIR --workload get|flow --cores 1,2,4
+//   node scripts/benchmark-http-engine.mjs --head DIR --workload get|flow --cores 1,2,4 [--users 64]
+// Each user waits for its response, so few users limit the rate before the cores do. Compare cores with 256 users.
 import {fork} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
@@ -12,7 +13,7 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 
-const users=64,delayMs=5;
+const delayMs=5;
 const workloads={
   get:origin=>[{request:{url:origin+'/items',status:200}}],
   flow:origin=>[
@@ -75,13 +76,13 @@ const median=values=>{
 
 async function main(){
   const {values}=parseArgs({options:{base:{type:'string'},head:{type:'string'},workload:{type:'string'},
-    rounds:{type:'string',default:'5'},duration:{type:'string',default:'4000'},cores:{type:'string'}}});
+    rounds:{type:'string',default:'5'},duration:{type:'string',default:'4000'},cores:{type:'string'},users:{type:'string',default:'64'}}});
   const {workload}=values;
-  const rounds=Number(values.rounds),durationMs=Number(values.duration);
+  const rounds=Number(values.rounds),durationMs=Number(values.duration),users=Number(values.users);
   const cores=values.cores?.split(',').map(Number);
   if(!values.head||!Object.hasOwn(workloads,workload??'')||!(rounds>=1&&Number.isInteger(rounds))||
-    !(durationMs>=100&&Number.isInteger(durationMs))||cores?.some(n=>!(n>=1&&Number.isInteger(n)))||!cores===!values.base)
-    throw Error('Usage: --base DIR --head DIR --workload get|flow [--rounds N] [--duration MS], or --head DIR --workload W --cores 1,2,4');
+    !(durationMs>=100&&Number.isInteger(durationMs))||!(users>=1&&Number.isInteger(users))||cores?.some(n=>!(n>=1&&Number.isInteger(n)))||!cores===!values.base)
+    throw Error('Usage: --base DIR --head DIR --workload get|flow [--rounds N] [--duration MS] [--users N], or --head DIR --workload W --cores 1,2,4 [--users N]');
   const builds=Object.fromEntries((cores?['head']:['base','head']).map(name=>[name,resolve(values[name])]));
   for(const checkout of Object.values(builds))
     if(!existsSync(join(checkout,'dist','journey','engine.js')))throw Error(checkout+' is not built. Run npm run build there.');

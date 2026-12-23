@@ -81,6 +81,10 @@ function sampleNames(plans:Journey[]) {
   return {transactions,requests,english,sends};
 }
 
+/** Whether a `fail` rule counts this sample. A step that fails inside one does not end its user. */
+export const toleratedBy=(rules:readonly {tier:string;label?:string}[])=>rules.length?(kind:string,label:string)=>
+  rules.some(rule=>rule.tier===kind&&(!rule.label||rule.label===label)):undefined;
+
 export interface CriteriaIssue {index:number;label?:string;message:string}
 
 /** Choose the sample each rule reads. A rule that can match nothing is an issue, reported before traffic. */

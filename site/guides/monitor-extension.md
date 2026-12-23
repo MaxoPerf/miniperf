@@ -81,7 +81,7 @@ echo "$?"
 This local plugin is unsigned, so each run also needs the explicit `--allow-unsigned-plugin` opt-in. Published plugins are signed with the MaxoPerf root key or a trusted user key and need no opt-in. Authorize the reviewed source for this run. The grant applies to every `lag-reader:file` entry. The orders queue sits exactly on the limit, so expect exit 0.
 
 ```sh
-QUEUE=orders miniperf -n --allow-unsigned-plugin --allow-monitor lag-reader:file -o settings.artifactsDir=ok run.yaml
+QUEUE=orders miniperf --allow-unsigned-plugin --allow-monitor lag-reader:file -o settings.artifactsDir=ok run.yaml
 echo "$?"
 cat ok/monitor-queue-lag.csv
 ```
@@ -89,7 +89,7 @@ cat ok/monitor-queue-lag.csv
 Switch to returns. The new value exceeds the same limit by one millisecond. Expect **exit 3** even though the recorded checkout still succeeded.
 
 ```sh
-QUEUE=returns miniperf -n --allow-unsigned-plugin --allow-monitor lag-reader:file -o settings.artifactsDir=bad run.yaml
+QUEUE=returns miniperf --allow-unsigned-plugin --allow-monitor lag-reader:file -o settings.artifactsDir=bad run.yaml
 echo "$?"
 cat bad/monitor-queue-lag.csv
 cat bad/miniperf-verdict.json

@@ -15,10 +15,10 @@ export async function serveLanguage(input:Readable=process.stdin,output:Writable
   };
   const path=(uri:string)=>uri.startsWith('file:')?fileURLToPath(uri):uri;
   // Leave clearly legacy files (`requests` or `script`, never `steps`) and YAML
-  // without scenarios, such as flow files, to other tooling. Anything else is
+  // without scenarios, such as flow files, to other tooling. MiniPerf writes the saved locks itself. Anything else is
   // checked, so a misspelled `steps` is reported as `miniperf check` would.
-  const journey=(text:string)=>{
-    if(!/^["']?scenarios["']?\s*:/m.test(text))return false;
+  const journey=(text:string,uri:string)=>{
+    if(/\.lock\.ya?ml$/.test(uri)||!/^["']?scenarios["']?\s*:/m.test(text))return false;
     const doc=parseDocument(text,{prettyErrors:false});
     if(doc.errors.length)return true;
     let scenarios:unknown;
@@ -29,7 +29,7 @@ export async function serveLanguage(input:Readable=process.stdin,output:Writable
   };
   function publish(uri:string){
     const text=documents.get(uri);
-    send({method:'textDocument/publishDiagnostics',params:{uri,diagnostics:text!==undefined&&journey(text)
+    send({method:'textDocument/publishDiagnostics',params:{uri,diagnostics:text!==undefined&&journey(text,uri)
       ?diagnoseProject(text,path(uri)).map(({at:_,...item})=>({severity:1,...item,source:'miniperf'})):[]}});
   }
   const kinds={key:10,value:12,variable:6};

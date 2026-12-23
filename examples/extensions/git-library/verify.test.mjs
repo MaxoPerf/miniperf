@@ -19,7 +19,7 @@ test('the Git library example installs at a pinned commit, runs and fails on a w
   const git=async(...args)=>(await exec('git',['-C',repo,'-c','user.name=fixture','-c','user.email=fixture@example.test',...args])).stdout.trim();
   await git('init','-q');await git('add','-A');await git('commit','-qm','one');
   // The README block is the test that runs, so the published text cannot drift.
-  const yaml=(await readFile(join(import.meta.dirname,'README.md'),'utf8')).split('```yaml\n')[1].split('```')[0];
+  const yaml=(await readFile(join(import.meta.dirname,'README.md'),'utf8')).split('Save this as `run.yaml`.')[1].split('```yaml\n')[1].split('```')[0];
   // The tool is bound only after the library exists.
   await writeFile(join(project,'miniperf.yaml'),'scenarios: {}\n');
   const miniperf=args=>exec(process.execPath,[cli,...args],{cwd:project,timeout:60000,env:{...process.env,MAXOPERF_API_KEY:''}});

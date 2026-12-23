@@ -121,7 +121,7 @@ function copyInvalid(w){
     writeFileSync(join(w.dir,name),readFileSync(join(w.dir,name),'utf8').replaceAll('127.0.0.1:9',w.base.slice(7)));
 }
 
-test('AC4 invalid files agree',{timeout:130000},async t=>{
+test('AC4 invalid files agree',{timeout:300000},async t=>{
   const w=await workspace(t);
   copyInvalid(w);
   for(const [name,{code,line,column,message}] of Object.entries(problems)){

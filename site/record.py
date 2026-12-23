@@ -7,11 +7,16 @@ output, exit code and SHA-256 digests are written back to site/captures.json.
 
     python3 site/record.py [key ...]          # default: every key in captures.json
     python3 site/record.py --list             # keys and which recipe records them
+    python3 site/record.py --out DIR [--rows FILE] key ...   # trial: media and captures.json go to DIR
+
+A row with "view": "dashboard" types its command lines in a 100 by 24 terminal and records the
+live dashboard until the finished screen; "interaction" names the keys pressed on the way and
+"expect" lists text the output must hold.
 
 Needs: tmux, Python 3.11+, Pillow, DejaVu Sans Mono, Node 22. One capture at a time.
 """
 from __future__ import annotations
-import hashlib, json, os, re, shlex, shutil, socket, subprocess, sys, time
+import hashlib, json, os, re, shlex, shutil, signal, socket, subprocess, sys, time
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -19,7 +24,8 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
 TOURS = SITE / 'assets' / 'tours'
 CAPTURES = SITE / 'captures.json'
-WORK = Path(os.environ.get('MINIPERF_RECORD_WORK', Path(os.environ.get('TMPDIR', '/var/tmp')) / 'miniperf-record'))
+# A run prints the folder of its results, so the scratch copies need a path that names no user. Each clip removes its own.
+WORK = Path(os.environ.get('MINIPERF_RECORD_WORK', '/tmp/mp'))
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf'
 BUILD = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()  # commit the clips were recorded from
@@ -45,13 +51,30 @@ def tool_env():
     return {k: v for k, v in os.environ.items() if k.startswith(('MINIPERF_', 'CLIP_')) or k in FORWARDED}
 
 
+LIMIT = 400_000   # bytes per GIF; the hero clip is recorded by record_hero.py and is exempt
+# Exit codes that are the point of a clip; every other command must end 0.
+EXIT = {'example-hero-checkout-ramp-yaml': 3, 'example-checkout-run-yml': 3, 'monitor-lag': 3, 'monitor-extension': 3, 'native-verdict': 1}
+AGENTS = ('codex', 'claude', 'cursor-agent', 'agy')
+# The loopback provider is named, so a terminal run never looks for an agent on this machine.
+PROVIDER = {'MINIPERF_AI_PROVIDER': 'local', 'MINIPERF_AI_MODEL': 'fixture', 'MINIPERF_AI_ENDPOINT': 'http://127.0.0.1:41417/v1'}
+# What the screen shows once a key of a clip has taken effect, and the still pictures docs/terminal.md links.
+KEY_SHOWS = {'terminal-results': {'a': 'Explain /', '?': 'Keyboard help'},
+             'terminal-control': {'c': '(enter a number)', 'Enter': 'Confirm this change', 'y': 'applied · revision 1'}}
+STILLS = {'terminal-results': {'a': 'terminal-explain', '?': 'terminal-help'},
+          'terminal-control': {'Enter': 'terminal-review', 'y': 'terminal-applied'}}
+KEY_NAMES = {'Esc': 'Escape', 'Enter': 'Enter', 'Tab': 'Tab', 'Up': 'Up', 'Down': 'Down'}
+
+
 # ---- helpers ---------------------------------------------------------------------------------
 def sh(*cmd, **kw):
     return subprocess.run(cmd, check=kw.pop('check', True), capture_output=True, text=True, **kw)
 
 
+SOCKET = ['-L', os.environ['RECORD_SOCKET']] if os.environ.get('RECORD_SOCKET') else []
+
+
 def tmux(*args, **kw):
-    return sh('tmux', *args, **kw)
+    return sh('tmux', *SOCKET, *args, **kw)
 
 
 def sha(path):
@@ -71,11 +94,12 @@ class Lab:
     def __init__(self, key, cwd='.', files=None, servers=(), env=None, setup=(), secret=None):
         self.key = key
         self.secret = secret   # (shell env file, variable name) exported to the terminal as LIVE_KEY
-        self.dir = WORK / key
+        self.dir = WORK / 'lab'   # one clip at a time; a short path keeps the printed result folder readable
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True)
         shutil.copytree(ROOT / 'examples', self.dir / 'examples')
         (self.dir / 'home').mkdir()
+        (self.dir / 'xdg').mkdir()
         (self.dir / 'inputrc').write_text('set enable-active-region off\n')   # a pasted command is not shown selected
         (self.dir / 'node_modules').symlink_to(ROOT / 'node_modules')   # fixtures import the MCP SDK
         bin_ = self.dir / '.bin'
@@ -83,6 +107,8 @@ class Lab:
         shim = bin_ / 'miniperf'
         shim.write_text(f'#!/bin/sh\nexec node {shlex.quote(str(ROOT / "dist/cli.js"))} "$@"\n')
         shim.chmod(0o755)
+        for tool in ('node', 'npm', 'npx'):   # not their folder: it can hold agent commands
+            (bin_ / tool).symlink_to(shutil.which(tool))
         for alias, target in (('jmx2yaml', 'converters/jmx2yaml.js'),):
             f = bin_ / alias
             f.write_text(f'#!/bin/sh\nexec node {shlex.quote(str(ROOT / "dist" / target))} "$@"\n')
@@ -105,7 +131,8 @@ class Lab:
             self.start(srv)
         for line in setup:   # unrecorded preparation, run in the same folder with the same PATH
             r = subprocess.run(['bash', '-c', line], cwd=self.cwd, capture_output=True, text=True, env={
-                'PATH': f'{os.environ.get("RECORD_EXTRA_PATH", "")}:{bin_}:{os.environ["PATH"]}', **tool_env(), 'HOME': str(self.dir / 'home'), 'MINIPERF_ROOT': str(ROOT)})
+                'PATH': f'{os.environ.get("RECORD_EXTRA_PATH", "")}:{bin_}:/usr/local/bin:/usr/bin:/bin', **PROVIDER, **tool_env(), **self.extra_env,
+                'HOME': str(self.dir / 'home'), 'XDG_CONFIG_HOME': str(self.dir / 'xdg'), 'MINIPERF_ROOT': str(ROOT)})
             if r.returncode:
                 raise RuntimeError(f'setup failed: {line}\n{r.stdout}{r.stderr}')
 
@@ -135,10 +162,10 @@ class Term:
         self.status = lab.dir / '.status'
         self.status.write_text('')
         env = {
-            'PATH': f'{lab.dir}/.bin:{os.path.dirname(shutil.which("node"))}:/usr/local/bin:/usr/bin:/bin',
-            'HOME': str(lab.dir / 'home'), 'TERM': 'xterm-256color', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8',
+            'PATH': f'{lab.dir}/.bin:/usr/local/bin:/usr/bin:/bin',
+            'HOME': str(lab.dir / 'home'), 'XDG_CONFIG_HOME': str(lab.dir / 'xdg'), 'TERM': 'xterm-256color', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8',
             'SHELLOPTS': 'pipefail', 'INPUTRC': str(lab.dir / 'inputrc'), 'PS1': r'\[\e[1;32m\]$\[\e[0m\] ', 'PS2': '  ',
-            'PROMPT_COMMAND': f'echo $? >> {self.status}', 'HISTFILE': '/dev/null', **lab.extra_env,
+            'PROMPT_COMMAND': f'echo $? >> {self.status}', 'HISTFILE': '/dev/null', **PROVIDER, **lab.extra_env,
         }
         # Tools prepared outside the repository (set by the caller): JDK, JMeter, Gatling, k6, Locust.
         env.update(tool_env())
@@ -150,6 +177,9 @@ class Term:
             env['PATH'] = f"{os.path.dirname(env['MINIPERF_K6_PATH'])}:{env['PATH']}"
         if 'JAVA_HOME' in env:
             env['PATH'] = f"{env['JAVA_HOME']}/bin:{env['PATH']}"
+        found = [a for a in AGENTS if shutil.which(a, path=env['PATH'])]
+        if found:
+            raise RuntimeError(f'{lab.key}: agent commands on the terminal PATH: {found}')
         tmux('kill-session', '-t', SESSION, check=False)
         envs = ' '.join(f'{k}={shlex.quote(v)}' for k, v in env.items())
         shell = 'bash --norc --noprofile'
@@ -176,7 +206,7 @@ class Term:
         return int(self.status.read_text().split()[-1])
 
     def type(self, text):
-        subprocess.run(['tmux', 'load-buffer', '-b', 'rec', '-'], input=text, text=True, check=True)
+        subprocess.run(['tmux', *SOCKET, 'load-buffer', '-b', 'rec', '-'], input=text, text=True, check=True)
         tmux('paste-buffer', '-p', '-d', '-b', 'rec', '-t', SESSION)
         time.sleep(0.3)
 
@@ -185,8 +215,9 @@ class Term:
 
     def grab(self, history=False):
         """Return (ansi_lines, plain_lines) without trailing blank rows."""
+        # One capture: two could straddle a redraw and give a picture that differs from its text.
         a = tmux('capture-pane', '-p', '-e', '-t', SESSION, *(['-S', '-'] if history else [])).stdout.split('\n')
-        p = tmux('capture-pane', '-p', '-t', SESSION, *(['-S', '-'] if history else [])).stdout.split('\n')
+        p = [SGR.sub('', line).replace('\x0e', '').replace('\x0f', '').rstrip() for line in a]
         while p and not p[-1].strip():
             p.pop(), a.pop()
         return a[:len(p)], p
@@ -279,8 +310,22 @@ def render(ansi_lines, style, rows):
     return img
 
 
-def save_clip(key, frames, folder=TOURS):
-    """frames: [(PIL image, seconds)]. Writes <key>.gif (looping) and <key>.png (the poster frame)."""
+def save_clip(key, frames, folder=TOURS, spare=()):
+    """frames: [(PIL image, seconds)]. Writes the looping <key>.gif. `spare` numbers the frames taken while
+    a run was going; every other one is left out until the file is within LIMIT."""
+    spare = list(spare)
+    while True:
+        gif = write_gif(key, frames, folder)
+        if gif.stat().st_size <= LIMIT or key == 'hero':
+            return gif
+        if not spare:
+            raise RuntimeError(f'{key}: {gif.stat().st_size} bytes, over {LIMIT}')
+        drop = set(spare[::2])
+        frames = [f for i, f in enumerate(frames) if i not in drop]
+        spare = [i - sum(d < i for d in drop) for i in spare if i not in drop]
+
+
+def write_gif(key, frames, folder):
     imgs = [f for f, _ in frames]
     gif = folder / f'{key}.gif'
     pal = [i.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for i in imgs]
@@ -290,15 +335,14 @@ def save_clip(key, frames, folder=TOURS):
 
 
 # ---- recipes ---------------------------------------------------------------------------------
-from record_recipes import recipe, INTERACTIVE  # noqa: E402  (fixture table, same folder)
+from record_recipes import recipe  # noqa: E402  (fixture table, same folder)
 
 
 BAD = r'known failures [1-9]|\b[1-9][0-9]* failed, |Done performing with code: [1-9]|^miniperf: |Original run FAILED|ENOENT|Recompile the|Supply --|Check failed|0 passed out of 0|cannot import|ERROR: (?!Failed|Monitor)'
 
 
 # Lines a clip must show: an exit code alone cannot tell a verdict from a broken setup.
-EXPECT = {'compiled-order-replay': ('$.status', 'confirmed', 'Pending → notify', 'Runtime evaluator calls: 0', 'Strict replay refuses'),
-          'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
+EXPECT = {'example-api-first-run-books-yaml': ('"completed": 1', '"failed": 0'),
           'native-control-export': ('k6 · shop', 'Wrote '),
           'native-control-launch': ('value false', 'skipped then', 'Completed 1 iteration on k6.'),
           'native-verdict': ('6 passed out of 6 decisions', '0 passed out of 6 decisions')}
@@ -338,7 +382,7 @@ def record_text(key, row, rcp, fixed_rows=None):
                     mids.append((a, p))
         time.sleep(0.4)
         code = term.exit_code()
-        want = {'example-checkout-run-yml': 3, 'monitor-lag': 3, 'monitor-extension': 3, 'native-verdict': 1}.get(key, 0)
+        want = EXIT.get(key, 0)
         if code != want:
             raise RuntimeError(f'{key}: exit {code}, expected {want}:\n' + '\n'.join(term.grab(True)[1][typed_rows:]))
         a, p = term.grab(history=not fixed_rows)
@@ -375,48 +419,103 @@ def record_text(key, row, rcp, fixed_rows=None):
         lab.close()
 
 
-def record_interactive(key, row):
-    """Start the live k6 example and press the documented keys; every screen is a real full-screen frame."""
-    from record_recipes import LOAD_LAB, INTERACTIVE
-    lab = Lab(key, servers=[LOAD_LAB])
-    term = Term(lab, 100, 24)
-    frames, stills = [], {}
+def record_dashboard(key, row, rcp):
+    """Type each line of the command and record what the dashboard shows while it runs, its finished screen,
+    the keys of the row, and the lines it leaves in the terminal. The command is never piped, so the
+    dashboard appears."""
+    cols, rows, sty = 100, 24, STYLE_TUI
+    keys = [k.strip() for k in row.get('interaction', '').split(',') if k.strip()]
+    lab = Lab(key, **rcp['lab'])
+    term = None
+    frames, spare, stills, seen = [], [], {}, []
+
+    def add(screen, seconds, running=False):
+        ansi, plain = screen
+        check_clean(key, '\n'.join(plain))
+        if running:
+            spare.append(len(frames))
+        frames.append((render(ansi, sty, rows), seconds))
+        return frames[-1][0]
+
+    def dashboard():
+        return tmux('display-message', '-p', '-t', SESSION, '#{alternate_on}').stdout.strip() == '1'
+
+    def press():
+        while keys:
+            name = keys.pop(0)
+            before = term.grab()[1]
+            term.keys(KEY_NAMES.get(name, name), literal=name not in KEY_NAMES)
+            shows = KEY_SHOWS.get(key, {}).get(name)
+            if shows:
+                term.wait_text(shows, 20)
+            time.sleep(1)
+            screen = term.grab()
+            if screen[1] != before:
+                image = add(screen, 3.5)
+                if name in STILLS.get(key, {}):
+                    stills[STILLS[key][name]] = image
+
     try:
-        term.type(row['command'])
-        term.keys('Enter')
-        term.wait_text('RUNNING')
-        time.sleep(8)
-
-        def shot(seconds, name=None):
-            a, p = term.grab()
-            check_clean(key, '\n'.join(p))
-            img = render(a, STYLE_TUI, 24)
-            frames.append((img, seconds))
-            if name:
-                stills[name] = img
-            return p
-
-        if key == 'terminal-results':
-            shot(3.5)
-            term.keys('a'); term.wait_text('Explain /')
-            shot(4.0, 'terminal-explain')
-            term.keys('Escape'); time.sleep(1)
-            term.keys('?'); term.wait_text('Keyboard help')
-            shot(4.0, 'terminal-help')
-        else:
-            term.keys('c'); term.wait_text('(enter a number)')
-            shot(3.0)
-            term.keys('2'); time.sleep(0.5)
-            term.keys('Enter'); term.wait_text('Confirm this change')
-            shot(4.0, 'terminal-review')
-            term.keys('y'); term.wait_text('applied · revision 1', 20)
-            shot(4.0, 'terminal-applied')
-            term.keys('Escape'); time.sleep(1)
-            shot(3.0)
-        term.keys('q')
-        return frames, dict(stills=stills, size=[STYLE_TUI.w, STYLE_TUI.h])
+        term = Term(lab, cols, rows)
+        poster, typed_rows = None, 0
+        for number, line in enumerate(re.split(r'(?<!\\)\n', row['command']), 2):
+            term.type(line)
+            screen = term.grab()
+            typed_rows = typed_rows or len(screen[1])
+            add(screen, 1.8)
+            term.keys('Enter')
+            start, last, since, previous = time.time(), 0, None, screen[1]
+            while term.done() < number:
+                if time.time() - start > rcp.get('timeout', 150):
+                    raise TimeoutError(f'{key}: still running after {rcp.get("timeout", 150)}s:\n' + '\n'.join(term.grab()[1]))
+                screen = term.grab()
+                text = '\n'.join(screen[1])
+                if dashboard() and re.search(r'\? +help', text):   # the last thing painted: the frame is whole
+                    if 'q exit' in text:   # the finished screen stays until a key is pressed
+                        time.sleep(1.2)
+                        finished = term.grab()
+                        poster = len(frames)
+                        add(finished, 6.0)
+                        seen.append('\n'.join(finished[1]))
+                        press()
+                        term.keys('q')
+                        term.wait_prompt(number, 30)
+                        break
+                    since = since or time.time()
+                    if screen[1] != previous and time.time() - last >= 0.9:
+                        add(screen, 0.7, running=True)
+                        last, previous = time.time(), screen[1]
+                    if keys and time.time() - since > rcp.get('keys_after', 8):
+                        press()
+                time.sleep(0.1)
+            time.sleep(0.4)
+            code = term.exit_code()
+            want = EXIT.get(key, 0) if number - 1 == len(re.split(r'(?<!\\)\n', row['command'])) else 0
+            if code != want:
+                raise RuntimeError(f'{key}: exit {code}, expected {want}:\n' + '\n'.join(term.grab(True)[1][-30:]))
+            ansi, plain = term.grab(history=True)
+            assert plain[-1].strip() == '$', f'{key}: no prompt after the command: {plain[-3:]}'
+            ansi, plain = ansi[:-1], plain[:-1]
+            result = max((i for i, text in enumerate(plain) if text.startswith('── Result')), default=None)
+            if result is not None and len(plain) - result > rows:   # the verdict would scroll off: show it first
+                add((ansi[result:result + rows], plain[result:result + rows]), 4.0)
+            add((ansi[-rows:], plain[-rows:]), 6.0 if poster is not None else 3.0)
+        if poster is None:
+            raise RuntimeError(f'{key}: no finished dashboard was seen:\n' + '\n'.join(term.grab(True)[1][-30:]))
+        if keys:
+            raise RuntimeError(f'{key}: keys never pressed: {keys}')
+        output = '\n'.join(l.rstrip() for l in term.grab(history=True)[1][typed_rows:-1]).strip('\n')
+        check_clean(key, output)
+        missing = [text for text in row.get('expect', ()) if text not in output]
+        if missing:
+            raise RuntimeError(f'{key}: output lacks {missing}:\n{output}')
+        if code == 0 and re.search(BAD, output, re.M):
+            raise RuntimeError(f'{key}: the command reported an error even though it exited 0:\n{output}')
+        return frames, dict(output=output, exit=code, size=[sty.w, sty.h], view='dashboard'), dict(
+            poster=poster, spare=spare, stills=stills, finished=seen)
     finally:
-        term.close()
+        if term:
+            term.close()
         lab.close()
 
 
@@ -451,41 +550,62 @@ def record_compile(row):
 
 def main():
     global captures_cache
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a time limit still stops the fixture servers
     args = sys.argv[1:]
     captures = captures_cache = json.loads(CAPTURES.read_text())
+    out, manifest = None, CAPTURES
+    if '--out' in args:
+        at = args.index('--out')
+        out = Path(args[at + 1]).resolve()
+        del args[at:at + 2]
+        out.mkdir(parents=True, exist_ok=True)
+        manifest = out / 'captures.json'
+    if '--rows' in args:
+        if not out:
+            sys.exit('--rows is for a trial run: add --out DIR')
+        at = args.index('--rows')
+        for k, v in json.loads(Path(args[at + 1]).read_text()).items():
+            captures[k] = {**captures.get(k, {}), **v}
+        del args[at:at + 2]
+    written = json.loads(manifest.read_text()) if out and manifest.is_file() else {}
     if args == ['--list']:
         for k in captures:
-            print(k, 'interactive' if k in INTERACTIVE else ('ok' if recipe(k, captures[k]) else 'NO RECIPE'))
+            print(k, 'dashboard' if captures[k].get('view') == 'dashboard' else 'text' if recipe(k, captures[k]) else 'NO RECIPE')
         return
     for var in ('MAXOPERF_API_KEY', 'MAXOPERF_ACCOUNT_ID', 'MAXOPERF_API_URL'):
         os.environ.pop(var, None)
-    if args != ['compiled-order-replay'] and not (ROOT / 'dist/cli.js').is_file():
+    if not (ROOT / 'dist/cli.js').is_file():
         sys.exit('Run npm run build first')
     free_port_check([8787, 8789, 41417])
     WORK.mkdir(parents=True, exist_ok=True)
-    keys = args or [k for k in captures if k == 'compile' or k in INTERACTIVE or recipe(k, captures[k])]
+    keys = args or [k for k in captures if k == 'compile' or recipe(k, captures[k])]
     failed = []
     for key in keys:
         row = captures[key]
         try:
             print('recording', key, flush=True)
-            if key == 'compile':
+            extra = dict(poster=-1, spare=(), stills={}, finished=[])
+            if key == 'compile' and row.get('view') != 'dashboard':
                 frames, info = record_compile(row)
-            elif key in INTERACTIVE:
-                frames, info = record_interactive(key, row)
-                for name, img in info.pop('stills').items():
-                    img.save(TOURS / f'{name}.png', optimize=True)
             else:
                 rcp = recipe(key, row)
                 if rcp is None:
                     raise RuntimeError('no recipe: this clip needs a tool or fixture this machine lacks')
-                frames, info = record_text(key, row, rcp)
-            TOURS.mkdir(parents=True, exist_ok=True)
-            folder = SITE / 'assets' if key == 'compile' else TOURS
-            gif = save_clip(key, frames, folder)
-            frames[0 if key in INTERACTIVE else -1][0].save(folder / f'{key}.png', optimize=True)
+                if row.get('view') == 'dashboard':
+                    frames, info, extra = record_dashboard(key, row, rcp)
+                else:
+                    frames, info = record_text(key, row, rcp)
+            folder = out or (SITE / 'assets' if key == 'compile' else TOURS)
+            folder.mkdir(parents=True, exist_ok=True)
+            gif = save_clip(key, frames, folder, extra['spare'])
+            frames[extra['poster']][0].save(folder / f'{key}.png', optimize=True)
+            for name, img in extra['stills'].items():
+                img.save(folder / f'{name}.png', optimize=True)
             row.update(gif=sha(gif), png=sha(folder / f'{key}.png'), build=BUILD, **info)
-            CAPTURES.write_text(json.dumps(captures, indent=2, ensure_ascii=False, sort_keys=True) + '\n')
+            if out:
+                written[key] = row
+                (out / f'{key}.finished.txt').write_text('\n'.join(extra['finished']) + '\n')
+            manifest.write_text(json.dumps(written if out else captures, indent=2, ensure_ascii=False, sort_keys=True) + '\n')
         except Exception as e:  # keep going; report at the end
             failed.append((key, str(e).splitlines()[0][:200]))
             print('FAILED', key, e, flush=True)

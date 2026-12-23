@@ -744,22 +744,15 @@ async function verify(browser,reduced){
     await visit('/library/executors.html');
     assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),rows.filter(r=>!r.parent&&r.kind==='Executor').length);
     await visit('/library/ref-cli-ai-discover.html');
-    const transcript=page.locator('.transcript');
-    const flush=()=>transcript.evaluate(el=>{
-      const end=el.open?[...el.querySelectorAll('pre')].at(-1):el.querySelector('summary');
-      const box=el.closest('figure');
-      return Math.abs(box.getBoundingClientRect().bottom-end.getBoundingClientRect().bottom
-        -parseFloat(getComputedStyle(box).borderBottomWidth))<1;
-    });
-    assert.ok(await flush());
-    await transcript.locator('summary').click();
-    assert.ok(await flush());
-    assert.match(await page.locator('.transcript pre').first().textContent(),/miniperf ai discover --json/);
-    const agents=await page.locator('.transcript pre').last().textContent();
+    // Nothing runs after this command, so the command and its output are shown in the open without a GIF.
+    const capture=page.locator('figure.text-capture');
+    assert.equal(await capture.getAttribute('data-capture'),'cmd-ai-discover');
+    assert.match(await capture.locator('pre[data-language="bash"]').textContent(),/miniperf ai discover --json/);
+    const agents=await capture.locator('pre[data-language="text"]').textContent();
     assert.ok(agents.trim()&&!/usage:|--help/i.test(agents));
-    assert.match(await page.locator('figure img').getAttribute('data-motion'),/cmd-ai-discover$/);
+    assert.equal(await page.locator('figure img').count(),0);
     await visit('/library/ref-executor-k6.html');
-    assert.match(await page.locator('.transcript pre').last().textContent(),/transactions.*known failures/);
+    assert.match(await page.locator('.transcript pre').last().textContent(),/transactions.*(known failures|failed)/);
     await visit('/library/ref-cli-plan-compile-run.html');
     await visit('/library/docs-terminal.html');
     const clips=page.locator('figure img[data-motion]');

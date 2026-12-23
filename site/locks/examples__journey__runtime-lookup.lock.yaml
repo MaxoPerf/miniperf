@@ -1,0 +1,9 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  stock:
+    sourceHash: sha256:1c6d597c06d735c655e1967bc62a564f098865ec17996eeb45ca878075e49d11
+    steps: []
+    dependencyHashes:
+      "@tool/inventory": c3e1571208d8c29c159f0f2a0cfd3710fdff3dfd41fda97e32fadce1c3412a3d
+      warehouse.mjs: 30c5840886578e64285ecbdf6a634097940535a0249d7e53ff0ec5a7c905e7d1

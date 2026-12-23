@@ -3,7 +3,7 @@ import type {InferenceProvider} from './inference.js';
 export * from './inference.js';
 import type {EngineContributions} from './engine.js';
 export type * from './engine.js';
-export {filePlugin,esModuleHint} from './file-plugin.js';
+export {filePlugin,esModuleHint,importPluginFile} from './file-plugin.js';
 import type { McpReadTool } from './mcp.js';
 export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.js';
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
@@ -59,7 +59,7 @@ export interface Reporter extends Partial<LifecycleInstance> {
 export interface SampleConsumerInstance extends Partial<LifecycleInstance> {
   onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>;
 }
-/** A journey calls `create` once for each `outputs` entry, in each MiniPerf process. All users share the instance. */
+/** A journey calls `create` once for each `outputs` entry, in the process that writes the results. All users share the instance. */
 export interface SampleConsumerModule {
   /** JSON Schema for `with`. Without it the manifest `configSchema` applies. */
   schema?: Record<string, unknown>;

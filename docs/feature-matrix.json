@@ -4,6 +4,20 @@
  "scope": "every user-facing feature, where it is documented, who owns it and which test is marked for it; not a release qualification",
  "gaps": [
   {
+   "feature": "several cores (--cores)",
+   "targets": [
+    "k6 HTTP",
+    "k6 browser",
+    "JMeter",
+    "Gatling",
+    "Locust",
+    "Selenium",
+    "Playwright"
+   ],
+   "reason": "Native programs manage their own threads and browsers run as separate processes.",
+   "reference": "site/guides/pace-users.md#when-a-run-stays-on-one-core"
+  },
+  {
    "feature": "engine plugins",
    "targets": [
     "k6 HTTP",
@@ -2516,6 +2530,10 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
    "features": {
+    "cores": {
+     "doc": "site/guides/pace-users.md",
+     "test": "test/cores-acceptance.test.mjs"
+    },
     "baseline": {
      "doc": "docs/ci.md",
      "test": "test/ci-report.test.mjs"

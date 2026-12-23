@@ -105,25 +105,19 @@ reporting:
 The request supplies the reader name the server expects. It must return HTTP 200. The [JSONPath assertion](https://miniperf.io/library/ref-journey.html#api-assertions-extraction-and-saved-responses) reads the first entry in the `books` array and checks that its numeric ID is 17. A successful response with a different first book would fail the test.
 
 ```sh
-miniperf run examples/api/first-run/books.yaml --json
+miniperf run examples/api/first-run/books.yaml
 ```
 
-Look for this summary. The path is shortened here.
-
-```json
-{"users":1,"completed":1,"failed":0,"directory":"…"}
-```
-
-One user completed one iteration and zero iterations failed. The ID check ran inside the test. The summary counts iterations and tells you where MiniPerf saved the evidence.
+The dashboard shows one transaction and no failures. The ID check ran inside the test. Press **Q** to close the dashboard. The summary that stays in the terminal tells you where MiniPerf saved the results.
 
 ## Reproduce a 401 and recover
 
-Remove the `headers:` line and the indented `X-Reader: guest` line. Save the file and run the same command in terminal B. MiniPerf exits with code 3 and prints `Failure criterion 1 failed (fail>0%)` on standard error, because the file has the criterion `fail > 0%`. The server rejected the request before returning the book list. Without `--json`, the terminal also shows a block with the step, its file and line, and `status  expected 200, got 401`.
+Remove the `headers:` line and the indented `X-Reader: guest` line. Save the file and run the same command in terminal B. MiniPerf exits with code 3, because the file has the criterion `fail > 0%`. The terminal shows the step, its file and line, and `status  expected 200, got 401`. The server rejected the request before returning the book list.
 
 To inspect the failure, leave the header out and run once more. Use a fresh output directory named `failed` in terminal B's current folder.
 
 ```sh
-miniperf run examples/api/first-run/books.yaml --json --output failed
+miniperf run examples/api/first-run/books.yaml --output failed
 ```
 
 After the expected nonzero exit, redirect the inspection to a fresh `failed.json` file. In an interactive terminal, `inspect` opens a dashboard by default. Redirecting its output saves JSON instead. Print just the summary with Node.js.
@@ -135,7 +129,7 @@ node -p "JSON.stringify(require('./failed.json').summary)"
 
 Look for `"count":1` and `"responseCodes":{"401":1}` in the summary. That single failed request confirms the server refused the missing header.
 
-Restore both lines with the original indentation and run again. Check for `"completed":1` and `"failed":0`. If the connection fails, check that terminal A still shows the ready message and that the URL matches the server.
+Restore both lines with the original indentation and run again. Check for one transaction and no failures. If the connection fails, check that terminal A still shows the ready message and that the URL matches the server.
 
 Press **Ctrl+C** in terminal A to stop the server. Keep the results you need before deleting the ZIP and disposable example directory, including `failed/`, `failed.json` and `examples/api/first-run/.miniperf/`.
 

@@ -1,0 +1,19 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  library:
+    sourceHash: sha256:0d182dfe2c81e3d77c96f86ab5b79f61f6b577955b2a0e9c7efc213dd9e5a050
+    steps:
+      - id: reserve
+        sourceHash: sha256:9f2b04f9fe9197bad0c54117e7d5ec4261176a74bb64043538d0287ac0cb046c
+        outputHash: sha256:e8c7bbee5bb09e9768e65548418449a971bf94c8f011ec04e3327521e659e71d
+        provider: claude
+        actions:
+          - click:
+              css: "#reserve"
+      - id: steps[3]
+        sourceHash: sha256:1663cb5dec88c6b52fb0add28600b03c396192ea6bc2007567fd6468d7af00c5
+        outputHash: sha256:1237dadac84ba3e1c198f76646409124383a957c7786ac93822276ccfe24814a
+        provider: claude
+        actions:
+          - runtime: assert

@@ -17,7 +17,7 @@ import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {z} from 'zod';
 import {agentCredentialName,providerEndpoint,validProviderKey} from '../assistant/provider.js';
 import {credentialHeaders,runInference} from '../assistant/inference-plugin.js';
-import {resolvePluginPackage} from '../plugins.js';
+import {resolvePluginPackage} from '../plugin-package.js';
 import {decision,controlDecision,RuntimeFailure} from './runtime.js';
 import {aiJson} from './ai-json.js';
 import {publicText as publicCorrelationText,type ApiCorrelationCandidate} from './api-correlation.js';
@@ -26,6 +26,7 @@ import {apiCorrelationHeader,apiCorrelationKey,apiCorrelationPath,xmlSelector} f
 import {apiDestinations,apiRequestReply,apiValueReply,apiUncertainReply,type ApiRuntimeEvidence} from './api-runtime.js';
 import {stopChild} from '../stop-child.js';
 import {cliLauncher} from '../native-tools.js';
+import {agentNames,providerPart,type InferenceEntry} from './builtin-providers.js';
 
 export interface JourneyProviderOptions {
   provider:string;
@@ -396,12 +397,12 @@ export async function messagesText(url:URL,options:Pick<JourneyProviderOptions,'
 }
 
 function agentFailure(diagnostic:string) {
-  return new InferenceFailure(/\b429\b|rate.?limit|quota exceeded/i.test(diagnostic)?'rate_limited':
+  return new InferenceFailure(/\b429\b|rate.?limit|usage limit|quota exceeded/i.test(diagnostic)?'rate_limited':
     /\b40[13]\b|authentication (?:required|failed)|not (?:logged|signed) in|log ?in again|please (?:log|sign) ?in|invalid api key/i.test(diagnostic)?
       'unauthorized':'unavailable');
 }
 
-export const agentCommands = new Map([['codex','codex'],['claude','claude'],['agy','agy'],['cursor','cursor-agent']]);
+export const agentCommands = new Map(agentNames.map(name=>[name,providerPart<InferenceEntry>('inferenceProviders',name).command!]));
 export const maxAgents = 4;
 export const maxReplyBytes = maxReply;
 let activeAgents = 0;
@@ -560,6 +561,7 @@ export function createProvider(settings:JourneyProviderOptions) {
   if(options.stream!==undefined && typeof options.stream!=='boolean') throw new InferenceFailure('invalid_request');
   const command=agentCommands.get(options.provider);
   const plugin=pluginProvider(options.provider);
+  const entry=providerPart<InferenceEntry|undefined>('inferenceProviders',options.provider);
   const header=options.apiKeyHeader;
   let url:URL|undefined;
   if(header!==undefined){
@@ -574,16 +576,16 @@ export function createProvider(settings:JourneyProviderOptions) {
     if(options.stream) throw new InferenceFailure('unsupported_operation');
     if(!options.endpoint||!options.model) throw new InferenceFailure('invalid_request');
     url=providerEndpoint({mode:options.endpoint.startsWith('http:')?'local':'byo',endpoint:options.endpoint});
-  } else if(options.provider==='anthropic') {
+  } else if(entry?.wire==='messages') {
     if(options.stream) throw new InferenceFailure('unsupported_operation');
     if(!options.model||!options.apiKey) throw new InferenceFailure('invalid_request');
-    const endpoint=options.endpoint??'https://api.anthropic.com/v1/messages';
+    const endpoint=options.endpoint??entry.endpoint!;
     url=providerEndpoint({mode:endpoint.startsWith('http:')?'local':'byo',endpoint});
   } else {
-    if(!['local','byo','openai'].includes(options.provider)) throw new InferenceFailure('unsupported_operation');
-    const endpoint=options.endpoint??(options.provider==='openai'?'https://api.openai.com/v1':undefined);
+    if(entry?.wire!=='chat') throw new InferenceFailure('unsupported_operation');
+    const endpoint=options.endpoint??entry.endpoint;
     if(!endpoint||!options.model) throw new InferenceFailure('invalid_request');
-    url=providerEndpoint({mode:options.provider==='local'?'local':'byo',endpoint});
+    url=providerEndpoint({mode:entry.local?'local':'byo',endpoint});
     url.pathname=url.pathname.replace(/\/+$/,'');
     if(!url.pathname.endsWith('/chat/completions')) url.pathname=url.pathname.replace(/\/$/,'')+'/chat/completions';
   }

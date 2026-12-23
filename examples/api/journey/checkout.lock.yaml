@@ -1,0 +1,101 @@
+# Recorded guest checkout. Compare each source hash before replay.
+# The photo uses a fresh runtime assertion. Review all checkout actions first.
+version: 1
+compiler: 1.0.0
+scenarios:
+  guest:
+    sourceHash: sha256:c876029066ba2fc174ba4f90139aa3b419dce22cf3398dd12f5b87462f6f12d9
+    steps:
+      - id: steps[1]
+        sourceHash: sha256:d05ec0657b234693478c171db69248833ad27c4cc9a868e4fb88bcb608322062
+        outputHash: sha256:5878bf5b6556e86c3353f496bb6fb93db000a197ce9f5c241e2c3715fdc79800
+        provider: codex
+        actions:
+          - click:
+              css: '[data-testid="product-card-eco-handbook"] a:not([aria-hidden])'
+      - id: steps[2]
+        sourceHash: sha256:0fd050015fd86b956437fee017dccfddfb0cc070e2bb927107eb326a94f546b1
+        outputHash: sha256:33944366afcceef954b89d19e2fb260ca01c232426133cc93262662538f05072
+        provider: codex
+        actions:
+          - assertText:
+              css: h1
+              expected: Eco Handbook
+          - wait:
+              css: img[alt="Eco Handbook"]
+              condition: visible
+              timeout: 15s
+      - id: steps[3]
+        sourceHash: sha256:b2a0e0ff6d51cf8ddd4fbdca963e95168243649c6f370f5e09bfa787d39f8630
+        provider: codex
+        outputHash: sha256:1237dadac84ba3e1c198f76646409124383a957c7786ac93822276ccfe24814a
+        actions:
+          - runtime: assert
+      - id: steps[4]
+        sourceHash: sha256:0ee7b45f2726eca8e4812b31869286d824666f119f9c77f6f2796506c19d36c7
+        provider: codex
+        outputHash: sha256:41903c5909ee3bab9625dfdb39dde3be5a3e705dfba3c07fcf3979890e6a0840
+        actions:
+          - click:
+              css: '[data-testid="add-to-cart"]'
+          - wait:
+              css: '[data-testid="nav-cart"][aria-label="Cart, 1 items"]'
+              condition: visible
+              timeout: 30s
+          - click:
+              css: '[data-testid="nav-cart"]'
+          - assertText:
+              css: '[data-testid="cart-subtotal"]'
+              expected: $73.42
+          - click:
+              css: a[href="/checkout"]
+          - wait:
+              css: "#checkout-full-name"
+              condition: visible
+              timeout: 30s
+          - type:
+              css: "#checkout-full-name"
+              value: Demo Reader
+          - type:
+              css: "#checkout-address"
+              value: 123 Test Street
+          - type:
+              css: "#checkout-city"
+              value: Portland
+          - type:
+              css: "#checkout-postal"
+              value: "97201"
+          - type:
+              css: "#checkout-country"
+              value: US
+          - click:
+              css: '[data-testid="checkout-next"]'
+          - wait:
+              css: "#checkout-card"
+              condition: visible
+              timeout: 30s
+          - type:
+              css: "#checkout-card"
+              value: DEMO-4242
+          - type:
+              css: "#checkout-expiry"
+              value: 12/35
+          - type:
+              css: "#checkout-cvv"
+              value: "000"
+          - click:
+              css: '[data-testid="checkout-next"]'
+          - assertText:
+              css: h2
+              expected: Review your order
+          - click:
+              css: '[data-testid="checkout-place-order"]'
+          - wait:
+              css: '[data-testid="order-id"]'
+              condition: visible
+              timeout: 30s
+          - assertText:
+              css: '[data-testid="order-confirmation"] h1'
+              expected: Order Confirmed!
+    dependencyHashes:
+      maxomart.md: f24b0608f002bc684f8499f63a5513cb9c6afd0e4565cb535acfa4babb92c630

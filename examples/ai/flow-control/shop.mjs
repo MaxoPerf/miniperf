@@ -35,7 +35,7 @@ export async function startShop(port = 0) {
         <button id="return">Return</button><button id="next">Refresh status</button>
         <script>
           for (const id of ['receipt','notify','return']) document.getElementById(id).onclick = () => fetch('/orders/17/' + id, {method:'POST'});
-          const refresh = async () => { const r = await fetch('/orders/17/status'); document.getElementById('status').textContent = (await r.json()).status; };
+          const refresh = async () => { const r = await fetch('/orders/17/status'); const {status} = await r.json(), shown = document.getElementById('status'); if (shown.textContent !== status) shown.textContent = status; };
           document.getElementById('next').onclick = refresh;
           setInterval(refresh, 500);
         </script></html>`);

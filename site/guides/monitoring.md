@@ -124,9 +124,9 @@ Review the included file first. The `command` grant authorizes **every** command
 ```sh
 printf '%s\n' 'timeStamp,elapsed,label,responseCode,responseMessage,success' \
   '1000,25,checkout,200,OK,true' > input.jtl
-QUEUE_LAG_MS=999 miniperf -n --allow-monitor command -o settings.artifactsDir=under run.yaml
-QUEUE_LAG_MS=1000 miniperf -n --allow-monitor command -o settings.artifactsDir=boundary run.yaml
-QUEUE_LAG_MS=1001 miniperf -n --allow-monitor command -o settings.artifactsDir=breach run.yaml
+QUEUE_LAG_MS=999 miniperf --allow-monitor command -o settings.artifactsDir=under run.yaml
+QUEUE_LAG_MS=1000 miniperf --allow-monitor command -o settings.artifactsDir=boundary run.yaml
+QUEUE_LAG_MS=1001 miniperf --allow-monitor command -o settings.artifactsDir=breach run.yaml
 echo "$?"
 cat breach/monitor-queue-lag.csv
 cat breach/miniperf-verdict.json
