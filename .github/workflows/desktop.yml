@@ -11,6 +11,11 @@ on:
 permissions:
   actions: read
   contents: read
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
 jobs:
   packaged-native:
     name: Packaged native engines (${{ matrix.platform }}-${{ matrix.arch }})

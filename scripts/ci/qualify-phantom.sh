@@ -17,7 +17,7 @@ version='0.14.0~pre65load5nmu'
 acquire() {
   local url="$1" name="$2" sha="$3"
   if [[ ! -f "$cache/$name" ]]; then
-    curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 "$url" -o "$scratch/$name"
+    curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 120 "$url" -o "$scratch/$name"
     (cd "$scratch" && printf '%s  %s\n' "$sha" "$name" | sha256sum --check)
     mv "$scratch/$name" "$cache/$name"
   fi

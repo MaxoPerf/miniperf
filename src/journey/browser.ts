@@ -96,8 +96,13 @@ async function pick(frame: Frame, target: unknown, timeout: number, wait?:string
   // Filter before first(): a hidden DOM sibling must not mask a visible alternative.
   if (wait==='visible'||wait==='notvisible') return any.filter({visible:true}).first();
   if (wait!==undefined) return any.first();
-  await any.first().waitFor({state:'attached',timeout});
+  // A slow browser can spend the whole wait on a match that is present. Gate it (ready() names why)
+  // instead of reporting a generic timeout; only an array with no match at all keeps that timeout.
+  let late:unknown;
+  try {await any.first().waitFor({state:'attached',timeout});}
+  catch(error) {if(!(error instanceof errors.TimeoutError)) throw error; late=error;}
   for (const choice of choices) if (await choice.count()) return choice.first();
+  if(late) throw late;
   throw new BrowserInputError('selector detached before action');
 }
 
@@ -179,7 +184,10 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
     if(!await el.isVisible()) return 'hidden';
     if(await el.isDisabled(probe)) return 'disabled';
     if(fill && !await el.isEditable(probe)) return 'not editable';
-  } catch {}
+  } catch(error) {
+    // A strict-mode violation or invalid selector is a failure, never a safe-to-retry timeout.
+    if(!(error instanceof errors.TimeoutError)&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
+  }
   return 'covered or moving';
 }
 
@@ -918,8 +926,11 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           finally {await mouse.up();}
           return;
         }
-        await ready(action,source,spec,stepDeadline,limit);
-        await ready(action,target,spec,stepDeadline,limit);
+        // Check both at once: a slow but usable source must not spend the budget before the target is looked at.
+        // A usable but slow end only reads "covered or moving"; report the other end's definite cause instead.
+        const failed=(await Promise.allSettled([ready(action,source,spec,stepDeadline,limit),ready(action,target,spec,stepDeadline,limit)]))
+          .flatMap(check=>check.status==='rejected'?[check.reason]:[]);
+        if(failed.length) throw failed.find(error=>!String(error?.message).includes('(covered or moving)'))??failed[0];
         opts.timeout=Math.max(250,stepDeadline-Date.now());
         dispatch();
         // Libraries that start a drag after a few pixels need more than one move.

@@ -22,6 +22,14 @@ export const jmeterThroughputPlugin: JmeterPluginFile = {
   url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-tst/2.6/jmeter-plugins-tst-2.6.jar',
 };
 
+/** Maven Central serves the same pinned bytes from a second host; the digest is verified on every host. */
+export function pluginUrls(jar:JmeterPluginFile, mirror?:string):string[] {
+  const urls = [jar.url];
+  if (new URL(jar.url).hostname === 'repo.maven.apache.org') urls.push(jar.url.replace('repo.maven.apache.org','maven-central.storage-download.googleapis.com'));
+  if (mirror) urls.unshift(new URL(basename(new URL(jar.url).pathname), mirror.endsWith('/') ? mirror : mirror+'/').href);
+  return urls;
+}
+
 /** Only a selected Apache launcher with its distribution entry jar identifies an installed library tree. */
 export async function selectedJmeterHome(settings:Record<string,unknown>, env:NodeJS.ProcessEnv, selected?:string):Promise<string|undefined> {
   const launcher = selected ?? settings.path ?? env.MINIPERF_JMETER_PATH ?? await pathExecutable('jmeter',env.PATH ?? env.Path ?? '');
@@ -96,13 +104,10 @@ export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
       if (home && await installedJar(home,baselineCommon,false,signal)) continue;
       if (!await present(jar) && await present(baselineCommon)) jar = baselineCommon;
     }
-    const {file,url,sha256} = jar;
+    const {file,sha256} = jar;
     if (!bytes) {
-      const filename = new URL(url).pathname.split('/').at(-1)!;
-      const urls = [url];
-      if (mirror) urls.unshift(new URL(filename, mirror.endsWith('/') ? mirror : mirror+'/').href);
       const source = await cachedPackageFile(cachePath(jar),
-        {urls,sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});
+        {urls:pluginUrls(jar,mirror),sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});
       bytes = await verifiedBytes(source,sha256,signal);
     }
     if (!staged) await mkdir(destination,{mode:0o700,recursive:true});

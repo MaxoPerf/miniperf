@@ -12,6 +12,11 @@ permissions:
   actions: read
   contents: read
 
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
 jobs:
   server-agent:
     runs-on: ubuntu-24.04
@@ -44,7 +49,7 @@ jobs:
           receipt="$RUNNER_TEMP/serveragent-receipt"
           mkdir "$receipt"
           archive="$RUNNER_TEMP/ServerAgent-2.2.3.zip"
-          curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 \
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 120 \
             https://github.com/undera/perfmon-agent/releases/download/2.2.3/ServerAgent-2.2.3.zip -o "$archive"
           echo "d33278340982a783e3dc1c81f97250ed5c3d75d1a5c0d2395ad33474e8387dc6  $archive" | sha256sum --check
           sha256sum "$archive" > "$receipt/distribution.sha256"
