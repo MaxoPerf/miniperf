@@ -87,6 +87,16 @@ test('one sentence compiles to a request and a check of its answer, and replays 
   assert.equal(s.asked.length,calls,'replay asks no AI');
 });
 
+test('a question that asks for a request replays without AI',{timeout:100000},async t=>{
+  const s=await setup(t,{line:'Can you verify that order 7 is confirmed?',
+    answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')],'check')});
+  const first=await s.run(run);
+  assert.equal(first.code,0,first.output);
+  const again=await s.run(frozen);
+  assert.equal(again.code,0,again.output);
+  assert.equal(s.asked.length,1);
+});
+
 test('a claim about the last answer is a check and sends nothing',{timeout:100000},async t=>{
   for(const line of ['it should say confirmed','verify status == "confirmed"']){
     const s=await setup(t,{line,first:signedGet,answer:data=>{

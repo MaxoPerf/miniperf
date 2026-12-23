@@ -1234,7 +1234,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const reviewed=prior.get(id)?.actions;
       const ruled=!!reviewed&&reviewed.length===1&&('httpAssert' in reviewed[0]||'runtime' in reviewed[0]);
       const claims=checks&&!/^(?:get|fetch|request|call)\s/i.test(instruction)&&
-        (ruled||options.replies!==2||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
+        // A replay has no provider, so a lock with a request decides by itself.
+        (reviewed?ruled:options.replies!==2||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
       if(options.api&&mode!=='runtime'&&!authored&&options.httpLook?.origins.length&&!deterministic(instruction)&&!claims&&
           [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
         const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
