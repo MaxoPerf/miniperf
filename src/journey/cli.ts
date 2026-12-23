@@ -204,7 +204,13 @@ function locateOpenLines(error:unknown,args:string[]){
   const file=()=>resolve(args.find(arg=>/\.ya?ml$/i.test(arg)&&existsSync(arg))??'miniperf.yaml');
   if(error instanceof ProviderRequired){error.message=gateMessage(located(file(),error.lines));return;}
   const refused=/^(?:.*?\.)??(steps\[\d+\][^ "]*?)(?:\.ai)? "([\s\S]*)" cannot be compiled for --executor\. /.exec(error.message);
-  if(!refused)return;
+  if(!refused){
+    // "login.steps[2]: ..." is a place in the plan. The reader has the file.
+    const place=/^(?:([\w-]+)\.)?(steps\[\d+\][^\s:]*?)(?:\.ai)?: /.exec(error.message);
+    const [row]=place?located(file(),[{scenario:place[1]??'',path:place[2],instruction:''}]):[];
+    if(row?.line)error.message=row.file+':'+row.line+': '+error.message.slice(place![0].length);
+    return;
+  }
   const [row]=located(file(),[{scenario:'',path:refused[1],instruction:refused[2]}]);
   error.message=row.file+(row.line?':'+row.line:'')+' '+error.message.slice(error.message.indexOf('"'));
 }

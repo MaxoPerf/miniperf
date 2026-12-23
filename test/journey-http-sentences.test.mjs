@@ -92,6 +92,7 @@ test('one sentence compiles to a request and a check of its answer, and replays 
   s.state.status='pending';
   const failed=await s.run(frozen);
   assert.notEqual(failed.code,0,failed.output);
+  assert.match(failed.output,/shop\.yaml:\d+\n +Get order 7 and check that it is confirmed [^\n]*\n +\$\.status +expected "confirmed"/);
   assert.equal(s.asked.length,calls,'replay asks no AI');
 });
 
@@ -300,7 +301,7 @@ test('a refusal is checked with the status that the API description names',{time
   assert.equal((await s.run(frozen)).code,0);
   // What is not there is a 404, whether or not a description names it.
   const missing=status=>(data,url)=>reply([{request:{method:'GET',url:url+'/api/orders/999',bearer:'token',status}}],'check');
-  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe','Bestellung 999 existiert nicht mehr','Check that nothing is there for order 999','order 999 exists no longer','the deleted order 999 does not exist, while the service works']){
+  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe','Bestellung 999 existiert nicht mehr','Check that nothing is there for order 999','order 999 exists no longer',"order 999 is gone and can't be recovered",'the deleted order 999 does not exist, while the service works']){
     const gone=await setup(t,{line,answer:missing(404)});
     const out=await gone.run(run);
     assert.doesNotMatch(out.output,/invalid or unsafe/,line);
@@ -308,7 +309,7 @@ test('a refusal is checked with the status that the API description names',{time
   for(const line of ['Check that order 999 exists','Check that order 999 was not removed','Check that order 999 is not missing','Check that the removed items report of order 999 is available',
     'Check that order 999 exists, unknown ids are out of scope','Check that the lost and not found page of order 999 loads',
     'the order 999, which was deleted yesterday, is available again','the order 999 that was removed by mistake loads','order 999 exists and no file is missing',
-    'order 999 is available, not one that is gone','Check that nothing is missing in order 999','the order 999 that was removed yesterday is back','order 999 was deleted and then restored','the removed order 999 can be read again','Check that neither field of order 999 is unknown']){
+    'order 999 is available, not one that is gone','Check that nothing is missing in order 999','the order 999 that was removed yesterday is back','order 999 was deleted and then restored','the removed order 999 can be read again','the removed order 999 is visible again','Check that neither field of order 999 is unknown']){
     const exists=await setup(t,{line,answer:missing(404)});
     assert.match((await exists.run(run)).output,/invalid or unsafe/,line);
   }

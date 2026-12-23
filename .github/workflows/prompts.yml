@@ -9,6 +9,8 @@ on:
       - '.github/workflows/prompts.yml'
 permissions:
   contents: read
+env:
+  NPM_CONFIG_FETCH_RETRIES: 5
 jobs:
   replay:
     runs-on: ubuntu-24.04

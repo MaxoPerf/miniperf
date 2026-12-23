@@ -12,6 +12,13 @@ test('one explicit rule reads each new 202 response',()=>{
  for(const key of ['fresh','complete','redacted']) assert.throws(()=>evaluatePredicate(rule,{...evidence('{"status":"confirmed"}'),[key]:key==='redacted'},'1'));
  assert.throws(()=>evaluatePredicate(rule,evidence('{"status":"confirmed"}'),'2'));
 });
+test('the length of a list is its number of entries',()=>{
+ const count=(body,equals=2)=>evaluatePredicate({version:1,domain:'http',cases:[{test:{kind:'json',path:'$.items.length',equals},value:true}]},evidence(body),'1');
+ assert.equal(count('{"items":[1,2]}'),true);
+ assert.equal(count('{"items":[1,2,3]}'),false);
+ assert.equal(count('{"items":{"length":2}}'),true);
+ assert.throws(()=>count('{"items":"ab"}'));
+});
 test('binding rejects unsafe paths, unknown labels and executable or constant rules',()=>{
  const invalid=[{version:1,domain:'http',cases:[{test:{kind:'json',path:'$.__proto__.x',equals:'x'},value:true}]}, {version:1,domain:'http',cases:[{test:{kind:'code',source:'true'},value:true}]}, {version:1,domain:'http',cases:[{test:{kind:'status',equals:202},value:false}]}];
  for(const rule of invalid)assert.throws(()=>validatePredicate(rule,req));
@@ -53,7 +60,7 @@ test('provider translation validates replies and permits abstention only in auto
 
 test('selectors enforce container type and evidence flags are explicit',()=>{
  const rule=path=>validatePredicate({version:1,domain:'http',cases:[{test:{kind:'json',path,equals:0},value:true}]},req);
- assert.throws(()=>evaluatePredicate(rule('$.items.length'),evidence('{"items":[]}'),'1'));
+ assert.equal(evaluatePredicate(rule('$.items.length'),evidence('{"items":[]}'),'1'),true);
  assert.throws(()=>evaluatePredicate(rule('$.items[0]'),evidence('{"items":{"0":0}}'),'1'));
  assert.equal(evaluatePredicate(rule('$.items[0]'),evidence('{"items":[0]}'),'1'),true);
  for(const field of ['fresh','complete','redacted']) for(const value of [undefined,1,'false']) assert.throws(()=>evaluatePredicate(rule('$.items[0]'),{...evidence('{"items":[0]}'),[field]:value},'1'));

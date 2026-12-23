@@ -57,6 +57,7 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
     if(test.kind==='text')return evidence.body.includes(test.contains);
     let value:unknown=parseStrictJson(evidence.body);
     for(const key of apiCorrelationPath(test.path)!) {
+      if(key==='length'&&Array.isArray(value)){value=value.length;continue;}
       if(!value||typeof value!=='object'||(typeof key==='number'?!Array.isArray(value):Array.isArray(value))||!Object.hasOwn(value,key))throw Error('Missing field');
       value=(value as Record<string|number,unknown>)[key];
     }

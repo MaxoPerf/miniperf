@@ -78,10 +78,10 @@ function exitCodeOf(error:unknown):Code{
   return error instanceof CliArgumentError||String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS')?2:1;
 }
 
-export async function runCi(options:{root:string;tests:string;since?:string;frozen?:boolean;env?:string[]}):Promise<CiResult>{
+export async function runCi(options:{root:string;tests:string;since?:string;frozen?:boolean;env?:string[];secret?:string[]}):Promise<CiResult>{
   const selection=await selectCiFiles(options);
   const {journeyCommand}=await import('./cli.js');
-  const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name])];
+  const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name]),...(options.secret??[]).flatMap(name=>['--secret',name])];
   const perFile:CiFileResult[]=[];
   for(const file of selection.selected){
     let exitCode:Code,refused:CiFileResult['refused'];
@@ -101,11 +101,11 @@ export async function runCi(options:{root:string;tests:string;since?:string;froz
   return {exitCode:Math.max(0,...perFile.map(f=>f.exitCode)) as Code,selection,perFile};
 }
 
-export const ciUsage='miniperf ci [--tests GLOB] [--since REF] [--frozen] [--env NAME]...\n    [--format junit,sarif] [--output DIR] [--baseline REF|FILE] [--quarantine FILE] [--no-quarantine]\n  miniperf ci --unquarantine ID --evidence N [--quarantine FILE]\n  Run the project files a change could affect. Exit 0 pass, 1 error, 2 usage, 3 criterion breach, 4 frozen lock drift.\n';
+export const ciUsage='miniperf ci [--tests GLOB] [--since REF] [--frozen] [--env NAME]... [--secret NAME]...\n    [--format junit,sarif] [--output DIR] [--baseline REF|FILE] [--quarantine FILE] [--no-quarantine]\n  miniperf ci --unquarantine ID --evidence N [--quarantine FILE]\n  Run the project files a change could affect. Exit 0 pass, 1 error, 2 usage, 3 criterion breach, 4 frozen lock drift.\n';
 
 export async function ciCommand(args:string[]):Promise<number>{
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    tests:{type:'string'},since:{type:'string'},frozen:{type:'boolean'},env:{type:'string',multiple:true},format:{type:'string'},output:{type:'string'},baseline:{type:'string'},quarantine:{type:'string'},
+    tests:{type:'string'},since:{type:'string'},frozen:{type:'boolean'},env:{type:'string',multiple:true},secret:{type:'string',multiple:true},format:{type:'string'},output:{type:'string'},baseline:{type:'string'},quarantine:{type:'string'},
     'no-quarantine':{type:'boolean'},unquarantine:{type:'string'},evidence:{type:'string'},help:{type:'boolean',short:'h'},
   }});
   if(v.help){process.stdout.write(ciUsage);return 0;}
@@ -123,11 +123,11 @@ export async function ciCommand(args:string[]):Promise<number>{
   const formats=(v.format??'').split(',').filter(Boolean);
   for(const format of formats) if(format!=='junit'&&format!=='sarif') throw new CliArgumentError('--format accepts junit and sarif: '+format);
   if(formats.length&&!v.output) throw new CliArgumentError('--format requires --output DIR');
-  for(const name of v.env??[])
+  for(const name of [...v.env??[],...v.secret??[]])
     if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw new CliArgumentError('Missing environment binding: '+name);
   const quarantine=v['no-quarantine']?[]:v.quarantine!==undefined||existsSync(quarantinePath)?report.readQuarantine(quarantinePath):[];
   const baseline=report.readBaseline(v.baseline,root,baselinePath);
-  const raw=await runCi({root,tests:v.tests??'**/*.{yml,yaml}',since:v.since,frozen:v.frozen,env:v.env});
+  const raw=await runCi({root,tests:v.tests??'**/*.{yml,yaml}',since:v.since,frozen:v.frozen,env:v.env,secret:v.secret});
   const result=report.applyQuarantine(raw,quarantine);
   const {selection}=result;
   process.stdout.write(`ci: ${selection.selected.length} selected, ${selection.skipped.length} skipped${selection.reason?' ('+selection.reason+')':''}\n`);

@@ -850,7 +850,7 @@ live('a message that is gone again before the AI looks is checked by the words i
   await s.replay();
   // Every run judges the message again, also when the page now denies it.
   for(const [message,passes] of [['You are on the list',true],['You are not on the list'],['You are on the listing'],['Unable to put you on the list'],['<i>Error</i><i>You are on the list</i>'],
-    ['You are <i>not</i> on the list'],['<p>Error</p><p>You are on the list</p>'],['You are on the list. You will not be charged. No errors.',true],['Something failed. You are on the list.']]){
+    ['You are <i>not</i> on the list'],['<p>Error</p><p>You are on the list</p>'],['You are on the list. You will not be charged. No errors.',true],['Something failed. You are on the list.'],['Payment not received. You are on the list.']]){
     const run=await setup(t,{html:html.replace('You are on the list, welcome',message).replace('d.textContent','d.innerHTML'),
       steps:()=>[{click:{role:'button',name:'Subscribe'}},{wait:{message:'on the list',timeout:'2s'}}]});
     if(passes)await run.replay();
@@ -986,12 +986,15 @@ live('a new alert proves the error that a line expects, and nothing else',async 
   assert.equal((await error.actions())[0].at(-1).assertText.expected,'Bitte zuerst zustimmen');
   await error.replay();
   // A line that expects no error does not get one as its proof.
-  for(const line of ['Publish and check that there is no error','Publish and check that it saves without errors','Publish and check that the warning is gone']){
+  for(const line of ['Publish and check that there is no error','Publish and check that it saves without errors','Publish and check that the warning is gone','Publish and check for errors','Publish and check there are zero errors','Publish and check that it is error free']){
     const none=await setup(t,{html,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
     await assert.rejects(none.compile(),undefined,line);
   }
-  const praise=await setup(t,{html:html.replace('Bitte zuerst zustimmen','Profile saved successfully'),steps:()=>[{ai:'Publish and expect an error'}],replies:[publish,...Array(6).fill(alert)]});
-  await assert.rejects(praise.compile());
+  for(const [line,text] of [['Publish without a title and expect an error','Not saved: a title is required'],['Publish and check that an error says the form is not valid','Your message could not be sent'],['Publish and wait for the error','Server busy']]){
+    const fits=await setup(t,{html:html.replace('Bitte zuerst zustimmen',text),steps:()=>[{ai:line}],replies:[publish,alert]});
+    await fits.compile();
+    assert.equal((await fits.actions())[0].at(-1).assertText.expected,text);
+  }
   // Without a word about an error, or with an alert that was there before, it proves nothing.
   for(const [page,line] of [[html,'Publish and check that it worked'],[html.replace('<p id="out">','<p role="alert">Bitte zuerst zustimmen</p><p id="out">'),'Publish and expect an error']]){
     const bad=await setup(t,{html:page,steps:()=>[{ai:line}],replies:[publish,...Array(6).fill(alert)]});
@@ -1011,6 +1014,11 @@ live('a message on the page that an action opens counts only when it goes away a
   await run();
   message='Card declined';
   await assert.rejects(run(),/did not match/);
+  // The rest of a box that changes with the message is no news.
+  const card=text=>`<!doctype html><div id="card"><h2>Paid plans</h2>${' '.repeat(500)}Paid monthly<button onclick="card.className='busy';this.textContent='Please wait';const d=document.createElement('p');d.textContent='${text}';card.append(d);setTimeout(()=>d.remove(),300)">Pay</button></div>`;
+  const pay=async text=>(await setup(t,{html:card(text),steps:()=>[{click:{role:'button',name:'Pay'}},{wait:{message:'paid',timeout:'2s'}}]})).replay();
+  await pay('Order paid');
+  await assert.rejects(pay('Card expired'),/did not match/);
   // A link with the same word hides no message, and typing starts a new one.
   const toast=text=>`const d=document.createElement('p');d.textContent='${text}';document.body.append(d);setTimeout(()=>d.remove(),300)`;
   const page=`<!doctype html><a href="/s">Saved items</a><label>Name <input></label><button onclick="${toast('Saved')}">Save</button>`;

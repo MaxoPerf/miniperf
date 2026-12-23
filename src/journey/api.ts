@@ -33,7 +33,7 @@ import {basename,dirname,join,relative,resolve} from 'node:path';
 import {shellQuote} from './failures.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine} from './compile.js';
+import {compiledOperation,beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine} from './compile.js';
 import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
@@ -1027,14 +1027,24 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   async function summarize(startedAt:Date){
     const places=new Map(bundle.plans.map(plan=>{
       const paths=new Map<object,string>();
-      countSteps(plan.steps,(row,_,path)=>paths.set(row,path));
+      // One line can become several steps. All of them stand at the place of the line, and later lines keep theirs.
+      const place=(rows:readonly unknown[],base:string)=>{
+        let next=0;
+        for(const row of rows){
+          const from=compiledOperation(row as object),path=from?.path??base+'['+next+']';
+          if(!from||from.index===from.total-1)next++;
+          paths.set(row as object,path);
+          for(const slot of childSlots(row as Fields))place(slot.steps,path+'.'+slot.key);
+        }
+      };
+      place(plan.steps,'steps');
       return [plan.name,{paths,source:stepSources(plan,bundle.file,collected?readFileSync(bundle.file,'utf8'):'')}];
     }));
     const failures=collected?.list((scenario,step)=>{
       const {paths,source}=places.get(scenario)!;
       const path=paths.get(step)??'steps';
       const found=source(path);
-      return {path:'scenarios.'+scenario+'.'+path,file:found?.file??basename(bundle.file),...(found?.line!==undefined&&{line:found.line})};
+      return {path:'scenarios.'+scenario+'.'+path,file:found?.file??basename(bundle.file),...(found?.line!==undefined&&{line:found.line}),...(found?.sentence&&{sentence:found.sentence})};
     })??[];
     const stopped=!!signal?.aborted;
     const criteria=[...criterionLines(judge().map((row,index)=>({...row,position:{rule:index+1}})),{journey:true,stopped}),

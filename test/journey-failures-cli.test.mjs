@@ -432,3 +432,14 @@ test('a password field value stays hidden however its type is spelled',{timeout:
   assert.match(result.stdout,/expected \[redacted\], got \[redacted\]/,result.stdout+result.stderr);
   assert.doesNotMatch(result.stdout+result.stderr,/SHOWNPASSWORD/);
 });
+
+test('a wait that runs out says what it waited for',{timeout:90000,skip:!chrome},async t=>{
+  const {base,write,run}=await fixture(t);
+  for(const [wait,expected] of [["{css: '#total:has-text(\"Signed in\")', condition: visible, timeout: 300ms}",/#total:has-text\("Signed in"\) +timed out: not visible/],
+    ["{css: '#total', condition: notvisible, timeout: 300ms}",/#total +timed out: still visible/]]){
+    await write('login.yaml',`version: 1\nscenarios:\n  login:\n    browser: chrome\n    steps:\n      - go: ${base}/page\n      - wait: ${wait}\n`);
+    const failed=await run(['run','login.yaml','--plain']);
+    assert.equal(failed.status,1,failed.stderr);
+    assert.match(failed.stdout+failed.stderr,expected);
+  }
+});

@@ -77,8 +77,8 @@ A workload file can also act during the run, for example `avg-rt > 250ms for 30s
 | Code | Meaning |
 | --- | --- |
 | 0 | The run passed. |
-| 1 | A step or a check failed. |
-| 2 | Usage or configuration error. |
+| 1 | A step or a check failed, or the test could not start, for example because a secret is missing. |
+| 2 | Usage error, such as an unknown option. |
 | 3 | A failure criterion failed. |
 | 4 | Only `miniperf ci --frozen`: a lock is stale or missing. |
 

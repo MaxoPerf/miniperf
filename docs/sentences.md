@@ -29,7 +29,7 @@ reporting:
 miniperf run shop.yaml
 ```
 
-On a terminal MiniPerf asks before it opens a browser and tells you what it sends.
+On a terminal MiniPerf asks before it opens a browser and tells you what it sends. Without a terminal, compile first with `miniperf compile shop.yaml --allow-generated` and review the lock file.
 
 ## Open a page
 
@@ -53,7 +53,7 @@ On a terminal MiniPerf asks before it opens a browser and tells you what it send
 - `Change the quantity to 4`
 - `Clear the announcement and publish`
 
-For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence.
+For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence. On a terminal it asks for the value once and can save it. In a script, put `PASSWORD` in the environment and add `--secret PASSWORD`. See [local secrets](../site/guides/bind-project.md#store-local-secrets).
 
 ## Choose
 

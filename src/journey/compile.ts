@@ -1,6 +1,7 @@
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
+import {locateFailure} from './failures.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import {localHttpAssertion,localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
@@ -22,7 +23,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,tells,spelled,wordsOf} from './check-lines.js';
+import {actsAndClaims,mayClaim,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -368,11 +369,12 @@ function wordsAfterSecret(text:string){
 }
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
     !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
-    [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>plainWords.has(next.toLowerCase()));
+    [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>next.toLowerCase()==='banner'||plainWords.has(next.toLowerCase()));
 }
 /** A sentence that mentions a password in plain words and holds no literal that could be one. */
 function plainPassword(marked:string){
@@ -763,13 +765,14 @@ const meansBoolean=(instruction:string,path:string,value:boolean)=>{
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 // The line expects the page to say no.
 const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|warn|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
-// An alert that says it went well is no error.
-const praise=/success|thank|(?<!\p{L})(?:saved|sent|done|welcome|confirmed)(?!\p{L})|erfolg|gespeichert|réussi|enregistré|merci|éxito|guardad|gracias|riuscit|salvat|grazie|sucesso|obrigad/iu;
+// "No error", "check for errors", "should not be refused", "the warning is gone": the line expects that there is none.
+const wrong=String.raw`(?:errors?|warnings?|fail|refus|reject|invalid|denied|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis[oa]?|rifiut|errore|avvis|recus|erro|inválid|fout|geweigerd)`;
+const expectsNone=new RegExp(String.raw`(?<!\p{L})(?:no|zero|0|without|any|free of|kein\p{L}*|ohne|sans|aucune?|sin|ning[uú]n\p{L}*|senza|nessun\p{L}*|sem|nenhum\p{L}*|geen|zonder|not|never|nicht|ne|nunca|jamais|n['’]t)\s+(?:\p{L}+\s+){0,2}${wrong}|(?<!\p{L})for (?:errors|warnings)(?!\p{L})|n['’]t\s+(?:\p{L}+\s+){0,2}${wrong}|${wrong}\p{L}*[- ](?:free|frei)|${wrong}\p{L}*\s+(?:\p{L}+\s+){0,3}(?:gone|disappear\p{L}*|hidden|vanish\p{L}*|goes|removed|weg|verschw\p{L}*|dispar\p{L}*|desapar\p{L}*|spar\p{L}*)(?!\p{L})`,'iu');
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
 const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
 // "Was not removed", "exists" and "is available" speak of something that is there, so a 404 is no proof.
-const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) back(?!\p{L})|(?<!\p{L})(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
+const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) (?:back|visible|shown|listed)(?!\p{L})|(?<!\p{L}|(?:not|n['’]t|never) (?:be )?)(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
 // "loads without an error" expects the opposite.
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
 const userName=/^(?:user(?:name|id)?|login|e?mail(?:address)?|account(?:id|name)?|clientid|identifier|phone)$/;
@@ -2051,7 +2054,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   // "Expect an error": the alert that the action brought up is the error, in whatever words. The lock holds them.
                   const alert=/^\[\d+\] alert "([^"]*[^"\u2026])"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String((Object.values(raw as Fields)[0] as Fields|undefined)?.ref)+']'))??'')?.[1];
                   const told=!!alert&&!checking&&('assertText' in raw||['visible','present',undefined].includes((raw.wait as Fields|undefined)?.condition as string|undefined)&&'wait' in raw)&&
-                    refused.test(instruction)&&!negated.test(instruction)&&!gone.test(instruction)&&!unrefused.test(instruction)&&!praise.test(alert)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
+                    refused.test(instruction)&&!expectsNone.test(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
                   if(told)raw={assertText:{ref:(Object.values(raw as Fields)[0] as Fields).ref,expected:alert}};
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
@@ -2162,7 +2165,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       'When it means to tick and that is done, answer {"steps":[{"done":true,"left":[]}]}';
                     continue;
                   }
-                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||tells(action,instruction))){
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||tells(action,instruction)||
+                    showsEntered(action,instruction,done.flatMap(row=>[(row as {type?:{value?:string}}).type?.value??[],(row as {select?:{option:string|string[]}}).select?.option??[]].flat()).filter(Boolean),first,datedDays))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
                     continue;
                   }
@@ -2433,7 +2437,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         await primeAvailable();
       }
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
-      else await live.execute(step,path);
+      else try{await live.execute(step,path);}catch(error){throw locateFailure(error,options.locate?.(path),step);}
     },target?.path,target?selectedPaths:undefined);
   }
   for(const [path,job] of jobs){

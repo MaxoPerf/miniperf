@@ -13,6 +13,9 @@ inputs:
   env:
     description: Space separated environment variable names to bind into journeys
     default: ''
+  secrets:
+    description: Space separated names of secrets that journeys use. Set each value in env on this step.
+    default: ''
 runs:
   using: composite
   steps:
@@ -22,12 +25,14 @@ runs:
         MP_SINCE: ${{ inputs.since }}
         MP_FROZEN: ${{ inputs.frozen }}
         MP_ENV: ${{ inputs.env }}
+        MP_SECRETS: ${{ inputs.secrets }}
         MP_OUT: ${{ runner.temp }}/miniperf-ci
       run: |
         args=(--tests "$MP_TESTS" --format junit,sarif --output "$MP_OUT")
         [ -n "$MP_SINCE" ] && args+=(--since "$MP_SINCE")
         [ "$MP_FROZEN" = true ] && args+=(--frozen)
         for n in $MP_ENV; do args+=(--env "$n"); done
+        for n in $MP_SECRETS; do args+=(--secret "$n"); done
         code=0
         npx --yes @maxoperf/miniperf@0.1.17 ci "${args[@]}" || code=$?
         echo "MP_EXIT=$code" >> "$GITHUB_ENV"

@@ -216,8 +216,8 @@ export const rememberTexts=(acts?:boolean)=>{
   const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Remembered;
   // The whole text of each visible element. "Saved" is not on a page that only links to "Saved items".
   const squash=(text:string|null)=>(text??'').replace(/\s+/g,' ').trim();
-  const texts=()=>new Set([...document.body?.querySelectorAll<HTMLElement>('*')??[]].filter(element=>(element.textContent??'').length<=400&&element.checkVisibility?.({opacityProperty:true,visibilityProperty:true}))
-    .flatMap(element=>[squash(element.innerText),...[...element.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>squash(node.nodeValue))]));
+  const texts=()=>new Set([...document.body?.querySelectorAll<HTMLElement>('*')??[]].filter(element=>element.checkVisibility?.({opacityProperty:true,visibilityProperty:true}))
+    .flatMap(element=>[(element.textContent??'').length<=400?squash(element.innerText):'',...[...element.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>squash(node.nodeValue))]));
   const old=page[key];
   if(old){if(acts){old.shown.clear();old.before=texts();old.turn++;old.loaded=false;}return;}
   // Without "acts" this is a page that the action opened. Nothing on it was there before.
@@ -232,7 +232,10 @@ export const rememberTexts=(acts?:boolean)=>{
     // Two texts next to each other may read as one word: "Error" and "Order paid". The second line keeps them apart.
     const parts:string[]=[],walk=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
     while(walk.nextNode())if(walk.currentNode.parentElement?.checkVisibility()){const part=squash(walk.currentNode.nodeValue);if(part)parts.push(part);}
-    const apart=parts.join(' '),row=apart===text?text:text+'\n'+apart;
+    // The rest of a box that changed is no news: a heading "Paid plans" says nothing about a payment. A third line holds only what is new.
+    const fresh=parts.filter(part=>!kept.before.has(part)).join(' ');
+    if(!fresh)return;
+    const apart=parts.join(' '),row=[text,...apart===text&&fresh===text?[]:[apart,fresh]].join('\n');
     shown.delete(row);
     shown.set(row,parts);
     if(shown.size>200)shown.delete(shown.keys().next().value!);

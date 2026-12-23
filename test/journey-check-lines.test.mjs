@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells} from '../dist/journey/check-lines.js';
+import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -118,4 +118,28 @@ test('a check proves every word of its claim, and every claim of the sentence',(
   for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Save and confirm the total is 10','Click Save so that the message Saved appears','Click Buy then you see Thank you'])
     assert.equal(actsAndClaims(line),true,line);
   for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join','Cancel my flight to Berlin and confirm it'])assert.equal(actsAndClaims(line),false,line);
+});
+
+test('a new text that holds all that the line entered proves only that the result is there',()=>{
+  const css=text=>({wait:{css:text,condition:'visible',timeout:'30s'}}),days=text=>/25 March 2027/i.test(text)?['2027-03-25']:[];
+  const moved='move it to 2027-03-25 at 16:00, save, then make sure the list shows the new day',list='article:has-text("DL-4821"):has-text("25 March 2027"):has-text("16:00")';
+  const entered=['2027-03-25','16:00'],only='Remove both and write down "Coffee", it should be the only note';
+  assert.equal(showsEntered(css(list),moved,entered,'DL-4821 24 March 2027 at 9:00',days),true);
+  assert.equal(showsEntered(css('ul > li:only-child:has-text("Coffee")'),only,['Coffee'],'Milk Bread',days),true);
+  assert.equal(showsEntered(css('p:has-text("Cut on 25 March for Alex")'),'Book it for Alex and check the confirmation shows up',['Alex'],'Name',days),true);
+  for(const [action,line,values,before] of [
+    // Not all that was entered, on the page before, a denial, another claim, no text of its own, or a choice of two.
+    [css('article:has-text("16:00")'),moved,entered,''],[css(list),moved,entered,'DL-4821 25 March 2027 at 16:00'],
+    [css('p:has-text("Booking for Alex failed")'),'Book it for Alex and check the confirmation shows up',['Alex'],''],
+    [css('p:has-text("Alex")'),'Book it for Alex and check that the total is right',['Alex'],''],[css('p:has-text("Alex")'),'Book it for Alex and check that it is confirmed',['Alex'],''],
+    [css('p:has-text("Alex")'),'Remove Alex and check the entry does not show up',['Alex'],''],[css('li:has-text("Coffee")'),only,['Coffee'],''],
+    [css('p:has-text("Alex"),body'),'Book it for Alex and check the confirmation shows up',['Alex'],''],[css('#done'),'Book it for Alex and check the confirmation shows up',['Alex'],''],
+    [css('p:has-text("Alex")'),'Book it and check the confirmation shows up',[],''],
+  ])assert.equal(showsEntered(action,line,values,before,days),false,line+' '+action.wait.css);
+});
+
+test('a line that names its work before a colon or an arrow acts',()=>{
+  for(const line of ['Support inbox cleanup: resolve the upload ticket. It should then read Resolved.','volunteer form: first name Dana, mail dana@example.org -> Next. should end up on step 2'])
+    assert.equal(isCheckLine(line),false,line);
+  assert.equal(isCheckLine('The status should be: open'),true);
 });

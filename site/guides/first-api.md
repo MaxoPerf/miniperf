@@ -51,8 +51,6 @@ npx @maxoperf/miniperf ci --tests shop.yaml
 
 The app must be reachable from the CI job. See [MiniPerf in CI](../../docs/ci.md) for GitHub Actions, GitLab and reports.
 
-.
-
 ## Install MiniPerf and get the files
 
 In **terminal A**, start in an empty directory. Install the CLI once.

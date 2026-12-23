@@ -8,6 +8,7 @@ import {redactEvidenceText} from '../evidence.js';
 import {redactResultText} from '../ldjson.js';
 import {published} from '../schemas/index.js';
 import {num,pad,safe,width} from '../terminal/chart.js';
+import {preparedHttpAssertion} from './control.js';
 import {privateField} from './api-native-payload.js';
 import {interruption} from './outcomes.js';
 import {browserActions} from './declarations.js';
@@ -103,6 +104,11 @@ function authored(step:Fields,detail:Detail|undefined){
   }
   if(typeof step.assert==='string'||Object.hasOwn(step,'assert')&&!Object.hasOwn(object(step.assert),'css'))
     return {action:'assert',subject:undefined,expected:step.assert};
+  // A compiled check of an HTTP answer.
+  const test=step.ai===undefined?undefined:preparedHttpAssertion(step)?.predicate.cases[0].test;
+  if(test?.kind==='json')return {action:'ai',subject:test.path,expected:test.equals};
+  if(test?.kind==='status')return {action:'ai',subject:'status',expected:test.equals};
+  if(test?.kind==='text')return {action:'ai',subject:'body',expected:test.contains};
   const name=typeof step.action==='string'?step.action:Object.keys(step).find(key=>browserActions.includes(key as never));
   if(name===undefined){
     const kind=['call','ai','assert'].find(key=>Object.hasOwn(step,key));
@@ -112,13 +118,27 @@ function authored(step:Fields,detail:Detail|undefined){
   const spec=object(raw);
   // These take what to expect, not an element.
   const pageCheck=name==='assertTitle'||name==='assertPageContains'||name==='assertEval';
-  const target=pageCheck?undefined:spec.locators??spec.target??spec.selector??(typeof raw==='string'?raw:spec.url);
+  // A compiled step names its element as { css } or as { role, name }, and a wait may name a message.
+  const target=pageCheck?undefined:spec.locators??spec.target??spec.selector??spec.css??spec.message??
+    (typeof spec.role==='string'&&typeof spec.name==='string'?spec.role+' "'+spec.name+'"':undefined)??(typeof raw==='string'?raw:spec.url);
   // An address is already in the action, where it is masked.
   const address=name==='go'||name==='openWindow'||target!==undefined&&target===spec.url;
   const subject=target===undefined?undefined:text(target);
   const expected=spec.expected??(pageCheck&&typeof raw==='string'&&name!=='assertEval'?raw:spec.text&&pageCheck?spec.text:undefined);
   return {action:name+(subject===undefined?'':' '+subject),
     subject:address?undefined:subject??(name==='assertTitle'?'title':name==='assertPageContains'?'page':undefined),expected};
+}
+
+const missed:Record<string,string>={visible:'not visible',present:'not on the page',clickable:'not clickable',
+  notvisible:'still visible',notpresent:'still on the page',notclickable:'still clickable'};
+/** What a wait that ran out was waiting for. */
+function lateReason(step:Fields,reason:string){
+  if(reason==='step failed'&&step.ai!==undefined&&preparedHttpAssertion(step))return 'JSON value differs';
+  if(reason!=='timed out')return reason;
+  const wait=object(step.wait??step.waitFor);
+  if(typeof wait.message==='string')return 'timed out: the page showed no such message';
+  const state=(wait.css??wait.target??wait.locators??wait.selector)===undefined?undefined:missed[String(wait.condition??'visible')];
+  return state?'timed out: '+state:reason;
 }
 
 export const credentialName=(name:string)=>name.split(/[.[\]'"]+/).some(part=>privateField.test(part));
@@ -152,12 +172,21 @@ function shown(value:unknown,mask:(value:string)=>string){
   return clean(JSON.stringify(deep(value,0)),mask);
 }
 
+/** Put the place in the file, and what the author expected there, before the message of a step that failed while compiling. */
+export function locateFailure(error:unknown,at:string|undefined,step:Record<string,unknown>){
+  if(!at||!(error instanceof Error)||!['AssertionError','TimeoutError'].includes(error.name)||error.message.startsWith(at))return error;
+  const {action,expected}=authored(step,failureOf(error));
+  error.message=at+': '+clean(action,maskQuery)+' failed'+(expected===undefined?'':', expected '+shown(expected,maskQuery));
+  return error;
+}
+
 export interface FailureEvent {
   error:unknown; scenario:string; step:Fields; label:string; elapsedMs:number; status?:number;
   /** Every value to hide, as known now or later in the run. */
   secrets:()=>string[];
 }
-export interface Where {path:string;file:string;line?:number}
+/** `sentence`: the line as the author wrote it, when AI compiled it into the step that failed. */
+export interface Where {path:string;file:string;line?:number;sentence?:string}
 
 const maxGroups=1000,printed=10;
 export function collectFailures(){
@@ -165,7 +194,7 @@ export function collectFailures(){
   return {
     add(event:FailureEvent){
       const detail=failureOf(event.error);
-      const reason=reasonOf(event.error,detail),parts=authored(event.step,detail);
+      const reason=lateReason(event.step,reasonOf(event.error,detail)),parts=authored(event.step,detail);
       const key=JSON.stringify([event.scenario,event.label,JSON.stringify(event.step),parts.subject,reason]);
       const group=groups.get(key);
       if(group)group.count++;
@@ -182,9 +211,9 @@ export function collectFailures(){
       return [...groups.values()].map(({scenario,step,label,elapsedMs,status,secrets,detail,reason,parts,count})=>{
         const mask=masker([...secrets(),...detail?.secrets??[]]);
         const sensitive=!!detail?.sensitive||parts.subject!==undefined&&credentialName(parts.subject);
-        const at=where(scenario,step);
+        const {sentence,...at}=where(scenario,step);
         const address=(value:string)=>maskQuery(mask(value));
-        const failure:StepFailure={step:clean(label,address),...at,scenario,action:clean(parts.action,address),
+        const failure:StepFailure={step:clean(label,address),...at,scenario,action:clean(sentence??parts.action,address),
           ...(status!==undefined&&{status}),elapsedMs,
           ...(parts.subject!==undefined&&{subject:clean(parts.subject,address)}),reason,
           ...(parts.expected!==undefined&&!sensitive&&{expected:typeof parts.expected==='string'?clean(parts.expected,address):shown(parts.expected,mask)}),count};

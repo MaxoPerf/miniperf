@@ -30,7 +30,7 @@ test('natural sentences that name a secret reach the provider with the reference
     ['Fill "Username" with mira and "Password" with ${secret.PASS}, then press Sign in.',[{type:{css:'#user',value:'mira'}},pass,click]],
     ['log in, user mira, password ${secret.PASS}',[{type:{css:'#user',value:'mira'}},pass]],
     ['1) username mira 2) password ${secret.PASS} 3) check the remember box 4) sign in',[{type:{css:'#user',value:'mira'}},pass,click]],
-    ['Lehne alle Cookies ab',[click]],['say yes to cookies, after that go to the classes page',[click]],['go to the forgotten password page',[click]],
+    ['Lehne alle Cookies ab',[click]],['that cookie thing at the bottom: say no to everything',[click]],['say yes to cookies, after that go to the classes page',[click]],['go to the forgotten password page',[click]],
     ['ask for another one-time code',[click]],['Reject all the cookies and continue',[click]],
     ['Log in as a@example.com (password ${secret.PASS}) and use the token to create an order for product 2',[pass]],
     ['1. authenticate as a@example.com, password ${secret.PASS} 2. POST an order with quantity 1',[pass]],
@@ -40,8 +40,8 @@ test('natural sentences that name a secret reach the provider with the reference
     ['すべてのCookieを許可してから、Classes を開いて',[click]],
     ['Enter ${secret.PASS} into the Contraseña field',[pass]],['Fill the "Passwort" field with ${secret.PASS}',[pass]],
   ])await s.compile(sentence,actions);
-  assert.equal(s.asked.length,23);
-  for(const sentence of ['Accept cookies and search for iPhone14','Accept cookies and type SAVE2024 into the coupon field','Accept cookies and check that the total equals 10',
+  assert.equal(s.asked.length,24);
+  for(const sentence of ['Accept cookies and search for iPhone14','that cookie thing: set it to abc12345','Accept cookies and type SAVE2024 into the coupon field','Accept cookies and check that the total equals 10',
     'Accept cookies, then set it to dark mode','Accept cookies and open flight AB1234','Reject cookies and set the value of the slider to 5',
     'Check that the Passwort field is visible','Click the Passwort anzeigen link'])assertSafePrompt(sentence,'x');
 });

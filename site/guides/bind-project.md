@@ -88,7 +88,7 @@ You can also use your secret manager to supply an environment variable to the ru
 MiniPerf finds every `${secret.NAME}` in the project and its frozen lock, so a local run never needs `--secret` to name them. For each name it uses the first value found, in this order:
 
 1. `--secret NAME`, which reads the environment variable of that name.
-2. `.miniperf/secrets.env` beside the project, one `NAME=value` per line.
+2. `.miniperf/secrets.env` beside the project, one `NAME=value` per line. Add this file to `.gitignore`.
 3. The user store managed with `miniperf secret set NAME --for FILE`, only for a project it allows (see below).
 4. A hidden prompt on a terminal, which offers to save the value. If an environment variable `NAME` exists and does not look like another system's credential, the prompt first asks `Use $NAME from the environment? [y/N]`. Without a terminal the run stops with `Missing secret NAME. Run: miniperf secret set NAME --for FILE`.
 

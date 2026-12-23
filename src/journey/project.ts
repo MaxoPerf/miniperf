@@ -145,7 +145,7 @@ export function browserConfiguration(project:Fields,scenario:Fields) {
 // The expanded path distinguishes repeated calls of the same authored step.
 export function stepSources(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:string,project:string){
   const docs=new Map<string,{doc:ReturnType<typeof parseDocument>;lines:LineCounter}>();
-  return (path:string):{file:string;path:string;line?:number;column?:number}|undefined=>{
+  return (path:string):{file:string;path:string;line?:number;column?:number;sentence?:string}|undefined=>{
     const source=plan.sources?.[path];
     if(!source)return;
     const label=source.file||basename(file);
@@ -159,7 +159,9 @@ export function stepSources(plan:Pick<Journey,'name'|'sources'|'flowPins'>,file:
     const step=doc.getIn(source.file?keys:['scenarios',plan.name,...keys],true);
     if(!isNode(step)||!step.range)return {file:label,path:source.path};
     const {line,col}=lines.linePos(step.range[0]);
-    return {file:label,path:source.path,line,column:col};
+    // A step in words, as the author wrote it.
+    const written=step.toJSON(),words=typeof written==='string'?written:written?.ai?.instruction??written?.ai;
+    return {file:label,path:source.path,line,column:col,...(typeof words==='string'&&{sentence:words})};
   };
 }
 

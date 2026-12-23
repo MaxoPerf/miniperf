@@ -200,12 +200,16 @@ export function onTerminal(call:{json?:boolean;interactive?:boolean}={},env:Node
 
 export const chooseAnother=' Choose another one: miniperf ai use';
 
+const installed=(env:NodeJS.ProcessEnv)=>{
+  const names=detectOrder.filter(name=>onPath(agentCommands.get(name)!,env));
+  return names.length>1?' NAME (installed: '+names.join(', ')+')':'';
+};
 /** A saved or detected provider that cannot start or is not logged in is never replaced silently. Say how to change it. */
 export function withChoiceHint(error:unknown,args:string[],env:NodeJS.ProcessEnv=process.env){
   const named=args.some(arg=>/^--(?:compile-|runtime-)?provider(?:=|$)/.test(arg))||
     ['AI','COMPILE','RUNTIME'].some(role=>env['MINIPERF_'+role+'_PROVIDER']?.trim());
   if(!named&&error instanceof Error&&/(?:compile provider failed \(|Inference provider: )(?:unauthorized|unavailable)\b/.test(error.message))
-    error.message+='.'+chooseAnother;
+    error.message+='.'+chooseAnother+installed(env);
   return error;
 }
 

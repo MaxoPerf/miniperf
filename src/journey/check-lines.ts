@@ -2,8 +2,8 @@ import {isPromptQuestion} from './prompt-source.js';
 
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
-const act=String.raw`(?:click|tap|hit|push|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
-const acts=new RegExp(String.raw`(?:^|[\n.;,]|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
+const act=String.raw`(?:click|tap|hit|push|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|reserve|reschedule|resolve|rename|cancel|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
+const acts=new RegExp(String.raw`(?:->|→)|(?:^|[\n.;,]|(?<!(?<!\p{L})(?:be|is|are|says?|reads?|shows?|equals?|contains?|displays?)\s?):|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
 const asks=/^\s*(?:please\s+)?(?:check (?:that(?! (?:check)?box)|if|whether)|make sure|ensure|confirm that|vérifie[rz]? (?:que|qu['’])|assure[z]?[- ](?:toi|vous) qu|prüfe,? (?:dass|ob)|stelle sicher|comprueba que|verifica (?:que|che)|asegúrate de que|controlla (?:che|se)|assicurati che|verifique (?:que|se)|confira se|controleer (?:of|dat)|sprawdź,? (?:czy|że)|upewnij się|проверь|убедись)(?!\p{L})/iu;
 
 /** A sentence in the form of a check, with no action in it. */
@@ -143,7 +143,8 @@ export function saysMessage(message:string,words:string){
     if(denies(words))return said.test(plain(part));
     // "Paid. You will not be charged again." says paid. "Something failed. Paid orders stay open." does not.
     const sentences=part.split(/(?<=[.!?])\s+/);
-    return sentences.some(one=>said.test(plain(one))&&!denies(one))&&!sentences.some(one=>said.test(plain(one))?denies(one):failed.test(one.replace(/(?<!\p{L})(?:no|without|0) errors?/giu,' ')));
+    const at=sentences.findIndex(one=>said.test(plain(one)));
+    return at>=0&&!sentences.slice(0,at+1).some(denies)&&!sentences.slice(at+1).some(one=>failed.test(one.replace(/(?<!\p{L})(?:no|without|0) errors?/giu,' ')));
   });
 }
 type Waited={css?:unknown;condition?:unknown;message?:unknown}|undefined;
@@ -219,6 +220,23 @@ export function claimsOf(sentence:string){
 /** Whether the checks of a line prove each of its claims. */
 export const provesClaims=(checks:readonly {action:object;name:string}[],sentence:string)=>
   claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
+
+// Words of a claim that only say that the result of the line is there.
+const appears=new Set('then and confirmation new up there list table row entry day date time result only here'.split(' '));
+/** "Move it to 2027-03-25 and make sure the list shows the new day": a text that is new on the page and holds all that the line entered
+ *  proves that the result is there, in the words of the page. It proves nothing else, such as a total. */
+export function showsEntered(action:object,sentence:string,entered:readonly string[],before:string,days:(text:string)=>readonly string[]){
+  const wait=(action as {wait?:Waited}).wait,css=String(wait?.css??'');
+  if(!entered.length||wait?.condition!=='visible'&&wait?.condition!=='present'||css.replace(/(["'])(?:(?!\1).)*\1/g,'').includes(',')||css.includes(':not('))return false;
+  const texts=[...css.matchAll(/:(?:has-text|text|text-is)\(\s*(["'])((?:(?!\1)[^\\])+)\1\s*\)/g)].map(row=>row[2]),text=plain(texts.join(' ')),old=plain(before);
+  const claimed=claimPart(sentence);
+  if(!texts.length||denies(text)||negated.test(claimed)||gone.test(claimed)||texts.every(one=>old.includes(plain(one))))return false;
+  if(!entered.every(value=>text.includes(plain(value))||days(text).some(day=>day===value)))return false;
+  const only=/(?<!\p{L})only(?!\p{L})/iu.test(claimed);
+  if(only&&!/:only-(?:child|of-type)/.test(css))return false;
+  const said=new Set(content(text)),rest=content(only?claimed.replace(/(?<!\p{L})only \p{L}+/iu,' '):claimed);
+  return rest.every(word=>said.has(word)||appears.has(word)||entered.some(value=>plain(value).includes(word)));
+}
 
 /** The part of a line that claims something after an action. */
 const claimPart=(sentence:string)=>sentence.slice(Math.min(...[claim,shows,result].map(form=>form.exec(sentence)?.index??Infinity).filter(Number.isFinite),sentence.length)||0)||sentence;
