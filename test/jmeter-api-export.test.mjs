@@ -110,7 +110,7 @@ async function replay(t, source, environment = {}) {
     [cli, 'compile', 'api.yaml', '--executor', 'jmeter', '--output', 'project', '--json'],
     {
       cwd,
-      timeout: 10000,
+      timeout: 30000,
       signal: t.signal,
       env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd },
     },

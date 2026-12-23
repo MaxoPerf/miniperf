@@ -5,21 +5,22 @@ import {appendFile,copyFile,mkdir} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {jmeterBaselinePlugins} from '../../dist/executors/load/jmeter-baseline.js';
 import {protocolPlugins} from '../../dist/executors/load/jmeter-protocol-plugins.js';
-import {nativeToolManifests} from '../../dist/native-tools.js';
+import {pluginUrls} from '../../dist/executors/load/jmeter-plugins.js';
+import {nativeDownloadUrls,nativeToolManifests} from '../../dist/native-tools.js';
 import {cachedPackageFile} from '../../dist/tools.js';
 
 const root=resolve(process.argv[2] ?? 'install-fixtures'), jars=join(root,'jars');
 await mkdir(jars,{recursive:true});
 
 // The product downloader retries 429/503 and keeps a file whose digest already matches, such as a restored CI cache.
-const fetchPinned=(url,sha256,path)=>cachedPackageFile(path,{urls:[url],sha256,signal:AbortSignal.timeout(600000)})
-  .catch(error=>{throw new Error(`${url}: ${error.message}`,{cause:error});});
+const fetchPinned=(urls,sha256,path)=>cachedPackageFile(path,{urls,sha256,signal:AbortSignal.timeout(600000)})
+  .catch(error=>{throw new Error(`${urls[0]}: ${error.message}`,{cause:error});});
 
 const env={};
 const windows=process.platform==='win32';
 for(const [tool,key] of [['k6','K6'],['vegeta','VEGETA'],['jmeter','JMETER']]) {
   const manifest=nativeToolManifests[`${tool}:${process.platform}:${process.arch}`];
-  const archive=await fetchPinned(manifest.url,manifest.sha256,join(root,manifest.url.split('/').pop()));
+  const archive=await fetchPinned(nativeDownloadUrls(manifest),manifest.sha256,join(root,manifest.url.split('/').pop()));
   env[`MINIPERF_NATIVE_${key}_ARCHIVE`]=archive;
   const home=join(root,tool);
   await mkdir(home,{recursive:true});
@@ -34,7 +35,7 @@ for(const [tool,key] of [['k6','K6'],['vegeta','VEGETA'],['jmeter','JMETER']]) {
 const randomCsv=protocolPlugins.find(plugin=>plugin.id==='bzm-random-csv' && plugin.version==='0.8');
 const files=[...jmeterBaselinePlugins.flatMap(plugin=>[plugin.jar,...plugin.dependencies]),randomCsv,...(randomCsv.dependencies ?? [])];
 for(const jar of new Map(files.map(file=>[file.file,file])).values()) {
-  const path=await fetchPinned(jar.url,jar.sha256,join(jars,jar.file));
+  const path=await fetchPinned(pluginUrls(jar),jar.sha256,join(jars,jar.file));
   // Some suites look jars up by their published name instead of the staged one.
   const published=join(jars,basename(new URL(jar.url).pathname));
   if(published!==path) await copyFile(path,published);

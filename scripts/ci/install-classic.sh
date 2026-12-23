@@ -31,7 +31,7 @@ apt_retry() {
   return 1
 }
 download() {
-  curl --fail --location --retry 3 "$1" -o "$2"
+  curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 "$1" -o "$2"
   printf '%s  %s\n' "$3" "$2" | sha256sum --check
 }
 download "$archive/pool/main/a/apache2/apache2-utils_2.4.66-2ubuntu2_${arch}.deb" ab.deb "$ab_sha"

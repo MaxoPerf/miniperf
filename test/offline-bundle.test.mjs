@@ -11,6 +11,8 @@ import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 const exec=promisify(execFile);
 const script=resolve('scripts/offline-bundle.mjs');
+// The registry is deliberately unreachable: the workflow-level npm fetch retries would turn a refused connection into minutes of backoff.
+const deadRegistry=()=>{const env={...process.env};for(const key of Object.keys(env))if(/^npm_config_fetch_retr/i.test(key))delete env[key];return {...env,npm_config_registry:'http://127.0.0.1:9',npm_config_fetch_retries:'0'};};
 test('creates verified offline package bundle and installs in a clean project', {skip:!((process.platform === 'win32' && process.arch === 'x64') || (['linux','darwin'].includes(process.platform) && ['x64','arm64'].includes(process.arch))) && 'Unsupported offline bundle platform'}, async t=>{
  async function phase(name,args,options) {
   const started=performance.now();
@@ -79,7 +81,7 @@ test('creates verified offline package bundle and installs in a clean project', 
  await assert.rejects(lstat(restoredTools),{code:'ENOENT'});
  assert.deepEqual((await readdir(dir)).filter(name=>name.startsWith('.miniperf-tools-')),[]);
  await writeFile(join(project,'package.json'),original);
- await phase('restore offline',[join(bundle,'install.mjs'),'install',bundle,project,'--tool-cache',restoredTools],{cwd:dir,env:{...process.env,npm_config_registry:'http://127.0.0.1:9'}});
+ await phase('restore offline',[join(bundle,'install.mjs'),'install',bundle,project,'--tool-cache',restoredTools],{cwd:dir,env:deadRegistry()});
  const result=await phase('installed CLI version',[join(project,'node_modules/@maxoperf/miniperf/dist/cli.js'),'--version'],{cwd:project});
  assert.ok(result.stdout.includes('miniperf '+JSON.parse(await readFile('package.json','utf8')).version));
  assert.equal(await readFile(join(restoredTools,'cache-entry'),'utf8'),'cached bytes');
