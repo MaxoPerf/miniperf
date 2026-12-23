@@ -183,6 +183,35 @@ test('Selenium detects a changed URL or replaced node even with identical pixels
   }finally{await driver.close();}
 });
 
+test('Selenium reads a settling page again before it asks, and refuses one that never settles',{skip:missingBrowserDriver('selenium'),timeout:60000},async t=>{
+  const {startSeleniumDriver}=await import(runtimeModule);
+  // The capture adds a style to the head. The page answers the first `changes` of them with new text.
+  const page=createServer((req,res)=>{
+    res.setHeader('content-type','text/html');
+    res.end(`<h1>0</h1><script>let seen=0;new MutationObserver(rows=>{
+      if(rows.some(row=>row.addedNodes.length)&&seen<${req.url.slice(1)||0})document.querySelector('h1').textContent=++seen;
+    }).observe(document.head,{childList:true})</script>`);
+  });
+  page.listen(0,'127.0.0.1');
+  await once(page,'listening');
+  t.after(()=>{page.closeAllConnections();page.close();});
+  const origin='http://127.0.0.1:'+page.address().port;
+  const driver=await startSeleniumDriver(origin,[],t.signal);
+  try{
+    const asked=[];
+    const observe=()=>driver.observe({},async evidence=>{
+      asked.push(evidence.elements[0].name);
+      return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:true};
+    },async()=>{},t.signal);
+    await driver.action({kind:'go',url:origin+'/2'},{},t.signal);
+    assert.equal(await observe(),true);
+    assert.deepEqual(asked,['2']);
+    await driver.action({kind:'go',url:origin+'/99'},{},t.signal);
+    await assert.rejects(observe(),/RUNTIME_AI_TARGET_CHANGED/);
+    assert.deepEqual(asked,['2']);
+  }finally{await driver.close();}
+});
+
 test('Selenium blocks a document redirect before loading the unreviewed destination',{skip:missingBrowserDriver('selenium'),timeout:30000},async t=>{
   const result=await run(t,[wait,click('stop')],[true],{redirect:true});
   assert.notEqual(result.exit,0);
