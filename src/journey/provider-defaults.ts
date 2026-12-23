@@ -5,7 +5,7 @@ import {parseArgs} from 'node:util';
 import {createInterface} from 'node:readline/promises';
 import {providerEndpoint} from '../assistant/provider.js';
 import {freeOrigin} from './free-runtime.js';
-import {keyUse} from './gate.js';
+import {keyUse,providerKinds} from './gate.js';
 import {probeJourneyProvider} from './probe.js';
 import {agentCommands,pluginProvider} from './provider.js';
 
@@ -14,7 +14,6 @@ export interface AiSettings{provider:string;model?:string;endpoint?:string;apiKe
 type SavedDefault=AiSettings&{profile?:string};
 type Config=Partial<Record<AiRole,SavedDefault>>&{profiles?:Record<string,AiSettings>};
 
-export const providerKinds=['codex','claude','agy','cursor','local','byo','openai','anthropic','maxoperf'];
 const isKind=(value:string)=>providerKinds.includes(value)||value.startsWith('plugin:');
 
 /** Appended to "no provider" errors so the fix is one copy-paste away. */

@@ -5,8 +5,8 @@ import {isAlias,isMap,isScalar,isSeq,LineCounter,parseDocument,type Document} fr
 import {near} from '../terminal/check.js';
 import {isQuestion} from './control.js';
 import {browserActions,browserSpecKeys,browserStepKeys,sharedFields} from './declarations.js';
+import {providerKinds} from './gate.js';
 import {checkRequest,requestKeys} from './http.js';
-import {providerKinds} from './provider-defaults.js';
 import {InvalidJourney,parseProject,sharedAction,type ActionKind,type Fields,type Journey} from './project.js';
 import {checkComments} from './source-actions.js';
 import {aliasFor} from './yaml-keys.js';
