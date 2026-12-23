@@ -638,7 +638,7 @@ function knownPath(path:string,instruction:string,texts:readonly string[]){
   return [instruction,...texts].some(text=>[...text.replace(/https?:\/\/[^/\s"']+/g,' ').matchAll(/\/[\w\-.~%:${}/]*/g)].some(([found])=>{
     const known=parts(found.replace(/[.:]+$/,'')),extra=wanted[known.length];
     return known.every((part,i)=>wanted[i]!==undefined&&same(part,wanted[i]))&&
-      (extra===undefined||known.length>0&&wanted.length===known.length+1&&/\d/.test(extra)&&instruction.includes(extra));
+      (extra===undefined||known.length>0&&wanted.length===known.length+1&&(/^\$\{\w+\}$/.test(extra)||/\d/.test(extra)&&instruction.includes(extra)));
   }));
 }
 // found: what a sentence without a URL may use besides the reviewed destinations.
@@ -652,6 +652,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   let fields=0;
+  const kept=new Map<string,string>();
   const result=parsed.data.map(action=>{
     if('httpAssert' in action){
       // A wrong field fails the run, a value nobody wrote could pass it.
@@ -664,6 +665,9 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     }
     const {request}=action;
     const {method,url,form:body,json,headers}=request;
+    const origin=URL.parse(url)?.origin;
+    // A value saved from an earlier answer of this line goes only to the address it came from.
+    const filled=(text:string)=>text.replace(/\$\{(\w+)\}/g,(whole,name)=>origin&&kept.get(name)===origin?'0':whole);
     if(json||headers){
       const saved=found?.saved.get(URL.parse(url)?.origin??'')??[];
       if(!found?.derived||json&&(body||method==='GET'||method==='HEAD'))throw invalid();
@@ -676,7 +680,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
           throw Error(where+': the value of the header '+name+' must be written in the instruction');
       }
       for(const [field,value] of Object.entries(json??{})){
-        if(typeof value!=='string')continue;
+        if(typeof value!=='string'||value.startsWith('${')&&filled(value)==='0')continue;
         if(value.includes('${')||literalCredential(value))throw invalid();
         // A GraphQL query is written by the AI. Its values still come from the sentence.
         const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
@@ -691,14 +695,19 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
     const target=URL.parse(url);
     let decoded:string;
-    try {decoded=decodeURIComponent(url);} catch {throw invalid();}
-    if(target&&found?.known&&!found.known(target.pathname))
+    try {decoded=decodeURIComponent(filled(url));} catch {throw invalid();}
+    if(target&&found?.known&&!found.known(target.pathname.replace(/%7B/gi,'{').replace(/%7D/gi,'}')))
       throw Error(where+': nothing names the address '+redactEvidenceText(target.pathname).slice(0,200)+
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
         status!==undefined&&!instruction.split(/\D+/).includes(String(status))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
+    if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
+      if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();
+      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path)&&!sensitiveField.test(path.split('.').at(-1)!))
+        kept.set(name,origin);
+    }
     for(const [name,value] of Object.entries(body??{})){
       fields++;
       if(form==='synthetic'){
