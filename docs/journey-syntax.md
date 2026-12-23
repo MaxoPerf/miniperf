@@ -116,7 +116,7 @@ scenarios:
       - Click Reserve book
 ```
 
-An English step needs an AI provider the first time. `miniperf compile` turns it into actions and keeps them in a lock file, so later runs need no AI. Choose the provider with `miniperf ai use`. Every other step needs no AI.
+An English step needs an AI provider the first time. `miniperf compile` turns it into actions and keeps them in a lock file, so later runs need no AI. Choose the provider with `miniperf ai use`. Every other step needs no AI. See [sentences that work](sentences.md) and [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts).
 
 | Step | Meaning | Example |
 | --- | --- | --- |

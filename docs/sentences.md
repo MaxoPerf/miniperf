@@ -1,0 +1,136 @@
+# Sentences that work
+
+Write a step the way you would ask a person. These examples come from our test requests on small demo sites. Use the names your own page shows.
+
+An AI provider compiles each sentence once. Set one with `miniperf ai use`. Review the actions in the lock file, because another page or model can read a sentence differently. See [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts).
+
+## A complete file
+
+Each plain line under `steps` is a sentence. Save this as `shop.yaml` and change the address.
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+baseURL: http://127.0.0.1:3000
+scenarios:
+  shop:
+    browser: chrome
+    steps:
+      - go: /category/kitchen
+      - Add the cheapest mug to the cart
+      - Check that the Stoneware Mug costs €12.00
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+```sh
+miniperf run shop.yaml
+```
+
+On a terminal MiniPerf asks before it opens a browser and tells you what it sends.
+
+## Open a page
+
+- `Open the Travel Mug page`
+- `Open the Sessions page`
+- `Open the volunteer handbook and confirm that I have read it`
+
+## Click
+
+- `Click "Forgot your password?"`
+- `Click "Send a new code"`
+- `Reject all cookies`
+- `Add the cheapest mug to the cart`
+- `Delete the user Priya Nair`
+
+## Fill in
+
+- `Enter "Dana Whitlock" as the full name`
+- `Type "Harbour Readers" into the organisation field`
+- `Write "Doors open at six" in the welcome message`
+- `Change the quantity to 4`
+
+For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence.
+
+## Choose
+
+- `Choose Workshop as the event type`
+- `Select the Banquet seating layout`
+- `Tick "Coffee service"`
+- `Select Vegan and Gluten free in dietary needs`
+- `Turn off "Send me reminders"`
+- `Choose seats 13C and 13D`
+
+## Dates and times
+
+- `Search for a flight to Vienna on 1 April`
+- `Set the delivery date to 5 March 2027`
+- `Set the start time to 18:30 and the end time to 21:00`
+- `Set the setup window from 10 March 2027 to 11 March 2027`
+
+A full date is the safest. The lock keeps the date that compile typed.
+
+## Uploads
+
+A sentence cannot upload a file yet. Write an [`upload`](../site/ref/browser.md) step and run with `--trust-tools`.
+
+```yaml
+# part of a file
+- upload: {css: "#floorPlan", file: floorplan.txt}
+```
+
+## Several actions
+
+One sentence may ask for several actions. All of them must be done, or the step fails.
+
+- `Add a note Eggs and then delete the Milk note`
+- `Choose size L and colour black, then add it to the cart`
+- `Add the Teapot, open the cart and apply code SAVE10`
+- `Search for Zoe and delete her`
+- `Sign in as mira with ${secret.PASSWORD} and keep me signed in`
+
+## Checks
+
+- `Check that the discount is €1.20`
+- `Check that there are 25 users`
+- `Check that order 1001 is Paid`
+- `Check that seat 12C is available`
+- `Check that the "Send request" button is disabled`
+- `Verify the candle is sold out`
+
+## HTTP requests
+
+In a scenario with `executor: http` a sentence can ask your API. See [HTTP sentences](../site/guides/compilation.md#http-sentences).
+
+- `Check that the API is healthy`
+- `List only the kitchen products`
+- `Delete order 9`
+- `Add the note "Leave at the door" to order 7`
+- `Start a sales report and wait until it is done`
+
+## Unclear sentences
+
+When two things fit, MiniPerf asks you on a terminal. Without one the step fails and lists the choices.
+
+| Sentence | The question is about |
+| --- | --- |
+| `Add the mug to the cart` | which mug |
+| `Delete John` | John Carter or John Miller |
+| `Add a bag` | a cabin bag or a checked bag |
+| `Sort by price` | low to high or high to low |
+
+A failed step looks like this. The AI writes the question, so its words vary.
+
+```text
+shop.yaml:8 "Add the mug to the cart" can mean Stoneware Mug or Enamel Mug. Say which one. Answer of the AI: Which mug?
+```
+
+Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
+
+## What cannot be done
+
+`Add the coffee grinder to the cart` fails when the shop has no grinder. The message gives the reason and often says what to write instead.
+
+`Run the shop journey with 50 users` is not a step. Put users and duration in the [`execution` block](journey-syntax.md#execution-keys). Write a speed limit as a [failure criterion](failure-criteria.md).

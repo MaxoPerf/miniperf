@@ -23,7 +23,7 @@ Use [Journey YAML](https://miniperf.io/library/ref-journey.html) for actions in 
 
 ## Run a native journey
 
-Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/api/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its one English step needs an AI provider the first time you compile it. Set one with `miniperf ai use`.
+Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/api/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its one English step needs an AI provider the first time you compile it. Set one with `miniperf ai use`. Read [sentences that work](sentences.md) and [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts), including what is sent.
 
 Install once with npm. The same package includes the SDK.
 

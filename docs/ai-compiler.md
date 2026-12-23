@@ -16,7 +16,7 @@ A repeat compile of an unchanged scope makes no provider call. A scenario name t
 
 ## Choose the provider
 
-Run `miniperf ai use` once on a terminal. It checks the installed agents with one small request each, saves the only one that answers or asks which one to keep, and offers `openai` or `anthropic` when their key variable is set. Run it again to change. In CI nothing is checked or saved: pass `--compile-provider` or set `MINIPERF_AI_PROVIDER`. See [the order and the settings](../site/guides/choose-provider.md#set-your-ai-provider-once).
+Run `miniperf ai use` once on a terminal. It checks the installed agents with one small request each, saves the only one that answers or asks which one to keep, and offers `openai` or `anthropic` when their key variable is set. Run it again to change. In CI nothing is checked or saved: pass `--compile-provider` or set `MINIPERF_AI_PROVIDER`. See [the order and the settings](../site/guides/choose-provider.md#set-your-ai-provider-once). For what compile sends and does on your page, read [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts).
 
 ## Choose how a line runs
 

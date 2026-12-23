@@ -72,7 +72,7 @@ miniperf plan examples/api/journey/checkout.yaml --explain
 miniperf compile examples/api/journey/checkout.yaml --frozen
 ```
 
-That compile is offline. To let it read the later checkout pages instead, add `--allow-generated --share-page` (a browser opens against a test store, once per line that needs it). Each page's URL path, field labels and heading selectors go to the provider, and the lock holds the result. If your store guide is empty, name the subtotal selector in the directive, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. A compile that would drop a `Verify` sentence fails and names it.
+That compile is offline. To let it read the later checkout pages instead, add `--allow-generated` (a browser opens against a test store, once per line that needs it). [What the page shows](compilation.md#what-is-sent-and-what-is-never-sent) goes to the provider, and the lock holds the result. If your store guide is empty, name the subtotal selector in the directive, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. A compile that would drop a `Verify` sentence fails and names it.
 
 Open `examples/api/journey/checkout.lock.yaml`. The recorded version expands to 27 steps. A new compilation can differ. Check these three points before running.
 

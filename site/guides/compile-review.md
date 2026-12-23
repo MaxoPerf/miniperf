@@ -243,7 +243,7 @@ Use one selector at a time. Choose a single scenario with `--scenario` in a mult
 
 ## Compile against a live browser
 
-There is one `miniperf compile`. You never choose a compiler, only whether compile may run your journey in a browser. Plain `compile` stays offline and sends no traffic. Add `--allow-generated` and compile opens a browser only for a browser AI line that is still unresolved after cached, pinned, native and runtime lines are handled. Add `--live` to force a browser pass for every selected scenario, one after another, with one browser each. Sharing the page is on by default, so `--allow-generated` is enough. `--no-share-page` turns it off and `--share-page` changes nothing. Automatic passes never open tunnels, so bind tunnels with `--live`.
+There is one `miniperf compile`. You never choose a compiler, only whether compile may run your journey in a browser. Without a terminal, plain `compile` sends no traffic to your target. On a terminal it asks before it opens a browser for a line that needs the page. With `--allow-generated` compile opens that browser without asking, only for a browser AI line that is still unresolved after cached, pinned, native and runtime lines are handled. Add `--live` to force a browser pass for every selected scenario, one after another, with one browser each. Sharing the page is on by default. `--no-share-page` turns it off and `--share-page` changes nothing. Read [how AI reads your page and acts](compilation.md#how-ai-reads-your-page-and-acts) for what is sent. Automatic passes never open tunnels, so bind tunnels with `--live`.
 
 Use a disposable test environment with synthetic data. **A browser pass executes steps.** It can issue requests, click buttons and change server state before a lock is written. A later failure preserves the previous lock but cannot reverse earlier actions. Inspect the target before you retry. Page content such as button names and field labels is untrusted and can steer a model toward another visible control on the same origin, so compile against a test environment, not production.
 
@@ -282,12 +282,11 @@ To let a model choose a target, change the instruction to `Select the reservatio
 ```sh
 miniperf ai use local --endpoint http://127.0.0.1:8080/v1 --model MODEL
 miniperf compile examples/api/journey/live.yaml --live --progress \
-  --share-page --allow-generated
+  --allow-generated
 ```
 
-- `--share-page` permits sending page evidence to the selected provider: the page URL origin and path (no query or fragment), button and link names with roles, form field labels with their CSS IDs, and heading selectors. Labels may contain personal data. It omits input values, password, hidden and file fields, heading text, raw HTML and screenshots, and it drops any entry that looks like a secret. Instructions, directives and results from explicitly granted AI tools are separate inputs.
-- `--allow-generated` permits the compiler to act on actions a provider returns, including previously generated actions from a lock. Compile checks every returned action before it runs. Each selector must come from the page evidence or be written in your instruction or directives as a selector (a `#id`, a `.class`, or something containing `[`). Expected text must be quoted from your instruction. A line that asks to `Verify …` fails if the reply drops the check, and the error names the sentence. If the page replaces a clicked element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
-- A line that needs several pages (for example a checkout) compiles in rounds of at most ten, with at most 40 actions in total. Each round is one provider call, so one such line costs several calls. If a line stops at a page that does not name its fields, add selectors to the instruction.
+- `--allow-generated` lets compile open the browser, send what the page shows to the provider and act on the actions it returns, including generated actions from a lock. The built-in providers look and act as described in [how AI reads your page and acts](compilation.md#how-ai-reads-your-page-and-acts). Selectors are checked against the live page. Expected text must be quoted from your instruction.
+- A line may take at most 10 rounds and 40 actions. Each round or look is one provider call. If a line stops, add selectors to the instruction.
 - `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
 
 If an automatic pass reaches a step it cannot run (hooks, recordings, file or frame actions, or runtime click, type and read without `--evaluate-runtime`) and a line is unresolved, compile prints a warning with the reason and falls back to offline. `--live` fails instead. Compile also warns on stderr about lines compiled without page evidence, about runtime assertions, which are pinned but not checked during compile, and about a `Check` or `Confirm` sentence that produced no assertion. With `--json` these warnings stay on stderr and stdout is one JSON document.
@@ -306,11 +305,11 @@ await compileJourney('examples/api/journey/live.yaml', {
 });
 ```
 
-Pass `live: true` to force a browser pass, `live: false` for offline only, or omit it. Omitted, `compileJourney` runs a browser pass only when `allowGenerated` and `sharePage` are both true, no tunnels are bound, and a line needs page evidence. Pass `onWarning` to receive the fallback and unchecked-assertion notices.
+Pass `live: true` to force a browser pass, `live: false` for offline only, or omit it. Omitted, `compileJourney` runs a browser pass only when `allowGenerated` is true, `sharePage` is not `false`, no tunnels are bound, and a line needs page evidence. Pass `onWarning` to receive the fallback and unchecked-assertion notices.
 
 ### Page provider contract
 
-A compiler's `compile(instruction, access, page, sequence)` receives `page` as `{url, targets, forms, headings, done}`. `url` is the origin and path, `targets` hold `{role, name}` for buttons and links, `forms` hold `{css, type, label}`, `headings` hold `{css}`, and `done` lists actions already executed (present only for multi-page lines). Endpoints, plugins and SDK compilers no longer answer `{"target": …}` and `page.textChecks` is gone. Reply with a plain action array: click a target with `{click: {role, name}}`, and use selectors from `forms` and `headings` or written in the instruction. A line with `done` is a round: end the array with exactly one `{continue: true}` or `{done: true}`. A plain array is still valid for a single-round line (an explicit `action` list, `ai.tools`, or a click verb). A provider that cannot resolve the line returns an empty array.
+This is the contract for your own plugin and SDK compilers. A compiler's `compile(instruction, access, page, sequence)` receives `page` as `{url, targets, forms, headings, done}`. `url` is the origin and path, `targets` hold `{role, name}` for buttons and links, `forms` hold `{css, type, label}`, `headings` hold `{css}`, and `done` lists actions already executed (present only for multi-page lines). Endpoints, plugins and SDK compilers no longer answer `{"target": …}` and `page.textChecks` is gone. Reply with a plain action array: click a target with `{click: {role, name}}`, and use selectors from `forms` and `headings` or written in the instruction. A line with `done` is a round: end the array with exactly one `{continue: true}` or `{done: true}`. A plain array is still valid for a single-round line (an explicit `action` list, `ai.tools`, or a click verb). A provider that cannot resolve the line returns an empty array.
 
 ## Require evidence for a visual check
 
@@ -405,7 +404,7 @@ miniperf compile examples/api/journey/choose.yaml
 miniperf run examples/api/journey/choose.yaml --frozen --json
 ```
 
-The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` (or `--ask` with `--allow-generated --share-page`) to replace a previous answer.
+The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` (or `--ask` with `--allow-generated`) to replace a previous answer.
 
 ### Connect an agent
 
