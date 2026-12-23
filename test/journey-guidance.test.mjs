@@ -6,12 +6,14 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {stringify} from 'yaml';
 import * as sdk from '@maxoperf/miniperf';
+import {readerEnv} from './helpers-reader.mjs';
 
 async function fixture(t){
+  const {env}=await readerEnv(t);
   const root=await mkdtemp(join(process.cwd(),'.guidance-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=join(root,'miniperf.yaml');
-  const cli=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{cwd:root})).stdout);
+  const cli=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--json'],{cwd:root,env})).stdout);
   const write=(name,doc)=>writeFile(join(root,name),typeof doc==='string'?doc:stringify(doc));
   await write('guide.md','Private style guide\n');
   await write('local.md','Scenario guidance');
@@ -60,7 +62,11 @@ test('plan and SDK expose nested origins, final mode and effective provider orde
   const provider={async compile(text){prompts.push(text);return [{click:{css:'#book'}}];}};
   const signal=new AbortController().signal;
   await sdk.compileJourney(file,{signal,provider,directives:options.directives});
-  assert.deepEqual(prompts,[[...directives,'Find the book'].join('\n')]);
+  assert.deepEqual(prompts,[[...directives,'Find the book'].join('\n'),[
+    'Earlier steps in this scenario. The browser is already on the page these steps left it on. Continue from there; do not repeat them.',
+    'order.nested.choose "Find the book" => [{"click":{"css":"#book"}}]',
+    'Private style guide','Shared rule','Project rule','Scenario guidance','Scenario rule','Temporary one','Temporary two','Click #finish'
+  ].join('\n')]);
   assert.doesNotMatch(await readFile(join(root,'miniperf.lock.yaml'),'utf8'),/Private style|Temporary|Find the book/);
   await cli('compile','--frozen',...args);
   await assert.rejects(cli('compile','--frozen'),/stale/);

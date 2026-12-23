@@ -298,11 +298,12 @@ test('switching deterministic actions between executors keeps the reviewed lock'
   const {compile,save,lock,calls}=setup(t,{execution:[row],scenarios:{shop:{steps:[{ai:'Click CSS #save'}]}}});
   await compile();
   const original=lock();
+  assert.deepEqual(calls,['Click CSS #save']);
   row.executor='browser';
   save();
   await compile({frozen:true});
   assert.equal(lock(),original);
-  assert.deepEqual(calls,[]);
+  assert.deepEqual(calls,['Click CSS #save']);
 });
 
 test('static shared operations read only their named defaults and dynamic names stay conservative',async t=>{

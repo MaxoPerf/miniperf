@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse, stringify} from 'yaml';
 import {compileSteps} from '../dist/journey/compile.js';
+import {reader} from './helpers-reader.mjs';
 
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'journey-compile-'));
@@ -18,11 +19,13 @@ function setup(t) {
   };
 }
 
-test('explicit actions compile offline in nested blocks and runtime instructions remain live', async t => {
+test('explicit English actions need a provider once, replay offline in nested blocks and runtime instructions remain live', async t => {
   const {options,lock} = setup(t);
   const runtime = {ai:{instruction:'Does the product show a red dress?',mode:'runtime',action:'assert'}};
   const source = [{transaction:'Buy',steps:[{ai:'Go to https://shop.example/'},{ai:'Click CSS #buy'},runtime]}];
-  const result = await compileSteps(source, options);
+  await assert.rejects(compileSteps(source, options),/needs an AI provider/);
+  assert.equal(existsSync(lock),false);
+  const result = await compileSteps(source, {...options,provider:reader.compile});
   assert.deepEqual(result,[{transaction:'Buy',steps:[{go:'https://shop.example/'},{click:{css:'#buy'}},runtime]}]);
   const before = readFileSync(lock,'utf8');
   assert.equal(parse(before).version,1);
@@ -118,14 +121,17 @@ test('directive context reaches provider and a cancelled compilation never waits
 test('preview can inspect compiled actions without writing or invoking a provider', async t=>{
   const {options,lock}=setup(t);
   const preview={...options,preview:true,provider:async()=>assert.fail('provider invoked')};
-  assert.deepEqual(await compileSteps([{ai:'Click #go'}],preview),[{click:{css:'#go'}}]);
+  await assert.rejects(compileSteps([{ai:'Click #go'}],preview),/needs an AI provider/);
   assert.equal(existsSync(lock),false);
+  const known=setup(t);
+  await compileSteps([{ai:'Click #go'}],{...known.options,provider:reader.compile});
+  assert.deepEqual(await compileSteps([{ai:'Click #go'}],{...known.options,preview:true,provider:preview.provider}),[{click:{css:'#go'}}]);
   const lines=[{id:'review',ai:'Choose cart'}];
   await assert.rejects(compileSteps(lines,preview),/provider/i);
   const result=await compileSteps(lines,{...options,provider:async()=>[{click:{css:'#cart'}}]});
   const before=readFileSync(lock,'utf8');
   assert.deepEqual(await compileSteps(lines,preview),result);
-  await compileSteps([{ai:'Click #different'}],preview);
+  await assert.rejects(compileSteps([{ai:'Click #different'}],preview),/needs an AI provider/);
   assert.equal(readFileSync(lock,'utf8'),before);
 });
 
@@ -157,7 +163,7 @@ test('step recompiles only the selected AI line and invalidates dependent work',
 test('until stops across branches at a leaf ordinal and incomplete locks cannot run frozen',async t=>{
   const {options}=setup(t);
   const lines=[{if:true,then:[{go:'https://shop.example/'},{ai:'Click #cart'}],else:[{ai:'Cancel order'}]},{ai:'Pay'}];
-  const prefix=await compileSteps(lines,{...options,until:'2'});
+  const prefix=await compileSteps(lines,{...options,until:'2',provider:reader.compile});
   assert.deepEqual(prefix,[{if:true,then:[{go:'https://shop.example/'},{click:{css:'#cart'}}],else:[]}]);
   await assert.rejects(compileSteps(lines,{...options,frozen:true}),/frozen/i);
   await assert.rejects(compileSteps(lines,{...options,step:'4'}),/prerequisite/i);
@@ -238,7 +244,7 @@ test('explicit indicator waits bind the condition and timeout, with no automatic
     {wait:{css:'.next',condition:'clickable',timeout:'750ms'}},
     {click:{css:'.next'}}
   ];
-  assert.deepEqual(await compileSteps(source,options),expected);
+  assert.deepEqual(await compileSteps(source,{...options,provider:reader.compile}),expected);
   assert.deepEqual(await compileSteps(source,{...options,frozen:true}),expected);
   const provider=async()=>[{wait:{css:'#processing',condition:'notpresent',timeout:'900s'}}];
   await assert.rejects(compileSteps([{ai:'Wait until processing finishes'}],{...options,provider}),/invalid or unsafe/);
@@ -347,20 +353,21 @@ const script=(...replies)=>{
   return {calls,provider:async(prompt,tools,page,sequence)=>{calls.push({prompt,page,sequence});return replies[calls.length-1];}};
 };
 
-test('a browser pass needs both flags before any browser step, then runs synthetic and public forms', async t => {
+test('a browser pass needs allowGenerated and sharing before any browser step, then runs synthetic and public forms', async t => {
   for(const form of [{data:'synthetic'},{formInputs:{'#full-name':'Demo Reader'}}]){
     const {options,lock}=setup(t);
     const source=[{ai:{instruction:'Fill the checkout form',...form}}];
     const {provider,calls}=script([fill,next],[press,end]);
-    for(const flags of [{},{allowGenerated:true},{sharePage:true}]){
+    for(const flags of [{},{sharePage:true},{allowGenerated:true,sharePage:false}]){
       const {live,seen}=driver();
-      await assert.rejects(compileSteps(source,{...options,...flags,live,provider}),/cart\.steps\[0\].*--share-page/);
+      await assert.rejects(compileSteps(source,{...options,...flags,live,provider}),/cart\.steps\[0\].*needs to see the page/);
       assert.equal(seen.traversed,0);
     }
     assert.equal(calls.length,0);
     assert.equal(existsSync(lock),false);
     const {live,seen}=driver();
-    await compileSteps(source,{...options,...consent,live,provider});
+    // Sharing is on unless it is turned off.
+    await compileSteps(source,{...options,allowGenerated:true,live,provider});
     assert.deepEqual(seen.executed,[fill,press]);
     assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.steps[0].actions,[fill,press]);
     assert.deepEqual(seen.asked,[[],[fill]]);
@@ -525,7 +532,7 @@ test('a visual assertion is pinned in a browser pass without being run', async t
 test('an empty reply names the step and says how to proceed without exposing the reply', async t => {
   const {options}=setup(t);
   await assert.rejects(compileSteps([{ai:'Buy the book'}],{...options,provider:async()=>[]}),
-    {message:'cart.steps[0]: compile provider returned no actions. Add explicit selectors to the line, or use --allow-generated --share-page so compile can read them from the page.'});
+    {message:'cart.steps[0]: compile provider returned no actions. Add explicit selectors to the line, or use --allow-generated so compile can read them from the page.'});
   await assert.rejects(compileSteps([{ai:'Buy the book'}],{...options,...consent,live:driver().live,provider:async()=>[end]}),
     {message:'cart.steps[0]: compile provider returned no actions'});
 });

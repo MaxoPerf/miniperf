@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 const browserName=process.env.MINIPERF_WAIT_BROWSER;
 const executablePath=browserName?undefined:process.env.MINIPERF_TEST_CHROME;
@@ -43,7 +44,7 @@ for(const runtime of [false,true])test((runtime?'runtime action':'compiled actio
   }}:undefined;
   await writeFile(file,JSON.stringify({scenarios:{cart:{browsers:[browserName??'chrome'],browser:{executablePath,timeout:'8s'},steps}}}));
   const signal=AbortSignal.timeout(45000);
-  await compileJourney(file,{signal,live:true,trustTools:true,evaluateRuntime:runtime,runtimeProvider});
+  await compileJourney(file,{signal,compileProvider:reader,allowGenerated:true,live:true,trustTools:true,evaluateRuntime:runtime,runtimeProvider});
   await runJourney(file,{signal,frozen:true,trustTools:true,runtimeProvider,directory:join(dir,'out')});
   assert.equal(decisions,runtime?2:0);
   const expected=['/','/fetch','/xhr','/pay'];

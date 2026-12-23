@@ -6,8 +6,10 @@ import {createServer} from 'node:http';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {stringify} from 'yaml';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 async function fixture(t) {
+  const {env}=await readerEnv(t);
   const cwd=await mkdtemp(join(process.cwd(),'.journey-'));
   const traffic=[];
   const server=createServer((req,res)=>{
@@ -24,9 +26,9 @@ async function fixture(t) {
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
   t.after(async()=>{server.close();await rm(cwd,{recursive:true,force:true});});
   const base='http://127.0.0.1:'+server.address().port;
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd,timeout:30000});
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd,env,timeout:30000});
   const put=(name,obj)=>writeFile(join(cwd,name),typeof obj==='string'?obj:stringify(obj));
-  return {base,traffic,cli,cwd,put};
+  return {base,traffic,cli,cwd,put,env};
 }
 
 test('multiple users, flow, real tool, request extraction and LDJSON survive CLI dispatch',async t=>{
@@ -75,12 +77,15 @@ test('SDK and CLI share offline plans, partial compilation and frozen replay',as
   const signal=new AbortController().signal;
   assert.equal(planJourney(path)[0].steps,2);
   assert.deepEqual(JSON.parse((await cli('plan','--json')).stdout).scenarios,planJourney(path));
-  await cli('compile','--preview','--step','buy');
+  await assert.rejects(cli('compile','--preview','--step','buy'),/needs an AI provider to compile/);
   await assert.rejects(readFile(join(cwd,'miniperf.lock.yaml')),{code:'ENOENT'});
   await cli('compile','--until','1');
   await assert.rejects(cli('compile','--frozen'),/frozen/);
-  const result=await compileJourney(path,{signal,changed:true});
+  const result=await compileJourney(path,{signal,changed:true,provider:reader});
   assert.equal(result.steps,2);
+  const compiled=await readFile(join(cwd,'miniperf.lock.yaml'),'utf8');
+  await cli('compile','--preview');
+  assert.equal(await readFile(join(cwd,'miniperf.lock.yaml'),'utf8'),compiled);
   assert.equal(traffic.length,0);
   assert.equal((await runJourney(path,{signal,directory:join(cwd,'out'),frozen:true})).completed,1);
   assert.equal(traffic.length,1);
@@ -182,10 +187,10 @@ test('init generates an executable browser or API starter without replacing a fi
 });
 
 test('native run uses a live TTY only interactively and restores the terminal', {skip:process.platform!=='linux'},async t=>{
-  const {base,cwd,put}=await fixture(t);
+  const {base,cwd,put,env}=await fixture(t);
   await put('miniperf.yaml',{scenarios:{inventory:{steps:[{request:{url:base+'/new'}}]}}});
   const run=async flags=>promisify(execFile)('script',['-qec','stty cols 160 rows 32; node "$CLI" run '+flags,'/dev/null'],
-    {cwd,env:{...process.env,CLI:resolve('dist/cli.js'),CI:'1',NO_COLOR:'1'},timeout:20000});
+    {cwd,env:{...env,CLI:resolve('dist/cli.js'),CI:'1',NO_COLOR:'1'},timeout:20000});
   const {stdout}=await run('');
   assert.ok(stdout.includes('\x1b[?1049h'));
   assert.match(stdout,/inventory/);
@@ -304,7 +309,7 @@ test('a concurrent edit to a later scenario supersedes the whole pending batch',
 
 // feature: cliFlags/compile-endpoint cliFlags/compile-model cliFlags/stream
 test('split provider settings reject ambiguous routing before any inference',async t=>{
-  const {base,cwd,put,cli,traffic}=await fixture(t);
+  const {base,cwd,put,traffic,env}=await fixture(t);
   await put('miniperf.yaml',{scenarios:{shop:{steps:[
     {ai:'Find the purchase button on the catalog page'},
     {ai:{action:'assert',mode:'runtime',instruction:'Check confirmation'}}
@@ -318,12 +323,12 @@ test('split provider settings reject ambiguous routing before any inference',asy
     [['run',...compiler,'--runtime-api-key-env','SOME_KEY'],/runtime-provider/],
     [['run',...compiler],/Runtime AI requires/],
     [['run',...compiler,'--runtime-provider','agy','--runtime-endpoint',base],/unsupported_operation/],
-    [['run','--runtime-provider','claude'],/compile provider/],
+    [['run','--runtime-provider','claude'],/needs an AI provider to compile\.\nCompile first: miniperf compile miniperf\.yaml/],
     [['compile','--preview','--runtime-provider','codex'],/do not apply/],
     [['plan',...compiler],/do not apply/]
   ]) await assert.rejects(promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd,timeout:30000,
     // No agent command on PATH and no saved settings: nothing may be detected.
-    env:{...process.env,PATH:join(cwd,'.none'),XDG_CONFIG_HOME:join(cwd,'.xdg')}}),error=>message.test(error.stderr));
+    env:{...env,PATH:join(cwd,'.none'),XDG_CONFIG_HOME:join(cwd,'.xdg')}}),error=>message.test(error.stderr));
   const {runJourney}=await import('@maxoperf/miniperf');
   const settings={directory:join(cwd,'out'),signal:t.signal,compileProvider:{compile:assert.fail}};
   const run=extra=>runJourney(join(cwd,'miniperf.yaml'),{...settings,...extra});
@@ -338,7 +343,7 @@ test('split provider settings reject ambiguous routing before any inference',asy
 test('split endpoints isolate keys, prompts, visual evidence and frozen replay',{
   skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000
 },async t=>{
-  const {base,cwd,put}=await fixture(t);
+  const {base,cwd,put,env:base_env}=await fixture(t);
   const calls=[];
   async function endpoint(phase){
     const server=createServer(async(req,res)=>{
@@ -366,7 +371,7 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
   ]}}});
   const compile=['--compile-provider','local','--compile-model','writer','--compile-endpoint',await endpoint('compile'),'--compile-api-key-env','WRITER_KEY'];
   const runtime=['--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',await endpoint('runtime'),'--runtime-api-key-env','READER_KEY'];
-  const run=(args,env)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','--trust-tools','--json',...args],{cwd,env:{...process.env,...env},timeout:30000});
+  const run=(args,env)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','--trust-tools','--json',...args],{cwd,env:{...base_env,...env},timeout:30000});
   const env={READER_KEY:'read-only-secret'};
   const first=await run([...compile,'--compile-stream',...runtime,'--allow-generated'],{...env,WRITER_KEY:'write-only-secret'});
   assert.equal(JSON.parse(first.stdout).completed,1);
@@ -389,7 +394,7 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
 test('installed agy receives live Chrome evidence over ACP and returns an observation-bound assertion',{
   skip:process.platform==='win32'||!process.env.MINIPERF_TEST_CHROME,timeout:60000
 },async t=>{
-  const {base,cwd,put,traffic}=await fixture(t);
+  const {base,cwd,put,traffic,env:base_env}=await fixture(t);
   await put('miniperf.yaml',{browser:{executablePath:process.env.MINIPERF_TEST_CHROME},scenarios:{shop:{steps:[
     {go:base+'/product'},{ai:{mode:'runtime',action:'assert',instruction:'Verify the Buy button'}}
   ]}}});
@@ -429,7 +434,7 @@ test('installed agy receives live Chrome evidence over ACP and returns an observ
       }
     }
   `,{mode:0o700});
-  const env={...process.env,PATH:cwd+':'+process.env.PATH,HOME:cwd};
+  const env={...base_env,PATH:cwd+':'+base_env.PATH,HOME:cwd};
   const {stdout,stderr}=await promisify(execFile)(process.execPath,[
     resolve('dist/cli.js'),'run','--trust-tools','--json','--progress','--runtime-provider','agy'
   ],{cwd,env,timeout:30000});
@@ -443,14 +448,14 @@ test('installed agy receives live Chrome evidence over ACP and returns an observ
 
 // feature: cliFlags/compile-api-key-env
 test('installed compiler uses only explicitly bound keys in split mode',{skip:process.platform==='win32'},async t=>{
-  const {cwd,put}=await fixture(t);
+  const {cwd,put,env:base_env}=await fixture(t);
   await put('miniperf.yaml',{scenarios:{shop:{steps:[{ai:'Find the purchase button on the catalog page'}]}}});
   await writeFile(join(cwd,'codex'),`#!/usr/bin/env node
     process.stdin.resume();
     const key=process.env.CODEX_API_KEY;
     console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}]}));
   `,{mode:0o700});
-  const env={...process.env,PATH:cwd+':'+process.env.PATH,HOME:cwd,CODEX_API_KEY:'ambient',COMPILER_KEY:'bound'};
+  const env={...base_env,PATH:cwd+':'+base_env.PATH,HOME:cwd,CODEX_API_KEY:'ambient',COMPILER_KEY:'bound'};
   for(const [args,target] of [
     [['--compile-provider','codex'],'#clean'],
     [['--compile-provider','codex','--compile-api-key-env','COMPILER_KEY'],'#bound'],
@@ -610,13 +615,13 @@ async function headerRecorder(t,steps){
   });
   await new Promise(done=>model.listen(0,'127.0.0.1',done));
   t.after(()=>{model.closeAllConnections();model.close();});
-  const {cwd,put}=await fixture(t);
+  const {cwd,put,env}=await fixture(t);
   await put('miniperf.yaml',{execution:[{executor:'http',scenario:'shop',iterations:1}],
     scenarios:{shop:{steps:[{request:{url:'http://127.0.0.1:'+model.address().port+'/order'}},...steps]}}});
   const miniperf=role=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),role==='compile'?'compile':'run',
     '--'+role+'-provider','local','--'+role+'-model','m','--'+role+'-endpoint','http://127.0.0.1:'+model.address().port+'/v1',
     '--'+role+'-api-key-env','GATEWAY_KEY','--'+role+'-api-key-header','x-'+role+'-key'],
-    {cwd,timeout:30000,env:{...process.env,GATEWAY_KEY:'gateway-secret'}}).catch(error=>error);
+    {cwd,timeout:30000,env:{...env,GATEWAY_KEY:'gateway-secret'}}).catch(error=>error);
   return {seen,miniperf};
 }
 
@@ -651,19 +656,22 @@ async function emptyProvider(t,reply={steps:[]}) {
 }
 const failure=(promise)=>promise.then(()=>assert.fail('expected a failure'),error=>error);
 
-test('compile flags: --share-page alone is rejected before any traffic, and consent guards match the SDK',async t=>{
+test('compile flags: --share-page is accepted without traffic, and consent guards match the SDK',async t=>{
   const {base,cli,put,traffic}=await fixture(t);
-  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click Buy'}]}}});
+  await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click CSS button'}]}}});
   for(const flags of [['--share-page'],['--share-page','--preview']])
-    assert.match((await failure(cli('compile','shop.yaml',...flags))).stderr,/--share-page requires --(live|allow-generated)/);
+    await cli('compile','shop.yaml',...flags);
   assert.deepEqual(traffic,[]);
-  // --evaluate-runtime and --ask need a browser pass: --live, or both consent flags.
+  // --evaluate-runtime and --ask need a browser pass: --live, or --allow-generated with page sharing on.
   for(const flag of ['--evaluate-runtime','--ask']){
-    assert.match((await failure(cli('compile','shop.yaml',flag))).stderr,/with compile --live, or with --allow-generated --share-page/);
-    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated'))).stderr,/with compile --live, or with --allow-generated --share-page/);
-    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated','--share-page','--preview'))).stderr,/with compile --live, or/);
-    const consented=await cli('compile','shop.yaml',flag,'--allow-generated','--share-page').catch(error=>error);
-    assert.doesNotMatch(consented.stderr,/Use --(ask|evaluate-runtime) with compile --live, or/);
+    const guard=/with compile --live, or with --allow-generated/;
+    assert.match((await failure(cli('compile','shop.yaml',flag))).stderr,guard);
+    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated','--no-share-page'))).stderr,guard);
+    assert.match((await failure(cli('compile','shop.yaml',flag,'--allow-generated','--share-page','--preview'))).stderr,guard);
+    for(const flags of [['--allow-generated'],['--allow-generated','--share-page']]){
+      const consented=await cli('compile','shop.yaml',flag,...flags).catch(error=>error);
+      assert.doesNotMatch(consented.stderr,/Use --(ask|evaluate-runtime) with compile --live, or/);
+    }
   }
 });
 
@@ -671,21 +679,24 @@ test('compile flags: consent flags resolve project secrets like --live; plain co
   const {base,cli,put}=await fixture(t);
   await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click Buy'},{type:{css:'input',value:'${secret.ACCESS_TOKEN}'}}]}}});
   const missing=/Missing secret ACCESS_TOKEN/;
-  assert.match((await failure(cli('compile','shop.yaml','--live'))).stderr,missing);
-  assert.match((await failure(cli('compile','shop.yaml','--allow-generated','--share-page'))).stderr,missing);
-  // Without both consent flags compile stays offline: no secret prompt, and a line with a stated selector
-  // compiles natively. No agent CLI or provider is involved, so this holds on any machine.
+  const empty=await emptyProvider(t);
+  assert.match((await failure(cli('compile','shop.yaml','--live',...empty))).stderr,missing);
+  assert.match((await failure(cli('compile','shop.yaml','--allow-generated',...empty))).stderr,missing);
+  assert.match((await failure(cli('compile','shop.yaml','--allow-generated','--share-page',...empty))).stderr,missing);
+  // Without consent to send the page, compile stays offline: no secret prompt, and the provider reads the sentence alone.
   await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Click CSS #buy'},{type:{css:'input',value:'${secret.ACCESS_TOKEN}'}}]}}});
-  await cli('compile','shop.yaml','--allow-generated');
+  await cli('compile','shop.yaml','--allow-generated','--no-share-page');
   await cli('compile','shop.yaml');
+  // Nothing is left to compile, so consent opens no browser.
+  await cli('compile','shop.yaml','--allow-generated');
 });
 
-test('compile without consent names the step and the flags to add, and exits non-zero',async t=>{
+test('compile without consent names the step and the flag to add, and exits non-zero',async t=>{
   const {base,cli,put,traffic,cwd}=await fixture(t);
   await put('shop.yaml',{scenarios:{shop:{steps:[{go:base+'/product'},{ai:'Buy the book'}]}}});
   const error=await failure(cli('compile','shop.yaml',...await emptyProvider(t)));
   assert.notEqual(error.code,0);
-  assert.match(error.stderr,/shop\.steps\[1\]: compile provider returned no actions\. Add explicit selectors to the line, or use --allow-generated --share-page/);
+  assert.match(error.stderr,/shop\.yaml:\d+ "Buy the book" needs to see the page\. Compile it once: miniperf compile shop\.yaml --allow-generated/);
   assert.deepEqual(traffic,[]);
   await assert.rejects(readFile(join(cwd,'shop.lock.yaml')),{code:'ENOENT'});
 });
@@ -697,7 +708,7 @@ test('a --live compile warns on stderr and keeps --json stdout one document',{ti
     steps:[{go:base+'/product'},{ai:'Does the shop look right?'}]}}});
   const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json','--progress',
     ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true}]}));
-  assert.equal(JSON.parse(stdout).schemaVersion,'1.0.0');
+  assert.equal(JSON.parse(stdout).schemaVersion,'1.2.0');
   // With --json --progress stderr is one JSON object per line, warnings included.
   const lines=stderr.split('\n').filter(Boolean).map(line=>JSON.parse(line));
   assert.ok(lines.some(line=>/not checked/.test(line.warning)),stderr);

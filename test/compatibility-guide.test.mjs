@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {readerEnv} from './helpers-reader.mjs';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const journey=`config: {origin: "http://127.0.0.1:9"}
@@ -24,8 +25,7 @@ execution:
 test('every incompatibility in docs/compatibility.md is refused as described',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'compatibility-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const env={...process.env,HOME:dir,XDG_CONFIG_HOME:dir};
-  delete env.MAXOPERF_API_KEY;
+  const {env}=await readerEnv(t);
   const run=(...args)=>{const {status,stdout,stderr}=spawnSync(process.execPath,[cli,...args],{cwd:dir,env,encoding:'utf8',timeout:60_000});return {status,output:stdout+stderr};};
   const refused=(pattern,...args)=>{const {status,output}=run(...args);assert.equal(status,1,output);assert.match(output,pattern);};
   await writeFile(join(dir,'j.yaml'),journey);
@@ -49,7 +49,14 @@ cli-aliases:
   refused(/Invalid compilation lock/,'run','j.yaml','--frozen');
   await rm(lock);
   assert.equal(run('compile','j.yaml').status,0,'the documented migration recompiles');
-  refused(/--share-page requires --allow-generated or --live/,'compile','--share-page','j.yaml');
+  const bare={...env,HOME:dir,XDG_CONFIG_HOME:dir,PATH:dir};
+  await writeFile(join(dir,'english.yaml'),'name: english\nscenarios:\n  s:\n    steps:\n      - go: http://127.0.0.1:9/\n      - ai: Click Sign in\n');
+  const gated=spawnSync(process.execPath,[cli,'compile','english.yaml'],{cwd:dir,env:bare,encoding:'utf8',timeout:60_000});
+  assert.equal(gated.status,1,gated.stderr);
+  assert.match(gated.stderr,/"Click Sign in" needs an AI provider to compile/);
+  // Sharing is the default now, so the flag is accepted everywhere and changes nothing.
+  const shared=run('compile','--share-page','j.yaml');
+  assert.equal(shared.status,0,shared.output);
   const server=createServer(async(req,res)=>{
     for await(const chunk of req)void chunk;
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:[{target:'#a'}]})},finish_reason:'stop'}]}));

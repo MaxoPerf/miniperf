@@ -8,6 +8,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 const executablePath=process.env.MINIPERF_TEST_CHROME;
 const native={skip:!executablePath&&'Set MINIPERF_TEST_CHROME',timeout:60000};
@@ -41,7 +42,8 @@ async function fixture(t){
   const file=join(root,'shop.yaml'),lock=join(root,'shop.lock.yaml');
   const origin='http://127.0.0.1:'+server.address().port;
   const save=(steps,extra={})=>writeFile(file,stringify({...extra,browser:{executablePath,timeout:'4s'},scenarios:{shop:{steps:[{go:origin},...steps]}}}));
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json','--progress','--trust-tools',...args],{cwd:root,timeout:30000});
+  const {env}=await readerEnv(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json','--progress','--trust-tools',...args],{cwd:root,env,timeout:30000});
   const options={signal:AbortSignal.timeout(45000),live:true,evaluateRuntime:true,trustTools:true};
   return {file,lock,save,root,calls,visits,origin,cli,options};
 }
@@ -115,7 +117,7 @@ test('runtime type, read, click and assertion reach a later compile target witho
 test('CLI separates visual evaluator from compiler and free admission contains only runtime steps',native,async t=>{
   const {save,calls,origin,cli}=await fixture(t);
   await save([{ai:'Click Continue'},{ai:{mode:'runtime',instruction:'Inspect assert'}}]);
-  const flags=['--live','--evaluate-runtime','--runtime-endpoint',origin,'--runtime-provider'];
+  const flags=['--live','--ask','--evaluate-runtime','--runtime-endpoint',origin,'--runtime-provider'];
   const {stderr}=await cli(...flags,'local','--runtime-model','reader');
   assert.match(stderr,/runtimeReceipt/);
   assert.doesNotMatch(stderr,/pngBase64|Inspect/);
@@ -152,7 +154,7 @@ test('implicit runtime assertions reject provider clicks before dispatch',native
 test('a later failed runtime assertion leaves the reviewed lock and emits a failure receipt',native,async t=>{
   const {file,save,lock,options}=await fixture(t);
   await save([{ai:'Click #before'}]);
-  await compileJourney(file,{signal:t.signal});
+  await compileJourney(file,{signal:t.signal,provider:reader});
   const before=await readFile(lock);
   const receipts=[];
   await save([{repeat:2,steps:[ai('assert')]}]);

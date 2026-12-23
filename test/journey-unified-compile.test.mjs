@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {parse,stringify} from 'yaml';
 import {shop} from './fixtures/unified-compile/shop.mjs';
+import {readerEnv} from './helpers-reader.mjs';
 
 // One `miniperf compile` the way a user runs it: the built CLI, real Chrome, local pages and a scripted local provider.
 const chrome=process.env.MINIPERF_TEST_CHROME;
@@ -34,8 +35,12 @@ async function provider(t,script){
   t.after(()=>{server.closeAllConnections();server.close();});
   return {calls,flags:['--compile-provider','local','--compile-model','m','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1']};
 }
+// The click line asks for one action. Without a page, any other line that needs one gets an empty answer.
+const addToCart=instruction=>instruction.endsWith('Click Add to cart')?{steps:[click('Add to cart')]}:undefined;
 const checkoutScript=(instruction,page)=>{
-  if(/photo/.test(instruction))return {steps:[{runtime:'assert'},{done:true}]};
+  if(/photo/.test(instruction.split('\n').at(-1)))return {steps:[{runtime:'assert'},{done:true}]};
+  if(addToCart(instruction))return addToCart(instruction);
+  if(!page)return {steps:[]};
   const path=new URL(page.url).pathname;
   const rounds={
     '/shipping':[type('#fullname','Demo Buyer'),type('#street','1 Demo Street'),click('Continue to payment'),{continue:true}],
@@ -53,7 +58,8 @@ async function project(t,origin,steps,{scenarios}={}){
   const file=join(root,'miniperf.yaml'),lock=join(root,'miniperf.lock.yaml');
   const browser={executablePath:chrome,timeout:'6s'};
   await writeFile(file,stringify({version:1,scenarios:scenarios??{guest:{browser,steps:[{go:origin},...steps]}}}));
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:root,timeout:80000})
+  const {env}=await readerEnv(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:root,env,timeout:80000})
     .then(r=>({code:0,...r}),e=>({code:e.code,stdout:e.stdout??'',stderr:e.stderr??''}));
   const compile=(...args)=>cli('compile','miniperf.yaml','--trust-tools',...args);
   const frozen=(...args)=>cli('run','miniperf.yaml','--frozen','--plain','--trust-tools','--output',join(root,'out'),...args);
@@ -87,7 +93,7 @@ test('E1 an empty guide compiles a multi-page checkout from evidence and replays
   const done=await p.compile('--allow-generated','--share-page',...ai.flags);
   console.log('[test:E1] compile code=%d stdout=%s stderr=%s',done.code,done.stdout.slice(-300),done.stderr.slice(-600));
   assert.equal(done.code,0);
-  assert.equal(ai.calls.length,4,'three checkout rounds and the visual line; the click needs no provider');
+  assert.equal(ai.calls.length,5,'the click, three checkout rounds and the visual line');
   assert.equal(site.state.orders,1,'compile executed the journey once');
   const steps=await p.steps();
   const lines=steps.map(s=>s.actions);
@@ -96,7 +102,7 @@ test('E1 an empty guide compiles a multi-page checkout from evidence and replays
   assert.deepEqual(flat.filter(a=>a.type).map(a=>a.type.css),['#fullname','#street','#card','#exp','#cvv']);
   assert.deepEqual(flat.filter(a=>a.runtime),[{runtime:'assert'}]);
   assert.match(done.stderr,/guest\.steps\[3\]: runtime assertion was not checked during compile/);
-  const sent=ai.calls.map(c=>JSON.parse(JSON.parse(c).messages[1].content).page);
+  const sent=ai.calls.map(c=>JSON.parse(JSON.parse(c).messages[1].content).page).filter(Boolean);
   assert.doesNotMatch(JSON.stringify(sent.map(({done,...page})=>page)),/Eco Handbook|Thanks|ORD-1|Demo Buyer|73\.42/,'evidence carries no page text or typed values');
   const evaluator=await runtimeEvaluator(t);
   const before=ai.calls.length;
@@ -121,7 +127,7 @@ test('E2 --live without --allow-generated names the step and sends nothing',opti
   const refused=await p.compile('--live',...ai.flags);
   console.log('[test:E2] code=%d stderr=%s',refused.code,refused.stderr.slice(-300));
   assert.notEqual(refused.code,0);
-  assert.match(refused.stderr,/guest\.steps\[\d+\]/,'the step is named');
+  assert.match(refused.stderr,/:\d+ "Verify the photo[^"]*" needs to see the page/,'the step is named');
   assert.match(refused.stderr,/--allow-generated/,'the missing flag is named');
   assert.equal(site.traffic.length,traffic,'no page was requested');
   assert.equal(ai.calls.length,calls,'no provider request was sent');
@@ -132,7 +138,7 @@ test('E2 --live without --allow-generated names the step and sends nothing',opti
 test('E3 consent gates a mixed project and an empty reply fails the browser step without leaking it',options,async t=>{
   const site=await shop(t);
   const canary='CANARY-REPLY-4711';
-  const ai=await provider(t,()=>({steps:[{done:true}],note:canary}));
+  const ai=await provider(t,(instruction,page)=>({...addToCart(instruction)??{steps:page?[{done:true}]:[]},note:canary}));
   const browser={executablePath:chrome,timeout:'6s'};
   const p=await project(t,site.origin,[],{scenarios:{
     api:{steps:[{request:{url:site.origin+'/api/ping',status:200}}]},
@@ -170,7 +176,7 @@ test('E5 a hostile page cannot steer compile off its source or leak a secret',op
     '/bounce':'redirect:'+evil.origin+'/steal',
   });
   const attempt=async(reply)=>{
-    const ai=await provider(t,(_,page)=>new URL(page.url).pathname==='/shipping'?{steps:reply}:{steps:[{done:true}]});
+    const ai=await provider(t,(instruction,page)=>addToCart(instruction)??(!page?{steps:[]}:new URL(page.url).pathname==='/shipping'?{steps:reply}:{steps:[{done:true}]}));
     const before=evil.traffic.length;
     // Chrome fetches /favicon.ico on its own after any navigation: it is not a compile action.
     const seen=()=>evil.traffic.slice(before).filter(r=>!r.includes('favicon'));
@@ -191,7 +197,7 @@ test('E5 a hostile page cannot steer compile off its source or leak a secret',op
   assert.notEqual(bounce.out.code,0);
   assert.match(bounce.out.stderr,/origin/i);
   assert.deepEqual(bounce.evil,['GET /steal'],'only the navigation that left the origin reached the other site');
-  assert.equal(bounce.ai.calls.length,1,'no further provider call after the violation');
+  assert.equal(bounce.ai.calls.length,2,'the click and one checkout round: no further provider call after the violation');
   assert.ok(!hostile.traffic.includes('GET /payment'));
   for(const {p,ai,out} of [go,bounce]){
     assert.doesNotMatch(ai.calls.join()+out.stdout+out.stderr,new RegExp(secret),'the planted secret never left');
@@ -214,7 +220,8 @@ test('E6 a lock written by published 0.1.1 replays frozen and recompiles byte-id
   await cp(resolve('test/fixtures/unified-compile/legacy'),root,{recursive:true});
   const lock=join(root,'miniperf.lock.yaml');
   const committed=await readFile(lock,'utf8');
-  const env={...process.env,SHOP:'http://127.0.0.1:'+server.address().port};
+  const reader=await readerEnv(t);
+  const env={...reader.env,SHOP:'http://127.0.0.1:'+server.address().port};
   const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args,'--trust-tools','--env','SHOP'],{cwd:root,env,timeout:80000})
     .then(r=>({code:0,...r}),e=>({code:e.code,stdout:e.stdout??'',stderr:e.stderr??''}));
   const run=await cli('run','miniperf.yaml','--frozen','--plain','--output',join(root,'out'));

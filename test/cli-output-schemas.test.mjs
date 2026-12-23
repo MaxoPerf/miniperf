@@ -8,14 +8,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../dist/schemas/index.js';
+import { readerEnv } from './helpers-reader.mjs';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 
 test('run --json failures, check --json and flow extract --json match their cataloged schemas', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-schema-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
+  const { env } = await readerEnv(t);
   const run = args => {
-    const result = spawnSync(process.execPath, [cli, ...args], {cwd:dir, encoding:'utf8', env:{...process.env, HOME:dir}, timeout:60000});
+    const result = spawnSync(process.execPath, [cli, ...args], {cwd:dir, encoding:'utf8', env, timeout:60000});
     return {code:result.status, stderr:result.stderr, value:JSON.parse(result.stdout.trim().split('\n').at(-1))};
   };
   const failed = run(['run', 'missing.yaml', '--json']);
@@ -34,9 +36,9 @@ test('project, AI and bundle --json outputs match their cataloged schemas', asyn
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-report-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const seen = [];
+  const { env } = await readerEnv(t);
   const run = (id, args) => {
-    const result = spawnSync(process.execPath, [cli, ...args], {cwd:dir, encoding:'utf8',
-      env:{...process.env, HOME:dir, XDG_CONFIG_HOME:join(dir, '.config')}, timeout:60000});
+    const result = spawnSync(process.execPath, [cli, ...args], {cwd:dir, encoding:'utf8', env, timeout:60000});
     assert.equal(result.status, 0, args.join(' ') + ': ' + result.stderr);
     const value = JSON.parse(result.stdout.trim().split('\n').at(-1));
     assert.deepEqual(validate(id, '1.0.0', value), [], args.join(' ') + ': ' + result.stdout);
@@ -79,7 +81,7 @@ test('flow and journey run --json outputs match their cataloged schemas', async 
   const server = createServer((request, response) => response.end('ok'));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
-  const env = {...process.env, HOME:dir, XDG_CONFIG_HOME:join(dir, '.config')};
+  const { env } = await readerEnv(t);
   const seen = [];
   const run = async (id, args) => {
     const {stdout} = await promisify(execFile)(process.execPath, [cli, ...args, '--json'], {cwd:dir, env, timeout:60000});
@@ -111,7 +113,7 @@ test('flow and journey run --json outputs match their cataloged schemas', async 
 test('project freeze and project activate --json outputs match their cataloged schemas', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-cli-freeze-activate-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const env = {...process.env, HOME:dir};
+  const { env } = await readerEnv(t);
   const run = async (id, args) => {
     const result = spawnSync(process.execPath, [cli, ...args, '--json'], {cwd:dir, encoding:'utf8', env, timeout:60000});
     assert.equal(result.status, 0, args.join(' ') + ': ' + result.stderr);

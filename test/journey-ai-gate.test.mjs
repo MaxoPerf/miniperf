@@ -188,3 +188,25 @@ test('on a terminal a line that needs the page is asked about once; No opens not
   assert.doesNotMatch(yes.output,/Run these actions/);
   assert.match(await readFile(s.lock,'utf8'),/name: Sign in/);
 });
+
+test('a run that may ask about the page asks that before any secret',async t=>{
+  const s=await setup(t,{...browser,page:'<html><body><input id="code"><button>Sign in</button></body></html>',
+    steps:url=>[{go:url+'/'},{type:{css:'#code',value:'${secret.CODE}'}},{ai:'Click Sign in'}]});
+  const no=await s.terminal(['run','shop.yaml','--plain'],[['Continue? [y/N]','n\r']]);
+  assert.equal(no.code,1,no.output);
+  assert.doesNotMatch(no.output,/Secret CODE/);
+  const yes=await s.terminal(['run','shop.yaml','--plain'],
+    [['Continue? [y/N]','y\r'],['Secret CODE (hidden):','1234\r'],['Save CODE for this project?','n\r']]);
+  assert.equal(yes.code,0,yes.output);
+  assert.equal(yes.output.match(/Secret CODE/g).length,1);
+});
+
+test('compile --preview --step shows the reviewed entry of a compiled line',async t=>{
+  const s=await setup(t,{steps:url=>[{request:{url:url+'/order'}},{id:'check',ai:'Expect status 200'}]});
+  assert.equal((await s.run(['compile','shop.yaml'])).code,0);
+  const before=await readFile(s.lock,'utf8');
+  const preview=await s.run(['compile','shop.yaml','--preview','--step','check']);
+  assert.equal(preview.code,0,preview.output);
+  assert.equal(s.asked.length,1);
+  assert.equal(await readFile(s.lock,'utf8'),before);
+});

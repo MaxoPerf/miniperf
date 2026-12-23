@@ -73,7 +73,10 @@ test('project_compile puts an ambiguous live target to the client and writes onl
   const url=await listen(t,(_,res)=>{res.setHeader('content-type','text/html');res.end('<button id="first">Duplicate</button><button id="second">Duplicate</button>');});
   await writeFile(join(workspace,path),JSON.stringify({scenarios:{shop:{browser:{timeout:'4s'},
     steps:[{go:url},{id:'pick',ai:'Click Duplicate'}]}}}));
-  const server=await createMcpServer({workspace,allowWrites:true});
+  // A provider is required even when the person picks the target; this one must not be asked.
+  let asked=0;
+  const model=await listen(t,(_,res)=>{asked++;res.writeHead(500).end();});
+  const server=await createMcpServer({workspace,allowWrites:true,allowLocalRun:url,httpAi:{origin:model,model:'fixture'}});
   const client=new Client({name:'compile-answer-test',version:'1'},{capabilities:{elicitation:{form:{}}}});
   const questions=[];
   let answer=false;
@@ -96,4 +99,5 @@ test('project_compile puts an ambiguous live target to the client and writes onl
   assert.ok(!done.isError,JSON.stringify(done));
   assert.ok(questions[1].length>=2);
   assert.match(await readFile(join(workspace,'shop.lock.yaml'),'utf8'),/Duplicate/);
+  assert.equal(asked,0);
 });

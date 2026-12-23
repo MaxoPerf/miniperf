@@ -9,7 +9,7 @@ import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {assertSafePrompt,compileSteps,lockPath,publishCompilation} from '../dist/journey/compile.js';
 import {credentials,ordinary} from './literal-credential-variants.mjs';
-import {deterministic} from '../dist/journey/deterministic.js';
+import {reader} from './helpers-reader.mjs';
 
 function setup(t){
   const root=mkdtempSync(join(tmpdir(),'mp-lock-'));
@@ -22,8 +22,8 @@ function setup(t){
 for(const style of ['block','flow'])test('selective edits and additions preserve quoted keys, comments and CRLF in '+style+' locks',async t=>{
   const {options,lock,read}=setup(t);
   const steps=[{id:'home',ai:'Click #home'}];
-  await compileSteps(steps,options);
-  await compileSteps(steps,{...options,scenario:'other'});
+  await compileSteps(steps,{...options,provider:reader.compile});
+  await compileSteps(steps,{...options,scenario:'other',provider:reader.compile});
   const {shop,other}=parse(read()).scenarios;
   const reviewed=style==='flow'?
     'version: 1\ncompiler: 1.0.0\nscenarios: { "shop": '+JSON.stringify(shop)+', # retained\n "other": '+JSON.stringify(other)+', # end of mapping\n }\n':
@@ -32,7 +32,7 @@ for(const style of ['block','flow'])test('selective edits and additions preserve
   writeFileSync(lock,bytes);
   await compileSteps(steps,{...options,frozen:true});
   for(const scenario of ['other','added']){
-    await compileSteps([{ai:'Click #next'}],{...options,scenario});
+    await compileSteps([{ai:'Click #next'}],{...options,scenario,provider:reader.compile});
     const updated=read();
     assert.ok(updated.includes(bytes.slice(bytes.indexOf('scenarios:'),bytes.indexOf('"other"'))));
     assert.deepEqual(parse(updated).scenarios[scenario].steps[0].actions,[{click:{css:'#next'}}]);
@@ -97,7 +97,7 @@ test('self-contained deterministic projects support lockless frozen inspection u
 test('oversized step ids fail before provider calls and invalid replacements leave the reviewed lock usable',async t=>{
   const {lock,options,read}=setup(t);
   const source=[{id:'x'.repeat(8192),ai:'Click #home'}];
-  await compileSteps(source,options);
+  await compileSteps(source,{...options,provider:reader.compile});
   const original=read();
   let calls=0;
   const provider=async()=>{calls++;return [{click:{css:'#next'}}];};
@@ -118,7 +118,7 @@ test('sensitive typing rejects literals before inference and retains only exact 
     assert.equal(existsSync(lock),false);
   }
   const steps=[{ai:'Type "${secret.LOGIN}" into #passwd'}];
-  await compileSteps(steps,options);
+  await compileSteps(steps,{...options,provider:reader.compile});
   assert.ok(read().includes('${secret.LOGIN}'));
   await compileSteps(steps,{...options,frozen:true});
 });
@@ -156,7 +156,7 @@ for(const separator of ['\n',' and ','; ','. Then ', ', ']){
 
 test('directives and ambiguous sensitive inputs fail during preflight without replacing a lock',async t=>{
   const {options,read}=setup(t);
-  await compileSteps([{ai:named}],options);
+  await compileSteps([{ai:named}],{...options,provider:reader.compile});
   const original=read();
   let calls=0;
   const provider=async()=>{calls++;return [{click:{css:'#ok'}}];};
@@ -300,9 +300,9 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
 
   test(mode+' sends supported sensitive forms unchanged',async t=>{
     const seen=[];
-    const provider=async prompt=>{seen.push(prompt);return [{click:{css:'#ok'}}];};
+    let reply;
+    const provider=async prompt=>{seen.push(prompt);return reply;};
     const onRuntimeStep=({ai})=>seen.push([...(ai.directives??[]),ai.instruction].join('\n'));
-    let sent=0;
     for(const [first,last] of [
       ['Type "${secret.LOGIN}" into your password field','Click Submit'],
       ['Enter ${secret.LOGIN} in css #Verify-password','Click the password reset link'],
@@ -317,15 +317,13 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
         assertSafePrompt(prompt,'test');
         const ai={mode,instruction:parts.at(-1),directives:parts.slice(0,-1)};
         seen.length=0;
+        // A sentence that types a secret must compile to that typing.
+        reply=ai.instruction.includes('${secret.LOGIN}')?[{type:{css:'#password',value:'${secret.LOGIN}'}}]:[{click:{css:'#ok'}}];
         // A fresh lock per form, so a cached entry cannot hide a missing call.
         await compileSteps([{ai}],{...setup(t).options,provider,onRuntimeStep});
-        // Locally deterministic instructions never reach a provider.
-        const local=mode!=='runtime'&&deterministic(ai.instruction.trim());
-        assert.deepEqual(seen,local?[]:[prompt],JSON.stringify(ai));
-        if(!local)sent++;
+        assert.deepEqual(seen,[prompt],JSON.stringify(ai));
       }
     }
-    assert.ok(sent);
   });
 
   test(mode+' rejects every other sentence that mentions a sensitive field',async t=>{

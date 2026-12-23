@@ -91,7 +91,7 @@ test('one source supplies a role: flags, else the environment provider, else the
   assert.notEqual(saved.code,0);
   assert.doesNotMatch(out(saved),/Supply --/);
   assert.deepEqual(f.requests(),[]);
-  assert.match(out(await f.cli(['run','--runtime-model','x'])),/Supply --runtime-provider/);
+  assert.match(out(await f.cli(['run','--runtime-model','x','--allow-generated'])),/Supply --runtime-provider/);
   assert.deepEqual(f.requests(),[]);
 });
 
