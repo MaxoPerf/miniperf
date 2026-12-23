@@ -291,6 +291,10 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       const table=finishSummary({outcome:ending, exitCode});
       terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode}, table);
       logger.write(exitCode ? 'error' : 'info',message);
+      // `miniperf URL` needs Java and `miniperf run URL` does not. Not logged: the log hides paths, so the command would not run.
+      const address = message.startsWith('Java 8 or newer is required') ? options.configFiles.find(value => /^https?:/i.test(value)) : undefined;
+      const parsed = address ? URL.parse(address) : null;
+      if (parsed && !parsed.username && !parsed.password) process.stderr.write('To test a URL without Java: miniperf run ' + shellQuote(address!) + '\n');
     }
     return exitCode;
   } finally {

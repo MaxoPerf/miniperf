@@ -48,15 +48,10 @@ export async function checkCommand(argv:string[]):Promise<number>{
 
 /** A workload file has no journey schema, so it gets the workload lint. Undefined for a journey. */
 async function workloadCheck(source:string,file:string,json:boolean):Promise<number|undefined>{
+  const {projectKind}=await import('../journey/dispatch.js');
+  if(projectKind(source)!=='workload')return;
   const {LineCounter,parseDocument}=await import('yaml');
   const lines=new LineCounter(),doc=parseDocument(source,{lineCounter:lines,prettyErrors:false});
-  if(doc.errors.length)return;
-  const root=doc.toJS({maxAliasCount:50}) as Record<string,any>|null;
-  // `version` or a scenario with steps under it is a journey. `execution` or a scripted scenario is a workload.
-  if(!root||typeof root!=='object'||root.version!==undefined)return;
-  const scenarios=Object.values(root.scenarios??{}) as unknown[];
-  const has=(key:string)=>scenarios.some(row=>!!row&&typeof row==='object'&&Object.hasOwn(row,key));
-  if(has('steps')||!(root.execution!==undefined||has('requests')||has('script')))return;
   const {loadConfig}=await import('../config.js');
   const {lintConfig}=await import('../lint.js');
   const {locate}=await import('../journey/validate.js');

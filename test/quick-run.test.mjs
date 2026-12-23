@@ -246,3 +246,91 @@ scenarios:
   assert.equal(seen.length,0);
   assert.equal(existsSync(join(dir,'.miniperf')),false);
 });
+
+// ---- Workload files through run, check, plan and compile. ----
+
+/** A small local tool in place of k6: it writes one request per run and ends as the script says. */
+function tool(dir){
+  const path=join(dir,'tool.cjs');
+  writeFileSync(path,`#!${process.execPath}
+const fs=require('node:fs');
+const args=process.argv.slice(2);
+if(args[0]==='version'){console.log('k6 v0.54.0');return;}
+fs.appendFileSync(${JSON.stringify(join(dir,'started'))},'x');
+const script=fs.readFileSync(args.at(-1),'utf8');
+const failed=script.includes('failing request');
+const point=metric=>JSON.stringify({type:'Point',metric,data:{time:new Date().toISOString(),value:metric==='vus'?1:10,
+  tags:{name:'home',status:failed?'500':'200',expected_response:String(!failed)}}})+'\\n';
+fs.writeFileSync(args[args.indexOf('--out')+1].slice(5),['vus','http_reqs','http_req_duration'].map(point).join(''));
+process.exitCode=script.includes('broken script')?17:0;
+`,{mode:0o700});
+  return path;
+}
+function workload(dir,name,script,extra=''){
+  writeFileSync(join(dir,name+'.js'),'// '+script+'\n');
+  writeFileSync(join(dir,name+'.yaml'),'modules:\n  k6: {path: '+JSON.stringify(tool(dir))+', downloadsDisabled: true}\n'+
+    'execution:\n  - executor: k6\n    scenario: {script: '+name+'.js}\n'+extra);
+  return name+'.yaml';
+}
+/** Times, ids and temporary names differ between two runs of one file. */
+const stable=text=>text.replace(/^\d\d:\d\d:\d\d /gm,'').replace(/Test duration: [\d:]+/,'').replace(/\d{4}-\d\d-\d\d[ T_][\d:.,_-]+Z?|[\da-f]{8}-[\da-f-]{27}|\d+(\.\d+)? ?m?s\b|k6-[\w-]+|report-[\da-f]+\.html/g,'#');
+
+// feature: commands/run
+test('run does with a script-only file what miniperf FILE does',async t=>{
+  for(const [name,script,extra,code] of [
+    ['passing','ok',' ',0],
+    ['broken','broken script',' ',1],
+    ['breach','failing request','reporting:\n  - module: passfail\n    criteria: [fail>0%]\n',3],
+  ]){
+    const runs=[];
+    for(const command of [[],['run']]){
+      const dir=folder(t),file=workload(dir,name,script,extra.trim()?extra:'');
+      const run=await miniperf(dir,[...command,file],{PATH:process.env.PATH});
+      assert.equal(run.code,code,command+' '+run.all);
+      const made=readdirSync(dir).filter(entry=>!/\.(js|cjs|yaml)$/.test(entry)&&entry!=='started');
+      assert.ok(existsSync(join(dir,'started')));
+      runs.push({code:run.code,made:made.map(stable),stdout:stable(run.stdout.replaceAll(dir,'DIR'))});
+    }
+    assert.deepEqual(runs[1],runs[0]);
+  }
+});
+
+test('journey options, plan and compile on a workload file start nothing and say what to do',async t=>{
+  const dir=folder(t),file=workload(dir,'shop','ok');
+  const only=' works only with journeys. shop.yaml is a workload file: ';
+  for(const [args,message] of [
+    [['run',file,'--users','2'],'--users'+only+'set execution.concurrency in it.'],
+    [['run',file,'--duration=1s'],'--duration'+only+'set execution.hold-for in it.'],
+    [['run','--frozen',file],'--frozen'+only+'remove --frozen.'],
+    [['run',file,'--sample','1'],'--sample'+only+'remove --sample.'],
+    [['run',file,'--json'],'--json'+only+'remove --json.'],
+    [['plan',file],'shop.yaml is a workload file with no steps to plan or compile. Run it with: miniperf run shop.yaml'],
+    [['compile',file],'shop.yaml is a workload file with no steps to plan or compile. Run it with: miniperf run shop.yaml'],
+  ]){
+    const run=await miniperf(dir,args,{PATH:process.env.PATH});
+    assert.equal(run.code,1,run.all);
+    assert.ok(run.stderr.includes(message),args.join(' ')+'\n'+run.stderr);
+  }
+  assert.equal(existsSync(join(dir,'started')),false);
+});
+
+test('check reads a script-only file with the workload lint, valid or not',async t=>{
+  const dir=folder(t),file=workload(dir,'shop','ok');
+  const good=await miniperf(dir,['check',file]);
+  assert.equal(good.code,0,good.all);
+  assert.match(good.stdout,/OK .*shop\.yaml is a workload file/);
+  writeFileSync(join(dir,'bad.yaml'),'execution:\n  - executor: k6\n    concurrency: many\n    scenario: nowhere\n');
+  const bad=await miniperf(dir,['check','bad.yaml']);
+  assert.equal(bad.code,1,bad.all);
+  assert.match(bad.stdout,/bad\.yaml is a workload file/);
+});
+
+test('miniperf URL without Java points to miniperf run',async t=>{
+  const {url}=await target(t),dir=folder(t);
+  // A plain scenario in place of the ramp: no JMeter plugin to download before Java is looked for.
+  writeFileSync(join(dir,'plain.yaml'),'scenarios:\n  plain:\n    requests: ['+url+'/]\n');
+  const run=await miniperf(dir,['-o','execution=[{"concurrency":1,"iterations":1,"scenario":"plain"}]',url+'/shop/a','plain.yaml'],{MINIPERF_DISABLE_DOWNLOADS:'1'});
+  assert.notEqual(run.code,0,run.all);
+  assert.ok(run.all.includes('Java 8 or newer is required; install it or configure javaPath'),run.all);
+  assert.ok(run.stderr.includes('To test a URL without Java: miniperf run '+url+'/shop/a\n'),run.all);
+});

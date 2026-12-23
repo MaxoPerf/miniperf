@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const help=(...args)=>execFileSync(process.execPath,[cli,...args],{encoding:'utf8'});
 /** The arguments that print every command. */
-const full=['--help'];
+const full=['--help','--all'];
 
 // Every command and option of 0.1.15. A line here is a promise to users: add, never remove.
 const commands=['sdk scaffold|check','cloud push|pull|diff|sync|upload-results','cloud share|unshare|claim|evidence',
@@ -35,4 +38,27 @@ test('every command and option of 0.1.15 is still in the help',()=>{
   for(const option of options)assert.ok(all.includes(option),'option '+option);
   const run=help('run','--help');
   for(const option of runOptions)assert.ok(run.includes(option),'run option '+option);
+});
+
+// feature: commands/run
+test('alone and with --help: six commands, and nothing is created',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'help-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const run=(...args)=>execFileSync(process.execPath,[cli,...args],{cwd:dir,env:{PATH:'',HOME:dir},encoding:'utf8'});
+  const short=run();
+  assert.equal(run('--help'),short);
+  assert.equal(run('-h'),short);
+  assert.deepEqual([...short.matchAll(/^  ([a-z]+)/gm)].map(match=>match[1]),['run','check','init','compile','inspect','cloud']);
+  assert.ok(short.includes('  run FILE|URL     Run a test file, or send requests to a URL\n'),short);
+  assert.ok(short.includes('  cloud            Run reviewed projects on MaxoPerf\n'),short);
+  assert.ok(short.endsWith('Example: miniperf run http://localhost:3000 --users 10 --duration 30s\nIn CI: miniperf ci\n'+
+    'English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use\nMore: miniperf --help --all\n'),short);
+  assert.deepEqual(readdirSync(dir),[]);
+});
+
+test('--help --all names every command and ends with the two page links',()=>{
+  const all=help('--help','--all');
+  for(const command of ['run URL','ci','ai use','bench','judge','import','plugin'])assert.ok(all.includes('miniperf '+command),command);
+  assert.ok(all.includes('miniperf inspect [DIR] [--compare [DIR]] [--html FILE]'));
+  assert.ok(all.endsWith('https://miniperf.io/library/docs-journey-syntax.html\nFailure criteria: https://miniperf.io/library/docs-failure-criteria.html\n'),all.slice(-200));
 });
