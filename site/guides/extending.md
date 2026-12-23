@@ -17,7 +17,7 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 
 ## Measure a file read
 
-Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports. If the registry still offers 0.1.0, use the [project tool examples](project-tools.md) until the bundled SDK is available.
+Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports.
 
 Start in an empty directory. Scaffolding writes `package.json`, `src/index.ts` and `tsconfig.json` under `my-probe/`. Read the generated code before continuing. Installation can download dependencies. The checker executes the package with your operating system permissions.
 
