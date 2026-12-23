@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readerEnv } from '../../../test/helpers-reader.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const sdkName = '@maxoperf/miniperf-sdk';
@@ -35,7 +36,7 @@ function install(project, npm, tarballs, production = false) {
   npm(project, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', production ? '--omit=dev' : '--include=dev');
 }
 
-test('packed TypeScript scaffold builds independently and a production consumer retains its measured transaction', { timeout: 90000 }, t => {
+test('packed TypeScript scaffold builds independently and a production consumer retains its measured transaction', { timeout: 90000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'miniperf-sdk-typescript-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The scaffolded plugin is unsigned and this test is not about signing, so its CLI runs opt in.
@@ -47,7 +48,10 @@ test('packed TypeScript scaffold builds independently and a production consumer 
     const filename = `${manifest.name.replace(/^@/, '').replace('/', '-')}-${manifest.version}.tgz`;
     return { manifest, archive: join(dir, filename) };
   };
-  const run = (cwd, bin, ...args) => execFileSync(process.execPath, [bin, ...args], { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+  // The CLI compiles English steps with a local answer. npm keeps the real home and its cache.
+  const { HOME, XDG_CONFIG_HOME, PATH } = (await readerEnv(t)).env;
+  const cliEnv = { ...env, HOME, XDG_CONFIG_HOME, PATH };
+  const run = (cwd, bin, ...args) => execFileSync(process.execPath, [bin, ...args], { cwd, env: cliEnv, encoding: 'utf8', stdio: 'pipe' });
   const sdk = pack(join(root, 'packages/sdk'));
   const cli = pack(root);
   const project = join(dir, 'consumer');
