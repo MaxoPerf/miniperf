@@ -170,7 +170,7 @@ test('current readers decode the packaged AI, journey and shared flow examples',
   let projects=0,flows=0;
   for(const root of ['examples/ai','examples/api/journey']){
     for(const name of await readdir(root,{recursive:true})){
-      if(!name.endsWith('.yaml'))continue;
+      if(!name.endsWith('.yaml')||name.endsWith('.lock.yaml'))continue;
       const source=parse(await readFile(join(root,name),'utf8'));
       if(source.scenarios){
         assert.deepEqual(errors(source),[],name);
