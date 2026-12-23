@@ -12,7 +12,7 @@ Each row below is reproduced by `test/compatibility-guide.test.mjs` against the 
 | Run `--frozen` with a lock of another format version | `Invalid compilation lock` | Restore a reviewed version, or remove the lock and recompile. |
 | Combine `ai use --show` with `--reset` | The usage text, exit 1 | Use one of the two. |
 | Use an SDK, plugin or endpoint compiler that replies `{target: ...}` or reads `page.textChecks` | `compile provider failed (invalid_response)`: the reply is refused as an invalid compiled action | Return a plain action array. For a line with page evidence, end it with one `{continue: true}` or `{done: true}`. |
-| Pass `--share-page` without `--allow-generated` or `--live` | `--share-page requires --allow-generated or --live`, exit 1 | Add `--allow-generated`, or use `--live`. |
+| Compile or run a new or changed English step without an AI provider | `"Click Sign in" needs an AI provider to compile`, exit 1. Unchanged lines of an existing lock still replay. | Run `miniperf ai use` once, or write an explicit step. |
 
 ## Migrations
 

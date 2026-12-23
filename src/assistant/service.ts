@@ -445,7 +445,12 @@ export class AssistantService {
         if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files,...(compileCalls?{compileCalls}:{})};
-      }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}
+      }catch(error){
+        // The step text stays local; only the reason and the guide leave.
+        const english=error instanceof Error&&/ cannot be compiled for --executor\. (.*)$/.exec(error.message);
+        throw Error('Cannot export HTTP plan. '+(english?'An English check cannot be compiled for --executor. '+english[1]:
+          'Check literal request URLs, explicit status codes and runtime assertions locally.'));
+      }
     }
     try {
       const bundle=parseProject(file.text,file.path,scenario);

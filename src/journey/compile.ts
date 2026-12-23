@@ -314,8 +314,9 @@ function unsafeInstruction(text:string){
 }
 
 const typingForm=/\b(?:log in|sign in|use|enter|type|fill)\b/i;
-/** A new browser result must type each named secret as a whole value and put it nowhere else. Never applied to replay. */
-function checkSecretTyping(guidance:string,actions:object[],where:string,complete=true){
+/** A new browser result may put a named secret only in a type action, as its whole value. A finished result also types each
+ *  secret that `line` names; one that only a directive names need not be typed. Never applied to replay. */
+function checkSecretTyping(guidance:string,actions:object[],where:string,line=''){
   const refs=[...new Set(guidance.match(new RegExp(secretReference,'g')))];
   if(!refs.length||!typingForm.test(guidance)&&!sensitiveField.test(guidance.replace(new RegExp(secretReference,'g'),secretMarker)))return;
   const refuse=()=>Error(where+': the compiled actions must type '+refs.join(' and ')+' as the whole value of a type action and use it nowhere else');
@@ -329,7 +330,7 @@ function checkSecretTyping(guidance:string,actions:object[],where:string,complet
         if(JSON.stringify(rest).includes(ref))throw refuse();
       }else if(JSON.stringify(action).includes(ref))throw refuse();
     }
-    if(complete&&!typed)throw refuse();
+    if(line.includes(ref)&&!typed)throw refuse();
   }
 }
 
@@ -1076,7 +1077,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(previousRule)inactiveControls.push(previousRule);
             }
             const selected=options.step!==undefined&&target?.path===pathId;
-            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&(!selected&&(mode!=='compile-on-run'||frozen));
+            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
             let candidate=seed?.entry??(reusable?cached:undefined);
             if(candidate&&candidate===cached)spareControls.delete(cached!);
             if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
@@ -1285,7 +1286,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!=='compiled'))
               throw Error(where+': frozen snapshot assertion differs from reviewed source');
             let candidate=seed?.entry;
-            if(!candidate&&!selected&&cached&&(mode!=='compile-on-run'||pins)&&
+            if(!candidate&&(!selected||options.preview)&&cached&&(mode!=='compile-on-run'||pins)&&
                 (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash)){
               const [action]=cached.actions;
               if(cached.answer||cached.provider==='live'||!('httpAssert' in action||'runtime' in action))throw invalidLock();
@@ -1322,7 +1323,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(options.live||options.precheck){
           known.push(async()=>probe({scenario:name,path:pathId,instruction:request.question},
             async()=>{advance();if(inputHash||options.precheck&&carriable())await prepareAssertion(false);return !!record;}));
-          if(options.live)liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
+          // A top-level check follows its request in order. A nested one needs its prefix before a branch runs.
+          if(options.live&&pathId.includes('.'))liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
         }
         materialize.push(()=>result.push(active!));
         continue;
@@ -1359,7 +1361,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if(!options.allowGenerated)throw Error(where+': Review generated checks before enabling --allow-generated.');
         }else if(!(exactClick&&options.askClicks&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
             !(options.sharePage!==false&&options.allowGenerated))
-          throw Error(where+': Review page sharing and generated actions before enabling --share-page and --allow-generated.');
+          throw new NeedsPage([{scenario:name,path:pathId,instruction}]);
       };
       if(!scheduledActions)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
       const validateResult=(output:unknown)=>{
@@ -1409,7 +1411,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           }
         }
         if (reuse) checkIntent(cached.actions);
-        if (reuse && !(options.step && selected)) {
+        if (reuse && !(options.step && selected && !options.preview)) {
           compiled = cached;
           spare.delete(cached);
           progress('cached');
@@ -1515,14 +1517,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(done.length+fresh.length>maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                 if(round===1&&!more&&deferredAssertion.safeParse(fresh).success){
                   const deferred=validateResult(fresh) as typeof done;
-                  checkSecretTyping(guidance,deferred,where);
+                  checkSecretTyping(guidance,deferred,where,instruction);
                   done.push(...deferred);
                   break;
                 }
                 // The whole list so far is validated before any of this reply runs.
                 const next=validate([...done,...fresh],instruction,where,form,undefined,true).slice(done.length);
                 checkReply(next,page,guidance,checkLine,where);
-                checkSecretTyping(guidance,[...done,...next],where,false);
+                checkSecretTyping(guidance,[...done,...next],where);
                 for(const action of next){
                   signal.throwIfAborted();
                   session.checkSource();
@@ -1534,7 +1536,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
               await withPage.forget?.();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form);
-              checkSecretTyping(guidance,resolved,where);
+              checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);
             }else{
@@ -1548,7 +1550,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 return false;
               }
               resolved=validateResult(output);
-              if(!options.api&&!allow&&!script)checkSecretTyping(guidance,resolved,where);
+              if(!options.api&&!allow&&!script)checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               if(browser){
                 if('runtime' in resolved[0])await withPage?.forget?.();
@@ -1665,7 +1667,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     // Prepare eligible controls before live effects. Action jobs only prime local or cached outputs.
     // Never ask a provider or dispatch a browser action during this pass.
     await primeAvailable();
-    if(live)for(const admit of liveAdmission)admit();
+    // The open pass has no provider, so only the real pass can require what a provider compiles.
+    if(live&&!options.precheck)for(const admit of liveAdmission)admit();
   }
   const unmet=unresolved.filter(line=>!line.done());
   if(live)for(const line of unmet)line.consent();

@@ -766,8 +766,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         throw Error(variable+' needs '+(remote!==undefined?'a WebSocket browser server URL':'an HTTP or WebSocket CDP URL'));
       browserEndpoint=remote!==undefined?{wsEndpoint:value}:{cdp:value};
     }
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
-      secretSource:command==='compile'&&!v.live&&!assignment&&!secretFd&&!v.preview&&(browserPass||terminal)?()=>resolveSecrets(file,v.secret):undefined,
+    // A run that may ask about the page asks that first and for secrets after it.
+    const asksPage=command==='run'&&terminal&&openLines.length>0&&!v['allow-generated']&&!secretFd;
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:asksPage?undefined:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+      secretSource:asksPage||command==='compile'&&!v.live&&!assignment&&!secretFd&&!v.preview&&(browserPass||terminal)?()=>resolveSecrets(file,v.secret):undefined,
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,strictReplay:v['strict-replay'],provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
@@ -779,7 +781,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     let pagesApproved=false,saved=false;
     const sharing={
       sharePage:v['no-share-page']?false:v['share-page']||undefined,
-      onPageShare:()=>{if(!pagesApproved)console.error('Sending what the page shows to '+providerName+'. Turn this off with --no-share-page.');},
+      onPageShare:()=>{
+        const notice='Sending what the page shows to '+providerName+'. Turn this off with --no-share-page.';
+        if(!pagesApproved)console.error(v.json&&v.progress?JSON.stringify({warning:notice}):notice);
+      },
       // On a terminal a line that needs the page is asked about once; --allow-generated answers in advance.
       confirmPage:!terminal||v.live||v.frozen||v.preview||command==='compile'&&v['allow-generated']?undefined:
         async(open:(OpenLine&GateRow)[],compiled:CompiledLine[])=>{

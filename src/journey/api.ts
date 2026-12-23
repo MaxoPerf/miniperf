@@ -84,7 +84,7 @@ type CompileSettings=Settings & {
   kept?:CompileOptions['kept'];
   /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
   lenient?:boolean;
-  /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
+  /** Called at most once: when a browser driver is first needed, or in runJourney before anything runs if `secrets` is unset. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
@@ -236,11 +236,11 @@ function gateRows(bundle:Project,lines:OpenLine[]):(OpenLine&GateRow)[]{
 const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
 
 async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
-  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'>){
+  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'>){
   const open:OpenLine[]=[];
   for(const {plans:[plan],inputs} of targets.values()){
-    const {signal,step,until,changed,trustTools}=options;
-    open.push(...await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,trustTools,signal,step,until,changed,
+    const {signal,step,until,changed,trustTools,preview}=options;
+    open.push(...await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,trustTools,signal,step,until,changed,preview,
       api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,resolution:plan.resolution},batch) as OpenLine[]);
   }
   return gateRows(bundle,open);
@@ -301,15 +301,20 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       onProviderActions:id=>generated.push(plan.name+'.'+id)
     },batch);
   };
-  let browsed=false;
+  let browsed=false,paged=false;
+  const needsPage=(rows:(OpenLine&GateRow)[])=>
+    new NeedsPage(rows,needsPageMessage(rows,options.sharePage===false?undefined:compileCommand(bundle.file)+' --allow-generated'));
   try {
     // Every scenario is checked before the first one sends traffic.
     if(forced) for(const [name,{plans:[plan]}] of targets) drivers.set(name,driver(plan));
     if(pass){
       let unsupported:string|undefined;
       for(const [name,target] of targets){
-        const open=await compile(target,true);
+        const open=await compile(target,true).catch(error=>{
+          throw error instanceof NeedsPage?needsPage(gateRows(bundle,error.lines)):error;
+        });
         const [plan]=target.plans;
+        if(open.length&&plan.executor!=='http') paged=true;
         if(forced||!open.length||plan.executor==='http') continue;
         try {
           const probe=driver(plan);
@@ -329,7 +334,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       if(unsupported) options.onWarning?.('Compiling offline: '+unsupported);
     }
     browsed=drivers.size>0;
-    if(drivers.size&&options.allowGenerated&&options.sharePage!==false)options.onPageShare?.();
+    if(paged&&drivers.size&&options.allowGenerated&&options.sharePage!==false)options.onPageShare?.();
     const compiled:Array<{target:NonNullable<ReturnType<typeof targets.get>>;steps:unknown[];nodes:Map<object,ReturnType<typeof runtimeNode>>}>=[];
     for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
@@ -361,7 +366,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       await options.confirmPage(rows,lines);
       return prepare(bundle,{...options,allowGenerated:true,confirmPage:undefined,kept},compilationSession(bundle,explicit));
     }
-    throw new NeedsPage(rows,needsPageMessage(rows,options.sharePage===false?undefined:compileCommand(bundle.file)+' --allow-generated'));
+    throw needsPage(rows);
   }
   // Live compilation can already have side effects. Check again before publishing the lock.
   if((compiler||browsed)&&!preview&&!frozen){
@@ -857,7 +862,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(!options.frozen||!sourceTools.size)validateTunnels(bundle,tunnels,options.profile,!!assignment);
     if(runtime&&!hasControls)checkEvaluator();
   });
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource:options.secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
+  // One read of the source, for a browser pass and for the run.
+  let read:Promise<Record<string,string>>|undefined;
+  const source=options.secretSource,secretSource=source&&(()=>read??=source());
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
+  if(secretSource&&!options.secrets)options={...options,secrets:await secretSource()};
   options.onPrepared?.();
   if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
