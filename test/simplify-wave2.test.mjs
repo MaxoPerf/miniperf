@@ -154,7 +154,7 @@ test('AC13 old locks and explicit projects need no provider',{timeout:120000},as
 test('AC14 secret sentences',{timeout:120000},async t=>{
   const w=await workspace(t);
   const type=(css,name)=>({type:{css,value:'${secret.'+name+'}'}});
-  await w.provider(data=>({steps:data.instruction.includes('PIN')?[type('#pin','PIN')]:[type('#user','USER'),type('#password','PASS')]}));
+  await w.provider(data=>({steps:[...data.instruction.includes('PIN')?[type('#pin','PIN')]:[type('#user','USER'),type('#password','PASS')]],left:[]}));
   const secrets={USER:'someone-31337',PASS:'hunter2-31337',PIN:'987654-31337'};
   w.write('login.yaml',{version:1,execution:[{scenario:'shop',iterations:1}],scenarios:{shop:{steps:[
     {go:w.base+'/'},'Log in as ${secret.USER} with password ${secret.PASS}','Use ${secret.PIN} as the PIN']}}});

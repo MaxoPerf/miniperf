@@ -212,18 +212,3 @@ test('the automatic choice keeps a saved default and says what it saved; bare ai
   await terminal(box,[{expect:['saved for compile and run']}]);
   assert.deepEqual(await box.saved(),{runtime:{provider:'codex'},compile:{provider:'codex'}});
 });
-
-test('on a terminal a run that only needs AI while it runs asks which provider, and Ctrl+C saves nothing',async t=>{
-  const box=await sandbox(t,{codex:'works',claude:'works'});
-  await writeFile(join(box.dir,'project.yaml'),`version: 1
-execution:
-  - scenario: shop
-scenarios:
-  shop:
-    steps:
-      - go: http://127.0.0.1:1/
-      - ai: {mode: runtime, instruction: Check six items show}
-`);
-  await terminal(box,[{expect:['Use which one? [1]']},{key:'\x03',expect:['No AI provider was saved.']}],{args:['run','project.yaml','--plain'],exitCode:1});
-  assert.equal(await box.saved(),undefined);
-});

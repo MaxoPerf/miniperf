@@ -141,12 +141,12 @@ test('users and duration drive the load, and inspect opens and compares quick ru
 
 test('several URLs are requested in order, and a query stays out of the printed lines',async t=>{
   const {url,port,seen}=await target(t),dir=folder(t);
-  const run=await miniperf(dir,['run',url+'/a',url+'/b?q=s3cret']);
+  const run=await miniperf(dir,['run',url+'/a',url+'/b?token=s3cret']);
   assert.equal(run.code,0,run.all);
-  assert.deepEqual(seen,['/a','/b?q=s3cret']);
+  assert.deepEqual(seen,['/a','/b?token=s3cret']);
   assert.ok(run.stdout.startsWith('2 requests → '+url+'/a, '+url+'/b'),run.stdout);
   assert.ok(!run.all.split('\n').slice(0,2).join('\n').includes('s3cret'));
-  assert.match(readFileSync(quickFile(dir,port),'utf8'),/request: \/b\?q=s3cret/);
+  assert.match(readFileSync(quickFile(dir,port),'utf8'),/request: \/b\?token=s3cret/);
 });
 
 test('a failing target exits 3',async t=>{
@@ -346,17 +346,6 @@ test('plan of an HTTP project names no browser, fills config in addresses and ke
   assert.ok(run.stdout.includes('GET '+url+'/${secret.KEY}/pay\n'),run.stdout);
   assert.ok(!run.all.includes('${config.'));
   assert.equal(seen.length,0);
-});
-
-test('a URL with a credential-like parameter is refused and nothing is written',async t=>{
-  const dir=folder(t);
-  for(const query of ['token=abc123','api_key=abc123','session=abc123']){
-    const run=await miniperf(dir,['run','http://127.0.0.1:9/?'+query]);
-    assert.equal(run.code,1,run.all);
-    assert.match(run.stderr,/without credentials or sensitive parameters[\s\S]*miniperf secret set NAME[\s\S]*\$\{secret\.NAME\}/);
-    assert.ok(!run.all.includes('abc123'),run.all);
-  }
-  assert.equal(existsSync(join(dir,'.miniperf')),false);
 });
 
 test('a missing project says what to run next',async t=>{

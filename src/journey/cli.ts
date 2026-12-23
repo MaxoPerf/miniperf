@@ -679,15 +679,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools']});
         }catch{/* the command reports an invalid project */}
       }
-      const named=(role:'compile'|'runtime')=>v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)[role+'-'+name]!==undefined);
-      const unset=(role:'compile'|'runtime')=>!named(role)&&!resolveAi({role,needed:true,managed:false,flags:{}});
-      const compiles=openLines.length>0&&!named('compile');
+      const named=v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)['compile-'+name]!==undefined);
+      const compiles=openLines.length>0&&!named;
       // A saved or installed agent is not called for a run nobody watches unless its actions were allowed.
       if(compiles&&command==='run'&&!terminal&&!v['allow-generated']){
         const from=(path:string)=>shellQuote(relative(process.cwd(),path));
         throw Error(gateMessage(openLines,'Compile first: miniperf compile '+from(file)+', then commit '+from(compiledLock(file))));
       }
-      if(terminal&&(compiles&&unset('compile')||runtimeAi&&!v['strict-replay']&&unset('runtime'))){
+      if(terminal&&compiles&&!resolveAi({role:'compile',needed:true,managed:false,flags:{}})){
         try{await chooseProvider();}
         catch(error){throw Error((error as Error).message+'\n'+gateMessage(openLines));}
       }
