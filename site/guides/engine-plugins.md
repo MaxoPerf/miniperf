@@ -340,7 +340,7 @@ listeners: {
 
 A local run can [split its users over worker threads](pace-users.md#run-on-several-cores). Each thread loads the plugins again and creates its own schedulers, data sources, transports, request hooks, steps, extractors and checks, so module variables are not shared between users of different threads.
 
-`create` receives `partition: {index, count}`. A data source returns different rows to each partition from the `user` and `iteration` it is given. A scheduler gets the same start time in every thread and only its own users. Divide a total rate by `partition.count`, both at the start and in a live `throughput` command. A scheduler given `perSecond` admits `perSecond / partition.count` starts per second in each thread.
+`create` receives `partition: {index, count}`. Each thread creates its own data source and asks it for different rows, so `row(index)` must give the same row for the same index in every partition. A scheduler gets the same start time in every thread and only its own users. Divide a total rate by `partition.count`, both at the start and in a live `throughput` command. A scheduler given `perSecond` admits `perSecond / partition.count` starts per second in each thread.
 
 `outputs` run once, in the process that writes the results. A plugin with `hooks` keeps the run on one core. With a scheduler plugin `auto` stays at one core, so pass `--cores 2` once the scheduler divides its load.
 

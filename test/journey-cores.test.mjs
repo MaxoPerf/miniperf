@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {EventEmitter} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -16,6 +16,7 @@ import {parseProject} from '../dist/journey/project.js';
 import {createPacer,parsePacing} from '../dist/journey/pacing.js';
 import {LdjsonWriter} from '../dist/ldjson.js';
 import {ActiveControlRegistry} from '../dist/controls/registry.js';
+import {previewJourneyBundle} from '../dist/journey/exchange.js';
 
 // What the target saw, and how it answers.
 let seen=[],handler=(_request,response)=>response.end('{}');
@@ -52,6 +53,15 @@ ${steps??`    - request:
 const bundle=(yaml,file='load.yaml')=>parseProject(yaml,join(tmpdir(),file));
 const choose=(yaml,cores,context={},available=16)=>chooseCores(bundle(yaml),{cores,...context},available);
 const signal=()=>new AbortController().signal;
+/** Waits for `done`, but fails at once when the run ends first. */
+async function until(done,running){
+  let ended;
+  running.then(value=>{ended='with '+JSON.stringify(value);},error=>{ended='with '+error.stack;});
+  while(!done()){
+    assert.equal(ended,undefined,'the run ended early');
+    await delay(10);
+  }
+}
 async function run(t,yaml,options={}){
   const root=folder(t,yaml),directory=join(root,'out'),samples=[];
   const report=await runJourney(join(root,'load.yaml'),{directory,signal:signal(),sample:sample=>samples.push(sample),...options});
@@ -147,25 +157,63 @@ test('a prepared project crosses to a thread whole',()=>{
   assert.equal(copy.plans[0].steps[0],copy.plans[0].steps.at(-1),'a shared step stays shared');
 });
 
-test('threads catch up like a local run after a stall, and still skip idle time',async()=>{
-  // Four users wait for slots 40 ms apart while the loop stalls for more than ten of them.
-  async function afterStall(catchUp){
-    const pacer=createPacer(parsePacing({arrivalRate:50,duration:3}),4,signal(),undefined,
-      {start:performance.now(),first:0,stride:2,total:8,catchUp});
-    const admitted=[];
-    const users=[0,1,2,3].map(async user=>{
-      for(let iteration=1;iteration<=5;iteration++){
-        await pacer.admit(user,iteration);
-        admitted.push(performance.now());
-        if(admitted.length===1){const until=performance.now()+500;while(performance.now()<until);}
-      }
-    });
-    await Promise.all(users);
-    pacer.dispose();
-    return admitted.filter(at=>at-admitted[0]<600).length;
+/** Two pacers that share one arrival grid, as two threads of one run do. */
+function sharedPacers(row,users=2){
+  const slots=new BigInt64Array(2),start=performance.now();
+  return [0,1].map(first=>createPacer(parsePacing(row),users,signal(),undefined,{start,first,stride:2,total:users*2,slots}));
+}
+
+test('threads catch up like a local run after a stall',async()=>{
+  // Every user waits for a slot 20 ms apart while the loop stalls for 25 of them.
+  const pacers=sharedPacers({arrivalRate:50,duration:3});
+  const admitted=[];
+  await Promise.all(pacers.flatMap(pacer=>[0,1].map(async user=>{
+    for(let iteration=1;iteration<=5;iteration++){
+      await pacer.admit(user,iteration);
+      admitted.push(performance.now());
+      if(admitted.length===1){const end=performance.now()+500;while(performance.now()<end);}
+    }
+  })));
+  for(const pacer of pacers)pacer.dispose();
+  assert.ok(admitted.filter(at=>at-admitted[0]<600).length>=10,'slots that fell due are admitted back to back');
+});
+
+test('threads skip idle time and time in a pause together',async()=>{
+  const pacers=sharedPacers({arrivalRate:20,duration:5});
+  const start=performance.now();
+  await pacers[0].admit(0,1);
+  await delay(500);
+  // Ten slots passed with no user waiting, so the next users do not start back to back.
+  await pacers[1].admit(0,1);
+  const first=performance.now();
+  await pacers[0].admit(0,2);
+  assert.ok(performance.now()-first>20,'no backlog after idle time');
+  const control=(kind)=>{for(const pacer of pacers)pacer.control.apply({kind},signal());};
+  control('pause');
+  let done=0;
+  const waiting=pacers.flatMap(pacer=>[0,1].map(user=>pacer.admit(user,3).then(()=>{done++;})));
+  await delay(500);
+  assert.equal(done,0);
+  control('resume');
+  await delay(20);
+  assert.ok(done<=2,'no backlog after a pause, but '+done);
+  await Promise.all(waiting);
+  // Slots 0 to 4 at the earliest, on the grid of 50 ms.
+  assert.ok(performance.now()-start>1100);
+  for(const pacer of pacers)pacer.dispose();
+});
+
+test('a slow user in one thread leaves the arrival rate alone, as on one core',{timeout:60000},async t=>{
+  // User 1 is alone in its thread on four cores and takes 600 ms for each request.
+  const yaml=journey({row:'concurrency: 4\n    arrivalRate: 40\n    duration: 4s',path:'r?user=${user.id}'});
+  const counts=[];
+  for(const cores of [1,4]){
+    target(t,(request,response)=>setTimeout(()=>response.end('{}'),request.url.endsWith('user=1')?600:0));
+    const {saved}=await run(t,yaml,{cores});
+    assert.equal(saved,seen.length);
+    counts.push(seen.length);
   }
-  assert.ok(await afterStall(true)>=10,'slots that fell due are admitted back to back');
-  assert.ok(await afterStall(false)<=6,'a managed run still skips them');
+  assert.ok(counts[1]>=counts[0]*0.95&&counts[1]<=162,'one core '+counts[0]+', four '+counts[1]);
 });
 
 /** A thread whose messages the test writes. */
@@ -174,14 +222,14 @@ class Fake extends EventEmitter {
   postMessage(message){this.sent.push(message);this.emit('sent',message);}
   async terminate(){this.terminated=true;}
 }
-async function fakes(t,{count=2,flushMs=20,graceMs=50,rows,controls,drainSignal,abort=new AbortController()}={}){
+async function fakes(t,{count=2,flushMs=20,graceMs=50,rows,controls,drainSignal,verify,abort=new AbortController()}={}){
   const root=folder(t,'');
   const writer=await LdjsonWriter.create({directory:root,flushIntervalMs:0,maxBufferedSamples:count*1_000_000,kpiFormat:'saved'});
   const flushedTo=[],threads=[];
   const host={runId:'run-1',signal:abort.signal,record:async()=>{},
     writer:{add:sample=>writer.add(sample),flushBefore:ms=>{flushedTo.push(ms);return writer.flushBefore(ms);}}};
   const plans=bundle(journey()).plans;
-  const result=runOnCores({bundle:{plans},count,settings:{},controls,drainSignal},host,
+  const result=runOnCores({bundle:{plans},count,settings:{},controls,drainSignal,verify},host,
     {flushMs,graceMs,spawn:()=>{const thread=new Fake();threads.push(thread);return thread;}});
   result.catch(()=>{});
   return {threads,result,flushedTo,abort,async finish(){await writer.finalize();return total(root);}};
@@ -297,6 +345,42 @@ test('a command reaches every running thread and the live state adds them up',as
   await finish();
 });
 
+test('a command that times out is cancelled in every thread',async t=>{
+  const controls=new ActiveControlRegistry({runId:'run-1',sessionId:'session-1'});
+  const {threads,result,finish}=await fakes(t,{controls,flushMs:1000});
+  for(const thread of threads)thread.emit('message',ready);
+  const receipt=await controls.command(controls.targets()[0].actorId,{kind:'pause',runId:'run-1',sessionId:'session-1',
+    correlationId:'c',previousRevision:0,revision:1,deadlineMs:50});
+  assert.equal(receipt.status,'timeout');
+  for(const {sent} of threads)
+    assert.deepEqual(sent.filter(item=>item.type==='cancel').map(item=>item.id),sent.filter(item=>item.type==='control').map(item=>item.id));
+  for(const thread of threads)thread.emit('message',done);
+  await result;
+  await finish();
+});
+
+test('project files that change while the threads load end the run before any request',async t=>{
+  const {threads,result,finish}=await fakes(t,{verify(){throw Error('Project revision changed during preparation');}});
+  for(const thread of threads)thread.emit('message',ready);
+  for(const thread of threads)thread.emit('message',done);
+  await assert.rejects(result,{message:'Project revision changed during preparation'});
+  assert.ok(threads.every(thread=>!thread.sent.some(sent=>sent.type==='start')));
+  await finish();
+  // And for real: the dataset changes after the parent has read and checked it.
+  target(t);
+  const root=folder(t,journey({top:'datasets:\n  users: {file: users.csv}',path:'r?name=${data.users.name}'}));
+  const file=join(root,'load.yaml'),data=join(root,'users.csv'),directory=join(root,'out');
+  writeFileSync(data,'name\none\ntwo\nthree\nfour\n');
+  await compileJourney(file,{signal:signal(),directory:join(root,'compile')});
+  const {revision}=previewJourneyBundle(file);
+  let changed=false;
+  const running=runJourney(file,{directory,signal:signal(),frozen:true,projectRevision:revision,cores:2});
+  await until(()=>changed||=existsSync(join(directory,'project.revision')),running);
+  writeFileSync(data,'name\nfive\nsix\nseven\neight\n');
+  await assert.rejects(running,{message:'Project revision changed during preparation'});
+  assert.equal(seen.length,0);
+});
+
 test('a drain reaches every thread, and one that ignores it is terminated',async t=>{
   const drain=new AbortController();
   const {threads:[a,b],result,finish}=await fakes(t,{drainSignal:drain.signal,flushMs:1000});
@@ -310,11 +394,11 @@ test('a drain reaches every thread, and one that ignores it is terminated',async
   await finish();
 });
 
-test('a thread holds its users while 16 batches are unacknowledged, and abort frees them',async t=>{
+test('a thread holds its users while 16 batches are unacknowledged, and abort frees them',{timeout:60000},async t=>{
   target(t);
   const {project,plans,root,file}=bundle(journey({row:'concurrency: 2\n    duration: 20s',step:'\n        think-time: 1ms'}));
   const worker=new Worker(new URL('../dist/journey/core-worker.js',import.meta.url),
-    {workerData:{bundle:{project,plans,root,file},partition:{index:0,count:2},runId:'run-1',options:{}}});
+    {workerData:{bundle:{project,plans,root,file},partition:{index:0,count:2},runId:'run-1',options:{},plugins:[],slots:new BigInt64Array(2)}});
   t.after(()=>worker.terminate());
   const batches=[];
   const finished=new Promise(resolve=>worker.on('message',message=>{
@@ -323,7 +407,7 @@ test('a thread holds its users while 16 batches are unacknowledged, and abort fr
     else if(message.type==='done')resolve(message);
   }));
   // Nothing is acknowledged, so the requests stop.
-  while(batches.length<16)await delay(50);
+  await until(()=>batches.length>=16,finished);
   await delay(300);
   const held=seen.length;
   await delay(300);
@@ -397,14 +481,14 @@ test('a parent blocked for 3 s slows the run and loses nothing',async t=>{
   assert.equal(samples.length,0,'the callback above replaced the collector');
 });
 
-test('a cancelled and a drained run stop every thread, and finished requests are saved',async t=>{
+test('a cancelled and a drained run stop every thread, and finished requests are saved',{timeout:60000},async t=>{
   const yaml=journey({row:'concurrency: 4\n    duration: 30s',step:'\n        think-time: 20ms'});
   for(const [option,cancelled] of [['signal',true],['drainSignal',false]]){
     target(t);
     const stop=new AbortController();
     const root=folder(t,yaml),directory=join(root,'out');
     const running=runJourney(join(root,'load.yaml'),{directory,signal:signal(),cores:2,[option]:stop.signal});
-    while(seen.length<20)await delay(20);
+    await until(()=>seen.length>=20,running);
     stop.abort();
     if(cancelled)await assert.rejects(running,/abort/i);
     else assert.equal((await running).drained,true);
@@ -417,7 +501,7 @@ test('a cancelled and a drained run stop every thread, and finished requests are
   }
 });
 
-test('pause, resume and stop take effect in every thread, on two executions',async t=>{
+test('pause, resume and stop take effect in every thread, on two executions',{timeout:60000},async t=>{
   target(t);
   const yaml=journey({row:`concurrency: 4
     duration: 30s
@@ -427,7 +511,7 @@ test('pause, resume and stop take effect in every thread, on two executions',asy
   const controls=new ActiveControlRegistry({runId:'run-1',sessionId:'session-1'});
   const root=folder(t,yaml),directory=join(root,'out');
   const running=runJourney(join(root,'load.yaml'),{directory,signal:signal(),cores:2,controls});
-  while(seen.length<20)await delay(20);
+  await until(()=>seen.length>=20,running);
   const revisions={};
   const command=async(actorId,kind)=>{
     const revision=revisions[actorId]??0;
@@ -477,11 +561,18 @@ test('two failing users end a run on two cores like a run on one',async t=>{
 test('one verdict: a failure criterion on two cores fails like on one, with the same totals',async t=>{
   const yaml=journey({top:'reporting: [{module: passfail, criteria: [{subject: hits, condition: "!=", threshold: 5, stop: false}]}]',row:'concurrency: 4\n    iterations: 2'});
   for(const cores of [1,2]){
-    target(t);
+    // The first four requests are answered together, so all users are active at once.
+    let waiting=[];
+    target(t,(_request,response)=>{
+      if(!waiting)return response.end('{}');
+      waiting.push(response);
+      if(waiting.length===4){for(const held of waiting)held.end('{}');waiting=undefined;}
+    });
     const users=[];
     const root=folder(t,yaml),directory=join(root,'out');
     await assert.rejects(runJourney(join(root,'load.yaml'),{directory,signal:signal(),cores,onUsers:active=>users.push(active)}),{exitCode:3});
     assert.equal(total(directory),8);
+    assert.equal(Math.max(...users),4,'the users of all threads add up');
     assert.equal(users.at(-1),0);
   }
 });
@@ -701,7 +792,7 @@ test('two executions on two cores: pause one, change the rate of the scheduler o
     duration: 30s`,step:'\n        think-time: 20ms'})+`  other:\n    steps:\n    - request: {url: ${url}other, think-time: 20ms}\n`);
   const controls=new ActiveControlRegistry({runId:'run-1',sessionId:'session-1'});
   const running=project.run({controls});
-  while(!seen.some(item=>item.url==='/r'))await delay(20);
+  await until(()=>seen.some(item=>item.url==='/r'),running);
   const [buy,other]=controls.targets().map(item=>item.actorId);
   assert.ok(controls.targets()[0].capabilities.some(capability=>capability.kind==='throughput'));
   const revisions={};
@@ -740,6 +831,52 @@ test('two executions on two cores: pause one, change the rate of the scheduler o
   assert.equal(total(project.directory),seen.length);
 });
 
+test('a live command shows its new value at once and is dropped when it times out, as on one core',{timeout:60000},async t=>{
+  for(const cores of [1,2]){
+    target(t);
+    const project=plugged(t,`{schedulers:{rate:{create:()=>{
+      let perSecond=20;
+      return {
+        async admit(user,iteration,{signal}){await sleep(20,undefined,{signal});return true;},
+        control:{capabilities:[{kind:'throughput'}],
+          // The answer is older than it looks.
+          async snapshot(){const value=perSecond;await sleep(100);return {perSecond:value};},
+          async apply(command,signal){
+            if(command.value===99)await sleep(1000,undefined,{signal});
+            perSecond=command.value;note('rate',{value:command.value});
+            return {status:'applied',observed:{perSecond}};
+          }},
+      };
+    }}}}`,journey({top:'plugins: [./burst.mjs]',row:'concurrency: 2\n    duration: 30s\n    scheduler: {plugin: "burst:rate"}'}));
+    const controls=new ActiveControlRegistry({runId:'run-1',sessionId:'session-1'});
+    const running=project.run({controls,cores});
+    await until(()=>seen.length>=5,running);
+    let revision=0;
+    const command=(kind,extra={})=>controls.command(controls.targets()[0].actorId,{kind,runId:'run-1',sessionId:'session-1',
+      correlationId:'c'+revision,previousRevision:revision,revision:++revision,...extra});
+    for(const value of [5,7])
+      assert.equal((await command('throughput',{value,unit:'rps'})).observed.perSecond,value,'on '+cores);
+    assert.equal((await command('throughput',{value:99,unit:'rps',deadlineMs:200})).status,'timeout');
+    await delay(1200);
+    assert.ok(!project.notes('rate').some(note=>note.value===99),'on '+cores);
+    const stopped=await command('stop');
+    assert.equal(stopped.status,'applied',JSON.stringify(stopped));
+    await running;
+  }
+});
+
+test('threads take the Node.js options of the command, but not a profiler',{timeout:60000},async t=>{
+  target(t);
+  const root=folder(t,journey({row:'concurrency: 4\n    iterations: 1'}));
+  writeFileSync(join(root,'pre.mjs'),"import {appendFileSync} from 'node:fs';\nimport {isMainThread} from 'node:worker_threads';\nappendFileSync(new URL('./loaded.txt',import.meta.url),isMainThread?'main\\n':'thread\\n');\n");
+  const cli=(name,...options)=>promisify(execFile)(process.execPath,[...options,resolve('dist/cli.js'),'run','load.yaml','--cores','2','--output',name],{cwd:root,timeout:30000});
+  await cli('one','--import','./pre.mjs');
+  assert.deepEqual(readFileSync(join(root,'loaded.txt'),'utf8').trim().split('\n').sort(),['main','thread','thread']);
+  await cli('two','--cpu-prof','--cpu-prof-dir=prof');
+  assert.equal(readdirSync(join(root,'prof')).length,1);
+  assert.equal(seen.length,8);
+});
+
 test('a scheduler that fails in one thread stops every thread, as on one core',{timeout:30000},async t=>{
   target(t);
   const project=plugged(t,`{schedulers:{s:{create:(options,context)=>({async admit(user,iteration){
@@ -773,7 +910,7 @@ test('a drain loses no sample of a finished request, also with a slow output',{t
     journey({top:'plugins: [./burst.mjs]\noutputs: [{plugin: "burst:csv"}]',row:'concurrency: 8\n    duration: 30s'}));
   const drain=new AbortController();
   const running=project.run({drainSignal:drain.signal});
-  while(seen.length<400)await delay(10);
+  await until(()=>seen.length>=400,running);
   drain.abort();
   assert.equal((await running).drained,true);
   assert.equal(total(project.directory),seen.length);

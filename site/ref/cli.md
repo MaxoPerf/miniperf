@@ -197,7 +197,7 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 
 | Option | Effect |
 | --- | --- |
-| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when `auto` stays at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+| `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when something in the journey keeps `auto` at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
 
 ```sh
 miniperf run journey.yaml --cores 4

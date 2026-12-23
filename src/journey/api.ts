@@ -926,7 +926,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
             maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
             pluginDir:options.pluginDir},
           plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
-          onWarning:options.onWarning,sample},host)}:undefined;
+          onWarning:options.onWarning,sample,
+          // Threads read plugin files and datasets again.
+          ...(revision!==undefined&&{verify(){
+            if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
+          }})},host)}:undefined;
       const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample,spread,
         parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);

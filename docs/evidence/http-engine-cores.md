@@ -2,13 +2,13 @@
 
 Revision `78037837`, built with `npm run build`, measured on 2026-12-23 with Node 22.22.0 on a shared Linux 7.0 virtual machine with 16 AMD EPYC-Rome virtual CPUs. Other work kept the load average between 15 and 25, above the number of CPUs for most runs. No test of this change ran during a measurement. `docs/journey-benchmark.md` describes the workloads.
 
-## Scaling: target met with 256 users, not with 64
+## Scaling: not verified on an idle host
 
-The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs.
+The target is at least 2.5 times the requests per second of one core with four cores, on an idle host with at least eight CPUs. No idle host was available, so these are observations under load.
 
-The first measurement used 64 users and gave a factor of 1.98 to 2.13. Each user waits for its response, and the server answers after 5 ms, so 64 users can send at most 12,800 requests per second, and 7,000 when a response takes 9 ms. That run measures response time as much as cores. With 256 users the cores are the limit, and the factor is 3.25 to 3.68.
+The first measurement used 64 users and gave a factor of 1.98 to 2.13. Each user waits for its response, and the server answers after 5 ms, so 64 users can send at most 12,800 requests per second, and 7,000 when a response takes 9 ms. That run measures response time as much as cores. With 256 users the cores are the limit, and the factor is 3.25 to 3.68. The benchmark script got `--users` in `8bcd7761`, which changes no source of the engine.
 
-One core is slower with 256 users than with 64, which raises the factor. The last column therefore divides by the best rate of one core with 64 users, 3,678 requests per second. It also reaches the target, by a small margin. The host was not idle, so an idle one can give other numbers.
+One core is slower with 256 users than with 64, which raises the factor. The last column therefore divides by the best rate of one core with 64 users, 3,678 requests per second. It is 2.51 to 2.91. An idle host can give other numbers.
 
 `node scripts/benchmark-http-engine.mjs --head . --workload get --cores 1,2,4 --users 256 --duration 6000`, three runs in a row:
 
@@ -80,7 +80,7 @@ Both limits are met. The goal of 350 µs per `get` request is not.
 
 | Case | What it shows |
 | --- | --- |
-| S04 | 1, 2 and 4 cores give the same URLs, user ids and saved totals with fixed iterations. Timed runs save what the server saw. Arrival counts stay within 2% of one core. |
+| S04 | 1, 2 and 4 cores give the same URLs, user ids and saved totals with fixed iterations. Timed runs save what the server saw. Arrival counts stay within 2% of one core. All threads take their arrivals from one shared grid, so a slow user in one of them does not lower the rate. |
 | S06 | `--cores 2` is refused before any request for shared variables, shared steps, hooks, `initialConcurrency`, `rampWorkers`, browser scenarios, `judge` steps, AI steps, tools, MCP servers and failed-exchange capture, and for more cores than users. `auto` shows the reason. |
 | S07 | Pause, resume, a scheduler rate and stop reach both cores. A thread that exits and Ctrl-C end the run with readable samples. |
 

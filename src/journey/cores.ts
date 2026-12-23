@@ -22,6 +22,8 @@ export interface CoreStart {
     trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
   /** The plugins the caller named. The journey's own are in the bundle. */
   plugins:string[];
+  /** Shared memory: the arrival slots of every execution. */
+  slots:BigInt64Array;
 }
 export type ToParent=
   |{type:'ready';controls:NativeControlRegistration['capabilities'][]}
@@ -40,6 +42,8 @@ export type ToWorker=
   |{type:'start';atUnixMs:number}
   |{type:'ack';batch:number}
   |{type:'control';id:number;execution:number;command:NativeControlCommand}
+  /** The caller of a command no longer waits for it. */
+  |{type:'cancel';id:number}
   |{type:'abort'}|{type:'drain'};
 
 type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean;capture?:boolean};
@@ -111,6 +115,8 @@ export interface CoreRun {
   drainSignal?:AbortSignal;
   sample?:(sample:SampleObservation)=>void;
   onUsers?:(active:number,stopped:number)=>void;
+  /** Runs once every thread has loaded, before any request. Throws when the project files changed meanwhile. */
+  verify?:()=>void;
 }
 export interface CoreHost {
   runId:string;
@@ -121,7 +127,11 @@ export interface CoreHost {
   output?:(sample:SampleObservation)=>Promise<unknown>;
 }
 
-const spawnThread=(start:CoreStart):CoreThread=>new Worker(new URL('./core-worker.js',import.meta.url),{workerData:start,execArgv:[]});
+// Threads take the Node.js options of this process. Profiling, inspector and inline script options are for this process only,
+// and Node.js cannot pass on the others beside them.
+const ownOptions=/^(-[ep]|--(eval|print|input-type|inspect|cpu-prof|heap-prof|prof))/;
+const spawnThread=(start:CoreStart):CoreThread=>new Worker(new URL('./core-worker.js',import.meta.url),
+  {workerData:start,...(process.execArgv.some(option=>ownOptions.test(option))&&{execArgv:[]})});
 const incomplete=' Results are incomplete.';
 
 export async function runOnCores(run:CoreRun,host:CoreHost,
@@ -175,11 +185,13 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     controls!.registerNative(journeyActor(plan,execution),{runnerId:'local',scenarioId:plan.scenarioId??plan.name},{
       capabilities:threads[0].ready![execution],
       snapshot:()=>snapshot(execution),
-      async apply(command){
+      async apply(command,request){
         const replies=(await Promise.all(running().map(state=>new Promise<(ToParent&{type:'control'})|undefined>(resolve=>{
           const id=++commands;
-          state.replies.set(id,reply=>{state.replies.delete(id);resolve(reply);});
+          const cancel=()=>state.thread.postMessage({type:'cancel',id});
+          state.replies.set(id,reply=>{state.replies.delete(id);request.removeEventListener('abort',cancel);resolve(reply);});
           state.thread.postMessage({type:'control',id,execution,command});
+          request.addEventListener('abort',cancel,{once:true});
         })))).filter(reply=>reply!==undefined);
         const observed={...replies[0]?.receipt.observed,...snapshot(execution)};
         const refused=replies.find(reply=>reply.receipt.status!=='applied');
@@ -192,8 +204,10 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   function progress(){
     // Users begin together, once every thread has loaded.
     if(!started&&!aborting&&threads.length===count&&threads.every(state=>state.ready||state.gone)){
+      try {run.verify?.();}
+      catch(error){writeError??=error;abort();}
       if(threads.some(state=>state.gone))abort();
-      else {
+      if(!aborting){
         started=true;
         const atUnixMs=Date.now()+50;
         for(const state of threads)state.throughMs=atUnixMs;
@@ -277,8 +291,9 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     },Math.min(2147483647,(run.settings.drainGraceMs??30000)+graceMs)));
   };
   try {
+    const slots=new BigInt64Array(new SharedArrayBuffer(16*plans.length));
     for(let index=0;index<count;index++){
-      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings,plugins:run.plugins??[]});
+      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings,plugins:run.plugins??[],slots});
       const state:State={thread,gone:false,pools:[],throughMs:Date.now(),silent:0,active:0,failed:0,replies:new Map()};
       threads.push(state);
       thread.on('message',message=>{

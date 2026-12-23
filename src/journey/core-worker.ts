@@ -7,13 +7,14 @@ import {dataSources,loadParts} from './api.js';
 import type {CoreStart,Pool,ToParent,ToWorker} from './cores.js';
 import {executeProject,type Core} from './engine.js';
 import type {JourneyOutcome} from './outcomes.js';
+import {pacerControls} from './pacing.js';
 import {defaultPartLimitMs} from './part-limits.js';
 import type {Project} from './project.js';
 import {prepareDatasets} from './variables.js';
 
 const port=parentPort!;
 const post=(message:ToParent)=>port.postMessage(message);
-const {bundle,partition,runId,options,plugins}=workerData as CoreStart;
+const {bundle,partition,runId,options,plugins,slots}=workerData as CoreStart;
 const abort=new AbortController(),drain=new AbortController();
 type Counts=Pick<Pool,'paused'|'stopped'|'admitted'|'waiting'|'users'>;
 // One entry per execution, in the order the engine registers them.
@@ -22,6 +23,7 @@ const actors:{id:string;counts:()=>Counts;registration?:NativeControlRegistratio
 const counting:(()=>Counts)[]=[];
 let rows:SampleObservation[]=[],outcomes:JourneyOutcome[]=[],batch=0,failureSent=false,ready=false;
 const unacked=new Set<number>();
+const commands=new Map<number,AbortController>();
 let held:Promise<void>|undefined,release:(()=>void)|undefined;
 let begin:(atUnixMs:number)=>void=()=>{};
 let timer:ReturnType<typeof setInterval>|undefined;
@@ -56,6 +58,7 @@ const full=()=>unacked.size>=16&&!abort.signal.aborted&&!drain.signal.aborted;
 
 const core:Core={
   partition,
+  slots,
   async add(sample){
     rows.push(sample);
     if(rows.length>=256)flush();
@@ -107,20 +110,29 @@ port.on('message',async(message:ToWorker)=>{
     unacked.delete(message.batch);
     if(!full())wake();
   }else if(message.type==='control'){
-    const {id,execution,command}=message;
+    const {id,execution,command}=message,request=new AbortController();
+    commands.set(id,request);
     // A finished execution has nothing left to change.
     let receipt:{status:string;reason?:string;observed?:Record<string,unknown>}={status:'applied'};
     try {
       const {registration}=actors[execution];
       if(registration){
-        receipt=await registration.apply(command,new AbortController().signal);
-        if(actors[execution].registration)await ask(execution);
+        receipt=await registration.apply(command,request.signal);
+        // Only a scheduler's own command changes what its snapshot says. One that began before the command holds the old values.
+        // Pause, resume and stop answer at once, before the thread can finish.
+        if(!pacerControls.some(own=>own.kind===command.kind)){
+          await actors[execution].asking;
+          if(actors[execution].registration)await ask(execution);
+        }
       }
     } catch(error){
       // Already masked by the engine.
       receipt={status:'rejected',reason:(error as Error).message};
     }
+    commands.delete(id);
     post({type:'control',id,execution,receipt,pool:pool(execution)});
+  }else if(message.type==='cancel'){
+    commands.get(message.id)?.abort();
   }else {
     (message.type==='abort'?abort:drain).abort();
     wake();

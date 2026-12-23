@@ -117,6 +117,16 @@ function start(dir,args,env={}){
   return {child,ended};
 }
 
+/** Waits for `count` requests, but fails at once when the run ends first. */
+async function requests(count,ended){
+  let result;
+  ended.then(value=>{result=value;});
+  while(seen.length<count){
+    assert.equal(result,undefined,'the run ended early: '+result?.stderr);
+    await delay(20);
+  }
+}
+
 test('S07: pause, resume, a scheduler rate and stop reach both cores through the control socket',{timeout:60000},async()=>{
   const dir=await project('concurrency: 4\n    duration: 30s\n    scheduler: {plugin: "burst:s"}',{top:'plugins: [./burst.mjs]'});
   await writeFile(join(dir,'burst.mjs'),`import {setTimeout as sleep} from 'node:timers/promises';
@@ -147,7 +157,7 @@ export const contributions={schedulers:{s:{create:(options,{partition})=>{
     assert.equal(answer.receipt?.status,'applied',JSON.stringify(answer));
     return answer.receipt;
   };
-  while(seen.length<10)await delay(20);
+  await requests(10,ended);
   assert.equal((await command('pause')).observed.paused,true);
   await delay(200);
   const held=seen.length;
@@ -191,7 +201,7 @@ test('S07: Ctrl-C stops both cores, leaves no process and keeps the results read
     child=execFile(process.execPath,[join(cli.dist,'cli.js'),'run','load.yaml','--output','out','--cores','2','--plain'],
       {cwd:dir,env:{PATH:process.env.PATH,HOME:cli.root},timeout:40000},(error,stdout,stderr)=>resolve({error,stdout,stderr}));
   });
-  while(seen.length<40)await delay(20);
+  await requests(40,ended);
   const stopped=Date.now();
   child.kill('SIGINT');
   const {error}=await ended;

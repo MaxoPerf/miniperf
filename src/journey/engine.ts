@@ -69,6 +69,8 @@ function healFromStep(value:unknown){
 /** One thread of a run on several cores. It runs its share of the users and writes no files. */
 export interface Core {
   partition:{index:number;count:number};
+  /** Shared by all threads. Two numbers for each execution, see `createPacer`. */
+  slots:BigInt64Array;
   add:(sample:SampleObservation)=>Promise<number>;
   outcome:ReturnType<typeof outcomeWriter>['record'];
   failed:(execution:number,slot:number,error:{name:string;message:string})=>void;
@@ -1387,7 +1389,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const scheduler=used?.schedulers.get(plan);
           const pacer=createPacer(plan.pacing,slots,signal,used?used.drain:options.drainSignal,
             start===undefined?undefined:{start,first,stride:partition.count,total:size,
-              ...(core&&{catchUp:true,atUnixMs:release})},scheduler);
+              ...(core&&{slots:core.slots.subarray(planIndex*2,planIndex*2+2),atUnixMs:release})},scheduler);
           // Execution rows can repeat the same scenario. Keep local actor keys unique
           // and filesystem-safe while preserving the name used by saved samples.
           const actorId=journeyActor(plan,planIndex);
