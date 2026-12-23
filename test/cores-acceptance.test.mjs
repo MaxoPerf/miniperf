@@ -5,7 +5,7 @@ import {execFile} from 'node:child_process';
 import {createConnection} from 'node:net';
 import {createServer} from 'node:http';
 import {mkdtemp,readdir,readFile,writeFile} from 'node:fs/promises';
-import {dirname,join} from 'node:path';
+import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {installPackedCli} from './support/packed-cli.mjs';
 
@@ -81,7 +81,8 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
     rampWorkers:{row:'executor: http\n    concurrency: 64\n    rampWorkers: 2\n    rampUp: 1s'},
     'browser scenarios':{row:'concurrency: 64\n    executor: browser',step:'\n    - go: '+url},
     'judge steps':{step:'\n        judge: {rubric: Is it polite, threshold: 0.5}'},
-    'AI steps':{row:'executor: http\n    concurrency: 64',env:{PATH:dirname(process.execPath)},step:'\n    - ai: {instruction: The status is 200, action: assert, mode: runtime}'},
+    // Its own provider and an empty PATH: an AI tool on this machine must not decide the result.
+    'AI steps':{row:'executor: http\n    concurrency: 64',env:{PATH:cli.root},args:['--runtime-provider','local','--runtime-model','fixture','--runtime-endpoint',url+'v1'],step:'\n    - ai: {instruction: The status is 200, action: assert, mode: runtime}'},
     tools:{top:'tools:\n  calc: {module: ./calc.mjs}',args:['--trust-tools']},
     'MCP servers':{top:'mcp:\n  shop: {command: node, args: [shop.mjs]}',args:['--trust-tools']},
     'failed-exchange capture':{env:{MAXOPERF_RUNNER_ERROR_BODY_CAPTURE:'1'}},
