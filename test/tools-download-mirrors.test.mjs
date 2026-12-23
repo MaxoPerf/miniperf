@@ -100,3 +100,10 @@ test('a host that delivers some bytes and then freezes is abandoned after its st
   assert.deepEqual(await readFile(h.file),bytes);
   assert.equal(h.calls[1],1);
 });
+
+test('a sole host that freezes fails after an explicit stall budget instead of hanging',{timeout:20_000},async t=>{
+  const h=await hosts(t,(_req,res)=>{res.writeHead(200,{'Content-Length':bytes.length});res.write(bytes.subarray(0,4));});
+  const started=performance.now();
+  await assert.rejects(cachedPackageFile(h.file,{sha256,urls:[h.urls[0]],hostBudgetMs:400}),/Could not download and verify package file/);
+  assert.ok(performance.now()-started<10_000);
+});

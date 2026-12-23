@@ -29,8 +29,8 @@ const fetchFile = async (dir, url, sha256) => {
   const urls = url.startsWith('https://repo.maven.apache.org/maven2/')
     ? [url, url.replace('https://repo.maven.apache.org/maven2/','https://maven-central.storage-download.googleapis.com/maven2/')] : [url];
   for (let attempt = 1;; attempt++) {
-    try { return await cachedPackageFile(join(process.env.MINIPERF_CONTROL_DOWNLOADS ?? dir, sha256), {urls, sha256, signal:AbortSignal.timeout(90000)}); }
-    catch (error) { if (attempt === 4 || /SHA-256 mismatch/.test(String(error?.cause?.message ?? error?.message))) throw error; }
+    try { return await cachedPackageFile(join(process.env.MINIPERF_CONTROL_DOWNLOADS ?? dir, sha256), {urls, sha256, hostBudgetMs:45000, signal:AbortSignal.timeout(600000)}); }
+    catch (error) { if (attempt === 3 || /SHA-256 mismatch/.test(String(error?.cause?.message ?? error?.message))) throw error; }
   }
 };
 

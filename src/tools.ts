@@ -291,7 +291,8 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
       // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
       const last = index === opts.urls.length - 1;
       // A slow host that keeps delivering bytes keeps its place; only a host that makes no progress is abandoned.
-      const stall = last ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
+      // The last host is only watched when the caller asks for it by passing a stall budget.
+      const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
       const signal = stall ? AbortSignal.any([stall.signal, ...(opts.signal ? [opts.signal] : [])]) : opts.signal;
       try {
         await download(url, pending, {...opts, signal});
