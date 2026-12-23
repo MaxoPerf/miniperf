@@ -9,7 +9,8 @@ test('a sentence in the form of a check, with no action in it, is a check line',
       'Vérifie que le bouton « Send request » est désactivé','Prüfe, dass der billigste Flug 89 € kostet','Comprueba que el total es 5'])
     assert.equal(isCheckLine(sentence),true,sentence);
   for(const sentence of ['Check the newsletter box','check that box','Click Save, the banner should appear','Make sure the box is ticked and then click Send',
-      'Vérifie que la case est cochée puis clique sur Send','The welcome message should say: Hello','Add a note that says Eggs'])
+      'Vérifie que la case est cochée puis clique sur Send','The welcome message should say: Hello','Add a note that says Eggs',
+      'Drag Alpha onto Done; it should move there','Drag Alpha onto Done and it should say "Done: Alpha"','Upload avatar.png; the preview should appear','Upload avatar.png. A thumbnail should appear'])
     assert.equal(isCheckLine(sentence),false,sentence);
 });
 
@@ -82,6 +83,7 @@ test('a compiled check has to carry the claim itself, not a word beside it',()=>
     [has('credit limit'),'Check that the balance is lower than the credit limit'],[has('the cart'),'Check that the cart is empty'],
     [wait('checked','#basic'),'Check that the selected plan is Pro','Basic'],[wait('enabled','#go'),'Check that 5 seats are available','Go'],
     [wait('disabled','button:text-is("09:00")'),'the 10:00 slot is disabled'],
+    [text('order'),'The order became paid'],[text('paid'),'The order is unpaid in the paid list'],
   ])assert.equal(provesLine(action,line,name),false,line);
 });
 
@@ -95,9 +97,10 @@ test('an action with a claim is told from two actions',()=>{
   assert.equal(mayClaim('Click Save and check the total'),true);
   assert.equal(mayClaim('Fill in the form and check the terms box'),false);
   for(const [action,line,told] of [[text('Save'),'Click Save and check that it says Saved',false],[has('Save'),'Click Save and check that it says Saved',false],
+    [text('total'),'Click Save and check the total is 10',false],[text('10'),'Click Save and check the total is 10',true],[text('Total: 10'),'Click Save and check it says Total: 10',true],
     [text('Saved'),'Click Save and check that it says Saved',true],[wait('visible','body'),'Click Save and the page says Saved',false],[wait('disabled','#x'),'Click Save and check that it is disabled',true]])
     assert.equal(tells(action,line),told,line);
-  for(const line of ['A member should be able to easily see the Delete account button','Visitors should be able to review the order'])assert.equal(isCheckLine(line),true,line);
+  for(const line of ['A member should be able to easily see the Delete account button','Visitors should be able to review the order','A member should be able to now see the Delete account button','A guest should be able to quickly and easily see the total'])assert.equal(isCheckLine(line),true,line);
 });
 
 test('a check proves every word of its claim, and every claim of the sentence',()=>{
@@ -112,7 +115,7 @@ test('a check proves every word of its claim, and every claim of the sentence',(
   ])assert.equal(provesClaims([{action,name}],sentence),true,sentence);
   assert.equal(provesClaims([{action:says('#s','paid'),name:'paid'},{action:says('#t','10'),name:'10'}],'The status is paid and the total is 10'),true);
   assert.deepEqual(claimsOf('Check that it is red and large'),['Check that it is red and large']);
-  for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Buy then you see Thank you'])
+  for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Save and confirm the total is 10','Click Save so that the message Saved appears','Click Buy then you see Thank you'])
     assert.equal(actsAndClaims(line),true,line);
   for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join'])assert.equal(actsAndClaims(line),false,line);
 });

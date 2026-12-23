@@ -88,6 +88,21 @@ function safeText(value:string){
   return redactProviderText(redactEvidenceText(value));
 }
 
+// Header names with values that identify nobody. Any other one is sent only when the line names it.
+const publicHeader=/^(?:content-(?:type|length|encoding|language|disposition)|cache-control|expires|last-modified|etag|age|vary|allow|location|retry-after|accept-ranges|date|server|access-control-[\w-]+|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|(?:x-)?ratelimit-[\w-]+|deprecation|sunset)$/i;
+const privateHeader=/cookie|auth|session|csrf|xsrf|signature|nonce|(?:^|-)(?:sid|pin|otp|code|token|key|secret|pass\w*|pwd)(?:-|$)/i;
+/** Hides the columns of a CSV whose names stand for a credential. */
+function maskedCsv(body:string){
+  const secret=new Set<number>();
+  let row=0,column=0;
+  return body.replace(/("(?:[^"]|"")*"|[^",;\t\r\n]*)([,;\t]|\r?\n|$)/g,(all,cell:string,end:string)=>{
+    const name=cell.replace(/^"|"$/g,'').trim(),at=column;
+    if(!row&&(privateField.test(name)||privateHeader.test(name.replace(/[\s_]+/g,'-'))))secret.add(at);
+    const hide=row>0&&secret.has(at)&&name!=='';
+    if(/[\r\n]/.test(end)){row++;column=0;}else column++;
+    return hide?'[REDACTED]'+end:all;
+  });
+}
 function observation(observationId:string,instruction:string,response:ApiRuntimeResponse,secrets:readonly string[],
   mode:ApiRuntimeMode,allow?:ApiRuntimeEvidence['allow'],labels?:string[]) {
   const {status,body,headers}=response;
@@ -113,10 +128,11 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
   }
   // Inspect decoded JSON keys and strings, including escaped credentials.
   // Never send a truncated document or fall back to raw text on parse failure.
-  const json=!statusOnly&&(contentType?.endsWith('json')||/^\s*[\[{"]/.test(body));
+  const json=!statusOnly&&(contentType?.endsWith('json')||contentType!=='text/csv'&&/^\s*[\[{"]/.test(body));
   if(!json&&/^\s*</.test(body))throw unsafe();
-  const data:unknown=json?JSON.parse(body):body;
-  let redacted=response.redacted===true,nodes=4096;
+  const csv=contentType==='text/csv'?maskedCsv(body):body;
+  const data:unknown=json?JSON.parse(body):csv;
+  let redacted=response.redacted===true||csv!==body,nodes=4096;
   // Collect sensitive values before visiting public fields: the same token
   // may appear earlier under an unrelated key.
   function scan(value:unknown,depth:number,masked=false){
@@ -163,10 +179,10 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
     } catch {return;}
     return value as string|number|boolean;
   }
-  const text=json?aiJson(clean(data),sensitive,32768):clean(body) as string;
+  const text=json?aiJson(clean(data),sensitive,32768):clean(csv) as string;
   // Only a line that speaks of headers sees them, and never one that may hold a credential.
   const shown=/\bheaders?\b|(?<!\p{L})(?:kopfzeile|en-t[êe]te|cabecera|encabezado|cabeçalho|intestazione)/iu.test(instruction)?Object.entries(headers??{}).filter(([name,value])=>
-    /^[\w-]{1,64}$/.test(name)&&!privateField.test(name)&&!/cookie|auth|session|csrf|xsrf|signature|nonce/i.test(name)&&value.length<=256&&!credential.test(value)&&clean(value)===value).slice(0,40):[];
+    /^[\w-]{1,64}$/.test(name)&&(publicHeader.test(name)||name.toLowerCase().split('-').every(word=>word==='x'||new RegExp('(?<![a-z\\d])'+word+'(?![a-z\\d])','i').test(instruction)))&&!privateField.test(name)&&!privateHeader.test(name)&&value.length<=256&&!credential.test(value)&&clean(value)===value).slice(0,40):[];
   const evidence:ApiRuntimeEvidence={schemaVersion:2,observationId,mode,response:{status,body:text,...(shown.length&&{headers:Object.fromEntries(shown)})},redacted,
     ...(allow&&{allow}),...(labels!==undefined&&{labels})};
   if(safeText(instruction)!==instruction)throw unsafe();

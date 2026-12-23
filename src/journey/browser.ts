@@ -476,10 +476,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const promptingActions=new Set(['click','doubleClick','contextClick','submit','mouseDown','mouseUp','press','keys','go','back',
     'forward','reload','scriptEval','drag','select','check','uncheck','upload','openWindow','editContent']);
   const unanswered:string[]=[];
+  const raised=new Set<string>();
+  let known=false;
   function answerDialogs(tab:Page){
     tab.on('dialog',dialog => {
-      const next=dialogs.shift();
-      if(!next&&['confirm','prompt'].includes(dialog.type()))unanswered.push(dialog.message());
+      // While a line is compiled, an answer is only for a question that was shown to the provider.
+      const text=dialog.message().slice(0,300),next=known&&!raised.has(text)?undefined:dialogs.shift();
+      raised.add(text);
+      if(!next&&['confirm','prompt'].includes(dialog.type()))unanswered.push(text);
       (next?.mode==='accept'?dialog.accept(next.prompt):dialog.dismiss()).catch(() => { /* already handled or page closed */ });
     });
   }
@@ -1195,5 +1199,5 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
   if (stubbing) await setHeaders([]);
-  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>dialogs.splice(0).length, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, asked:()=>unanswered.splice(0),disarm:()=>{known=false;return dialogs.splice(0).length;},onlyKnown:(only:boolean)=>{known=only;}, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

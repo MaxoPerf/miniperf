@@ -48,9 +48,12 @@ export function uploadFiles(step:Record<string,unknown>) {
 }
 
 /** File names in a sentence, such as "upload avatar.png as my picture". */
+export const namedFiles=(line:string)=>[...new Set([...line.match(/(?<![\p{L}\p{N}_./:@-])[\p{L}\p{N}_-][\p{L}\p{N}_./-]*\.[a-z]\w{0,11}(?![\p{L}\p{N}_/@-]|\.[\p{L}\p{N}_])/giu)??[],
+  ...[...line.matchAll(/(["'`])((?:(?!\1)[^\n\\]){1,200})\1|[\u201c\u201e]([^\n\u201c\u201d\\]{1,200})[\u201c\u201d]/gu)].map(row=>(row[2]??row[3]).trim()).filter(name=>/^[\p{L}\p{N}_][^:]*\.\w{1,12}$/u.test(name))])];
+export const unnamedFile='The line has to name the file with its ending. A name with spaces needs quotes, such as "my photo.png"';
 function sentenceFiles(step:Record<string,unknown>) {
   const line=typeof step.ai==='string'?step.ai:(step.ai as {instruction?:unknown}|null|undefined)?.instruction;
-  return typeof line==='string'&&line.length<=2000?[...new Set(line.match(/(?<![\w./:@-])[\w-][\w./-]*\.[a-z]\w{0,7}(?![\w/@-])/gi)??[])]:[];
+  return typeof line==='string'&&line.length<=2000?namedFiles(line):[];
 }
 
 export function protoFiles(step:Record<string,unknown>):string[]|undefined {

@@ -2,13 +2,13 @@ import {isPromptQuestion} from './prompt-source.js';
 
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
-const act=String.raw`(?:click|tap|hit|push|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|buy|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
+const act=String.raw`(?:click|tap|hit|push|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
 const acts=new RegExp(String.raw`(?:^|[\n.;,]|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
 const asks=/^\s*(?:please\s+)?(?:check (?:that(?! (?:check)?box)|if|whether)|make sure|ensure|confirm that|vérifie[rz]? (?:que|qu['’])|assure[z]?[- ](?:toi|vous) qu|prüfe,? (?:dass|ob)|stelle sicher|comprueba que|verifica (?:que|che)|asegúrate de que|controlla (?:che|se)|assicurati che|verifique (?:que|se)|confira se|controleer (?:of|dat)|sprawdź,? (?:czy|że)|upewnij się|проверь|убедись)(?!\p{L})/iu;
 
 /** A sentence in the form of a check, with no action in it. */
 export function isCheckLine(sentence:string){
-  return (asks.test(sentence)||/\bshould\b(?!\s+(?:(?:say|read)\s*:|be able(?! to (?:\w+ly )?(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow))/i.test(sentence))&&!acts.test(sentence);
+  return (asks.test(sentence)||/\bshould\b(?!\s+(?:(?:say|read)\s*:|be able(?! to (?:(?:\w+ly|now|then|also|still|always|just|and|even) )*(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow))/i.test(sentence))&&!acts.test(sentence);
 }
 
 /** "Can you press Go for me?" has the form of a question and asks for an action. "Can you see the logo?" does not. */
@@ -96,10 +96,10 @@ export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
-const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm that|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
+const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= (?:that|the|it|there)(?!\p{L}))|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
 /** Whether a sentence claims something that has to be checked, on its own or after an action. */
 export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence)||result.test(sentence);
-const result=/\bshould\b(?!\s+(?:be able(?! to (?:\w+ly )?(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow|say\s*:|read\s*:))/i;
+const result=/\bshould\b(?!\s+(?:be able(?! to (?:(?:\w+ly|now|then|also|still|always|just|and|even) )*(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow|say\s*:|read\s*:))/i;
 /** An action that also asks for a check. "Tick the terms and check the newsletter" only acts, so a bare "check" needs its claim. */
 export const actsAndClaims=(sentence:string)=>{
   const found=claim.exec(sentence);
@@ -108,7 +108,7 @@ export const actsAndClaims=(sentence:string)=>{
     shows.test(sentence)||result.test(sentence)&&acts.test(sentence);
 };
 // "Click Save and the page says Saved", "click Buy, then you see Thank you".
-const shows=/(?:(?<!\p{L})(?:and|then)\s+|[,;.]\s*)(?:and\s+|then\s+)*(?:it|you|there|(?:the|a|an|my|its)\s[\p{L}\p{N} ]{1,40}?)\s+(?:should|must|says?|shows?|reads?|sees?|displays?|will say|will show|appears?)(?!\p{L})|(?<!\p{L})(?:and|then)\s+(?:then\s+)?see\s+(?!(?:if|whether)\s)\p{L}/iu;
+const shows=/(?:(?<!\p{L})(?:and|then|so that|so|until)\s+|[,;.]\s*)(?:and\s+|then\s+)*(?:it|you|there|(?:the|a|an|my|its)\s[\p{L}\p{N} ]{1,40}?)\s+(?:should|must|says?|shows?|reads?|sees?|displays?|will say|will show|appears?)(?!\p{L})|(?<!\p{L})(?:and|then)\s+(?:then\s+)?see\s+(?!(?:if|whether)\s)\p{L}/iu;
 /** "Click Save and check the total" may look at the total, or tick something. */
 export const mayClaim=(sentence:string)=>!actsAndClaims(sentence)&&/(?:(?<!\p{L})(?:and|then)\s+|[,;.]\s*)(?:then\s+)?check the \p{L}/iu.test(sentence)&&!/check the [\p{L} ]*(?:box|checkbox|option|radio)(?!\p{L})/iu.test(sentence);
 /** "Click Buy" or "Can you press Go?": a sentence in the form of an order. */
@@ -147,7 +147,7 @@ const generic=new Set(('button buttons link links field fields box checkbox radi
   'knopf schaltfläche feld kästchen schalter bouton lien champ case botón enlace campo casilla pulsante bottone casella').split(' '));
 /** The words of an element: its name and those in its selector. */
 const knownWords=(name:string,css:unknown)=>new Set(content(name+' '+String(css??'').replace(/:(?:is|not)\((?:[^()]|\([^()]*\))*\)$/,' ').replace(/[^\p{L}\p{N}.,:]+/gu,' ').replace(/([a-z])([A-Z])/g,'$1 $2')));
-const copula=/(?<![\p{L}\p{N}])(?:is|are|be|was|were|says?|shows?|reads?|equals?|contains?|displays?|holds?|lists?|includes?|counts?|totals?|has|have|costs?|ist|sind|steht|zeigt|hat|kostet|est|sont|affiche|es|está|son|muestra|è|sono|mostra)(?![\p{L}\p{N}])|=/giu;
+const copula=/(?<![\p{L}\p{N}])(?:is|are|be|was|were|became|becomes?|turned|turns|went|stays?|remains?|says?|shows?|reads?|equals?|contains?|displays?|holds?|lists?|includes?|counts?|totals?|has|have|costs?|ist|sind|steht|zeigt|hat|kostet|est|sont|affiche|es|está|son|muestra|è|sono|mostra)(?![\p{L}\p{N}])|=/giu;
 /** The same for an action that a provider chose while it looked at the page. `name` is the name of the element it chose. */
 export function provesLine(action:object,sentence:string,name=''){
   if(!proves(action,sentence))return false;
@@ -159,11 +159,14 @@ export function provesLine(action:object,sentence:string,name=''){
     if(negated.test(rest)||gone.test(rest))return false;
     if(quotedClaims(sentence).some(said=>text.includes(said)||said.includes(text)))return true;
     // "The cart is empty" claims "empty". That the element says "cart" is no proof.
-    const verbs=[...line.matchAll(copula)],verb=verbs.at(-1);
+    const verbs=[...line.matchAll(copula)],verb=verbs.findLast(row=>content(line.slice(row.index+row[0].length)).length);
     const said=new Set([...content(text),...content(text.replace(/[^\p{L}\p{N}.,:]+/gu,' '))]);
     if(!verb)return (line.match(/\d+(?:[.,:]\d+)*/g)??[]).every(number=>said.has(number)||knownWords(name,assertText?.css??assertValue?.css).has(number));
     // "The total is 10 in the cart": where it stands is no claim of its own.
     const claimText=line.slice(verb.index+verb[0].length),place=/\s(?:in|on|at|inside|within)\s(?:the|my|your|this)\s.+$/.exec(claimText);
+    // "Unpaid in the paid list" says nothing about an element that reads "paid".
+    const before=place?content(claimText.slice(0,place.index)):[];
+    if(before.length&&place![0].includes(text)&&!before.some(word=>said.has(word)))return false;
     const after=content(place&&!place[0].includes(text)?claimText.slice(0,place.index):claimText);
     const claimed=/^\W*(?:is|are|was|were)\s/.test(line)&&verbs.length===1?after.slice(-1):after;
     // The element may say "3" and be called "items". At least one word has to be in what it says.
@@ -206,6 +209,10 @@ export const tells=(action:object,sentence:string)=>{
   const {assertText,assertValue,wait}=action as Record<string,{expected?:unknown;css?:unknown;condition?:unknown}|undefined>;
   const text=assertText?.expected??assertValue?.expected??wordsOf(wait?.css);
   if(text===undefined)return typeof wait?.css==='string'&&!!stateOf(wait.css,String(wait.condition));
-  const part=plain(claimPart(sentence)),words=plain(String(text)),at=part.indexOf(words);
+  // "(1)" in "Cart (1)" is the 1 of the line.
+  const part=plain(claimPart(sentence)),words=plain(String(text)).replace(/^\((\d+)\)$/,'$1'),at=part.indexOf(words);
+  // "The total is 10" is not told by an element that says "total".
+  const numbers=(value:string):string[]=>value.match(/\d+(?:[.,:]\d+)*/g)??[];
+  if(claimsOf(part).some(claim=>claim.includes(words)&&numbers(claim).length>0&&!numbers(claim).some(number=>numbers(words).some(own=>own===number))))return false;
   return at>=0&&!/[\p{L}\p{N}]/u.test(part[at-1]??'')&&!/[\p{L}\p{N}]/u.test(part[at+words.length]??'');
 };

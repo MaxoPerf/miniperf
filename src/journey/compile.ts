@@ -9,7 +9,7 @@ export {deterministic};
 import {authScheme,keyFormat,literalCredential,secretMarker} from './public-literal.js';
 export {literalCredential};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
-import {compilationInputs} from './dependencies.js';
+import {compilationInputs,namedFiles,unnamedFile} from './dependencies.js';
 import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {redactor} from './page-look.js';
@@ -340,7 +340,7 @@ const plainWords=new Set(('a about able accept account again agree all am an and
   'lost make me message missing must my need new next no not of old on one open or our page please press refused register rejected '+
   'remember repeat reset retype save says screen see send sent short should show shown sign signed signin signup so stay submit sure take terms text that the into '+
   'their them then there this tick to told too twice update user username verify visible want was wait we weak when which with without wrong you your '+
-  'y und et e accetta acepta termini i los terminos').split(' '));
+  'call fetch use order buy y und et e accetta acepta termini i los terminos').split(' '));
 const sensitiveWord=/^(?:passwords?|credentials)$/;
 /** Whether words, quoted click labels and secret references are all there is. Typing and list signs aside, a number is a possible code. */
 function plainOnly(text:string){
@@ -352,13 +352,19 @@ function plainOnly(text:string){
 const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password'):? (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
 // Only words of letters and short numbers, so nothing here looks like a value.
 const lettersOnly=(text:string)=>(text.match(/[^\s.,;:!?()、。]+/g)??[]).every(item=>/^["“”«»]?(?:[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|#?\d{1,3})["“”«»]?$/u.test(item));
-const plainToken=/\b(?:the|an?|that|this|my) token(?=[.,;!?)]*(?:$| (?:to|and|then|for|when|in)\b))/g;
+const plainToken=/\b(?:the|an?|that|this|my|our|its|your)(?: (?:returned|received|new|fresh|saved|same|access))? token(?=[.,;!?)]*(?:$| (?:to|and|then|for|when|in|from|we|you|i|it|that)\b))/g;
+/** A sentence about a token that an earlier answer gave. It holds words, short numbers and paths, and no value. */
+const plainTokens=(text:string)=>{
+  const rest=text.toLowerCase().replace(plainToken,'it');
+  return rest!==text.toLowerCase()&&!sensitiveField.test(rest)&&!authScheme(text)&&!/[=:]\s*\S/.test(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '))&&
+    !/\b(?:is|to|as|with|called|named|value|header) [^\s]*\d/.test(rest);
+};
 /** What follows a password that is a reference may ask for other things, but not give a second value. */
 function wordsAfterSecret(text:string){
   const next=/^\W*([\p{L}\d]*)/u.exec(text)![1];
   const rest=text.replace(plainToken,'it');
   return (!next||plainWords.has(next)||/^\d$/.test(next))&&!/\b(?:or|else|otherwise|alternatively|type|enter|fill|write|put|change|new|be|bearer|basic|key|session|header)\b/.test(rest)&&!/[=:]\s*\S/.test(rest)&&
-    !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest);
+    !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '));
 }
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
@@ -401,7 +407,7 @@ function unsafeInstruction(text:string){
   const marked=referenced.replace(cookieChoice,'it');
   // "Accept the cookie, then set it to abc123": the choice names no value, the rest does.
   if(marked!==referenced&&(/=\s*\S|\bsid\b|\bsession\s*(?:is|:)/i.test(marked)||/\b(?:set it|its value|the value is)\b/i.test(marked)&&valueLike(marked)))return true;
-  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked)||plainCookie(marked))return false;
+  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked)||plainCookie(marked)||plainTokens(marked))return false;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
     sensitiveSentence.lastIndex=at;
     if(!sensitiveSentence.test(marked))return true;
@@ -548,9 +554,11 @@ const statedDate=(instruction:string,value:string)=>{
 // The names of the months in the languages that sentences are tested in.
 const months=[...new Set(['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).flatMap(month=>
   Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'')))))].join('|');
-const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])`,'i');
+const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])|(?:${months})\.? \d{1,2}(?:st|nd|rd|th)?, \d\d(?![\d:])|(?:next|last|this) year`,'i');
 /** Years that stand in a date. A year alone, as in "© 2019", dates nothing. */
 const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L})(?:${months})\.?,?(?: \d{1,2}(?:st|nd|rd|th)?,?)? (?:de )?(20\d\d)(?!\d)|(?<!\d)(20\d\d)[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.](20\d\d)(?!\d)`,'giu'))]
+  // "Member since March 2019" dates the member, not what the page asks for.
+  .filter(row=>!/(?:since|updated|posted|joined|published|created|founded|modified|registered|born|version|©|copyright)\W*(?:on |in )?(?:\d{1,2} )?$/i.test(text.slice(Math.max(0,row.index-24),row.index)))
   .map(row=>row[1]??row[2]??row[3]);
 const withYears=(instruction:string,years:Iterable<string>)=>yearStated.test(instruction)?instruction:[instruction,...years].join(' ');
 
@@ -563,6 +571,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   const generated=form==='synthetic'?new Set<string>():undefined;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   for (const step of parsed.data) {
+    // The file is pinned by its name in the line, so a line sends no other one.
+    if('upload' in step&&!namedFiles(instruction).includes(step.upload.file))throw Error(invalid().message+'. '+unnamedFile);
     if('wait' in step && 'timeout' in step.wait){
       const timeout=step.wait.timeout;
       if(timeout!=='30s'&&!stated(timeout))throw invalid();
@@ -743,8 +753,11 @@ const unreadable='Your last answer was not valid JSON of an allowed form. Answer
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
 const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
+// "Was not removed", "exists" and "is available" speak of something that is there, so a 404 is no proof.
+const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))/iu;
 // "loads without an error" expects the opposite.
 const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
+const userField=/user|login|e?mail|account|client[-_]?id/i;
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
   shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
@@ -757,9 +770,11 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   let fields=0;
-  const kept=new Map<string,string>();
+  const kept=new Map<string,string>(),tokens=new Map<string,string>();
+  const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
   const result=parsed.data.map(action=>{
     if('httpAssert' in action){
+      if(JSON.stringify(action).includes('${secret.'))throw Error(where+': an answer is never compared with a secret');
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
       if(!written(expected)||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
@@ -779,13 +794,16 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       for(const [name,value] of Object.entries(headers??{})){
         if(name.toLowerCase()==='authorization'){
           const saves=/^Bearer \$\{([A-Za-z_]\w*)\}$/.exec(value)?.[1];
-          if(!saves||!saved.includes(saves))throw invalid();
+          if(!saves||!saved.includes(saves)&&tokens.get(saves)!==URL.parse(url)?.origin)throw invalid();
         }else if(sensitiveField.test(name)||/^(?:host|connection|content-|transfer-|proxy-|sec-|x-forwarded|x-http|x-original|forwarded)|auth|override|rewrite/i.test(name)||
             value.includes('${')||/[^\x20-\x7e]/.test(value)||literalCredential(value)||!written(value))
           throw Error(where+': the value of the header '+name+' must be written in the instruction');
       }
       for(const [field,value] of Object.entries(json??{})){
         if(typeof value!=='string'||value.startsWith('${')&&filled(value)==='0')continue;
+        // A secret goes to the field for one, and a secret user name to the field for that.
+        if(namedValue(value)&&found?.derived&&instruction.includes(value)&&(sensitiveField.test(field)||userField.test(field)&&userField.test(value.slice(9,-1)))){secrets.delete(value);continue;}
+        if(value.includes('${secret.'))throw Error(where+': a secret goes only into a field for one, not into '+redactEvidenceText(field).slice(0,60));
         if(sensitiveField.test(field)&&!namedValue(value))throw Error(where+': the value of '+field+' has to be a secret reference such as ${secret.PASSWORD}');
         if(value.includes('${')||literalCredential(value))throw invalid();
         // A GraphQL query is written by the AI. Its values still come from the sentence.
@@ -808,10 +826,11 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(gone.test(instruction)||absent.test(instruction)))&&!unrefused.test(instruction))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(gone.test(instruction)||absent.test(instruction))&&!present.test(instruction))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
-      if([...found.saved.values()].some(names=>names.includes(name)))throw invalid();
+      if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
+      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path))tokens.set(name,origin);
       if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path)&&!sensitiveField.test(path.split('.').at(-1)!))
         kept.set(name,origin);
     }
@@ -827,6 +846,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     }
     return {request:{...request,...(status!==undefined&&{status}),followRedirects:false as const}};
   });
+  if(secrets.size)throw Error(where+': the request has to send '+[...secrets].join(' and ')+' in a field for it');
   if(found?.derived&&claimsSomething(instruction)&&!result.some(action=>'httpAssert' in action||'request' in action&&action.request.status!==undefined))
     throw Error(where+': the line asks for a check and the answer has none. Add an expect for each claim');
   if(form==='synthetic'&&!fields)throw Error(where+': synthetic form requires at least one form field');
@@ -1430,13 +1450,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
         if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
-      const sent=derived?options.written!.earlier(step):[];
+      const sent=derived?options.written!.earlier(step):[],written=sent.length;
       const readTexts:string[]=[];
       const saved=new Map<string,string[]>();
-      for(const request of sent){
-        const origin=URL.parse(request.url)?.origin??'';
-        saved.set(origin,[...saved.get(origin)??[],...request.saves]);
-      }
+      // What the sentences before this one send is known once they are compiled.
+      const learn=()=>{
+        if(!derived)return;
+        sent.splice(written,Infinity,...earlierSteps(pathId).flatMap(entry=>entry.actions.flatMap(action=>'request' in action?
+          [{method:action.request.method,url:action.request.url,saves:Object.keys(action.request.extract??{})}]:[])));
+        saved.clear();
+        for(const request of sent){
+          const origin=URL.parse(request.url)?.origin??'';
+          saved.set(origin,[...saved.get(origin)??[],...request.saves]);
+        }
+      };
       const previous=precedingRequest;
       const assertion=checks&&!derived&&!(sends&&!precedingRequest);
       const allow=assertion?undefined:authored??derived;
@@ -1686,6 +1713,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const prepare=async(execute:boolean)=>{
         let executed=false;
         let compiled:Entry;
+        learn();
         const reuse = cached && reusable();
         if (reuse) {
           if(scheduledActions){
@@ -1856,6 +1884,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
+              // Actions that ran before another one of the same answer failed. The page may not show that they did.
+              let began=0,ran:object[]=[];
               const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
                 signal.throwIfAborted();
                 const looked=expects(miss?.raw??{});
@@ -1873,7 +1903,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
                 if(failures>3)throw (error as Error).message?.startsWith(where)?Error((error as Error).message+(hint?': '+hint:'')):Error(where+': '+text);
                 if(miss)unmet.push({...miss,text});
-                note='The last action was not done, nothing was sent to the page: '+(hint??text);
+                const kept=done.slice(began).filter(action=>acting.some(kind=>kind in action));
+                if(kept.length)ran=kept;
+                note=(kept.length?'Your answer was done up to '+JSON.stringify(kept.at(-1))+', also when the page does not show it. Do not repeat that. The next action':'The last action')+
+                  ' was not done, nothing was sent to the page: '+(hint??text);
               };
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
@@ -1937,6 +1970,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 // AI judges the whole line at the end, so waits and checks beside that add nothing.
                 if(!more&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
                 let broken=false;
+                began=done.length;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
                 if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
                   if(refuted)options.onWarning?.((options.locate?.(pathId)??where)+': a fixed check of this line ran and was false. AI checks the line on every run instead');
@@ -1952,6 +1986,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                   let action:Entry['actions'][number],missed=false;
+                  if('shown' in raw){
+                    // The message was on the page and is gone, so it is not looked for again. A run waits for it right after the action.
+                    let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
+                    if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
+                    const text=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',low=text.toLowerCase();
+                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>row.toLowerCase().includes(low))){
+                      failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
+                    }
+                    const css=':text("'+text+'")';
+                    action=validate([...done,{wait:{css,condition:'visible',timeout:'30s'}}],dated(),where,form,input,true).at(-1)!;
+                    done.splice(at,0,action);
+                    names.set(action,text);
+                    continue;
+                  }
                   try{
                     if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
                     if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
@@ -1978,6 +2026,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  if(ran.some(earlier=>isDeepStrictEqual(earlier,action))){
+                    ran=[];
+                    failed(Error('this action was already done, see "done". Go on with what is missing. Give it again only when the line asks for it twice'));broken=true;break;
+                  }
                   if('dialog' in action){answers.push(action);continue;}
                   if(answers.length&&!isDeepStrictEqual(action,asker)){
                     answers=[];
@@ -1992,6 +2044,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const frame=looking.looks.frame;
                   if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
                   try{
+                    // An answer is for the question that was shown, not for another one.
+                    if(answers.length)await looking.looks.onlyKnown(isDeepStrictEqual(action,asker));
                     for(const answer of answers)await looking.execute({...metadata,...answer},pathId,true,true,true);
                     if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
                     try{await looking.execute({...metadata,...action},pathId,true,true,true);}
@@ -2014,7 +2068,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(!isDeepStrictEqual(action,asker))questions=0;
                     asker=action;
                     questions=Math.max(questions,taken.length)+1;
-                    note='The page asked "'+asked[0]+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
+                    note='The page asked "'+asked.join('" and "')+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
                       '{"dialog":{"mode":"accept"}} directly before the same action'+(questions>1?', one for each of its '+questions+' questions':'')+'. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
                     broken=true;break;
                   }
@@ -2055,7 +2109,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     continue;
                   }
                   if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||tells(action,instruction))){
-                    failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result');
+                    failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
                     continue;
                   }
                   break;

@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
-import {localFile,uploadFiles} from './dependencies.js';
-import {inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
+import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
+import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,rememberTexts,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -518,6 +518,13 @@ export function liveDriver(bundle:Project,options:Settings){
     checkOrigin(active.page.url());
     return active.page;
   }
+  // From here on the page remembers the messages that the next action brings up, also on the page it opens.
+  const watched=new WeakSet<BrowserContext>();
+  async function remember(page:Page){
+    const context=page.context();
+    if(!watched.has(context)){watched.add(context);await context.addInitScript(rememberTexts);}
+    await page.evaluate(rememberTexts).catch(()=>{});
+  }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
     async view(maxBytes:number){
@@ -526,8 +533,11 @@ export function liveDriver(bundle:Project,options:Settings){
       // A page may still move on after a click, and the next one can be read.
       for(let turn=0;;turn++)try{seen=await pageView(await opened(),secrets(),maxBytes);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
-      return seen.view;
+      const gone=await looks.gone();
+      return {...seen.view,...(gone.length&&{gone})};
     },
+    /** Messages that the last action brought up and that are gone again. */
+    async gone(){return goneTexts(await opened(),secrets());},
     async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
     async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
@@ -536,8 +546,10 @@ export function liveDriver(bundle:Project,options:Settings){
     frame:undefined as string|undefined,
     /** Takes back the answers that no question used, and says how many. */
     async disarm(){return (await session()).disarm();},
+    /** Whether the next answers are only for questions that the page asked before. */
+    async onlyKnown(only:boolean){(await session()).onlyKnown(only);},
     /** Questions that the browser asked and that nobody answered. */
-    async asked(){return (await session()).asked().map(text=>text.slice(0,300));},
+    async asked(){return (await session()).asked();},
     async target(action:Fields,sentence:string,checking:boolean):Promise<Fields>{
       looks.frame=undefined;
       if('dialog' in action)return action;
@@ -553,7 +565,7 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       if(kind==='upload'){
         const {file,...rest}=value as Fields;
-        if(typeof file!=='string'||!new RegExp('(?<![\\w./-])'+file.replace(/[^\w]/g,'\\$&')+'(?![\\w/-]|\\.\\w)').test(sentence))throw Error('the file has to be named in the line');
+        if(typeof file!=='string'||!namedFiles(sentence).includes(file))throw Error(unnamedFile);
         const {hover:field}=await looks.target({hover:rest},sentence,checking) as {hover:{css:string}};
         const top=await opened(),frame=looks.frame?top.frameLocator('css='+looks.frame):top;
         const stop=(text:string)=>Object.assign(Error(text),{final:true});
@@ -571,12 +583,14 @@ export function liveDriver(bundle:Project,options:Settings){
           words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
         const text=String(rest.value),secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'';
         const parts=(value:string):string[]=>(value.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[\p{L}]+/gu)??[]);
-        const passwordWord=/^(?:pass|pwd|pin|otp|token|secret|code|key|cvc|cvv|contraseña|senha|has[łl]o|пароль|parola|wachtwoord|kennwort)$|(?:password|passwd|passwort|passcode|passphrase|pwd|token|apikey)$/;
+        const passwordWord=/^(?:pass|pwd|pin|otp|token|secret|code|key|cvc|cvv|contraseña|senha|has[łl]o|пароль|parola|wachtwoord|kennwort)$|(?:password|passwd|passwort|passcode|passphrase|pwd|pw|token|apikey)$/;
+        // "Promo code", "Boarding pass number" and "Admin notes" are no fields for a secret, unless the secret has that name.
+        const publicWord=/^(?:promo|promotion|coupon|voucher|gift|discount|referral|invite|boarding|zip|post|postal|country|area|product|comments?|notes?|reviews?|messages?|search|public|description|bio)$/;
         const at=sentence.indexOf(text),around=sentence.slice(Math.max(0,at-40),at+text.length+30).toLowerCase();
         // A user name or an address may go into any one-line field. Anything else goes where a password or a thing of its name belongs.
         const open=parts(secret).some(part=>/^(?:users?|username|login|e?mail|name|account|phone|tel|address|id|city|company)$/.test(part))&&!parts(secret).some(part=>passwordWord.test(part))&&
           !/(?:password|passwort|\bpin|token)\W*(?:is|of|with|to|:)?\W*$/.test(around.slice(0,around.indexOf(text.toLowerCase())))&&!/as (?:the |my )?(?:password|pin|token)/.test(around);
-        if(fields.some(field=>!field||!open&&!field.hidden&&!parts(field.words).some(word=>passwordWord.test(word)||word.length>2&&parts(secret).includes(word))))throw Error(secretField);
+        if(fields.some(field=>!field||!open&&!field.hidden&&(parts(field.words).some(word=>publicWord.test(word)&&!parts(secret).includes(word))||!parts(field.words).some(word=>passwordWord.test(word)||word.length>2&&parts(secret).includes(word)))))throw Error(secretField);
       };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
@@ -840,6 +854,7 @@ export function liveDriver(bundle:Project,options:Settings){
               .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
             if(!same) throw Error('Invalid or changed live target. Review the current page.');
             checkDispatch();
+            await remember(active.page);
             try {await active.clickObserved(target);}
             finally {await release();}
             if(typeof save==='string') assign(scope,save,undefined);
@@ -853,6 +868,7 @@ export function liveDriver(bundle:Project,options:Settings){
         const resolved=access?action:fields(resolve(action),'live browser action');
         const files=uploadFiles(action);
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
+        if(['click','doubleClick','type','select','press','submit','check','uncheck','drag','upload'].some(kind=>action.action===kind||Object.hasOwn(action,kind)))await remember(active.page);
         const result=await active.execute(resolved,scope);
         keep(marked,result);
         if(typeof save==='string') assign(scope,save,result);

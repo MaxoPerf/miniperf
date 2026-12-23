@@ -768,7 +768,8 @@ live('a day needs no year when the page shows the year',async t=>{
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
   }
   // A year that dates nothing on the page, or that the line states itself.
-  for(const [page,line] of [['© Acme 2019','move it to march 19'],['2015-2019 Acme','move it to march 19'],['Since 2019','move it to march 19'],['18 March 2019',"move it to 19 march '27"],['18 March 2019','move it to 19 March 27']]){
+  for(const [page,line] of [['© Acme 2019','move it to march 19'],['2015-2019 Acme','move it to march 19'],['Since 2019','move it to march 19'],['18 March 2019',"move it to 19 march '27"],['18 March 2019','move it to 19 March 27'],['Updated March 2019','move it to March 19, 27'],
+    ['Member since March 2019','move it to march 19'],['Posted 01/2019','move it to 19 March next year']]){
     const bad=await setup(t,{html:html.replace('YEAR',page),steps:()=>[{ai:line}],repeat:true,replies:[data=>steps({type:{ref:ref(data,/New date/),value:'2019-03-19'}})]});
     await assert.rejects(bad.compile(),/invalid or unsafe/,page+line);
   }
@@ -802,11 +803,17 @@ live('a sentence after an upload step sees the page with the file, and the file 
   said.hits.length=0;
   await said.replay();
   assert.deepEqual(said.hits.filter(path=>path==='/sent'),['/sent']);
-  for(const [line,file] of [['send my picture','avatar.png'],['send ../plan.txt','plan.txt'],['send avatar.png.bak','avatar.png']]){
+  for(const [line,file] of [['send my picture','avatar.png'],['send ../plan.txt','plan.txt'],['send avatar.png.bak','avatar.png'],['send my photo.png','my photo.png']]){
     const s=await setup(t,{html,steps:()=>[{ai:line}],repeat:true,replies:[give(file)]});
     await writeFile(join(s.dir,file),'x');
-    await assert.rejects(s.compile({trustTools:true}),/named in the line/,line);
+    await assert.rejects(s.compile({trustTools:true}),/has to name the file/,line);
   }
+  // A name in quotes is pinned too, so a changed file is noticed.
+  const spaced=await setup(t,{html,steps:()=>[{ai:'send "my photo.png" as my picture'}],repeat:true,replies:[give('my photo.png')]});
+  await writeFile(join(spaced.dir,'my photo.png'),'x');
+  await spaced.compile({trustTools:true});
+  await writeFile(join(spaced.dir,'my photo.png'),'y');
+  await assert.rejects(spaced.replay(),/changed|stale/i);
   const out=await setup(t,{html,steps:()=>[{upload:{css:'#f',file:'../outside.png'}},{ai:'send the picture'}],replies:[click]});
   await assert.rejects(out.compile({trustTools:true}),/project-local|ENOENT/);
 });
@@ -831,6 +838,25 @@ live('an answer to a dialog is taken only after the page asked, and never waits 
   assert.ok(!unused.hits.includes('/deleted'));
 });
 
+live('a message that is gone again before the AI looks is checked by the words it showed',async t=>{
+  const html=`<!doctype html><div id="toast" role="status"></div><p>Cart</p><button onclick="const d=document.createElement('b');d.textContent='You are on the list, welcome';document.body.append(d);setTimeout(()=>d.remove(),400)">Subscribe</button>
+<button onclick="toast.textContent='Saved';setTimeout(()=>toast.textContent='',400)">Save</button><button onclick="fetch('/quiet')">Quiet</button>`;
+  const shown=text=>data=>{assert.ok(data.view.gone?.some(row=>row.includes(text)),JSON.stringify(data.view.gone));return steps({shown:text});};
+  const click=(name,...more)=>data=>({steps:[press(name)(data),...more,{continue:true}]});
+  const s=await setup(t,{html,steps:()=>[{ai:'Click Subscribe and check that it says on the list'}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),shown('on the list')]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0].map(action=>action.wait?.css),[undefined,':text("on the list")','b']);
+  await s.replay();
+  for(const [line,text] of [['Click Subscribe and check that it says on the list','welcome'],['Click Subscribe and check that it says Sold out','Sold out']]){
+    const bad=await setup(t,{html,steps:()=>[{ai:line}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),...Array(6).fill(()=>steps({shown:text}))]});
+    await assert.rejects(bad.compile(),/shown/,text);
+  }
+  // Only the last action counts.
+  const old=await setup(t,{html,steps:()=>[{click:{role:'button',name:'Save'}},{pauseFor:'1s'},{ai:'Click Quiet and check that it says Saved'}],replies:[click('Quiet'),
+    data=>{assert.equal(data.view.gone,undefined);return steps({shown:'Saved'});},...Array(6).fill(()=>steps({shown:'Saved'}))]});
+  await assert.rejects(old.compile(),/shown/);
+});
+
 live('a yes goes only to the action that asked, once for each question, and a repeated click stops',async t=>{
   const html=`<!doctype html><button onclick="confirm('Keep draft?')">Save</button><button onclick="if(confirm('Delete everything?'))fetch('/wiped')">Wipe</button>
 <button onclick="fetch('/tried');if(confirm('Delete?')&&confirm('Really?'))fetch('/gone')">Delete order</button>`;
@@ -849,6 +875,13 @@ live('a yes goes only to the action that asked, once for each question, and a re
   await twice.replay();
   assert.equal(twice.hits.filter(path=>path==='/gone').length,2);
 
+  // The page asks something else the second time, so the yes for the first question is not used for it.
+  const changes=`<!doctype html><button onclick="if(!window.n){window.n=1;confirm('Keep draft?')}else if(confirm('Delete everything?'))fetch('/wiped')">Save</button>`;
+  const moved=await setup(t,{html:changes,steps:()=>[{ai:'Click Save'}],replies:[data=>steps(press('Save')(data)),data=>steps(yes,press('Save')(data)),
+    data=>{assert.match(data.note,/Delete everything\?/);return {steps:[{done:true,left:['Save asks to delete everything']}]};}]});
+  await assert.rejects(moved.compile(),/delete everything/);
+  assert.ok(!moved.hits.includes('/wiped'));
+
   const again=await setup(t,{html,steps:()=>[{ai:'Click Delete order'}],repeat:true,replies:[data=>steps(order(data))]});
   await assert.rejects(again.compile(),/asked "Delete\?" and got no answer/);
   assert.equal(again.hits.filter(path=>path==='/tried').length,4);
@@ -857,6 +890,18 @@ live('a yes goes only to the action that asked, once for each question, and a re
     data=>{assert.match(data.note,/does not say yes for it/);return {cannot:{reason:'it asks',instead:''}};}]});
   await assert.rejects(claim.compile(),/cannot be done/);
   assert.ok(!claim.hits.includes('/gone'));
+});
+
+live('an action that ran before another one failed is not sent again, unless the provider insists',async t=>{
+  // The first click changes the page under the second one, and nothing shows that it worked.
+  const html='<!doctype html><button id="a" onclick="fetch(\'/flag-a\');b.replaceWith(b.cloneNode(true))">Flag A</button><button id="b" onclick="fetch(\'/flag-b\')">Flag B</button>';
+  const a=press('Flag A'),b=press('Flag B');
+  const s=await setup(t,{html,steps:()=>[{ai:'Flag A and flag B'}],replies:[data=>steps(a(data),{click:{role:'button',name:'Flag C'}}),
+    data=>{assert.match(data.note,/done up to .*#a.*Do not repeat that/);return steps(a(data),b(data));},
+    data=>{assert.match(data.note,/already done/);return steps(b(data));}]});
+  await s.compile();
+  assert.deepEqual(s.hits.filter(path=>path.startsWith('/flag')),['/flag-a','/flag-b']);
+  assert.equal((await s.actions())[0].length,2);
 });
 
 live('a question that an authored step raised does not repeat the next click',async t=>{
@@ -878,7 +923,8 @@ live('being able to see something is a check, and a password goes only into a fi
   await assert.rejects(bad.compile({secrets}),/only into a field for one/);
   assert.ok(!bad.hits.some(path=>path.includes('zz-secret-9')));
   for(const [field,name,line] of [['Public comment','PW','Fill in the password field with ${secret.PW}'],['Public comment','ADMIN','Enter ${secret.ADMIN} as the password'],
-    ['Search keyword','PASS','Type ${secret.PASS} into the password field'],['Passenger name','PASS','Type ${secret.PASS} into the password field'],['Public comment','API_KEY','Use ${secret.API_KEY}']]){
+    ['Search keyword','PASS','Type ${secret.PASS} into the password field'],['Passenger name','PASS','Type ${secret.PASS} into the password field'],['Public comment','API_KEY','Use ${secret.API_KEY}'],
+    ['Public comment','LOGIN_PW','Use ${secret.LOGIN_PW}'],['Promo code','PASS','Type ${secret.PASS} into the password field'],['Boarding pass number','PASS','Type ${secret.PASS} into the password field'],['Admin notes','ADMIN','Enter ${secret.ADMIN} as the password']]){
     const s=await setup(t,{html:html.replace('Public comment',field),steps:()=>[{ai:line}],repeat:true,replies:[data=>steps(type(new RegExp(field),name)(data))]});
     await assert.rejects(s.compile({secrets:{[name]:'zz-secret-9'}}),/only into a field for one/,line);
     assert.ok(!s.hits.some(path=>path.includes('zz-secret-9')),line);

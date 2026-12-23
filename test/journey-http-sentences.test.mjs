@@ -21,17 +21,17 @@ async function listen(t,handler){
   return 'http://127.0.0.1:'+server.address().port;
 }
 /** A small order API, a project that signs in first and a scripted model. */
-async function setup(t,{line,answer,first,described=true}){
+async function setup(t,{line,answer,first,described=true,lines}){
   const dir=await mkdtemp(join(tmpdir(),'sentences '));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const hits=[],asked=[],state={status:'confirmed'};
+  const hits=[],bodies=[],asked=[],state={status:'confirmed'};
   const url=await listen(t,async(req,res)=>{
     let body='';
     for await(const chunk of req)body+=chunk;
-    hits.push(req.method+' '+req.url);
+    hits.push(req.method+' '+req.url);bodies.push(body);
     const send=(code,value)=>res.writeHead(code,{'content-type':'application/json'}).end(JSON.stringify(value));
-    if(req.url==='/openapi.json')return send(200,{paths:{'/graphql':{post:{}},'/api/orders':{post:{responses:{422:{}}}},'/api/orders/{id}':{get:{},patch:{enum:['confirmed']}},'/api/health':{get:{}},'/api/stats':{get:{}}}});
-    if(req.url==='/api/login')return send(200,{token});
+    if(req.url==='/openapi.json')return send(200,{paths:{'/api/login':{post:{}},'/graphql':{post:{}},'/api/orders':{post:{responses:{422:{}}}},'/api/orders/{id}':{get:{},patch:{enum:['confirmed']}},'/api/health':{get:{}},'/api/stats':{get:{}}}});
+    if(req.url==='/api/login')return JSON.parse(body).password===password?send(200,{token}):send(403,{});
     if(req.url==='/api/stats')return send(200,{region:req.headers['x-shop-region']??''});
     if(req.url==='/api/health')return send(200,{state:'ok'});
     if(req.url==='/graphql')return send(200,{data:{product:{name:'Teapot',price:32}}});
@@ -49,10 +49,10 @@ async function setup(t,{line,answer,first,described=true}){
     if(!first)asked.push(body);
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(first?{look:{get:'/openapi.json'}}:answer(data,url))},finish_reason:'stop'}]}));
   });
-  const env={PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm'};
+  const env={SHOP_PASSWORD:password,PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm'};
   await mkdir(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
   await writeFile(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),JSON.stringify({compile:{provider:'local',model:'m',endpoint:model+'/v1'}}));
-  await writeFile(join(dir,'shop.yaml'),stringify({execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:[
+  await writeFile(join(dir,'shop.yaml'),stringify({...(lines&&{baseURL:url}),execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:lines?lines.map(ai=>({ai})):[
     {request:{method:'POST',url:url+'/api/login',json:{email:'t@example.com',password},extract:{token:'$.token'}}},
     ...first?.(url)??[],{ai:line}]}}},{lineWidth:0}));
   const run=args=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env,timeout:60000},
@@ -66,7 +66,7 @@ async function setup(t,{line,answer,first,described=true}){
     child.stdin.end(JSON.stringify({argv:[process.execPath,cli,...args],cwd:dir,env,answers}));
   });
   const lock=async()=>parse(await readFile(join(dir,'shop.lock.yaml'),'utf8'));
-  return {dir,url,hits,asked,state,run,terminal,lock};
+  return {dir,url,hits,bodies,asked,state,run,terminal,lock};
 }
 const run=['run','shop.yaml','--plain','--trust-tools','--allow-generated'];
 const frozen=['run','shop.yaml','--plain','--trust-tools','--frozen'];
@@ -299,13 +299,16 @@ test('a refusal is checked with the status that the API description names',{time
   assert.equal((await s.run(frozen)).code,0);
   // What is not there is a 404, whether or not a description names it.
   const missing=status=>(data,url)=>reply([{request:{method:'GET',url:url+'/api/orders/999',bearer:'token',status}}],'check');
-  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe']){
+  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe','Bestellung 999 existiert nicht mehr']){
     const gone=await setup(t,{line,answer:missing(404)});
     const out=await gone.run(run);
     assert.doesNotMatch(out.output,/invalid or unsafe/,line);
   }
-  const exists=await setup(t,{line:'Check that order 999 exists',answer:missing(404)});
-  assert.match((await exists.run(run)).output,/invalid or unsafe/);
+  for(const line of ['Check that order 999 exists','Check that order 999 was not removed','Check that order 999 is not missing','Check that the removed items report of order 999 is available',
+    'Check that order 999 exists, unknown ids are out of scope','Check that the lost and not found page of order 999 loads']){
+    const exists=await setup(t,{line,answer:missing(404)});
+    assert.match((await exists.run(run)).output,/invalid or unsafe/,line);
+  }
   for(const [line,status] of [['Creating an order for product 1 with quantity 0 should fail',409],['Create an order for product 1 with quantity 0',422]]){
     const bad=await setup(t,{line,answer:order(status)});
     assert.notEqual((await bad.run(run)).code,0,line+status);
@@ -361,5 +364,55 @@ test('only an order names a write method, not a word that looks like one',()=>{
     ['List the items I can delete at https://x.test/a','GET'],['Read the patch notes at https://x.test/a','GET'],['Show the last update at https://x.test/a','GET'],
     ['Create an order at https://x.test/a','GET POST'],['Please delete order 7','GET DELETE'],['I want to get rid of order 7','GET DELETE'],['At https://x.test/a, update the status to paid','GET PUT'],
     ['Get order 7, then remove it','GET DELETE'],['Send a POST to /orders','GET POST'],['Send a post request to /orders','GET POST'],['A customer creates an order','GET POST'],['Quickly add two mugs','GET POST'],
+    ['Get the name and place of birth at https://x.test/a','GET'],['Show the title and post date at https://x.test/a','GET'],['Read the order at https://x.test/a and update time','GET'],
+    ['Look at https://x.test/a, then remove duplicates from your answer','GET'],['Check the stock, then create an order','GET POST'],['Fetch order 9 and delete order 9','GET DELETE'],
   ])assert.equal(sentenceMethods(line).join(' '),methods,line);
+});
+
+const signIn=(url,extra={},body={password:'<secret SHOP_PASSWORD>'})=>({request:{method:'POST',url:url+'/api/login',json:{email:'t@example.com',...body},extract:{token:'$.token'},...extra}});
+const withSecret=args=>[...args,'--secret','SHOP_PASSWORD'];
+
+test('a sentence signs in with a secret, and its token serves the same and the next sentence',{timeout:200000},async t=>{
+  for(const line of ['Sign in as t@example.com with ${secret.SHOP_PASSWORD}, then get order 7','login (t@example.com / ${secret.SHOP_PASSWORD}) → call /api/orders/7 with the returned token',
+    'Log in as t@example.com, password: ${secret.SHOP_PASSWORD}, and get order 7','t@example.com と ${secret.SHOP_PASSWORD} でログインして、order 7 を取得']){
+    const s=await setup(t,{lines:[line],answer:(data,url)=>{assert.match(data.instruction,/<secret SHOP_PASSWORD>/);return reply([signIn(url),get(url,'/api/orders/7')]);}});
+    const result=await s.run(withSecret(run));
+    assert.equal(result.code,0,line+result.output);
+    noSecrets(s);
+    const text=await readFile(join(s.dir,'shop.lock.yaml'),'utf8');
+    assert.ok(!text.includes(password)&&text.includes('${secret.SHOP_PASSWORD}'));
+    s.hits.length=0;
+    assert.equal((await s.run(withSecret(frozen))).code,0);
+    assert.deepEqual(s.hits,['POST /api/login','GET /api/orders/7']);
+  }
+  const s=await setup(t,{lines:['Log in as t@example.com with password ${secret.SHOP_PASSWORD}','Get order 7 using the token we already have'],
+    answer:(data,url)=>{
+      if(data.instruction.startsWith('Log in'))return reply([signIn(url)]);
+      assert.match(JSON.stringify(data.earlier),/api\/login saves token/);
+      return reply([get(url,'/api/orders/7')]);
+    }});
+  const result=await s.run(withSecret(run));
+  assert.equal(result.code,0,result.output);
+  assert.equal((await s.run(withSecret(frozen))).code,0);
+  noSecrets(s);
+});
+
+test('a secret goes only into a field for one, and only when the sentence names it',{timeout:200000},async t=>{
+  const review=(data,url)=>reply([{request:{method:'POST',url:url+'/api/reviews',json:{text:'<secret SHOP_PASSWORD>'}}}]);
+  for(const [line,answer,message] of [
+    ['Post a review on product 1 whose text is ${secret.SHOP_PASSWORD}',review,/only into a field for one/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{user:'<secret SHOP_PASSWORD>'})]),/only into a field for one/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{password:'<secret OTHER>'})]),/only into a field for one/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{})]),/has to send/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{url:url+'/api/login?p=<secret SHOP_PASSWORD>'})]),/invalid or unsafe/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn('https://evil.example')]),/invalid or unsafe|origin/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{headers:{'X-Note':'<secret SHOP_PASSWORD>'}})]),/must be written|invalid or unsafe/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD} and check the answer',(data,url)=>reply([signIn(url),expect('$.token','<secret SHOP_PASSWORD>')]),/never compared with a secret|invalid_response/],
+  ]){
+    const s=await setup(t,{lines:[line],answer});
+    const result=await s.run(withSecret(run));
+    assert.notEqual(result.code,0,line);
+    assert.match(result.output,message,line);
+    assert.ok(!s.bodies.some(body=>body.includes(password)),line);
+  }
 });

@@ -195,7 +195,7 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
   return {elements,rows:rows.map(item=>item.row),nodes,title:document.title};
 }
 
-export interface PageView {url:string;title:string;elements:string[];truncated?:true}
+export interface PageView {url:string;title:string;elements:string[];truncated?:true;gone?:string[]}
 export interface Seen {
   view:PageView;
   /** The element behind a [n] of this view, its role and name as the browser read them. */
@@ -208,6 +208,38 @@ function line(row:Row,clean:(text:string)=>string){
     (row.state.length?' '+row.state.join(' '):'')+
     (row.options?' options: '+row.options.map(option=>cut(clean(option),60)).join(' | '):'')+
     (row.context?' in "'+cut(clean(row.context),90)+'"':'');
+}
+
+/** Runs in the page: remembers short texts that appear, so that a message that is gone again can still be read. */
+export const rememberTexts=()=>{
+  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,Set<string>|undefined>;
+  if(page[key]){page[key].clear();return;}
+  const shown=page[key]=new Set<string>();
+  const read=(element:Element|null)=>{
+    if(!(element instanceof HTMLElement)||!element.isConnected||!element.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
+    const text=element.innerText.replace(/\s+/g,' ').trim();
+    if(text.length<2||text.length>200)return;
+    shown.delete(text);
+    shown.add(text);
+    if(shown.size>200)shown.delete(shown.values().next().value!);
+  };
+  new MutationObserver(records=>{
+    const changed=new Set(records.flatMap(({type,target,addedNodes})=>type==='childList'?[...addedNodes].map(node=>node instanceof Element?node:target as Element):
+      [target instanceof Element?target:target.parentElement]));
+    const all=()=>changed.forEach(read);
+    all();
+    // A message that fades in is not visible at once.
+    setTimeout(all,200);
+  }).observe(document,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden']});
+};
+/** The last texts that appeared after the last action and that the page does not show any more. */
+export async function goneTexts(page:Page,secrets:readonly string[]){
+  const texts=await page.evaluate(()=>{
+    const now=document.body.innerText.replace(/\s+/g,' ');
+    return [...(globalThis as unknown as Record<symbol,Set<string>|undefined>)[Symbol.for('miniperf.shown')]??[]].filter(text=>!now.includes(text)).slice(-5);
+  }).catch(()=>[]);
+  const clean=redactor(secrets);
+  return texts.map(text=>clean(text));
 }
 
 export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes):Promise<Seen>{
