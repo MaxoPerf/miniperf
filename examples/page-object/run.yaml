@@ -21,3 +21,7 @@ scenarios:
         with: {book: Dune}
         save: status
       - assert: {expression: "status == 'Reserved Dune'"}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
