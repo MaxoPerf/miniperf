@@ -26,9 +26,10 @@ export class Bridge {
   private readonly base: URL;
   constructor(
     url: string,
-    private readonly token?: string,
+    private token?: string,
   ) {
-    if (token && !headerSafe(token)) throw new Error(badKey);
+    this.token = token?.trim();
+    if (this.token && !headerSafe(this.token)) throw new Error(badKey);
     this.base = new URL(url);
     if (
       !['http:', 'https:'].includes(this.base.protocol) ||

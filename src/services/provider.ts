@@ -18,10 +18,12 @@ export class HostedClient {
   constructor(options:HostedOptions) {
     const origin=new URL(options.apiOrigin);
     if (origin.username || origin.password || origin.search || origin.hash || (origin.protocol !== 'https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))) throw new TypeError('API origin must use HTTPS or loopback HTTP');
-    if (!options.apiKey || !options.accountId) throw new Error('API key and account ID are required');
-    if (!headerSafe(options.apiKey)) throw new Error(badKey);
+    // Secret stores often add a line break at the end. fetch has always dropped it.
+    const apiKey=options.apiKey?.trim();
+    if (!apiKey || !options.accountId) throw new Error('API key and account ID are required');
+    if (!headerSafe(apiKey)) throw new Error(badKey);
     this.origin=origin.href.replace(/\/$/,''); this.fetcher=options.fetch ?? fetch;
-    this.headers={Authorization:`Bearer ${options.apiKey}`,'X-Account-Id':options.accountId};
+    this.headers={Authorization:`Bearer ${apiKey}`,'X-Account-Id':options.accountId};
   }
   async request(path:string, init:RequestInit={}):Promise<unknown> {
     const response=await this.fetcher(`${this.origin}${path}`,{...init,headers:{...this.headers,...init.headers},redirect:'error'});

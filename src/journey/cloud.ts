@@ -120,7 +120,7 @@ export function readSourceRevisions(scope:ProjectScope,signal?:AbortSignal) {
 function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnType<typeof cloudProjectDestination> & {name?:string},signal?:AbortSignal) {
   const {origin,project}=destination;
   const history=destination.name===undefined;
-  const token=process.env[v['token-env']!];
+  const token=process.env[v['token-env']!]?.trim();
   if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
   const root=origin+'/v1/projects/'+project+'/miniperf/';
   const endpoint=root+(destination.name??'sources/revisions');
@@ -303,7 +303,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
     if(!path||extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const destination=cloudDestination(v);
     const request={action:action as ReportAction,value:path,revision:v.at,expiry:v.expiry,digest:v.digest};
-    const token=process.env[v['token-env']!];
+    const token=process.env[v['token-env']!]?.trim();
     if(!token) throw Error('Set the bearer token in the environment variable named by --token-env.');
     if(action==='evidence'&&v.apply){
       const preview=await reportOperation(destination,token,{...request,apply:false});

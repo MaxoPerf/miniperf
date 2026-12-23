@@ -97,7 +97,7 @@ function apiKey(settings:Row,output:Output,env=process.env):string|undefined {
   if(configured) throw Error('The configured token is not a MaxoPerf API key. Create a key in MaxoPerf and set MAXOPERF_API_KEY.');
 }
 function requiredKey(settings:Row,output:Output,env=process.env) {
-  const key=apiKey(settings,output,env);
+  const key=apiKey(settings,output,env)?.trim();
   if(!key) throw Error('MaxoPerf cloud has no anonymous access. Create an API key and set MAXOPERF_API_KEY or the module token.');
   if(!headerSafe(key)) throw Error(badKey);
   return key;

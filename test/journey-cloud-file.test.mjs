@@ -464,6 +464,20 @@ test('a key that no header can carry is refused without showing it',async t=>{
   assert.throws(()=>new Bridge('http://127.0.0.1:1',key),quiet);
 });
 
+test('a line break at the end of a key, as secret stores add it, is dropped',async t=>{
+  const {run,state}=await fixture(t);
+  const result=await run(['run','shop.yaml'],{MAXOPERF_API_KEY:token+'\n'});
+  assert.equal(result.code,0,result.stdout+result.stderr);
+  assert.match(result.stdout,/--confirm/);
+  assert.ok(state.calls.length);
+  const {HostedClient}=await import('../dist/services/provider.js');
+  let sent;
+  const client=new HostedClient({apiOrigin:'http://127.0.0.1:1',apiKey:token+'\r\n',accountId:account,
+    fetch:async(_,init)=>{sent=init.headers.Authorization;return new Response('{}');}});
+  await client.request('/v1/x');
+  assert.equal(sent,'Bearer '+token);
+});
+
 /** Lose the answer to the start after the service accepted it. */
 const loseStart=state=>(req,send,body)=>{
   if(req.url!=='/v1/runs')return false;
