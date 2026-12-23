@@ -115,6 +115,10 @@ Name the path, or serve an API description at `/openapi.json`. The AI reads it f
 
 A header is sent when the sentence writes its value, as in `Get the stats with X-Shop-Region: north`. A sentence cannot set `Cookie`, `Host` or a sign-in header. A saved token is added by name.
 
+A sentence can use what it just created: `Create an order for product 1, quantity 2, then read it back and check that it is pending`. A value from an answer goes only to the address it came from.
+
+`should fail` is checked with the 4xx status that the description names. A GraphQL query counts as a read, a mutation does not.
+
 A sentence that checks something needs a check of the answer. One that sends a value or a method you did not write asks first on a terminal and needs `--allow-generated` without one.
 
 ### Replay
