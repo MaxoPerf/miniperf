@@ -286,6 +286,7 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 | `while` | Test before each body. Require `maxAttempts` and `timeout`. |
 | `assert` | Boolean, expression or comparison mapping. A false result records an assertion failure. The separate `{css: ..., text: ...}` form checks a browser element. |
 | `repeat` | Nonnegative integer or exact numeric reference. Optional `index` alias and `counter`. For [AI `until`](#poll-or-repeat-with-a-limit) use a positive literal and `timeout`. |
+| `plugin: id:name` | A step type from an [engine plugin](../guides/engine-plugins.md). Optional `with` sets its options and `save` keeps the result. Preview, local only. |
 | `forEach` or `for-each` | Array, array reference, CSV window or `{elements: ...}` for browser targets. `as` defaults to `item`. Optional `index` names the zero-based index. |
 | `resetVariables` | List of plain variable names to restore or remove. |
 | `use` | Expand a shared flow before compilation. |

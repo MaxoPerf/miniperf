@@ -185,14 +185,13 @@ Look for two transactions with zero known failures and both book names in the se
 
 ## Write and run plugins
 
-| Command or option | Effect |
-| --- | --- |
-| `miniperf sdk scaffold FILE.ts --kind KIND` | Write one project file with an engine part. `KIND` is `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
-| `miniperf sdk check FILE` | Test a project file or package entry against the plugin contracts. Runs the plugin code. |
-| `miniperf run journey.yaml --plugin NAME\|FILE` | Add an installed package or project file for this run. Repeat for more. |
-| `--trust-tools` | Required for a project file. It also allows the project's tools and hooks. |
+Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and test it with `miniperf sdk check FILE.ts`. The check runs the plugin code. See [Engine plugins](../guides/engine-plugins.md).
 
-See [Engine plugins](../guides/engine-plugins.md).
+| Option | Effect |
+| --- | --- |
+| `--kind KIND` | With `sdk scaffold`, write one project file with an engine part. Choose `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
+| `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
+| `--trust-tools` | With `run`, allow project plugin files, tools and hooks to execute. |
 
 ## Logging
 
