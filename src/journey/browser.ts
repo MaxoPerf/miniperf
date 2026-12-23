@@ -1180,7 +1180,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
         ?{reason:networkReason(error.message)}:undefined);
       if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
-      throw noteFailure(new Error(detail),reason);
+      // An action on a connected browser is a failed step. A lost browser or a closed session is not.
+      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'}),reason);
     } finally { clearTimeout(timer); }
   }
   // A locator can transparently retarget after a render. A live provider
@@ -1192,5 +1193,5 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
   if (stubbing) await setHeaders([]);
-  return {get page() { return page; }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, get closed() { return !!closing; }, get lost() { return !closing&&!browser.isConnected(); }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

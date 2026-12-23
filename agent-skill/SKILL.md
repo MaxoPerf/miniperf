@@ -283,7 +283,7 @@ On a build with journey schema 1.24.0, use project `reporting` with `module: pas
 
 Read the `✗` blocks and the criteria table first, or run `miniperf inspect --plain` for the last local run. `inspect --compare [DIR]` compares two runs and `inspect --html FILE` writes an offline page. `run-summary.json` in the results folder holds criteria and failed steps without values from responses. The value found is printed only by a local run outside CI. Do not ask the user to paste it into a shared place.
 
-Run `miniperf check FILE` after editing. It rejects unknown keys, which `run` only warns about until the next minor release. In workload rules, `>=` and `<=` work with labels, any percentile is computed, and a label that never appeared fails a local run unless the mapping rule has `optional: true`.
+Run `miniperf check FILE` after editing. It rejects unknown keys, and so do `run` and `ci`. In workload rules, `>=` and `<=` work with labels, any percentile is computed, and a label that never appeared fails a local run unless the mapping rule has `optional: true`.
 
 ## Check workload signals
 

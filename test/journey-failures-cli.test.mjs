@@ -171,11 +171,13 @@ test('each HTTP reason names the step, position, action and cause',{timeout:9000
 test('blocks are grouped and limited, the table and closing lines follow, and runs are remembered',{timeout:90000},async t=>{
   const {root,base,write,run}=await fixture(t,'miniperf with space ');
   const scenarios=Object.fromEntries(Array.from({length:12},(_,i)=>['s'+i,{steps:[{label:'Step '+i,request:{url:base+'/o',status:201}}]}]));
+  // A transaction that exists and never runs gives its rule no data.
+  scenarios.s11.steps.push({if:'1 == 2',then:[{transaction:'never',steps:[{request:{url:base+'/o'}}]}]});
   const rules=[{module:'passfail',criteria:[{subject:'fail',condition:'>',threshold:0,stop:false},
     {subject:'p100',label:'never',condition:'>',threshold:'1s',stop:false}]}];
   await write('load/shop.yaml',{version:1,scenarios,execution:Object.keys(scenarios).map(scenario=>({scenario,iterations:1,concurrency:scenario==='s0'?3:1})),reporting:rules});
   const failed=await run(['run','load/shop.yaml']);
-  assert.equal(failed.status,1,'the step failure stays the main error');
+  assert.equal(failed.status,3,'the fail rule counts the failed steps and decides');
   assert.equal(failed.stdout.match(/^✗ Step/gm).length,10);
   assert.match(failed.stdout,/Step 0 {3}shop\.yaml:\d+ {3}3 times/);
   assert.match(failed.stdout,/2 more failed steps: miniperf inspect\n/);
@@ -235,7 +237,7 @@ test('blocks are grouped and limited, the table and closing lines follow, and ru
 
 test('a breaching monitor and a missing label each show exactly the row that failed the run',{timeout:90000},async t=>{
   const {root,base,write,run}=await fixture(t);
-  await write('monitor.yaml',{scenarios:{a:{steps:[{request:{url:base+'/o'},'think-time':'100ms'}]}},execution:[{scenario:'a','hold-for':'3s'}],
+  await write('monitor.yaml',{scenarios:{a:{steps:[{request:{url:base+'/o','think-time':'100ms'}}]}},execution:[{scenario:'a','hold-for':'3s'}],
     reporting:[{module:'passfail',criteria:[{subject:'fail',condition:'>',threshold:5,stop:false}]}],
     monitors:{prometheus:[{label:'queue',metric:'lag',unit:'milliseconds',endpoint:base,query:'lag',reducer:'each'}],
       criteria:[{source:'queue',metric:'lag',above:'1s'}]}});
@@ -343,7 +345,7 @@ test('a managed run prints and saves none of it',{timeout:90000},async t=>{
     const text=await output(['run','shop.yaml','--frozen','--output','journey-'+index++,...args],journeyEnv);
     for(const value of ['SEEDEDLABEL','SEEDEDADDRESS','SEEDEDMESSAGE',seeded.state,'Failure criteria','Results: ','✗ SEEDED'])
       assert.ok(!text.includes(value),value+' in managed journey output:\n'+text);
-    assert.match(text,/assertion failed/);
+    assert.match(text,/Failure criterion 1 failed \(fail>0\)/);
   }
   for(const args of [['-o','modules.console.disable=true'],[]]){
     const text=await output(['workload.json',...args],managed);

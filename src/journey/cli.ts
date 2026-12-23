@@ -82,7 +82,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --suggest-pages       Preview local page maps with --live --json
   --no-share-page       Never send the page to the compile provider. By default compile and run send its URL path, heading\n                        selectors, form labels and button and link names when a line needs the page (--share-page is accepted)
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
-  Journey budgets       Set reporting with passfail criteria for cumulative transaction p100, hits or fail on one worker. For exactly five hits, use {subject: hits, condition: "!=", threshold: 5, stop: false}
+  Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run on one worker. With a fail rule, a user goes on after a failed step
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
@@ -967,11 +967,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         return 3;
       }
     }
+    const {failedIterations}=result as {failedIterations?:number};
     const completed='Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'.';
     if(saved&&!v.json)console.log('Actions saved in '+basename(compiledLock(file))+'. Commit it, and use --frozen in CI.');
     if(v.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)));
-    else if(explains&&outcome)process.stdout.write(completed+'\n'+closing(stoppedByUser?'stopped':'passed'));
-    else console.log(completed+' Results: '+directory);
+    // Iterations that failed within a `fail` rule are named here and nowhere else.
+    else if(explains&&outcome)process.stdout.write((failedIterations?completed.slice(0,-1)+', '+failedIterations+
+      ' failed within the limit: '+inspect():completed)+'\n'+closing(stoppedByUser?'stopped':'passed'));
+    else console.log((failedIterations?completed.slice(0,-1)+', '+failedIterations+' failed within the limit.':completed)+' Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
 }

@@ -1,7 +1,7 @@
 import {decisionsPerRun,runtimeAiMessage} from './decision-budget.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {fields,list} from './project.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys} from './yaml-keys.js';
 import {apiNativeBounds,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
 import {runNativeApi,type NativeApiRunOptions} from './api-native-run.js';
 import {previewApiIntent,prepareNativeRunIntents,type IntentLock} from './api-intent.js';
@@ -48,7 +48,10 @@ function parse(yaml:string){
   visit(doc,{Pair(_,pair){
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
-  return fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  // baseURL stays in each group: its flows are not expanded yet, so the reader of the group applies it.
+  expandShortForms(project);
+  return project;
 }
 
 /** How many executions a project declares. Used to pick the group path. */

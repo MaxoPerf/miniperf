@@ -3,7 +3,7 @@ import {childSlots,controlTree} from './control.js';
 import {resolveFlows, type FlowOptions} from './flows.js';
 import {checkSourceActions} from './source-actions.js';
 import {fields, list, only, type Fields} from './project.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {isObject} from '../plan.js';
 import {readBundleFile} from './bundle.js';
 import {parseDatasetCsv} from './variables.js';
@@ -65,6 +65,10 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  const short=expandShortForms(project);
+  const baseURL=projectBaseURL(project.baseURL);
+  delete project.baseURL;
+  const addressed=(items:unknown[])=>baseURL===undefined?items:withBaseURL(items,baseURL);
   const data=inlineDatasets(project,root);
   const scenarios=fields(project.scenarios,'scenarios');
   const names=Object.keys(scenarios);
@@ -72,8 +76,12 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
   const name=names[0];
   const scenario=fields(scenarios[name],'scenario');
   const steps=list(scenario.steps,'scenario.steps');
-  if(!guidance(project)&&!guidance(scenario)&&!('ai' in project)&&!('ai' in scenario)&&!steps.some(needsExpansion))
-    return {yaml:data?stringify(project,{lineWidth:0}):yaml,pins:{},sources:{},hasControls:controlTree(steps,'http').length>0};
+  if(!guidance(project)&&!guidance(scenario)&&!('ai' in project)&&!('ai' in scenario)&&!steps.some(needsExpansion)){
+    // Everything behind this reader sees only the long form.
+    const rewritten=data||short||baseURL!==undefined;
+    scenario.steps=addressed(steps);
+    return {yaml:rewritten?stringify(project,{lineWidth:0}):yaml,pins:{},sources:{},hasControls:controlTree(steps,'http').length>0};
+  }
   only(project,['version','execution','scenarios','headers','datasets','tools','mcp','ai',...guidanceKeys],'project');
   only(scenario,['steps','headers','thinkTime','think-time','ai',...guidanceKeys],'scenario');
   const projectAI=fields(project.ai??{},'project.ai');
@@ -86,6 +94,7 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
     instructions:project.instructions as FlowOptions['instructions'],
     directives:project.directives as FlowOptions['directives'],scenario:{...scenario,mode:scenarioAI.mode as FlowOptions['mode']},
   });
+  expanded.steps=addressed(expanded.steps);
   const resolutions=new Map(expanded.resolution.map(row=>[row.path,row]));
   let remaining=16*1024*1024;
   const controls=controlTree(expanded.steps,'http',expanded.sources);

@@ -36,8 +36,8 @@ async function workspace(t){
 test('check, plan, compile and run agree on every invalid fixture',async t=>{
   const {seen,run}=await workspace(t);
   for(const [name,{code,line,column,message}] of Object.entries(expected)){
-    // `run` only warns for unknown keys, except on browser steps, which already stopped it and still do.
-    const stops=name!=='comment-cut.yaml'&&code!=='unknown_key';
+    // Only a comment that leaves a step of several words lets `run` go on.
+    const stops=name!=='comment-cut.yaml';
     // Text of the position: check prints the file first, a flow problem names the flow.
     const at=':'+line+':'+column;
     seen.length=0;
@@ -52,13 +52,7 @@ test('check, plan, compile and run agree on every invalid fixture',async t=>{
         continue;
       }
       if(stops)assert.equal(result.code,1,label);
-      if(code==='invalid_request'||code==='invalid_profile')assert.equal(seen.length,0,label);
-      if(code==='unknown_key'&&name==='misindented-method.yaml'){
-        assert.match(result.out,/will be an error in the next minor release/,label);
-        assert.deepEqual(seen,['GET /'],label);
-        assert.equal(result.code,0,label);
-      }
-      if(name==='browser-key.yaml')assert.notEqual(result.code,0,label);
+      if(stops)assert.equal(seen.length,0,label);
     }
   }
 });
@@ -102,7 +96,7 @@ profiles:
   assert.match(printed,/unknown_key at line 7, column 9/);
   assert.match(printed,/invalid_profile at line 10, column 5/);
   assert.doesNotMatch(printed,/secretkeyname|secretprofile/);
-  // A step cut at # may not load at all. That error quotes the step in a local run only.
+  // A step cut at # quotes the step in a local run only.
   writeFileSync(file,`version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
@@ -110,12 +104,14 @@ scenarios:
     steps:
       - Click #secretselector
 `);
+  warnings.length=0;
   await assert.rejects(runJourney(file,{directory:join(dir,'cut'),signal:t.signal,frozen:true,
-    assignment:{runId:'run',runnerId:'worker',manifestPath}}),error=>{
-    assert.match(error.message,/comment_cut at line 6, column 15/);
+    assignment:{runId:'run',runnerId:'worker',manifestPath},onWarning:message=>warnings.push(message)}),error=>{
     assert.doesNotMatch(error.message,/secretselector/);
     return true;
   });
+  assert.match(warnings.join('\n'),/comment_cut at line 6, column 15/);
+  assert.doesNotMatch(warnings.join('\n'),/secretselector/);
 });
 
 test('project validation for agents refuses what check refuses',async t=>{
@@ -149,7 +145,7 @@ test('warnings only exit 0 and stay valid, and the report says which is which',a
   assert.equal(broken.schemaVersion,'1.0.0');
 });
 
-test('a run that only warns keeps its header, and freeze works as before',async t=>{
+test('an unknown key stops a run, and freeze works as before',async t=>{
   const {dir,run,origin,calls}=await workspace(t);
   writeFileSync(join(dir,'extra.yaml'),`version: 1
 execution: [{scenario: shop, concurrency: 3, duration: 1s}]
@@ -160,8 +156,7 @@ scenarios:
         note: kept
 `);
   const result=await run(['run','extra.yaml','--frozen']);
-  assert.equal(result.code,0,result.out);
-  assert.match(result.out,/3 VUs · duration 00:01/,result.out);
+  assert.equal(result.code,1,result.out);
   assert.match(result.out,/Unknown key note/,result.out);
   // freeze compiles by itself and must not start refusing a project that loaded before.
   const locked=join(dir,'locked.yaml');

@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
-import {CriteriaEvaluator} from '../criteria.js';
+import {CriteriaEvaluator,parseCriterion} from '../criteria.js';
+import {resolveCriteria} from './criteria.js';
 import {liveWindowMs,ResultAggregator,type SampleObservation} from '../results.js';
 import {existsSync} from 'node:fs';
 import {nativeProjection} from './native-projection.js';
@@ -43,6 +44,7 @@ import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
 import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
+import {projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
 
@@ -339,7 +341,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     for(const [name,target] of targets) {
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
       try{
-        compiled.push({target,steps:await compile(target,false,nodes),nodes});
+        const steps=await compile(target,false,nodes),[plan]=target.plans;
+        // A compiled line can name an address without a host, like the authored ones.
+        const base=projectBaseURL(bundle.project.baseURL);
+        if(base!==undefined)withBaseURL(steps,base,browserConfiguration(bundle.project,plan.scenario).options.baseURL,true);
+        compiled.push({target,steps,nodes});
         await drivers.get(name)?.finish();
       }catch(error){
         if(!(error instanceof NeedsPage))throw error;
@@ -736,8 +742,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A local run stops before traffic on errors. A saved cloud test must not break on a runner update.
   if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
   else{
-    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file)+
-      (problem.code==='unknown_key'?' This will be an error in the next minor release.':''));
+    const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file));
     if(bundle.problems.some(problem=>problem.severity==='error'))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
     for(const line of lines)options.onWarning?.(line);
   }
@@ -929,6 +934,13 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     const used=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)));
     replayBindings=Object.fromEntries(Object.entries(tunnels).filter(([name])=>!sourceTools.has(name)||used.has(name)));
   }
+  // Compiling names the samples of English steps, so the sample each rule reads is chosen again here.
+  const target=rules&&resolveCriteria(rules,bundle.plans);
+  if(target?.issues.length&&!assignment)throw new InvalidJourney(target.issues.map(issue=>'Failure criterion '+(issue.index+1)+': '+
+    issue.message+' See https://miniperf.io/library/docs-failure-criteria.html').join('\n'));
+  const requestRules=!!target?.rules.some(rule=>rule.tier==='request');
+  const failRules=(target?.rules??[]).map(rule=>parseCriterion(rule)).filter(rule=>rule.subject.startsWith('fail'));
+  const tolerates=failRules.length?(kind:string,label:string)=>failRules.some(rule=>rule.tier===kind&&(!rule.label||rule.label===label)):undefined;
   const observations=rules?new ResultAggregator():undefined;
   if(observations) observations.liveWindowMs=liveWindowMs;
   let samples=0;
@@ -936,6 +948,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const sample=observations||!assignment?(observation:SampleObservation)=>{
     samples++;
     if(observation.sampleKind==='transaction') observations?.add(observation);
+    // A request is selected by its own name. One without an answer has no code, and '0' matches none.
+    else if(requestRules&&observation.sampleKind==='request')observations!.add({...observation,
+      label:observation.stepLabel??observation.label,stepLabel:undefined,responseCode:observation.responseCode??'0'});
     options.sample?.(observation);
   }:options.sample;
   // Steps are reported by the built-in engine only. Native and browser drivers report errors, not steps.
@@ -943,7 +958,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   let judged:ReturnType<CriteriaEvaluator['reports']>|undefined;
   const judge=()=>{
     if(!judged&&rules&&observations){
-      const criteria=new CriteriaEvaluator(rules);
+      const criteria=new CriteriaEvaluator(target!.rules);
       criteria.finish(observations);
       judged=criteria.reports();
     }
@@ -987,7 +1002,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
         ruleOffset:rules?.length});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,onStepFailure:collected?.add},
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,onStepFailure:collected?.add},
         assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;

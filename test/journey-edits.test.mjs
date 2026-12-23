@@ -80,7 +80,9 @@ test('named Use lines and resets remain editable, extensions and ambiguous steps
   ].join('\r\n');
   assert.deepEqual(inspectJourney(yaml).steps.map(s=>s.readOnly),[false,false,true,true,true,true]);
   assert.equal(editJourney(yaml,[{path:[...steps,0],value:'Use Checkout'}]),yaml.replace('Use Sign in','"Use Checkout"'));
-  assert.throws(()=>editJourney(yaml,[{path:[...steps,0],value:'Not a flow'}]));
+  // Any sentence is a step, so only an imported mode line is still refused.
+  assert.equal(editJourney(yaml,[{path:[...steps,0],value:'Not a flow'}]),yaml.replace('Use Sign in','"Not a flow"'));
+  assert.throws(()=>editJourney(yaml,[{path:[...steps,0],value:'@runtime Click x'}]));
 });
 
 test('native parsing reports both action locations before expansion or dispatch and ignores payload keys',async t=>{

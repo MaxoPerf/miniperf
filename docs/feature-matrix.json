@@ -460,6 +460,10 @@
      "doc": "site/ref/journey.md",
      "test": "test/journey-criteria.test.mjs"
     },
+    "baseURL": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-base-url.test.mjs"
+    },
     "monitors": {
      "doc": "docs/journeys.md",
      "test": "test/journey-monitors.test.mjs"
@@ -3346,6 +3350,10 @@
     "invalid_runtime_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
+    },
+    "criterion_target": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria.test.mjs"
     },
     "unknown_key": {
      "doc": "docs/errors.md",

@@ -46,7 +46,7 @@ Expect one completed iteration with two requests and three steps. Generate an ed
 
 ## Check a latency budget after warm-up
 
-This example requires a development build with journey schema 1.24.0. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
+This example requires a development build with journey schema 1.34.0 for rules written as text, or 1.24.0 for the mappings below. The published 0.1.1 CLI supports [workload failure criteria](ref-results.html#passfail-rules). It rejects `reporting` on a native journey. Check compatibility with `miniperf plan budget.yaml` before sending traffic.
 
 Use the same library server as above. Save this file as `budget.yaml`. The two transaction names separate connection warm-up from the five measured lookups. The request anchor keeps the URL and checks identical.
 
@@ -84,7 +84,19 @@ miniperf inspect budget-results --tier=transaction --plain
 
 Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. The terminal names the step, file, line and cause. See [why did my run fail](../../docs/result-diagnosis.md#why-did-my-run-fail), including where response values are hidden. A failed `assert` condition shows the condition.
 
-Use mappings under a project-level `passfail` module in `reporting`. Native journeys evaluate cumulative transaction `p100`, `hits` and `fail` at completion. Use `stop: false`, leave `fail` true and omit time windows. Run the entire project on one worker. A missing label fails with exit 3 even when other labels have enough samples. Confirm worker compatibility before sharing a frozen bundle.
+Put rules under a project-level `passfail` module in `reporting`, as [criteria text](ref-results.html#passfail-rules) or as mappings:
+
+```yaml
+criteria:
+  - p95 of Get order > 500ms
+  - fail > 1%
+```
+
+Journeys accept `p0` to `p100`, `avg-rt`, `stdev-rt`, `hits`, `succ`, `fail` and `rc…`. Rules are checked once, at the end of the run: leave out `stop` and time windows. `bytes` and `avg-lt` are not measured. Run the entire project on one worker.
+
+A label names a transaction first, or the scenario when a step stands outside the transactions, then a request step by its `label` or `id`. Write `label` beside `request`, not inside it. `tier: request` selects the request when both have the name. `rc…` rules always read requests, and a request without an answer matches no code. A label that nothing in the file can carry stops the run before traffic.
+
+A `fail` rule is also an error budget. A step that fails in a sample such a rule counts ends the iteration, not the user: the user starts the next iteration, the run ends with `Completed 198 iterations, 2 failed within the limit`, and the rules decide the result. Without such a rule, the failed step ends that user and the run exits 1. A stop, the end of the data, a missing value, a hook error, a lost browser or a refusal by the AI provider always ends the run.
 
 ## Project and scenario keys
 
@@ -96,6 +108,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `scenarios` | Project | Required map from scenario name to scenario definition. |
 | `reporting` | Project | [Check a latency budget after warm-up](#check-a-latency-budget-after-warm-up) with cumulative transaction failure criteria. |
 | `execution` | Project | List of schedules. Omit to run each scenario once with one user per browser. |
+| `baseURL` | Project | Scheme, host and port, without a path, put in front of `request`, `websocket` and `go` addresses that start with `/`. `browser.baseURL` wins for `go`. A value that is only a reference, such as `${tunnel.app}`, cannot serve a relative `websocket` address. |
 | `steps` | Scenario | Required ordered list. A selected scenario needs executable steps after expansion. |
 | `config`, `profiles` | Project | Base settings and optional named overrides selected with `--profile`. |
 | `driverVersion` | Project | Exact engine version a native API run requires. |
@@ -242,14 +255,16 @@ Every step kind has a closed list of keys. `check`, `plan` and `compile` report 
 
 | Code | Problem | `run` and `ci` in this release |
 | --- | --- | --- |
-| `unknown_key` | A key that nothing reads, such as `lable`. | Warn and go on. **The next minor release stops the run.** Browser steps already stop it. |
+| `unknown_key` | A key that nothing reads, such as `lable`. | Stops the run. A managed run of a stored project warns with the position only. |
 | `invalid_request` | An unknown `request` field or an unusable value. | Stop before any request. |
 | `invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Move it out of the profile. | Stop before any request. |
-| `comment_cut` | A plain English step lost its end to a `#` comment. | A warning only, never an error. Quote the step. |
+| `comment_cut` | A plain English step lost its end to a `#` comment. | A warning. An error in every command when only one word is left. Quote the step. |
 
 A managed run does not stop for these new checks. It prints the step position only.
 
 ## API assertions, extraction and saved responses
+
+`request: /orders` or `request: https://shop.example/orders` is short for a mapping with that `url`, and sends GET.
 
 | Request key | Shape and behavior |
 | --- | --- |
@@ -258,6 +273,7 @@ A managed run does not stop for these new checks. It prints the step position on
 | `assert.contains` | One literal substring or a nonempty list. Every substring must occur. With `not: true` each must be absent. Negation also inverts a status comparison. |
 | `assertJsonpath` | List of checks with `jsonpath`, optional `expectedValue` and `validate`. With no expected value, check existence. Set `validate: false` to invert the match. |
 | `assertJsonpath.expectedValue` | Optional JSON value to compare at the selected path. The same check works inside `websocket` and `grpc`. You can also write `assert-jsonpath` and `expected-value`. |
+| `assertJsonpath` as a map | `{$.state: confirmed}` is short for one check per path with that `expectedValue`. |
 | `extract`, `extractJsonpath` | Destination maps. Use unique plain identifiers across both maps. Select a path directly, `{jsonpath: "$.id", default: 0}` or `{header: ETag, default: ""}`. |
 | Outer `save` | Save the response mapping containing `status`, text `body`, `headers`, `extracted` and, when retry is configured, `attempts`. Treat the full response as potentially sensitive. |
 

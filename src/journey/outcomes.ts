@@ -21,6 +21,18 @@ export function interruption(error:unknown) {
   if(error.name==='UncertainError'||error instanceof RuntimeFailure&&error.message.endsWith('_UNCERTAIN'))return 'uncertain';
 }
 
+const networkCode=/^(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|UND_ERR_\w+|ERR_TLS_\w+|CERT_\w+|\w*_SIGNATURE\w*|WEBSOCKET_CONNECT_FAILED)$/;
+
+/** A step that did not give the expected answer. Anything not listed here ends the run, whatever the rules say. */
+export function isStepFailure(error:unknown):boolean {
+  if(!(error instanceof Error)||error instanceof RuntimeFailure)return false;
+  if(error.name==='AssertionError'||error.name==='TimeoutError'||error.name==='UncertainError')return true;
+  if('status' in error&&typeof error.status==='number'||'responseCode' in error)return true;
+  for(let at:unknown=error,depth=0;depth<4&&at instanceof Error;depth++,at=at.cause)
+    if('code' in at&&typeof at.code==='string'&&networkCode.test(at.code))return true;
+  return false;
+}
+
 // Keep unmeasured skips out of the elapsed-time histograms. Use the same
 // collision suffix as the KPI writer and serialize bounded batches across users.
 export function outcomeWriter(kpiPath:string,observe?:(event:JourneyOutcome)=>void) {

@@ -105,6 +105,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.1.0 | miniperf-sdk | `sha256:e38a571e2330c52a74b31f04c1c9bd70b4dda0db2447167cb63849cd2fd75c4c` | Add compile and runtime operations for journeys and an optional masked viewport image. Providers receive only declared operations. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.34.0 | miniperf | `sha256:d1f96f9276cf0f2a73e3860cf6710a27153675084122c89c9f074f7d5fac1de4` | Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step. |
 | journey-project | 1.33.0 | miniperf | `sha256:9f9d684e1d24fc624d3adf840124b76baf841e850063d56e80bfc1316ad3617f` | Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. |
 | journey-project | 1.32.0 | miniperf | `sha256:399f8fc29d39931c96d51d76e617d4b36bba9fcb93949c694846f036503a037e` | Add bounded AI decision, branch and loop controls. |
 | journey-project | 1.31.0 | miniperf | `sha256:002a51079a96c1e1581cc84917420eca3f100e37b76c7514cdb840b71fe09963` | Select a cloud browser provider with browser.provider, capabilities and credentialsRef. |
@@ -170,6 +171,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | run-error | 1.0.0 | miniperf | `sha256:3bd4462bf88f8e30792914484d2a8936c5954ce91dc6ffd9f242ed4f7083e575` | Initial version of the failure object a --json run prints on stdout. |
 | editor-check | 1.0.0 | miniperf | `sha256:ecfc892f73bf60bfdcc6cb6282aae5110ab97b5956fdcea037dfec01666c20b9` | Initial version of the project diagnostics report. |
 | editor-check | 1.1.0 | miniperf | `sha256:c21d32aa535c981103ff3fa65b0538f2cd70f5ad83f3b3b8ec0c621ce49c81e1` | Add optional severity to tell warnings from errors, and optional file for a problem in a flow file. Printed when a report holds either. |
+| journey-run-result | 1.1.0 | miniperf | `sha256:a34c5cdc0f32eb17ca5bdab421967c5cd4796542dc1f842b8267f0130eafdabe` | Add optional failedIterations: iterations with a failed step that a fail rule allowed. Printed when there is one. |
 | editor-flow-extract | 1.0.0 | miniperf | `sha256:2b4953c169e524cf84f6dac741f790cae53171c02787652e1c25aa7ff5a7248c` | Initial version of the flow extraction preview and write result. |
 | project-flow-fetch | 1.0.0 | miniperf | `sha256:f7d75eabbcb9de715d767a6df905f5171c1d8cec244baa7c653308c71dcf6794` | Initial version of the project fetch-flows --json output. |
 | project-flow-pin | 1.0.0 | miniperf | `sha256:525347130f6c69fabdf251922627b0366ebd8096c93da0a66632379cf31340f5` | Initial version of the project pin-flows --json output. |
