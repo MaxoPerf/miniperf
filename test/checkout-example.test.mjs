@@ -22,8 +22,8 @@ test('bundled native checkout recording replays from another directory and keeps
       return true;
     });
   const inspect = async (filter, format = '--plain') => (await exec(process.execPath, [cli, 'inspect', out, format, '--filter=' + filter], { cwd })).stdout;
-  assert.match(await inspect('passed'), /passed transactions 19, known failures 0\n/);
-  assert.match(await inspect('failed_assertion'), /failed_assertion transactions 1, known failures 1\n/);
+  assert.match(await inspect('passed'), /passed transactions 19, known failures 0, avg \d+ ms\n/);
+  assert.match(await inspect('failed_assertion'), /failed_assertion transactions 1, known failures 1, avg 186 ms\n/);
   // Plain output leaves percentiles out under 20 samples; the JSON has them.
   const p95 = async filter => JSON.parse(await inspect(filter, '--tier=transaction')).summary.p95Ms;
   assert.deepEqual([await p95('passed'), await p95('failed_assertion')], [44, 186]);

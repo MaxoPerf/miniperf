@@ -29,12 +29,12 @@ test('a normal plain YAML run emits append-only results, its real verdict, and n
   assert.match(filtered.stdout,/1 transaction in .*0 failed \(0%\)/);
   const retained=execFileSync(process.execPath,[cli,'inspect',join(dir,'filtered'),'--plain'],{encoding:'utf8'});
   assert.match(retained,/All-run avg 0\.405 s, 50% failures/);
-  assert.match(retained,/all transactions 2, known failures 1\n/);
+  assert.match(retained,/all transactions 2, known failures 1, avg 405 ms\n/);
   const invalid=spawnSync(process.execPath,[cli,'-n','run.json','-o','modules.console.filter=successes','-o','settings.artifacts-dir=invalid'],{cwd:dir,encoding:'utf8'});
   assert.equal(invalid.status,1);
   assert.match(invalid.stdout,/modules\.console\.filter/);
   const saved=execFileSync(process.execPath,[cli,'inspect',join(dir,'results'),'--plain','--exclude-failed-transactions'],{encoding:'utf8'});
-  assert.match(saved,/passed transactions 1, known failures 0\n/);
+  assert.match(saved,/passed transactions 1, known failures 0, avg \d+ ms\n/);
   assert.doesNotMatch(saved,/\x1b/);
 });
 

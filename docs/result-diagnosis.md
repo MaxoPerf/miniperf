@@ -45,7 +45,7 @@ Failure criteria
 
 A wrong status, missing text, a missing element, a refused connection and a timeout are reported the same way. A failed `assert` condition prints `condition is false` with the condition. A repeated failure is printed once with a count, and after 10 blocks MiniPerf prints how many more there are.
 
-The criteria table lists every rule with its value and `ok`, `FAILED` or `no data`, also when a step failed. Under 20 samples the summary leaves out percentiles and the histogram.
+The criteria table lists every rule with its value and `ok`, `FAILED` or `no data`, also when a step failed. Under 20 samples the summary leaves out percentiles and the histogram. `miniperf inspect --plain` then prints the average.
 
 ### Open the run again
 

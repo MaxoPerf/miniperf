@@ -9,12 +9,12 @@ const printable = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 function describe(stats: ReturnType<ResultAggregator['snapshot']>) {
   const available = (value: number | null, unit = '') =>
     stats.selectionUnavailable || value === null ? 'unavailable' : value + unit;
-  // Too few samples for a percentile to mean anything.
+  // Too few samples for a percentile to mean anything: show the average instead.
   const few = !stats.selectionUnavailable && stats.count !== null && stats.count < 20;
   return {
     count: available(stats.count),
     failures: 'known failures ' + available(stats.knownFailures),
-    latency: few ? '' : `p95 ${available(stats.p95Ms, ' ms')}, p99 ${available(stats.p99Ms, ' ms')}`,
+    latency: few ? (stats.avgRtSeconds == null ? '' : `avg ${Math.round(stats.avgRtSeconds * 1000)} ms`) : `p95 ${available(stats.p95Ms, ' ms')}, p99 ${available(stats.p99Ms, ' ms')}`,
   };
 }
 

@@ -115,7 +115,7 @@ test('failure-criteria and filtered-hdr: run.yml fails on the hidden checkout er
   assert.equal(passed.code, 0, passed.output);
   assert.match(all.output, /all transactions 20, known failures 1,/);
   // The filter picks the population first, so its percentile comes from the 19 passing samples only.
-  assert.match(passed.output, /passed transactions 19, known failures 0\n/);
+  assert.match(passed.output, /passed transactions 19, known failures 0, avg \d+ ms\n/);
   // Plain output leaves percentiles out under 20 samples. The JSON always has them.
   const p99 = async (...filter) => JSON.parse((await cli(['inspect', 'results', ...filter], dir)).output).summary.p99Ms;
   assert.ok(await p99('--filter=passed') < await p99());
