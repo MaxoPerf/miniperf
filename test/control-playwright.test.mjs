@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -15,6 +16,9 @@ const modules={
   playwrightModule:pathToFileURL(createRequire(import.meta.url).resolve('playwright-core')).href,
 };
 const bounds={maxAttempts:3,timeout:'10s',interval:'5ms'};
+// Tests that assert attempt counts must not race the wall clock: a loaded host spends seconds per
+// observation, so a 10 s loop deadline expires as RUNTIME_AI_TIMEOUT before the attempts run out.
+const slow={...bounds,timeout:'60s'};
 const click=id=>({click:{css:'#'+id}});
 const wait={waitFor:{ai:'Ready?',...bounds}};
 
@@ -40,6 +44,10 @@ async function run(t,steps,answers,options={}) {
     res.end((options.html?.(req.url)??'')+'<h1>'+req.url+'</h1><input value="private">'+
       ['yes','no','more','stop'].map(id=>'<button id="'+id+'" onclick="fetch(\'/event/'+id+'\',{keepalive:true})">'+id+'</button>').join(''));
   });
+  // A click's keepalive fetch can still sit unread in a socket when the child exits. Browser sockets
+  // close once Chrome is gone, so after exit wait for them to close before reading the effects.
+  const sockets=new Set();
+  page.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
   await new Promise(resolve=>page.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>page.close(resolve)));
   const origin='http://127.0.0.1:'+page.address().port;
@@ -59,6 +67,7 @@ async function run(t,steps,answers,options={}) {
   let error='',samples=''; child.stdio[4].on('data',data=>{samples+=data;});
   child.stderr.on('data',data=>{error+=data;});
   const exit=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve);});
+  await Promise.all([...sockets].map(socket=>socket.destroyed?undefined:once(socket,'close')));
   assert.doesNotMatch(error,/fixture-token|private/);
   const frames=kind=>host.requests.filter(row=>row.kind===kind);
   return {effects,exit,error,samples:samples.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)),starts:frames('visit-start'),checks:frames('observation'),
@@ -74,9 +83,9 @@ test('Playwright reuses typed answers and checks fresh evidence on each nested l
     {if:'${state} == "now"',then:[click('yes')]},
     {assert:'${state} == "now"'},
     wait,
-    {while:{ai:'Continue?'},...bounds,steps:[{id:'choice',if:{ai:'Next?'},then:[click('more')]}]},
-    {while:{ai:'More?'},...bounds,do:[click('stop')]},
-    {repeat:2,until:{ai:'Done?'},timeout:'10s',interval:'5ms',steps:[click('yes')]},
+    {while:{ai:'Continue?'},...slow,steps:[{id:'choice',if:{ai:'Next?'},then:[click('more')]}]},
+    {while:{ai:'More?'},...slow,do:[click('stop')]},
+    {repeat:2,until:{ai:'Done?'},timeout:'60s',interval:'5ms',steps:[click('yes')]},
   ],[false,'now',false,false,true,true,true,true,false,false,false,false,true]);
   assert.equal(result.exit,0,result.error);
   assert.deepEqual(result.effects,['no','yes','more','yes','yes']);
@@ -107,7 +116,7 @@ test('Playwright masks evidence without passing startup secrets to page scripts'
 });
 
 test('exhaustion admits the last while body once and fails before the next effect',{timeout:30000},async t=>{
-  const result=await run(t,[{while:{ai:'More?'},...bounds,maxAttempts:2,steps:[click('more')]},click('stop')],[true,true]);
+  const result=await run(t,[{while:{ai:'More?'},...slow,maxAttempts:2,steps:[click('more')]},click('stop')],[true,true]);
   assert.notEqual(result.exit,0);
   assert.match(result.error,/RUNTIME_AI_ATTEMPTS_EXHAUSTED/);
   assert.deepEqual(result.effects,['more','more']);

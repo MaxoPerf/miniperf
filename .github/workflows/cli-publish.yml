@@ -18,6 +18,11 @@ permissions:
 concurrency:
   group: miniperf-release-history
   queue: max
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
 jobs:
   changes:
     if: github.repository == 'MaxoPerf/miniperf' && github.ref == 'refs/heads/main'
@@ -287,7 +292,7 @@ jobs:
           archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"
           printf '%s  %s\n' "$APPROVED_SHA256" "$archive" | sha256sum --check
           sha256sum --check SHA256SUMS
-          curl --fail --silent --show-error --max-time 30 --retry 3 https://registry.npmjs.org/@maxoperf%2fminiperf > registry.json
+          curl --fail --silent --show-error --max-time 30 --retry 5 --retry-all-errors https://registry.npmjs.org/@maxoperf%2fminiperf > registry.json
           tag=$(node - "$archive" <<'NODE'
           const fs = require('node:fs');
           const metadata = JSON.parse(fs.readFileSync('registry.json'));
@@ -323,6 +328,8 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.registry.outputs.tag }}
+          # A PUT that succeeded server-side must not be retried into a 403 on an existing version.
+          NPM_CONFIG_FETCH_RETRIES: 2
         run: |
           set -euo pipefail
           archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"
@@ -365,7 +372,16 @@ jobs:
             sleep 20
           done
           printf '%s  %s\n' "$SHA" "$archive" | sha256sum --check
-          npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund "./$archive"
+          # The archive's own dependencies come from the registry, which can lag a new publish (404), so npm install -g retries within the same 20 minutes.
+          for attempt in {1..61}; do
+            npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund --prefer-online --fetch-retries=0 --fetch-timeout=15000 "./$archive" && break
+            if (( attempt == 61 || SECONDS >= 1200 )); then
+              echo "::error::Dependencies of $spec are still unavailable. Re-run failed jobs to retry verification only." >&2
+              exit 1
+            fi
+            echo "Waiting for the dependencies of $spec (attempt $attempt)"
+            sleep 20
+          done
           test "$("$RUNNER_TEMP/cli/bin/miniperf" --version)" = "miniperf $VERSION"
 
   github:
