@@ -161,9 +161,9 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
           if (typeof contribution[needs] !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires ${needs}()`);
           if (contribution.close !== undefined && typeof contribution.close !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires a function for close`);
         }
-        // An output may describe its own options. Without that, the manifest schema does.
+        // A sample consumer may describe its own options. Without that, the manifest schema does.
         let options = validate;
-        if ((needs || kind === 'listeners') && contribution.schema !== undefined) {
+        if ((needs || kind === 'listeners' || kind === 'aggregators') && contribution.schema !== undefined) {
           try {
             if (!object(contribution.schema)) throw new Error('expected a JSON Schema object');
             options = new Ajv2020({ allErrors: true, strict: false }).compile(contribution.schema);

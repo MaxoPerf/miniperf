@@ -735,7 +735,8 @@ scenarios:
 
 test('an output with a schema refuses a wrong option before any request',async t=>{
   const listener=`{listeners:{csv:{schema:{type:'object',required:['file'],additionalProperties:false,properties:{file:{type:'string'}}},
-    create:()=>{seen.events.push('created');return {onSample(){}}}}}}`;
+    create:()=>{seen.events.push('created');return {onSample(){}}}}}};
+export default {manifest:{configSchema:{type:'object',required:['dir']}},contributions}`;
   const wrong=project(t,output('iterations: 1',', with: {fiel: x.csv}'),listener);
   await assert.rejects(run(wrong),{message:/^Invalid options for burst:csv at outputs\[0\] \(buy\.yaml:\d+\): /});
   assert.equal(hits.length,0);
@@ -758,6 +759,60 @@ test('an output needs no check()',{timeout:60000},async t=>{
   writeFileSync(join(typed,'own.mts'),"import type {SampleConsumerModule} from '@maxoperf/miniperf-sdk';\nexport const module:SampleConsumerModule={schema:{},create:()=>({onSample(){}})};\n");
   const checked=await node([join(repo,'node_modules/typescript/bin/tsc'),'--noEmit','--strict','--skipLibCheck','--module','nodenext','--target','es2022',join(typed,'own.mts')],repo);
   assert.equal(checked.code,0,checked.stdout+checked.stderr);
+});
+
+/** The error of one request to a server that answers with the cookies `sid=NEWCOOKIE-1` and `env=live`. */
+async function exchangeError(t,request,contributions,part){
+  const made=createServer((_,response)=>response.writeHead(200,['set-cookie','sid=NEWCOOKIE-1; Path=/','set-cookie','env=live']).end('{}'));
+  await new Promise(done=>made.listen(0,'127.0.0.1',done));
+  t.after(()=>made.close());
+  const root=project(t,`plugins: [./plugins/burst.mjs]
+execution:
+- {scenario: login, iterations: 1}
+scenarios:
+  login:
+    ${part}
+    steps:
+    - request: {url: "http://127.0.0.1:${made.address().port}/"${request}}
+`,contributions);
+  let failure;
+  await assert.rejects(run(root,{secrets:{KEY:'sk_live_9f8e7d6c5b4a'}}),error=>{failure=error.message;return true;});
+  return failure;
+}
+const throws=text=>`(...args)=>{throw Error('refused '+(${text})(...args))}`;
+const hook='requestHooks: [{plugin: "burst:x"}]',transport='transport: {plugin: "burst:x"}';
+const answer=rest=>`{transports:{x:{create:()=>({send:({headers})=>({status:200,headers:{'set-cookie':'sid=NEWCOOKIE-1'},body:[],...(${rest})(headers)})})}}}`;
+
+for(const [name,contributions,part,request=''] of [
+  ['afterResponse()',`{requestHooks:{x:{create:()=>({afterResponse:${throws("r=>r.headers['set-cookie']+' alone NEWCOOKIE-1'")}})}}}`,hook],
+  ['check()',`{checks:{x:{check:${throws("r=>JSON.stringify(r.headers)")}}}}`,'headers: {}',', assert: [{plugin: "burst:x"}]'],
+  ['a check() reason',`{checks:{x:{check:r=>'refused '+r.headers['set-cookie']}}}`,'headers: {}',', assert: [{plugin: "burst:x"}]'],
+  ['extract()',`{extractors:{x:{extract:${throws("r=>r.headers['set-cookie']")}}}}`,'headers: {}',', extract: {v: {plugin: "burst:x"}}'],
+  ['discard()',answer(`()=>({status:302,headers:{location:'/next','set-cookie':'sid=NEWCOOKIE-1'},discard(){throw Error('refused NEWCOOKIE-1')}})`),transport],
+  ['the body',answer(`headers=>({body:(async function*(){throw Error('refused '+headers.authorization+' NEWCOOKIE-1')})()})`),transport,', headers: {authorization: "Bearer BEARERTOKEN-1"}'],
+])
+  test('the error of '+name+' hides a cookie that only the response set',async t=>{
+    const message=await exchangeError(t,request,contributions,part);
+    assert.match(message,/refused .*\[REDACTED\]/);
+    assert.doesNotMatch(message,/NEWCOOKIE|BEARERTOKEN/);
+  });
+
+test('a cookie value inside a declared secret does not uncover the rest of the secret',async t=>{
+  for(const [part,contributions,request] of [
+    [transport,`{transports:{x:{create:()=>({send:${throws("({headers})=>headers['x-api-key']+' and '+headers.cookie")}})}}}`,', headers: {x-api-key: "${secret.KEY}", cookie: "env=live"}'],
+    [transport,`{transports:{x:{create:()=>({send:${throws("({headers})=>headers['x-api-key']+' and '+headers.cookie")}})}}}`,', headers: {x-api-key: "${secret.KEY}", cookie: "token=pre-${secret.KEY}-post"}'],
+  ])
+    assert.match(await exchangeError(t,request,contributions,part),/: refused \[REDACTED\] and \[REDACTED\]$/);
+});
+
+test('short cookie values leave the words of an error alone',async t=>{
+  const message=await exchangeError(t,', headers: {cookie: "a=1; ok=no"}',`{transports:{x:{create:()=>({send:${throws("({headers})=>'1 of 10 nodes, no route, '+headers.cookie")}})}}}`,transport);
+  assert.match(message,/: refused 1 of 10 nodes, no route, \[REDACTED\]$/);
+});
+
+test('a discard() that throws does not replace the first error',async t=>{
+  const message=await exchangeError(t,'',answer(`()=>({headers:{'content-encoding':'gzip, gzip, gzip, gzip, gzip, gzip'},discard(){throw Error('from discard')}})`),transport);
+  assert.match(message,/too many content-encodings/);
 });
 
 test('a discard() that throws never shows the credentials of the exchange',async t=>{

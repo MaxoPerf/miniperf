@@ -7,10 +7,10 @@ const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 // The manifest fields a project file may set. The host owns the others.
 const projectFields=['id','configSchema','sampleKinds'];
 
-/** Whether `module` is a one-file project plugin and not the entry of a package, which sets more of its manifest. */
+/** Whether `module` is a one-file project plugin and not the entry of a package. Only a package states its versions. */
 export function isProjectFile(module:Record<string,unknown>):boolean {
   const manifest=record(module.default)?module.default.manifest:undefined;
-  if(record(manifest)&&Object.keys(manifest).some(key=>!projectFields.includes(key)))return false;
+  if(record(manifest)&&(manifest.sdkVersion!==undefined||manifest.packageVersion!==undefined))return false;
   return [module,module.default].some(item=>record(item)&&record(item.contributions));
 }
 
@@ -42,8 +42,9 @@ export function esModuleHint(file:string,error:unknown,name=file):string {
 export function filePlugin(module:Record<string,unknown>,file:string,sdkVersion:string):{manifest:PluginManifest;contributions:PluginContributions} {
   const source=[module,module.default].find((item):item is Record<string,unknown>=>record(item)&&record(item.contributions));
   if(!source)throw Error('Expected an exported contributions object');
-  // A project file may set only these three manifest fields. The host owns the others.
   const own=record(source.manifest)?source.manifest:{};
+  const extra=Object.keys(own).filter(key=>!projectFields.includes(key));
+  if(extra.length)throw Error(`The manifest of ${file} sets ${extra.join(', ')}. A project file sets only ${projectFields.join(', ')}. A package also states sdkVersion and packageVersion, and is named by its package name.`);
   const id=own.id??basename(file).replace(/\.[^.]*$/,'');
   if(own.id===undefined&&!/^[a-z0-9][a-z0-9._-]*$/.test(id as string))
     throw Error(`Rename ${file}. Plugin names use lowercase letters, digits, dots, dashes and underscores.`);

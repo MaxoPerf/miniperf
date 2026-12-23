@@ -203,7 +203,7 @@ async function check(file, options) {
     throw new Error('TypeScript plugin files need Node.js 22.18 or later. Upgrade Node.js or point plugins at compiled JavaScript.');
   const {isProjectFile, esModuleHint} = await import('../dist/file-plugin.js');
   const module = await import(pathToFileURL(resolve(file)).href)
-    .catch(error => { error.message += esModuleHint(resolve(file), error, file); throw error; });
+    .catch(error => { if (error instanceof Error) error.message += esModuleHint(resolve(file), error, file); throw error; });
   const projectFile = isProjectFile(module);
   let plugin = module.default;
   if (projectFile) {

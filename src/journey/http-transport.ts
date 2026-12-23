@@ -206,24 +206,23 @@ const credentialHeaders=new Set(['cookie','set-cookie','authorization','proxy-au
 export function withoutCredentials(redact:(text:string)=>string,...exchange:(object|undefined)[]) {
   return (text:string)=>{
     const hidden=new Set<string>();
-    const add=(value:string)=>{hidden.add(value); hidden.add(JSON.stringify(value).slice(1,-1));};
+    // Declared secrets go first, as whole values, so hide each credential in the form that leaves. A shorter value would blank out ordinary words.
+    const add=(value:string)=>{if(value.length>=4)for(const form of [value,JSON.stringify(value).slice(1,-1)])hidden.add(redact(form));};
     for(const headers of exchange)for(const [name,value] of Object.entries(headers??{})) {
       const key=name.toLowerCase();
       if(!credentialHeaders.has(key))continue;
       for(const line of [value].flat().flatMap(item=>String(item).split('\n'))) {
-        if(!line)continue;
         add(line);
         // Also each cookie and the credential after the scheme, which can be repeated alone.
         const items=key==='cookie'?line.split(';'):key==='set-cookie'?[line.split(';',1)[0]]:[line.slice(line.indexOf(' ')+1)];
         for(const item of items) {
           const pair=item.trim(),alone=key.endsWith('cookie')?pair.slice(pair.indexOf('=')+1):pair;
-          if(key.endsWith('cookie')&&pair)add(pair);
-          // A shorter value would blank out ordinary words.
-          if(alone.length>=4)add(alone);
+          add(pair);
+          add(alone);
         }
       }
     }
-    return redact([...hidden].sort((a,b)=>b.length-a.length).reduce((out,value)=>out.replaceAll(value,'[REDACTED]'),text));
+    return [...hidden].sort((a,b)=>b.length-a.length).reduce((out,value)=>out.replaceAll(value,'[REDACTED]'),redact(text));
   };
 }
 
@@ -248,8 +247,9 @@ export function inspectors(parts:EngineParts,path:string,redact:(text:string)=>s
     if(known?.parts!==parts)checked.set(row,known={parts,
       options:parts.options(kind,row,path+'.'+key,value=>structuredClone(value))});
     const part=parts.get(kind,row,path+'.'+key) as Extractor|ResponseCheck;
+    const mask=withoutCredentials(redact,response.headers);
     const failed=(error:unknown)=>
-      pluginError(error,row.plugin,kind==='checks'?'check':'extract',place(path+'.'+key),redact);
+      pluginError(error,row.plugin,kind==='checks'?'check':'extract',place(path+'.'+key),mask);
     let result:unknown;
     try {result='extract' in part?part.extract(response,known.options):part.check(response,known.options);}
     catch(error) {throw failed(error);}
@@ -258,7 +258,7 @@ export function inspectors(parts:EngineParts,path:string,redact:(text:string)=>s
       throw failed('it must return a value, not a promise.');
     }
     if(kind==='checks'&&result!==true&&typeof result!=='string')throw failed('it must return true or a reason.');
-    return kind==='checks'&&typeof result==='string'?redact(result):result;
+    return kind==='checks'&&typeof result==='string'?mask(result):result;
   };
 }
 

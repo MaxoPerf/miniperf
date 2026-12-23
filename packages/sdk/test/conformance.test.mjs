@@ -211,6 +211,28 @@ test('a package that states no versions is checked as a package, so it cannot pa
   const result = await checkFile(dir, 'index.js');
   assert.equal(result.status, 1, result.stdout);
   assert.doesNotMatch(result.stdout, /Conformance passed/);
+  assert.match(result.stderr, /The manifest of index\.js sets hooks, controls, capabilities\. A project file sets only id, configSchema, sampleKinds\./);
+});
+
+test('a package output with a schema is checked when an older output is skipped', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'package.json'), JSON.stringify({name:'mixed', version:'1.0.0', type:'module'}));
+  await writeFile(join(dir,'package-lock.json'), JSON.stringify({packages:{'':{name:'mixed',version:'1.0.0'}, 'node_modules/@maxoperf/miniperf-sdk':{version:'0.1.0'}}}));
+  await writeFile(join(dir,'index.js'), `export default {manifest:{id:'mixed', packageVersion:'1.0.0', sdkVersion:'^0.1.0', configSchema:{}, hooks:[], sampleKinds:[], controls:[], capabilities:[]},
+    contributions:{checks:{ok:{check:()=>true}}, listeners:{old:{create() { throw Error('old ran'); }}, main:{schema:{type:'object'}, create() { throw Error('main ran'); }}}}};`);
+  const result = await checkFile(dir, 'index.js');
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /Outputs skipped/);
+  assert.match(result.stderr, /main ran/);
+});
+
+test('a plugin that throws a plain value while loading keeps its message', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir,'plain.mjs'), `throw 'set SHOP_URL first';`);
+  const result = await checkFile(dir, 'plain.mjs');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /set SHOP_URL first/);
+  assert.doesNotMatch(result.stderr, /Cannot create property/);
 });
 
 test('an output with a schema is checked with its own sample options', async t => {
