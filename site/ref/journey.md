@@ -82,7 +82,7 @@ miniperf run budget.yaml --output budget-results --json
 miniperf inspect budget-results --tier=transaction --plain
 ```
 
-Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. In a JSONPath mismatch, index 0 identifies the first check. The diagnostic omits resolved paths and response values.
+Expect six transactions. Only the five named `List books` count toward the latency limit. A measured p100 of exactly 600 ms fails. Change `repeat` to 4 or 6 and run again with a fresh output directory. The count rule fails with exit 3 in both cases. Restore the count to 5 to recover. A failed HTTP status or JSON assertion can end the journey earlier with exit 1. The terminal names the step, file, line and cause. See [why did my run fail](../../docs/result-diagnosis.md#why-did-my-run-fail), including where response values are hidden. A failed `assert` condition shows the condition.
 
 Use mappings under a project-level `passfail` module in `reporting`. Native journeys evaluate cumulative transaction `p100`, `hits` and `fail` at completion. Use `stop: false`, leave `fail` true and omit time windows. Run the entire project on one worker. A missing label fails with exit 3 even when other labels have enough samples. Confirm worker compatibility before sharing a frozen bundle.
 
@@ -235,6 +235,19 @@ retry:
 ```
 
 Use 2–5 total attempts, 1–60,000 milliseconds and a nonempty unique subset of 429, 502, 503 and 504. A valid Retry-After can extend the delay. An invalid delay or one exceeding 60 seconds ends retries and evaluates the current response. Transport errors do not trigger this policy.
+
+## Key checks before traffic
+
+Every step kind has a closed list of keys. `check`, `plan` and `compile` report these problems with the file, line and column, also inside a flow. They exit 1, except when `comment_cut` is the only one:
+
+| Code | Problem | `run` and `ci` in this release |
+| --- | --- | --- |
+| `unknown_key` | A key that nothing reads, such as `lable`. | Warn and go on. **The next minor release stops the run.** Browser steps already stop it. |
+| `invalid_request` | An unknown `request` field or an unusable value. | Stop before any request. |
+| `invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Move it out of the profile. | Stop before any request. |
+| `comment_cut` | A plain English step lost its end to a `#` comment. | A warning only, never an error. Quote the step. |
+
+A managed run does not stop for these new checks. It prints the step position only.
 
 ## API assertions, extraction and saved responses
 

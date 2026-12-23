@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ResultAggregator } from '../dist/results.js';
-import { CriteriaEvaluator, parseCriterion } from '../dist/criteria.js';
+import { CriteriaEvaluator, criterionConfig, parseCriterion } from '../dist/criteria.js';
 const sample=(outcome,elapsedMs=10)=>({timestampMs:1000,scenarioId:'s',executor:'x',label:'checkout',sampleKind:'transaction',outcome,elapsedMs});
 function population(outcomes, timestampMs=1000) { const result=new ResultAggregator(); for(const outcome of outcomes) result.add({...sample(outcome), timestampMs}); return result; }
 
@@ -79,8 +79,8 @@ test('a measured zero and an absent connect time give different cumulative verdi
 });
 
 test('preserves literal labels and response code classes in mappings', () => {
-  assert.equal(parseCriterion('hits of checkout>=2').label, 'checkout>');
-  assert.equal(parseCriterion('hits of checkout >2').label, 'checkout ');
+  assert.equal(parseCriterion('hits of checkout>=2').label, 'checkout');
+  assert.equal(parseCriterion('hits of checkout >2').label, 'checkout');
   assert.equal(parseCriterion('hits>=2').condition, '>=');
   const data = new ResultAggregator();
   for (const code of ['503','504','200','socket.timeout',']','-']) {
@@ -196,4 +196,72 @@ test('hits != accepts numbers and unitless numeric strings only',()=>{
   assert.equal(parseCriterion('hits!=5 for 5s').timeframeSeconds,5);
   assert.equal(parseCriterion('hits<5000ms').threshold,5);
   assert.equal(parseCriterion('p100!=5000ms').threshold,5);
+});
+
+test('every shared case parses as written and broken operators fail',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const cases=JSON.parse(await readFile(new URL('fixtures/criteria-cases.json',import.meta.url)));
+  const wrong=[];
+  for(const {text,rule,error} of cases){
+    try {
+      if(error) assert.throws(()=>parseCriterion(text));
+      else assert.deepEqual(parseCriterion(text),parseCriterion(rule));
+    } catch { wrong.push(text); }
+  }
+  assert.deepEqual(wrong,[]);
+});
+
+test('quoted labels survive the message and action cuts, and a written action is told apart',()=>{
+  const c=parseCriterion('slow: p95 of \'GET /a:b, step 2\'>1s, continue as non-failed');
+  assert.deepEqual([c.message,c.label,c.stop,c.fail],['slow','GET /a:b, step 2',false,false]);
+  assert.equal(parseCriterion('hits of A -> B>5').label,'A -> B');
+  assert.equal(criterionConfig('p95>1s').actionWritten,false);
+  assert.equal(criterionConfig('p95>1s, stop').actionWritten,true);
+  assert.equal(criterionConfig({subject:'p95',condition:'>',threshold:'1s'}).actionWritten,false);
+  assert.equal(criterionConfig({subject:'p95',condition:'>',threshold:'1s',stop:false}).actionWritten,true);
+  assert.equal(parseCriterion({subject:'hits',condition:'>',threshold:0,optional:true}).optional,true);
+  assert.throws(()=>parseCriterion({subject:'hits',condition:'>',threshold:0,optional:'yes'}),/action/);
+});
+
+test('every named percentile is measured, live and replayed',()=>{
+  const times=Array.from({length:200},(_,i)=>i+1);
+  const rank=level=>times[Math.ceil(level/100*times.length)-1];
+  const live=new ResultAggregator(), replayed=new ResultAggregator();
+  for(const elapsedMs of times){
+    live.add(sample('passed',elapsedMs));
+    replayed.addHistorical({...sample('unclassified',elapsedMs)});
+  }
+  for(const data of [live,replayed]) for(const level of [42,97,99.5]){
+    const c=new CriteriaEvaluator([`p${level}>=${rank(level)}ms`,`p${level}<${rank(level)}ms`,`p${level}>0ms for 1s`]);
+    c.observeSecond(1000,data);
+    c.finish(data);
+    assert.deepEqual(c.reports().map(r=>[r.triggered,r.actual,r.unit]),
+      [[true,rank(level)/1000,'s'],[false,rank(level)/1000,'s'],[true,rank(level)/1000,'s']],'p'+level);
+  }
+});
+
+test('reports carry the authored rule, measured value and unit for passed, failed and no-data rules',()=>{
+  const c=new CriteriaEvaluator(['p95 of checkout > 500ms','slow: fail>4%',{subject:'bytes',condition:'>',threshold:'1kb'},
+    'hits of Nope>0','avg-lt>1ms',"hits of 'a: b'<1 for 2s"]);
+  const data=new ResultAggregator();
+  data.add({...sample('passed'),bytes:100});
+  c.finish(data);
+  const rows=c.reports();
+  assert.deepEqual(rows.map(r=>[r.rule,r.actual,r.unit,r.triggered,r.unavailable,r.missingLabel]),[
+    ['p95 of checkout > 500ms',0.01,'s',false,false,undefined],
+    ['fail > 4%',0,'%',false,false,undefined],
+    ['bytes > 1kb',100,'bytes',false,false,undefined],
+    ['hits of Nope > 0',null,'count',false,true,'Nope'],
+    ['avg-lt > 1ms',null,'s',false,true,undefined],
+    ["hits of 'a: b' < 1 for 2s",null,'count',false,true,'a: b'],
+  ]);
+  assert.equal(rows[1].name,'slow');
+  assert.equal(rows[0].name,'p95>0.5');
+});
+
+test('a windowed rule keeps the value it triggered with, otherwise the last one',()=>{
+  const c=new CriteriaEvaluator(['hits>=2 for 1s','hits>=9 for 1s']);
+  c.observeSecond(1000,population(['passed','passed']));
+  c.observeSecond(2000,population(['passed','passed','passed'],2000));
+  assert.deepEqual(c.reports().map(r=>r.actual),[2,3]);
 });

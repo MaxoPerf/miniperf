@@ -43,7 +43,7 @@ async function prepare(file:string,path:string,options:Selection,show:boolean){
     await restoreJourney(archive,from,archive.summary.revision);
     await restoreJourney(local,to,local.summary.revision);
     const candidate=join(from,archive.summary.entry), copy=join(to,local.summary.entry);
-    const selected=await compileJourney(candidate,{signal,scenario,frozen:true});
+    const selected=await compileJourney(candidate,{signal,scenario,frozen:true,lenient:true});
     const next=beginCompilation(candidate).before;
     const trial=beginCompilation(copy);
     if(!isDeepStrictEqual(trial.before,batch.before))throw Error('Local compilation changed during review.');
@@ -89,7 +89,7 @@ async function prepare(file:string,path:string,options:Selection,show:boolean){
     if(!scenario&&isDeepStrictEqual(beginCompilation(copy).before,next))
       publishCompilation(lockPath(copy),readFileSync(lockPath(candidate),'utf8'));
     const replacement=readFileSync(lockPath(copy),'utf8');
-    const verified=await compileJourney(copy,{signal,scenario,frozen:true});
+    const verified=await compileJourney(copy,{signal,scenario,frozen:true,lenient:true});
     if(scenarios.some(name=>!verified.scenarios.some(row=>row.name===name)))
       throw Error('Incompatible scenario selection.');
     const active=journeyBundle(copy).summary.revision;

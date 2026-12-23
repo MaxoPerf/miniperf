@@ -5,6 +5,7 @@ import {basename,dirname,join} from 'node:path';
 import {catalog} from '../schemas/index.js';
 import {parseProject,summarizeControls} from '../journey/project.js';
 import {reviewOfflinePlan} from '../journey/api.js';
+import {blocking,type Problem} from '../journey/validate.js';
 import {isMap,isNode,isScalar,parseDocument} from 'yaml';
 import {aliasFor} from '../journey/yaml-keys.js';
 import {estimateBillable,decisionsPerRun} from '../journey/decision-budget.js';
@@ -44,7 +45,23 @@ function reviewDocument(text:string,file:string){
   return project.plans.map(plan=>({plan,controls:summarizeControls(plan),peak:estimateBillable(plan).peakDemand}));
 }
 
+/** The shared project check first, so every command reports the same thing; then the schema and planner. */
 export function diagnoseProject(text:string,file:string):Diagnostic[]{
+  let problems:Problem[]=[];
+  try{problems=parseProject(text,file).problems;}
+  catch(error){problems=(error as {problems?:Problem[]}).problems??[];} // Reported below.
+  const found=problems.map((problem):Diagnostic=>{
+    // A flow position belongs to another document, so keep its file in the message.
+    const start=problem.file?{line:0,character:0}:{line:problem.line-1,character:problem.column-1};
+    return {range:{start,end:{...start,character:start.character+1}},
+      ...(problem.file&&{at:{file:problem.file,line:problem.line,column:problem.column,message:problem.message}}),
+      message:(problem.file?problem.file+':'+problem.line+':'+problem.column+' ':'')+problem.message,
+      ...(!blocking(problem)&&{severity:2 as const})};
+  });
+  return problems.some(blocking)?found:[...schemaAndPlan(text,file),...found];
+}
+
+function schemaAndPlan(text:string,file:string):Diagnostic[]{
   const found=projectEditor().diagnostics(text);
   if(found.length)return found;
   try{reviewDocument(text,file);return [];}
@@ -56,6 +73,8 @@ export function diagnoseProject(text:string,file:string):Diagnostic[]{
       const position={line:Number(at[2])-1,character:Number(at[3])-1};
       return [{range:{start:position,end:{...position,character:position.character+1}},message:at[4]}];
     }
+    if(at&&/\.ya?ml$/.test(at[1]))return [{range:{start:{line:0,character:0},end:{line:0,character:1}},message,
+      at:{file:at[1],line:Number(at[2]),column:Number(at[3]),message:at[4]}}];
     const location=/ at ([^()\n]+):(\d+):(\d+)\)?(?:$|: )/.exec(message);
     if(location?.[1]===basename(file)){
       const position={line:Number(location[2])-1,character:Number(location[3])-1};

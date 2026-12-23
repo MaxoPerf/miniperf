@@ -188,9 +188,10 @@ Put a `criteria` list on a `passfail` service or reporter for global rules. Exec
 
 | Criterion field | Values and defaults |
 | --- | --- |
-| `subject`, `condition`, `threshold` | Required for mappings. Subjects include `avg-rt`, `avg-lt`, `avg-ct`, `stdev-rt`, `p95`, `concurrency`, `hits`, `bytes`, `succ`, `fail` and response codes such as `rc500`. Use equality or ordered comparisons. Percentages apply to successes, failures and response codes. |
+| `subject`, `condition`, `threshold` | Required for mappings. Subjects include `avg-rt`, `avg-lt`, `avg-ct`, `stdev-rt`, any percentile from `p0` to `p100`, `concurrency`, `hits`, `bytes`, `succ`, `fail` and response codes such as `rc500`. Use equality or ordered comparisons. Percentages apply to successes, failures and response codes. |
 | `tier`, `label` | Defaults to all transaction labels. Select `request` or `step` for those populations. |
 | `timeframe`, `logic` | Defaults to a final check. Timed windows use whole seconds with `for` by default, or `within` or `over`. |
+| `optional` | `true` skips a rule whose label never appeared. Otherwise such a rule fails a local run with exit 3. |
 | `stop`, `fail`, `message` | Both booleans default to true. Set `stop: false` to continue collecting results. A failed criterion produces exit code 3. Custom criterion classes are unsupported. |
 
 ## Reporters

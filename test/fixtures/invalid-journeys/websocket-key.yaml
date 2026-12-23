@@ -1,0 +1,6 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - websocket: {url: ws://127.0.0.1:9/, send: hi}
+        timeot: 1s

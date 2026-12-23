@@ -1,14 +1,18 @@
-import {defaultPercentiles, histogramPercentiles} from './consolidator-percentiles.js';
+import {histogramPercentiles} from './consolidator-percentiles.js';
 import { ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
 
 export interface Criterion {
   subject: string; condition: '=' | '==' | '!=' | '>' | '>=' | '<' | '<=';
   threshold: number; percentage: boolean; tier: SampleKind; label: string; logic: 'for' | 'within' | 'over';
-  timeframeSeconds: number; stop: boolean; fail: boolean; message?: string;
+  timeframeSeconds: number; stop: boolean; fail: boolean; message?: string; optional?: boolean;
 }
-export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
+export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string; optional?: boolean; actionWritten?: boolean }
+export interface CriterionReport {
+  rule: string; name: string; triggered: boolean; fail: boolean; unavailable: boolean; missingLabel?: string; skipped?: true; missingFails?: true;
+  message?: string; actual: number | null; unit: 's' | '%' | 'bytes' | 'count';
+}
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; thresholdText: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+interface Entry { criterion: Criterion; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
 const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
@@ -36,11 +40,11 @@ function hitCount(value: string | number): number {
 }
 function normalizeCriterion(config: CriterionConfig): Criterion {
   if (!config || config.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
-  const { subject, condition, tier = 'transaction', label = '', logic = 'for', stop = true, fail = true, message } = config;
+  const { subject, condition, tier = 'transaction', label = '', logic = 'for', stop = true, fail = true, message, optional } = config;
   if (typeof subject !== 'string' || !(validSubject(subject) || (subject.startsWith('rc') && subject.length > 2))) throw new TypeError('unsupported criterion subject');
   if (!sampleKinds.includes(tier)) throw new TypeError('Invalid criterion tier. Choose transaction, step or request.');
   if (typeof label !== 'string' || !['=', '==', '!=', '<', '>', '<=', '>='].includes(condition)) throw new TypeError('invalid criterion label or condition');
-  if (typeof stop !== 'boolean' || typeof fail !== 'boolean') throw new TypeError('invalid criterion action');
+  if (typeof stop !== 'boolean' || typeof fail !== 'boolean' || (optional !== undefined && typeof optional !== 'boolean')) throw new TypeError('invalid criterion action');
   if (!['for', 'within', 'over'].includes(logic)) throw new TypeError('invalid criterion logic');
   const text = String(config.threshold);
   const exactHits = subject === 'hits' && condition === '!=';
@@ -50,27 +54,33 @@ function normalizeCriterion(config: CriterionConfig): Criterion {
   const threshold = exactHits ? hitCount(config.threshold) : subject === 'bytes' ? byteCount(raw) : duration(raw);
   const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
-  return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message };
+  return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message, ...(optional !== undefined && { optional }) };
 }
-function criterionConfig(input: string | CriterionConfig): CriterionConfig {
-  if (typeof input !== 'string') return input;
+export function criterionConfig(input: string | CriterionConfig): CriterionConfig {
+  if (typeof input !== 'string') return input && { ...input, actionWritten: input.stop !== undefined || input.fail !== undefined };
   let text = input.trim(), message: string | undefined;
-  const colon = text.indexOf(':');
-  if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
-  const parts = text.split(',');
-  if (parts.length > 2) throw new TypeError('invalid criterion action');
-  // Keep the legacy greedy label spelling for old operators. Never split !=
-  // into a trailing ! in the label and an equality test, even in malformed !==.
-  const match = /^([\w?*.-]+)(?:\s*of\s*([\S ]+))?\s*(<=|>=|!=|(?<!!|!=)==?|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
+  // A quoted label may hold ':' and ','. Hide it from the message and action cuts.
+  let visible = text.replace(/(of\s*)('[^']*'|"[^"]*")(?=\s*[<>=!])/g, (_, of: string, quoted: string) => of + '_'.repeat(quoted.length));
+  const colon = visible.indexOf(':');
+  if (colon !== -1) {
+    message = text.slice(0, colon).trim();
+    text = text.slice(colon + 1).trim();
+    visible = visible.slice(colon + 1).trim();
+  }
+  const comma = visible.indexOf(',');
+  // The label is lazy, so it ends at the first operator that leaves a valid limit. A limit never
+  // holds an operator character, and an operator is never the tail of a longer one such as !== or <>.
+  const match = /^([\w?*.-]+)(?:\s*of\s*(?:'([^']*)'|"([^"]*)"|(.+?)))?\s*(?<![!=<>])(<=|>=|!=|==?|<|>)\s*([^\s<>=!]+)(?:\s+(for|within|over)\s+(\S+))?$/
+    .exec((comma === -1 ? text : text.slice(0, comma)).trim());
   if (!match) throw new TypeError('invalid criterion');
   let stop = true, fail = true;
-  if (parts[1] !== undefined) {
-    const action = /^(stop|continue)(?:\s+as\s+(failed|non-failed))?$/.exec(parts[1].trim());
+  if (comma !== -1) {
+    const action = /^(stop|continue)(?:\s+as\s+(failed|non-failed))?$/.exec(text.slice(comma + 1).trim());
     if (!action) throw new TypeError('invalid criterion action');
     stop = action[1] === 'stop'; fail = action[2] !== 'non-failed';
   }
-  return { subject: match[1]!, label: match[3] === '!=' ? match[2]?.trimEnd() : match[2], condition: match[3] as Criterion['condition'],
-    threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message };
+  return { subject: match[1]!, label: match[2] ?? match[3] ?? match[4]?.trim(), condition: match[5] as Criterion['condition'],
+    threshold: match[6]!, logic: match[7] as Criterion['logic'], timeframe: match[8], stop, fail, message, actionWritten: comma !== -1 };
 }
 export function parseCriterion(input: string | CriterionConfig): Criterion {
   return normalizeCriterion(criterionConfig(input));
@@ -119,7 +129,7 @@ function responseCodeMatcher(glob: string): (code: string) => boolean {
     return at === tokens.length;
   };
 }
-function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[], data:ResultAggregator, second?:number, fromMs?:number): number | null {
+function valueFor(entry: Entry, s: ResultSummary, data:ResultAggregator, second?:number, fromMs?:number): number | null {
   if (s.selectionUnavailable) return null;
   const c = entry.criterion;
   const subject = c.subject;
@@ -143,8 +153,7 @@ function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[], dat
   } else {
     if (!s.rtHist) return null;
     const level=Number(subject.slice(1));
-    // The native criterion compares an untracked level with zero.
-    return tracked.includes(level) ? histogramPercentiles(s.rtHist,[level],c.tier==='transaction')[level] : 0;
+    return histogramPercentiles(s.rtHist,[level],c.tier==='transaction')[level] ?? null;
   }
   return c.percentage ? 100 * count / s.count : count;
 }
@@ -154,18 +163,30 @@ function matches(value: number, condition: Criterion['condition'], threshold: nu
     case '>=': return value >= threshold; case '<': return value < threshold; case '<=': return value <= threshold; }
 }
 
+function unitOf(c: Criterion): CriterionReport['unit'] {
+  if (c.percentage) return '%';
+  if (c.subject === 'bytes') return 'bytes';
+  return /^(avg-|stdev-rt|p\d)/.test(c.subject) ? 's' : 'count';
+}
+/** The rule as an author would write it: with its label and the authored limit. */
+function ruleText({criterion: c, thresholdText, timeframeText}: Entry): string {
+  const quote = c.label.includes("'") ? '"' : "'";
+  const label = !c.label ? '' : ' of ' + (/[:,<>=!'"]|^\s|\s$/.test(c.label) ? quote + c.label + quote : c.label);
+  return `${c.subject}${label} ${c.condition} ${thresholdText}${c.timeframeSeconds ? ` ${c.logic} ${timeframeText}` : ''}`;
+}
+
 /** Receives closed seconds only; cumulative criteria are evaluated once at finish. */
 export class CriteriaEvaluator {
   private readonly entries: Entry[];
   private readonly tiers: ReadonlySet<SampleKind>;
   private lastSecond = -1;
   private finished = false;
-  constructor(criteria: readonly (string | CriterionConfig)[], private readonly trackedPercentiles:readonly number[]=defaultPercentiles) {
+  constructor(criteria: readonly (string | CriterionConfig)[]) {
     this.entries = criteria.map(value => {
       const config = criterionConfig(value);
       const criterion = normalizeCriterion(config);
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
-      return { criterion, thresholdText: String(config.threshold), countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
+      return { criterion, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
     });
     this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
@@ -178,11 +199,14 @@ export class CriteriaEvaluator {
       const c = entry.criterion;
       if (!c.timeframeSeconds) continue;
       const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
-      const value = valueFor(entry, summary,this.trackedPercentiles,data,timestampMs);
+      const value = valueFor(entry, summary,data,timestampMs);
       if (value === null) {
         entry.unavailable = true;
         // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
-        if (summary.count > 0 || summary.selectionUnavailable) entry.start = undefined;
+        if (summary.count > 0 || summary.selectionUnavailable) {
+          entry.start = undefined;
+          if (!entry.triggered) entry.actual = null;
+        }
         continue;
       }
       entry.unavailable = false;
@@ -194,6 +218,8 @@ export class CriteriaEvaluator {
         const countMetric = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject);
         observed = countMetric ? sum : sum / entry.points.length;
       }
+      // A triggered rule keeps the value it triggered with.
+      if (!entry.triggered) entry.actual = observed;
       const state = matches(observed,c.condition,c.threshold);
       if (c.logic === 'for' && !state) entry.start = undefined;
       if (!state) continue;
@@ -209,11 +235,17 @@ export class CriteriaEvaluator {
     this.finished = true;
     for (const entry of this.entries) {
       const c = entry.criterion;
+      // Whether the label appeared at all is asked over the whole run, windowed rules included.
+      if (c.label) {
+        const whole = data.snapshot({ sampleKind:c.tier, label:c.label, fromMs:0 });
+        if (!whole.count && !whole.selectionUnavailable) entry.missingLabel = c.label;
+      }
       if (c.timeframeSeconds) {
         if (this.lastSecond < 0) entry.unavailable = true;
         continue;
       }
-      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined }),this.trackedPercentiles,data,undefined,cumulativeStartMs);
+      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined }),data,undefined,cumulativeStartMs);
+      entry.actual = value;
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) {
         entry.triggered = true;
@@ -230,8 +262,16 @@ export class CriteriaEvaluator {
     const detail = c.message ?? `${c.subject}${c.condition}${entry.thresholdText} ${c.logic} ${entry.countingSeconds} sec`;
     return {failed:c.fail, rule:index+1, message:`${c.fail ? 'Failed' : 'Notice'}: ${detail}`};
   }
-  reports(): { name: string; triggered: boolean; fail: boolean; unavailable: boolean; message?: string }[] {
-    return this.entries.map(({criterion: c, triggered, unavailable}) => ({ name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`, triggered, fail: c.fail, unavailable, message: c.message }));
+  /** Labelled rules whose label no sample carried. Filled by finish(). */
+  missingLabels(): { rule: number; criterion: Criterion }[] {
+    return this.entries.flatMap(({criterion, missingLabel}, index) => missingLabel ? [{ rule: index + 1, criterion }] : []);
+  }
+  reports(): CriterionReport[] {
+    return this.entries.map(entry => {
+      const {criterion: c, triggered, unavailable, actual, missingLabel} = entry;
+      return { rule: ruleText(entry), name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`,
+        triggered, fail: c.fail, unavailable, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c) };
+    });
   }
   state(): CriteriaState {
     const triggered = this.entries.filter(e => e.triggered).map(e => e.criterion);

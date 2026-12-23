@@ -70,6 +70,8 @@ export function resolveMonitors({ inline, includes }: Monitors, env: NodeJS.Proc
 }
 
 export interface MonitorRunOptions {
+  /** How many journey failure criteria are numbered before the monitor rules. */
+  ruleOffset?: number;
   directory: string;
   signal: AbortSignal;
   permissions?: readonly string[];
@@ -111,7 +113,8 @@ export async function startMonitors(monitors: Monitors, options: MonitorRunOptio
   let stopped: CriteriaExit | undefined, broken: unknown;
   const criteria = new MonitorCriteria(
     [spec as RunPlan['services'][number]],
-    0,
+    // Journey rules take the first numbers, so every position names one rule.
+    options.ruleOffset ?? 0,
     ({ rule, message }) => {
       stopped ??= new CriteriaExit(3, message, { rule });
       breach.abort(stopped);
@@ -165,6 +168,8 @@ export async function startMonitors(monitors: Monitors, options: MonitorRunOptio
 
   return {
     signal: breach.signal,
+    /** One row per rule and series, with the number a verdict names it by. */
+    reports: () => criteria.reports(true).map(({number, ...row}) => ({...row, rule: row.name, position: {rule: number!}})),
     /** Returns the failure the run must end with, if monitoring caused one. */
     async finish(runFailed: boolean): Promise<unknown> {
       // The work has ended. Checks judge evidence age from here, not from after the final polls.

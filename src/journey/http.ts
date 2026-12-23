@@ -7,6 +7,7 @@ import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from '.
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHmac} from 'node:crypto';
 import {AssertionError} from 'node:assert';
+import {noteFailure,type Detail} from './failures.js';
 import {isDeepStrictEqual} from 'node:util';
 import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
 import {z} from 'zod';
@@ -141,6 +142,33 @@ const schema = z.strictObject({
   ...responseChecks,
 });
 type Spec = z.infer<typeof schema>;
+export const requestKeys=[...Object.keys(schema.shape),'judge'];
+const issueMessage=(issue:z.core.$ZodIssue)=>
+  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
+    : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
+
+/** The offline request check. A value holding ${...} is only known at run time, so it is not type checked.
+ * Nothing here runs when a request is sent. */
+export function checkRequest(input:unknown):{path:(string|number)[];unknown?:true;message:string}[] {
+  const templated=(value:unknown)=>JSON.stringify(value)?.includes('${')??false;
+  if(typeof input==='string'&&templated(input))return [];
+  if(!input||typeof input!=='object'||Array.isArray(input))return [{path:[],message:'request must be a mapping with url'}];
+  const {judge,...spec}=input as Record<string,unknown>;
+  // A judged step may spell assert-jsonpath as {path, equals}. That is left to the send path, as before.
+  if(judge!==undefined)delete spec['assert-jsonpath'];
+  const found:ReturnType<typeof checkRequest>=[];
+  if(['json','body','form','multipart'].filter(key=>spec[key]!==undefined).length>1)
+    found.push({path:[],message:'HTTP request accepts only one of json, body, form or multipart'});
+  if(spec.followRedirects!==undefined&&spec['follow-redirects']!==undefined)
+    found.push({path:['follow-redirects'],message:'HTTP request cannot specify both followRedirects and follow-redirects'});
+  for(const issue of schema.safeParse(spec).error?.issues??[]){
+    const path=issue.path as (string|number)[];
+    if(issue.code==='unrecognized_keys')for(const key of issue.keys)found.push({path:[...path,key],unknown:true,message:key});
+    else if(!templated(path.reduce<any>((value,key)=>value?.[key],spec)))
+      found.push({path,message:'Invalid HTTP request at '+path.join('.')+': '+issueMessage(issue)});
+  }
+  return found;
+}
 const extractionKeys=['extract-jsonpath','extract','extract-regexp','extract-xpath','extract-css-jquery'] as const;
 type Selector = z.infer<typeof extraction>|MarkupSelector;
 const selectorEntries=(spec:Pick<Spec,(typeof extractionKeys)[number]>)=>extractionKeys.flatMap(key=>Object.entries<Selector>(spec[key]??{}));
@@ -246,15 +274,15 @@ export function cookieHeader(jar:Map<string,string>,url:URL) {
 export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(typeof extractionKeys)[number]>, status:number, headers:Headers,
   body:string, producerUrl:string, projecting:boolean,
   {protocol='HTTP',cookies,mark}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']}={}) {
-  function fail(reason:string):never {
-    throw Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status});
+  function fail(reason:string,detail?:Detail):never {
+    throw noteFailure(Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status}),detail);
   }
   let parsed:unknown;
   let remaining=4096;
   function lookup({keys,project}:z.infer<typeof path>) {
     if (parsed === undefined) {
       try { parsed = projecting ? parseStrictJson(body) : JSON.parse(body); }
-      catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response'); }
+      catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response',{reason:'response is not JSON'}); }
     }
     const matches:unknown[]=[];
     // Only wildcard paths recurse, bounded by the validated segment count.
@@ -277,27 +305,37 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     select(parsed,0);
     return project && matches.length ? matches : matches[0];
   }
-  if (spec.status !== undefined && spec.status !== status) fail('status '+status);
-  for (const check of Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []) {
-    if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status);
+  if (spec.status !== undefined && spec.status !== status)
+    fail('status '+status,{reason:'unexpected status',field:'status',expected:spec.status,actual:status});
+  for (const [index,check] of (Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []).entries()) {
+    if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status,
+      {reason:check.not?'status must differ':'unexpected status',field:'status',check:index,expected:check.status,actual:status});
     const text = check.subject === 'http-code' ? String(status) : check.subject === 'headers'
       ? Array.from(headers,([key,v])=>key+': '+v).join('\n') : body;
-    for (const part of typeof check.contains === 'string' ? [check.contains] : check.contains ?? [])
-      if (text.includes(part) === !!check.not) fail('unexpected '+(check.subject ?? 'body'));
+    for (const [position,part] of (typeof check.contains === 'string' ? [check.contains] : check.contains ?? []).entries())
+      if (text.includes(part) === !!check.not) fail('unexpected '+(check.subject ?? 'body'),{
+        reason:check.not?'unwanted text found':'expected text not found',
+        field:check.subject==='http-code'?'status':check.subject==='headers'?'headers':'body',check:index,part:position,expected:part,
+        // Cookie and credential headers never reach a screen.
+        actual:check.subject==='headers'?Array.from(headers,([key,v])=>key+': '+(privateField.test(key)?'[redacted]':v)).join('\n'):text});
   }
   for (const [index,check] of (spec['assert-jsonpath'] ?? []).entries()) {
     const found = lookup(check.jsonpath), expected = check['expected-value'];
     const matched = found !== undefined && (expected === undefined ||
       (typeof expected === 'string' && !check.jsonpath.project ? String(found) === expected : isDeepStrictEqual(found,expected)));
-    if (matched !== (check.validate ?? true)) fail('JSONPath did not match (assert-jsonpath['+index+'])');
+    if (matched !== (check.validate ?? true)) fail('JSONPath did not match (assert-jsonpath['+index+'])',{
+      reason:check.validate===false?'JSON value must not match':found===undefined&&expected===undefined?'JSON value missing':'JSON value differs',
+      field:'jsonpath',check:index,...(expected!==undefined&&{expected}),actual:found,
+      sensitive:check.jsonpath.keys.some(key=>typeof key==='string'&&privateField.test(key))});
   }
   function extracted(name:string,selector:Selector):[string,unknown][] {
+    const missing={reason:'missing extraction',field:'extraction' as const,name};
     if ('find' in selector) {
       let found:string[];
       try {found=matches(selector.find,{body,headers,status,url:producerUrl},selector.lenient);}
-      catch(error) {return fail((error as Error).message+' for '+name);}
+      catch(error) {return fail((error as Error).message+' for '+name,missing);}
       const values=pick(name,selector,found);
-      if(!values)return fail('missing extraction for '+name);
+      if(!values)return fail('missing extraction for '+name,missing);
       // A default is authored text, not a value taken from the response.
       for(const [,value] of values)if(found.includes(value))markSensitive(name,selector,value,mark);
       return values;
@@ -305,20 +343,20 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     let result:unknown;
     if ('form' in selector || 'text' in selector) {
       const format='form' in selector?'form':'text';
-      if(bodyFormat(headers.get('content-type')??'')!==format) return fail('unexpected content type for '+name);
+      if(bodyFormat(headers.get('content-type')??'')!==format) return fail('unexpected content type for '+name,{...missing,reason:'unexpected content type'});
       fields ??= bodyFields(body,format);
       result=fields?.get('form' in selector?selector.form:selector.text);
-      if(result===undefined)return fail('missing or invalid '+format+' field for '+name);
+      if(result===undefined)return fail('missing or invalid '+format+' field for '+name,missing);
     } else if ('location' in selector) {
       redirect ??= locationValues(headers.get('location') ?? '',producerUrl);
       result=redirect?.get(selector.location);
-      if (result===undefined) return fail('missing or invalid Location for '+name);
+      if (result===undefined) return fail('missing or invalid Location for '+name,missing);
     } else {
       result = 'cookie' in selector ? cookies?.get(selector.cookie) :
         'header' in selector ? headers.get(selector.header) ?? undefined : lookup(selector.jsonpath);
       if (result === undefined) {
         if ('default' in selector) return [[name,selector.default]];
-        return fail('missing extraction for '+name);
+        return fail('missing extraction for '+name,missing);
       }
     }
     markSensitive(name,selector,result,mark);
@@ -452,9 +490,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const message = (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
-      : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
-    throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
+    throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+issueMessage(issue));
   }
   const spec = result.data;
   if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)
@@ -618,7 +654,15 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       try {
         extracted=inspect(spec,status,response.headers,text,url.href,projections>0,{cookies:received,mark:ctx.onSensitive});
       } catch(error) {
-        if(error instanceof AssertionError){Object.assign(error,details);failed();}
+        if(error instanceof AssertionError){
+          Object.assign(error,details);
+          failed();
+          // What this exchange sent can come back in the answer. Hide it from the terminal too.
+          const echoes=new Set<string>();
+          try {collectEchoes(echoes,url,outgoing,response.headers,hop===0&&attempts===1?spec:undefined);
+            noteFailure(error,{secrets:[...echoes]});}
+          catch {noteFailure(error,{sensitive:true});}
+        }
         throw error;
       }
       if(ctx.onFailure&&status>=400&&!expectsStatus(spec))failed();
@@ -649,11 +693,14 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
 export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,
   step?:Record<string,unknown>,onEvidence?:(data:HttpRuntimeEvidence)=>void){
   const capture:Capture|undefined=onEvidence?{origin:'',secrets:new Set()}:undefined;
-  const response=await performRequest(input,ctx,browser,capture);
+  // The request as sent, for the terminal of a local run.
+  const sent=(error:unknown)=>noteFailure(error,{method:String(input.method??'GET').toUpperCase(),url:String(input.url)});
+  const response=await performRequest(input,ctx,browser,capture).catch(error=>{throw sent(error);});
   const summary={status:response.status,...(response.attempts!==undefined&&{attempts:response.attempts})};
   if(step) step.response=summary;
   if(response.status>=400&&!expectsStatus(input))
-    throw Object.assign(Error('HTTP '+response.status),summary);
+    throw sent(noteFailure(Object.assign(Error('HTTP '+response.status),summary),
+      {reason:'unexpected status',field:'status',actual:response.status}));
   // Never attach these inputs to a saved response, hook summary or error.
   if(capture?.secrets)onEvidence?.({
     origin:capture.origin,secrets:[...capture.secrets],

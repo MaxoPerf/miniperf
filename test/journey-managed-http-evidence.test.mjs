@@ -64,7 +64,10 @@ async function fixture(t,executor='journey'){
 async function inspect(dir){
   const files=await readdir(dir);
   const bytes=await Promise.all(files.map(f=>readFile(join(dir,f),'utf8')));
-  assert.doesNotMatch(bytes.join('\n'),hidden);
+  // A local run also saves a summary that names the target and the authored address, never a query value.
+  const summary=files.indexOf('run-summary.json');
+  if(summary>=0)assert.doesNotMatch(bytes[summary],/private-|sensitive-/);
+  assert.doesNotMatch(bytes.filter((_,i)=>i!==summary).join('\n'),hidden);
   const evidence=files.find(f=>f.startsWith('maxoperf-error-bodies.'));
   const errors=bytes[files.indexOf('maxoperf-errors.ldjson')].trim().split('\n').map(JSON.parse);
   if(!evidence)return {files,errors};

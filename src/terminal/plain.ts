@@ -9,16 +9,18 @@ const printable = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 function describe(stats: ReturnType<ResultAggregator['snapshot']>) {
   const available = (value: number | null, unit = '') =>
     stats.selectionUnavailable || value === null ? 'unavailable' : value + unit;
+  // Too few samples for a percentile to mean anything: show the average instead.
+  const few = !stats.selectionUnavailable && stats.count !== null && stats.count < 20;
   return {
     count: available(stats.count),
     failures: 'known failures ' + available(stats.knownFailures),
-    latency: `p95 ${available(stats.p95Ms, ' ms')}, p99 ${available(stats.p99Ms, ' ms')}`,
+    latency: few ? (stats.avgRtSeconds == null ? '' : `avg ${Math.round(stats.avgRtSeconds * 1000)} ms`) : `p95 ${available(stats.p95Ms, ' ms')}, p99 ${available(stats.p99Ms, ' ms')}`,
   };
 }
 
 export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction', stats=aggregate.snapshot({outcome,sampleKind:tier})): string {
   const {count, failures, latency} = describe(stats);
-  return `${outcome} ${tier}s ${count}, ${failures}, ${latency}`;
+  return `${outcome} ${tier}s ${count}, ${failures}` + (latency && ', ' + latency);
 }
 
 export function plainActivity(aggregate:ResultAggregator,outcome:Population,whole=aggregate.snapshot({outcome})):string {
@@ -32,7 +34,7 @@ export function plainScenarios(aggregate: ResultAggregator, outcome: Population,
   return [...aggregate.sampleIndex(tier,outcome).scenarios].sort(([a],[b]) => a.localeCompare(b)).map(([id,scenario]) => {
     const {count, failures, latency} = describe(aggregate.snapshot({scenarioId:id,outcome,sampleKind:tier}));
     const executor = scenario.multipleExecutors ? 'Multiple' : printable(scenario.executor);
-    return `${printable(scenario.scenarioRef ?? id)} (${executor}): ${count} ${tier}${count==='1'?'':'s'}, ${latency}, ${failures}`;
+    return `${printable(scenario.scenarioRef ?? id)} (${executor}): ${count} ${tier}${count==='1'?'':'s'}, ${latency && latency + ', '}${failures}`;
   });
 }
 
@@ -52,11 +54,12 @@ export function attachPlainTerminal(aggregate: ResultAggregator, output: NodeJS.
       if (closed || now < nextUpdate) return;
       if (stream.row()) nextUpdate = now + 5000;
     },
-    finish(status: 'completed' | 'failed' | 'saved', result?: ReportOutcome & {exitCode?: number}) {
+    /** `before` goes between the last measured row and the summary. */
+    finish(status: 'completed' | 'failed' | 'saved', result?: ReportOutcome & {exitCode?: number}, before = '') {
       if (closed) return;
       closed = true;
       stream.row();
-      output.write(runSummary(aggregate, options, {outcome:result ?? {failed:status === 'failed'}, exitCode:result?.exitCode, directory}));
+      output.write(before + runSummary(aggregate, options, {outcome:result ?? {failed:status === 'failed'}, exitCode:result?.exitCode, directory}));
     },
     dispose() { closed = true; },
   };
