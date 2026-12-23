@@ -4,6 +4,14 @@
 
 Yes. Use `codex`, `claude`, `cursor`, `agy`, a local model server or your own plugin, one per phase. Run `miniperf ai use codex` once (or save a named AI profile with `miniperf ai use NAME --provider KIND` and select it with `--provider NAME`), or set nothing and MiniPerf uses the first agent it finds on your `PATH` when a step needs AI.
 
+## Why did my run fail?
+
+The terminal prints each failed step with its file, line and cause, then every failure criterion with its value. Run `miniperf inspect` to see them again. In CI, the value found in a response is hidden. See [the example](result-diagnosis.md#why-did-my-run-fail).
+
+## Can a test that passed before fail after this upgrade?
+
+Yes, when a rule used `>=` or `<=` with a label, named a percentile such as `p97`, or names a label that never appears. A wrong `request` field, or `execution`, `scenarios` or `reporting` inside a profile, now stops `run` and `ci` before traffic. Unknown keys only warn until the next minor release, so run `miniperf check` now.
+
 ## Can I use my agent to author tests?
 
 Yes. Start `miniperf mcp` and connect Codex, Claude Code, Cursor or Antigravity. You approve every write and run.

@@ -14,3 +14,4 @@ __pycache__/
 
 examples/ci-demo/.miniperf/results/
 examples/ci-demo/.miniperf/ci-history.json
+**/.miniperf/last-run

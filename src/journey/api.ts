@@ -33,7 +33,7 @@ import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
 import {createTools} from './tools.js';
 import {compilationInputs,coordinationDigest} from './dependencies.js';
-import {dirname,join,resolve} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
 import {beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions} from './compile.js';
@@ -46,7 +46,9 @@ import {CriteriaExit} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
-import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,type Fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
+import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
+import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
 
 // A reviewed grant covers only controls that can call a provider. The full
 // control tree still bounds loops and drives evidence checks on every arm.
@@ -75,6 +77,8 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
+  lenient?:boolean;
   /** Called at most once, only when a browser driver is first needed. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
@@ -87,12 +91,22 @@ function canEvaluateControl(evaluator:{decideControl?:unknown;supportsVision?:bo
   return typeof evaluator?.decideControl==='function'&&(domain==='http'||evaluator.supportsVision!==false);
 }
 
-type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean;onWarning?:(message:string)=>void};
+// `check`, `plan` and `compile` stop on any error and list every problem; comments only warn.
+function requireValid(bundle:Project,onWarning?:(message:string)=>void){
+  const lines=bundle.problems.map(problem=>describeProblem(problem,bundle.file));
+  if(bundle.problems.some(blocking))throw Object.assign(new InvalidJourney(lines.join('\n')),{problems:bundle.problems});
+  for(const line of lines)onWarning?.(line);
+}
+
+type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean;onWarning?:(message:string)=>void;
+  /** Internal: the run header and `inspect policy` only read the plan, so problems do not stop them. */
+  lenient?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
 export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'|'pageUses'|'config'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  if(!options.lenient)requireValid(bundle,options.onWarning);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   if(options.profile!==undefined)profileValues(bundle.project,options.profile);
   reviewOfflinePlan(bundle,options.explain);
@@ -629,6 +643,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const bundle=pluginHooks?await pluginHooks.around('Load',options.signal,load):load();
+  if(!options.lenient)requireValid(bundle,options.onWarning);
   checkAuthoredDrivers(bundle,options.trustTools);
   // A live pass sends real requests, so it would leave out what an engine plugin adds to them.
   if(browserPass(options)){
@@ -684,6 +699,26 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{}),...(linked.probes||linked.summary.length||linked.warnings.length?{linked}:{})};
 }
 
+/** What a local run tells its caller when it ends, however it ended. */
+export interface JourneyRunSummary {
+  summary:RunSummary; failures:LocalFailure[]; criteria:SummaryCriterion[];
+  /** Samples measured. A run without any has nothing to report. */
+  samples:number;
+}
+
+// The origin of the first address the author wrote out. A templated one can hold a filled-in value.
+function targetOrigin(bundle:Project){
+  for(const plan of bundle.plans){
+    let found:string|undefined;
+    countSteps(plan.steps,row=>{
+      const spec=(row.request??row.go??(row.action==='go'?row:undefined)) as string|{url?:unknown}|undefined;
+      const url=typeof spec==='string'?spec:spec?.url;
+      if(!found&&typeof url==='string'&&/^https?:\/\/[^/?#$]+($|[/?#])/.test(url))found=URL.parse(url)?.origin;
+    });
+    if(found)return found;
+  }
+}
+
 export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {
   /** Require frozen execution without live inference, including dormant arms. */
   strictReplay?:boolean;
@@ -692,6 +727,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   pluginHooks?:PluginHookRunner;projectRevision?:string;freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment;
   /** Explicit grants for command, ssh, credential bindings and plugin monitors. */
   monitorPermissions?:readonly string[];monitorSources?:MonitorRunOptions['sources'];onMonitorWarning?:(message:string)=>void;onWarning?:(message:string)=>void;
+  /** Local runs only, after the results are written. */
+  onSummary?:(run:JourneyRunSummary)=>void;
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
@@ -714,9 +751,14 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // The journey names plugins, so it is read before they load. A read error still reaches the caller's hook plugins.
   let read:Project|undefined,unreadable:{error:unknown}|undefined;
   try {read=readProject(resolve(path),options.scenario,options.browsers,options.directives);}
-  catch(error){unreadable={error};}
+  catch(error){unreadable={error:options.assignment?withoutAuthoredText(error):error};}
+  // A local run stops before traffic, and before any plugin code, on errors. A saved cloud test must not break on a runner update.
+  const lines=options.assignment?[]:read?.problems.map(problem=>describeProblem(problem,read!.file)+
+    (problem.code==='unknown_key'?' This will be an error in the next minor release.':''))??[];
+  const invalid=!options.assignment&&read?.problems.some(problem=>problem.severity==='error')?
+    Object.assign(new InvalidJourney(lines.join('\n')),{problems:read.problems}):undefined;
   let engine:{parts:EngineParts;plugins:string[]}|undefined;
-  if(read){
+  if(read&&!invalid){
     // Set before any import: a plugin may leave work running even when loading fails.
     if((read.project.plugins as unknown[]|undefined)?.length||options.plugins?.length)markEnginePlugins();
     const {pluginHooks,...loaded}=await loadParts(read,options);
@@ -725,7 +767,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(pluginHooks)options={...options,pluginHooks,signal:options.signal??new AbortController().signal};
   }
   else {
-    // The caller's hook packages still see the read error. A file is a project plugin, which this cannot load.
+    // The caller's hook packages still see the Load event. A file is a project plugin, which this cannot load.
     const packages=options.plugins?.filter(entry=>!isCallerPluginFile(entry));
     if(packages?.length)options={...options,pluginHooks:await pluginRunner({...options,plugins:packages})};
   }
@@ -733,6 +775,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(unreadable)throw unreadable.error;
     return read!;
   });
+  if(invalid)throw invalid;
+  if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
+  for(const line of lines)options.onWarning?.(line);
   // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.
   let warned=false;
   if(!options.assignment){const warning=runtimeAiWarning(bundle.plans);if(warning){warned=true;options.onWarning?.(warning);}}
@@ -924,17 +969,63 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   const observations=rules?new ResultAggregator():undefined;
   if(observations) observations.liveWindowMs=liveWindowMs;
-  const sample=observations?(observation:SampleObservation)=>{
-    if(observation.sampleKind==='transaction') observations.add(observation);
+  let samples=0;
+  // Nothing of this exists for a managed run: its output is a saved log.
+  const sample=observations||!assignment?(observation:SampleObservation)=>{
+    samples++;
+    if(observation.sampleKind==='transaction') observations?.add(observation);
     options.sample?.(observation);
   }:options.sample;
+  // Steps are reported by the built-in engine only. Native and browser drivers report errors, not steps.
+  const collected=assignment||bundle.plans.some(plan=>plan.driver||plan.browserDriver)?undefined:collectFailures();
+  let judged:ReturnType<CriteriaEvaluator['reports']>|undefined;
+  const judge=()=>{
+    if(!judged&&rules&&observations){
+      const criteria=new CriteriaEvaluator(rules);
+      criteria.finish(observations);
+      judged=criteria.reports();
+    }
+    return judged??[];
+  };
+  let monitorRows:ReturnType<NonNullable<Awaited<ReturnType<typeof startMonitors>>>['reports']>=[];
+  async function summarize(startedAt:Date){
+    const places=new Map(bundle.plans.map(plan=>{
+      const paths=new Map<object,string>();
+      countSteps(plan.steps,(row,_,path)=>paths.set(row,path));
+      return [plan.name,{paths,source:stepSources(plan,bundle.file,collected?readFileSync(bundle.file,'utf8'):'')}];
+    }));
+    const failures=collected?.list((scenario,step)=>{
+      const {paths,source}=places.get(scenario)!;
+      const path=paths.get(step)??'steps';
+      const found=source(path);
+      return {path:'scenarios.'+scenario+'.'+path,file:found?.file??basename(bundle.file),...(found?.line!==undefined&&{line:found.line})};
+    })??[];
+    const stopped=!!signal?.aborted;
+    const criteria=[...criterionLines(judge().map((row,index)=>({...row,position:{rule:index+1}})),{journey:true,stopped}),
+      ...criterionLines(monitorRows,{stopped})];
+    const target=targetOrigin(bundle);
+    const summary:RunSummary={schemaVersion:'1.0.0',
+      project:String(bundle.project.name??basename(bundle.file).replace(/\.ya?ml$/,'')),
+      ...(target&&{target}),users:bundle.plans.reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0),
+      startedAt:startedAt.toISOString(),durationMs:Date.now()-startedAt.getTime(),
+      criteria:criteria,
+      ...(collected&&{failures:failures.map(item=>item.failure)})};
+    await writeRunSummary(options.directory,summary);
+    options.onSummary?.({summary,failures,criteria,samples});
+  }
   const run=async(onOutput?:Runtime['onOutput'])=>{
+    const startedAt=new Date();
+    // Only a run that opened its results folder has a summary to save there.
+    let saving=false;
+    const opened:Runtime['onOutput']=onOutput&&(async writer=>{saving=true;await onOutput(writer);});
+    try {
     const report=await withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
       const monitors=bundle.monitors&&await startMonitors(bundle.monitors,{directory:options.directory,signal:signal??new AbortController().signal,
-        permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning});
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput,sample,
+        permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
+        ruleOffset:rules?.length});
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,onStepFailure:collected?.add,
         parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
@@ -942,9 +1033,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       catch(error){
         // Cleanup problems must not replace the failure that ended the run.
         const verdict=await monitors.finish(true).catch(()=>{options.onMonitorWarning?.('Monitor cleanup failed');});
+        monitorRows=monitors.reports();
         throw verdict??error;
       }
       const failure=await monitors.finish(false);
+      monitorRows=monitors.reports();
       if(failure) throw failure;
       return report;
     } finally {
@@ -952,9 +1045,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     }
     });
     if(rules&&observations){
-      const criteria=new CriteriaEvaluator(rules);
-      criteria.finish(observations);
-      const reports=criteria.reports();
+      const reports=judge();
       const index=reports.findIndex(r=>r.triggered||r.unavailable);
       if(index!==-1){
         const rule=rules[index];
@@ -968,6 +1059,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       }
     }
     return {...report,...(engine?.plugins.length?{plugins:engine.plugins}:{})};
+    } finally {
+      // Also after a failed step. A summary that cannot be written never replaces the run's own error.
+      if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));
+    }
   };
   // Awaited here, so the data sources close after the run.
   return await (assignment?run():withJourneyVerdict(signal,run));

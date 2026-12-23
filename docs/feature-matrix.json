@@ -3382,6 +3382,22 @@
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
     },
+    "unknown_key": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-validate.test.mjs"
+    },
+    "invalid_request": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-validate.test.mjs"
+    },
+    "invalid_profile": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-validate.test.mjs"
+    },
+    "comment_cut": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-validate.test.mjs"
+    },
     "invalid_step_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"

@@ -17,6 +17,7 @@ import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
+import {runSummarySchema} from './run-summary.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
 import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
 import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
@@ -168,6 +169,18 @@ for (const [id,version,schema,changes] of [
   entries.push({id,version,owner:'miniperf',producers:[id === 'inspect-summary' ? 'inspect CLI' : 'runner CLI'],
     consumers:['local inspection'],schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,changes});
 }
+const {$schema:_dialect,$id:_id,...runContent}=runSummarySchema;
+const inspectRunSchema = {
+  ...inspectVerdictSchema, $id:'urn:miniperf:inspect-summary:1.4.0',
+  properties:{...inspectVerdictSchema.properties,run:{...runContent,
+    description:'The saved run summary of a local run: criteria rows and failed steps.', 'x-since':'1.4.0'}},
+};
+entries.push({id:'inspect-summary', version:'1.4.0', owner:'miniperf', producers:['inspect CLI'], consumers:['local inspection'],
+  schema:inspectRunSchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(inspectRunSchema)).digest('hex')}`,
+  changes:'Add an optional run summary. The wire discriminator remains 1.0.0.'});
+entries.push({id:'run-summary', version:'1.0.0', owner:'miniperf', producers:['run CLI'], consumers:['local inspection','local automation'],
+  schema:runSummarySchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(runSummarySchema)).digest('hex')}`,
+  changes:'Initial summary of a local run: criteria rows and failed steps without values from responses.'});
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {
@@ -381,9 +394,10 @@ for(const [id,{shape,version,changes}] of Object.entries(modeJourneyOutputs)){
   entries.push({...prior,version,schema,changes,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex')});
 }
-for(const {id,title,producers,consumers,changes,shape} of dataFormats){
-  const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':1.0.0',title,...shape};
-  entries.push({id,version:'1.0.0',owner:'miniperf',producers,consumers,schema,
+for(const format of dataFormats){
+  const {id,title,producers,consumers,changes,shape}=format,version=('version' in format?format.version:undefined)??'1.0.0';
+  const schema={$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:'+id+':'+version,title,...shape};
+  entries.push({id,version,owner:'miniperf',producers,consumers,schema,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
 {
@@ -443,7 +457,7 @@ function entryFor(id: string, version: string) {
 export function published<T>(id: string, value: T): T {
   // Validate what is printed: JSON drops undefined fields.
   const wire=JSON.parse(JSON.stringify(value));
-  const version=Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)||id==='journey-run-result'?minimumVersion(id,wire):'1.0.0';
+  const version=id==='editor-check'||id==='journey-run-result'||Object.hasOwn(controlJourneyOutputs,id)||Object.hasOwn(modeJourneyOutputs,id)?minimumVersion(id,wire):'1.0.0';
   const errors=validate(id,version,wire);
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
@@ -745,7 +759,7 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'plugin-manifest') return value && typeof value === 'object' && Object.hasOwn(value, 'optionalCapabilities') ? '1.1.0' : '1.0.0';
   if (id === 'journey-run-result' || id === 'cloud-review-file' || id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'monitor-recording' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
-  if (id === 'inference-request') return minimumVersion(id,value);
+  if (id === 'inference-request' || id === 'editor-check') return minimumVersion(id,value);
   if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -764,6 +778,7 @@ function modeOutputVersion(id:string,value:unknown){
   }
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if(id==='editor-check')return record(value)&&value.schemaVersion==='1.1.0'?'1.1.0':'1.0.0';
   if(Object.hasOwn(journeyOutputs,id)){
     const modes=modeOutputVersion(id,value);
     if(modes)return modes;
@@ -805,6 +820,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     return gaps.some(gap => 'reason' in gap) ? '1.1.0' : '1.0.0';
   }
   if (id === 'inspect-summary') {
+    if (value && typeof value === 'object' && Object.hasOwn(value,'run')) return '1.4.0';
     if (value && typeof value === 'object' && Object.hasOwn(value,'run_verdict')) return '1.3.0';
     if (value && typeof value === 'object' && Object.hasOwn(value, 'tier')) return '1.2.0';
     const summary = value as { evidence?: unknown } | null;

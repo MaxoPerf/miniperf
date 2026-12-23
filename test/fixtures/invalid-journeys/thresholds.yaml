@@ -1,0 +1,7 @@
+version: 1
+scenarios:
+  shop:
+    steps:
+      - request: {url: http://127.0.0.1:9/}
+thresholds:
+  p95: 500ms

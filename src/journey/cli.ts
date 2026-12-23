@@ -18,6 +18,7 @@ import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
 import {attachTerminal} from '../terminal/index.js';
 import {describeReceipt} from '../terminal/report.js';
 import {attachPlainTerminal} from '../terminal/plain.js';
+import {closingLines,criteriaTable,failureBlocks,shellQuote,writeLastRun} from './failures.js';
 import {liveWindowMs,ResultAggregator} from '../results.js';
 import {parseArgs} from '../cli-options.js';
 import {resolve,dirname,join,basename} from 'node:path';
@@ -626,9 +627,14 @@ export async function journeyCommand(command:string,args:string[]) {
   const controller=new AbortController();
   const {signal}=controller;
   const stop=()=>controller.abort();
+  let stoppedByUser=false;
   // A managed supervisor escalates from graceful SIGINT to cancellation via SIGTERM.
   const drain=assignment?new AbortController():undefined;
-  const interrupt=()=>drain&&!drain.signal.aborted?drain.abort():stop();
+  const interrupt=()=>{
+    // On your own machine Ctrl+C is you stopping the run, not a failure of it.
+    if(!assignment&&!v.json)stoppedByUser=true;
+    return drain&&!drain.signal.aborted?drain.abort():stop();
+  };
   process.on('SIGINT',interrupt);
   process.on('SIGTERM',stop);
   try {
@@ -713,10 +719,10 @@ export async function journeyCommand(command:string,args:string[]) {
       interactive&&!assignment?new ActiveControlRegistry({runId:randomUUID(),sessionId:randomUUID()}):undefined;
     const aggregator=new ResultAggregator();
     aggregator.liveWindowMs=liveWindowMs;
-    let users={active:0,stopped:0},stoppedByUser=false;
+    let users={active:0,stopped:0};
     let meta:{title:string;users?:number;durationMs?:number}={title:basename(file)};
     if(!v.json)try {
-      const plans=planJourney(file,selection);
+      const plans=planJourney(file,{...selection,lenient:true});
       meta={title:basename(file),users:plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),
         ...(plans.every(p=>p.durationMs!==null)&&{durationMs:Math.max(...plans.map(p=>p.durationMs!))})};
     }catch{/* The run itself reports an invalid project. */}
@@ -724,12 +730,23 @@ export async function journeyCommand(command:string,args:string[]) {
     // No dashboard: the same rows and summary a piped project run prints. The closing line below names the results.
     const stream=!terminal&&!v.json?attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta,users:()=>users.active}):undefined;
     const decisions:string[]=[];
+    // What a local run explains about itself. A managed run's output is a saved log and stays as it was.
+    let outcome:import('./api.js').JourneyRunSummary|undefined,pointer:{previous:boolean}|undefined;
+    const explains=!assignment&&!v.json;
+    const inspect=()=>pointer&&v.output===undefined?'miniperf inspect':'miniperf inspect '+shellQuote(directory);
+    const details=()=>{
+      if(!explains||!outcome?.samples)return '';
+      return failureBlocks(outcome.failures,{values:!process.env.CI,inspect:inspect(),unicode:detectLook(process.stdout).unicode})+
+        (stoppedByUser?'':criteriaTable(outcome.criteria));
+    };
+    const closing=(end:'passed'|'failed'|'stopped')=>closingLines({directory,end,inspect:inspect(),
+      startedAt:outcome!.summary.startedAt,samples:outcome!.samples,compare:!!pointer?.previous&&v.output===undefined});
     const debug=v.break?(await import('./breakpoints.js')).breakpoints(v.break,{json:!!v.json,signal,abort:stop}):undefined;
     const result=await (async()=>{
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin}),expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,...(v.plugin&&{plugins:v.plugin}),onSummary:run=>{outcome=run;},expectedDriver,deterministic,debug,monitorPermissions:v['allow-monitor'],onMonitorWarning:message=>console.error(message),onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:receipt=>{
             if(v.progress)console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):describeReceipt(receipt));
             else if(!v.json&&receipt.mode==='decide')decisions.push(describeReceipt(receipt));
@@ -747,8 +764,10 @@ export async function journeyCommand(command:string,args:string[]) {
             aggregator.add(s);(terminal??stream)?.refresh();
           }});
         const stopped=stoppedByUser?{label:'STOPPED',notice:'Stopped before the run finished.'}:undefined;
+        // The pointer is needed to name the next command, so write it before any line that does.
+        if(!assignment&&outcome?.samples)pointer=await writeLastRun(process.cwd(),directory);
         terminal?.finish('completed',stopped);
-        stream?.finish('completed',stopped);
+        stream?.finish('completed',stopped,details());
         await terminal?.hold();
         return report;
       } catch(error) {
@@ -756,8 +775,9 @@ export async function journeyCommand(command:string,args:string[]) {
         const ending=stoppedByUser?{label:'STOPPED',notice:'Stopped before the run finished.'}
           :{notice:error instanceof Error?error.message:String(error),failed:true};
         terminal?.finish(stoppedByUser?'completed':'failed',ending);
+        if(!assignment&&outcome?.samples)pointer=await writeLastRun(process.cwd(),directory);
         // A run refused before its first sample has nothing to report.
-        if(aggregator.transactionIndex('all').latestMs!==undefined)stream?.finish(stoppedByUser?'completed':'failed',ending);
+        if(stream&&aggregator.transactionIndex('all').latestMs!==undefined)stream.finish(stoppedByUser?'completed':'failed',ending,details());
         await terminal?.hold();
         if(!stoppedByUser) throw error;
       } finally {
@@ -765,14 +785,19 @@ export async function journeyCommand(command:string,args:string[]) {
         try {
           terminal?.dispose();
           // The dashboard is gone: leave the figures in the scrollback.
-          if(terminal&&aggregator.transactionIndex('all').latestMs!==undefined)attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta})
-            .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined);
+          if(terminal&&aggregator.transactionIndex('all').latestMs!==undefined){
+            attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta})
+              .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined,details());
+          }
           for(const row of decisions)console.log(row);
+          // A stopped run prints its closing lines below.
+          if(failure&&!stoppedByUser&&explains&&outcome?.samples)process.stdout.write(closing('failed'));
         } finally {await ipc?.close();}
       }
     })();
     if(!result) {
-      console.log('Run stopped before it finished. Results: '+directory);
+      if(explains&&outcome)process.stdout.write(closing('stopped'));
+      else console.log('Run stopped before it finished. Results: '+directory);
       return 1;
     }
     if(deterministic){
@@ -787,7 +812,10 @@ export async function journeyCommand(command:string,args:string[]) {
       }
     }
     const loaded='plugins' in result?'Plugins: '+(result.plugins as string[]).join(', ')+'\n':'';
-    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):loaded+'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
+    const completed=loaded+'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'.';
+    if(v.json)console.log(JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)));
+    else if(explains&&outcome)process.stdout.write(completed+'\n'+closing(stoppedByUser?'stopped':'passed'));
+    else console.log(completed+' Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
 }

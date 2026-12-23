@@ -291,6 +291,12 @@ draw from worker-local stripes and may exhaust a stripe during execution.
 
 On a build with journey schema 1.24.0, use project `reporting` with `module: passfail` and explicit `criteria` mappings. Label warm-up separately. For five calls under 600 ms, fail the measured label on `p100 >= 600ms` or `hits != 5`. Quote `condition: "!="` in YAML. Schema 1.23.0 needs the pair `hits < 5` and `hits > 5`. Give each mapping `stop: false`. Use a whole journey on one worker. Check exact labels if a criterion reports unavailable evidence. A final exact count treats an empty selection as zero. The run exits 3 for unavailable evidence or a breach. Keep HTTP status and JSON checks on the request. Inspect the saved transaction tier and preserve the original run exit code.
 
+## Explain a failed run
+
+Read the `✗` blocks and the criteria table first, or run `miniperf inspect --plain` for the last local run. `inspect --compare [DIR]` compares two runs and `inspect --html FILE` writes an offline page. `run-summary.json` in the results folder holds criteria and failed steps without values from responses. The value found is printed only by a local run outside CI. Do not ask the user to paste it into a shared place.
+
+Run `miniperf check FILE` after editing. It rejects unknown keys, which `run` only warns about until the next minor release. In workload rules, `>=` and `<=` work with labels, any percentile is computed, and a label that never appeared fails a local run unless the mapping rule has `optional: true`.
+
 ## Check workload signals
 
 For a read-only review, open `miniperf://skill` in the default MCP session. Check

@@ -29,12 +29,12 @@ test('a normal plain YAML run emits append-only results, its real verdict, and n
   assert.match(filtered.stdout,/1 transaction in .*0 failed \(0%\)/);
   const retained=execFileSync(process.execPath,[cli,'inspect',join(dir,'filtered'),'--plain'],{encoding:'utf8'});
   assert.match(retained,/All-run avg 0\.405 s, 50% failures/);
-  assert.match(retained,/all transactions 2, known failures 1, p95 800 ms/);
+  assert.match(retained,/all transactions 2, known failures 1, avg 405 ms\n/);
   const invalid=spawnSync(process.execPath,[cli,'-n','run.json','-o','modules.console.filter=successes','-o','settings.artifacts-dir=invalid'],{cwd:dir,encoding:'utf8'});
   assert.equal(invalid.status,1);
   assert.match(invalid.stdout,/modules\.console\.filter/);
   const saved=execFileSync(process.execPath,[cli,'inspect',join(dir,'results'),'--plain','--exclude-failed-transactions'],{encoding:'utf8'});
-  assert.match(saved,/passed transactions 1, known failures 0, p95 10 ms/);
+  assert.match(saved,/passed transactions 1, known failures 0, avg \d+ ms\n/);
   assert.doesNotMatch(saved,/\x1b/);
 });
 
@@ -70,7 +70,7 @@ test('compact, wide and plain activity distinguish rare outcomes from zero and t
       aggregator.addHistoricalRows([{...row,outcome:'all'},{...row,outcome}]);
     }
     const expected=rate+'% failures';
-    assert.ok(plainSummary(aggregator,'all').includes('transactions '+(passed+failed)+', known failures '+failed+','));
+    assert.ok(plainSummary(aggregator,'all').startsWith('all transactions '+(passed+failed)+', known failures '+failed+(passed+failed<20?'':', p95')));
     const plain=plainActivity(aggregator,'all');
     assert.ok(plain.includes(expected),plain);
     assert.ok(plain.includes(passed+' passed, 0 failed'),plain);
@@ -179,4 +179,22 @@ test('real CLI reporter order and managed aggregate declaration leave final CSV 
     results.push({csv:await readFile(join(dir,out+'.csv'),'utf8'),rows:rows.map(({label,outcome,count,succ,fail})=>({label,outcome,count,succ,fail}))});
   }
   for(const result of results.slice(1))assert.deepEqual(result,results[0]);
+});
+
+test('under 20 samples the summary has no percentiles or histogram, from 20 it has them',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-few-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  for(const [count,full] of [[1,false],[19,false],[20,true]]){
+    await writeFile(join(dir,'input.jtl'),'timeStamp,elapsed,label,responseCode,responseMessage,success\n'+
+      Array.from({length:count},(_,i)=>(100000+i*500)+','+(10+i)+',cart,200,OK,true').join('\n')+'\n');
+    await writeFile(join(dir,'run.json'),JSON.stringify({settings:{'artifacts-dir':'out'+count},modules:{console:{mode:'plain'}},
+      execution:[{executor:'external-results-loader','data-file':'input.jtl',scenario:{}}]}));
+    const run=spawnSync(process.execPath,[cli,'-n','run.json'],{cwd:dir,encoding:'utf8'});
+    assert.equal(run.status,0,run.stderr);
+    const result=run.stdout.slice(run.stdout.indexOf('── Result'),run.stdout.indexOf('Results: '));
+    const inspected=execFileSync(process.execPath,[cli,'inspect',join(dir,'out'+count),'--plain'],{encoding:'utf8'});
+    assert.match(result,/scenario +count +avg/);
+    for(const [text,part] of [[result,/p95/],[result,/Latency distribution/],[inspected,/all transactions \d+, known failures 0, p95 \d+ ms/]])
+      assert.equal(part.test(text),full,count+' samples: '+part);
+  }
 });

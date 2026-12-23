@@ -1,0 +1,297 @@
+// Why a step failed, for the person who ran it. Two parts are kept apart on purpose: `StepFailure` holds
+// authored text and fixed reasons and may be saved; `LocalFailure` adds what a server answered and is
+// only ever printed to the terminal of a local run. No writer takes the second part.
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {redactEvidenceText} from '../evidence.js';
+import {redactResultText} from '../ldjson.js';
+import {published} from '../schemas/index.js';
+import {num,pad,safe,width} from '../terminal/chart.js';
+import {privateField} from './api-native-payload.js';
+import {interruption} from './outcomes.js';
+import {browserActions} from './declarations.js';
+
+export interface StepFailure {
+  step:string; path:string; file:string; line?:number; scenario:string; action:string;
+  status?:number; elapsedMs:number; subject?:string; reason:string; expected?:string; count:number;
+}
+export interface LocalFailure {
+  failure:StepFailure;
+  /** Masked and cut. Terminal of a local run only. */
+  actual?:string; resolvedAction?:string; resolvedExpected?:string;
+  /** The subject names a credential, so both sides are hidden. */
+  sensitive?:boolean;
+}
+export type CriterionStatus='ok'|'failed'|'notice'|'no data'|'not checked';
+export interface SummaryCriterion {
+  rule:string; position:{rule:number;execution?:number}; status:CriterionStatus;
+  actual:number|null; unit:'s'|'%'|'bytes'|'count';
+  /** A monitor rule that had data. It has no value of its own to show. */
+  monitor?:true;
+}
+export interface RunSummary {
+  schemaVersion:'1.0.0'; project:string; target?:string; users?:number; startedAt:string; durationMs:number;
+  criteria:SummaryCriterion[]; failures?:StepFailure[];
+}
+
+/** What a check knew when it failed. Carried on the error, never in its message. */
+export interface Detail {
+  reason?:string; field?:'status'|'body'|'headers'|'jsonpath'|'extraction'|'browser';
+  /** Position of the check in the authored step. */
+  check?:number; part?:number; name?:string;
+  /** Resolved values: they can hold text from a server. */
+  expected?:unknown; actual?:unknown; method?:string; url?:string;
+  sensitive?:boolean; secrets?:string[];
+}
+// Not enumerable: inspecting, spreading or serializing the error never shows it.
+export function failureOf(error:unknown):Detail|undefined {
+  return error&&typeof error==='object'?(error as {failure?:Detail}).failure:undefined;
+}
+export function noteFailure<E>(error:E,detail:Detail|undefined):E {
+  if(!detail||!error||typeof error!=='object')return error;
+  const existing=failureOf(error);
+  if(existing)Object.assign(existing,detail);
+  else Object.defineProperty(error,'failure',{value:{...detail},configurable:true});
+  return error;
+}
+
+export function networkReason(text:string){
+  if(/ECONNREFUSED|CONNECTION_REFUSED/.test(text))return 'connection refused';
+  if(/ENOTFOUND|EAI_AGAIN|NAME_NOT_RESOLVED|UNKNOWN_HOST/.test(text))return 'host name not found';
+  if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL|SSL_ERROR/.test(text))return 'TLS certificate or handshake error';
+}
+// Only fixed texts of our own: an error message can hold a model's or a server's words.
+function reasonOf(error:unknown,detail:Detail|undefined){
+  if(detail?.reason)return detail.reason;
+  const value=error as {safeMessage?:boolean;message?:string;cause?:{code?:unknown}};
+  if(value.safeMessage===true)return String(value.message);
+  const network=networkReason(String(value.cause?.code??''));
+  if(network)return network;
+  const interrupted=interruption(error);
+  return interrupted==='timed_out'?'timed out':interrupted==='uncertain'?'outcome uncertain. Check effects before retrying.':'step failed';
+}
+
+type Fields=Record<string,unknown>;
+const object=(value:unknown):Fields=>value&&typeof value==='object'&&!Array.isArray(value)?value as Fields:{};
+const list=(value:unknown):unknown[]=>value===undefined?[]:Array.isArray(value)?value:[value];
+const text=(value:unknown)=>typeof value==='string'?value:JSON.stringify(value);
+
+// What the author wrote, with `${...}` as written. A value that was filled in never comes from here.
+function authored(step:Fields,detail:Detail|undefined){
+  const request=step.request??step.websocket??step.grpc;
+  if(request!==undefined){
+    const spec=object(request);
+    const url=spec.url??spec.address??spec.target;
+    const action=step.request!==undefined
+      ?typeof url==='string'?String(spec.method??'GET').toUpperCase()+' '+url:'request'
+      :(step.websocket!==undefined?'websocket':'grpc')+(typeof url==='string'?' '+url:'');
+    let subject:string|undefined,expected:unknown;
+    const check=object(list(spec.assert)[detail?.check??-1]);
+    if(detail?.field==='status'){
+      subject='status';
+      expected=detail.check===undefined?spec.status:detail.part===undefined?check.status:list(check.contains)[detail.part];
+    }else if(detail?.field==='body'||detail?.field==='headers'){
+      subject=detail.field;
+      expected=list(check.contains)[detail.part??0];
+    }else if(detail?.field==='jsonpath'&&detail.check!==undefined){
+      const row=list(spec['assert-jsonpath'])[detail.check];
+      subject=typeof row==='string'?row:text(object(row).jsonpath);
+      expected=object(row)['expected-value'];
+    }else if(detail?.field==='extraction')subject=detail.name;
+    return {action,subject,expected};
+  }
+  if(typeof step.assert==='string'||Object.hasOwn(step,'assert')&&!Object.hasOwn(object(step.assert),'css'))
+    return {action:'assert',subject:undefined,expected:step.assert};
+  const name=typeof step.action==='string'?step.action:Object.keys(step).find(key=>browserActions.includes(key as never));
+  if(name===undefined){
+    if(typeof step.plugin==='string')return {action:step.plugin,subject:undefined,expected:undefined};
+    const kind=['call','ai','assert'].find(key=>Object.hasOwn(step,key));
+    return {action:kind??'step',subject:undefined,expected:undefined};
+  }
+  const raw=step.action===undefined?step[name]:step;
+  const spec=object(raw);
+  // These take what to expect, not an element.
+  const pageCheck=name==='assertTitle'||name==='assertPageContains'||name==='assertEval';
+  const target=pageCheck?undefined:spec.locators??spec.target??spec.selector??(typeof raw==='string'?raw:spec.url);
+  // An address is already in the action, where it is masked.
+  const address=name==='go'||name==='openWindow'||target!==undefined&&target===spec.url;
+  const subject=target===undefined?undefined:text(target);
+  const expected=spec.expected??(pageCheck&&typeof raw==='string'&&name!=='assertEval'?raw:spec.text&&pageCheck?spec.text:undefined);
+  return {action:name+(subject===undefined?'':' '+subject),
+    subject:address?undefined:subject??(name==='assertTitle'?'title':name==='assertPageContains'?'page':undefined),expected};
+}
+
+export const credentialName=(name:string)=>name.split(/[.[\]'"]+/).some(part=>privateField.test(part));
+
+/** A saved address keeps its parameter names. A value stays only when it is an unfilled reference. */
+// `(` keeps a JSONPath filter such as `[?(@.id=1)]` as written.
+const maskQuery=(value:string)=>value.replace(/([?&][^=&#\s(]*=)(?!\$\{[^}]*\}(?:[&#\s]|$))[^&#\s]+/g,'$1********');
+const limit=200;
+const cut=(value:string)=>value.length>limit?value.slice(0,limit)+'…':value;
+/** Mask first: a secret cut in half would pass the mask. */
+function masker(secrets:readonly string[]){
+  const ordered=[...new Set(secrets)].filter(Boolean).sort((a,b)=>b.length-a.length);
+  return (value:string)=>redactEvidenceText(ordered.reduce((out,secret)=>out.replaceAll(secret,'[redacted]'),value))
+    .replaceAll('[REDACTED]','[redacted]');
+}
+/** Order: mask, remove terminal control, cut. */
+const clean=(value:string,mask:(value:string)=>string)=>cut(safe(mask(value)));
+function shown(value:unknown,mask:(value:string)=>string){
+  if(value===undefined)return 'nothing';
+  function deep(item:unknown,depth:number):unknown {
+    if(typeof item==='string'){
+      if(depth===0&&/^\s*[[{]/.test(item))try{return JSON.stringify(deep(JSON.parse(item),1));}catch{/* plain text */}
+      return maskQuery(mask(item));
+    }
+    if(depth>32)return '…';
+    if(Array.isArray(item))return item.slice(0,100).map(child=>deep(child,depth+1));
+    if(item&&typeof item==='object')return Object.fromEntries(Object.entries(item).map(([key,child])=>
+      [mask(key),privateField.test(key)?'[redacted]':deep(child,depth+1)]));
+    return typeof item==='number'||typeof item==='boolean'?(mask(String(item))===String(item)?item:'[redacted]'):item;
+  }
+  return clean(JSON.stringify(deep(value,0)),mask);
+}
+
+export interface FailureEvent {
+  error:unknown; scenario:string; step:Fields; label:string; elapsedMs:number; status?:number;
+  /** Every value to hide, as known now or later in the run. */
+  secrets:()=>string[];
+}
+export interface Where {path:string;file:string;line?:number}
+
+const maxGroups=1000,printed=10;
+export function collectFailures(){
+  const groups=new Map<string,Omit<FailureEvent,'error'>&{detail?:Detail;reason:string;parts:ReturnType<typeof authored>;count:number}>();
+  return {
+    add(event:FailureEvent){
+      const detail=failureOf(event.error);
+      const reason=reasonOf(event.error,detail),parts=authored(event.step,detail);
+      const key=JSON.stringify([event.scenario,event.label,JSON.stringify(event.step),parts.subject,reason]);
+      const group=groups.get(key);
+      if(group)group.count++;
+      // Labels with changing values could name endless steps. Criteria count every one of them anyway.
+      else if(groups.size<maxGroups){
+        // The error is dropped, and a value that will not be printed with it: either can hold a whole page.
+        const {error:_,...rest}=event;
+        const kept=detail&&{...detail};
+        if(groups.size>=printed)delete kept?.actual;
+        groups.set(key,{...rest,detail:kept,reason,parts,count:1});
+      }
+    },
+    list(where:(scenario:string,step:Fields)=>Where):LocalFailure[] {
+      return [...groups.values()].map(({scenario,step,label,elapsedMs,status,secrets,detail,reason,parts,count})=>{
+        const mask=masker([...secrets(),...detail?.secrets??[]]);
+        const sensitive=!!detail?.sensitive||parts.subject!==undefined&&credentialName(parts.subject);
+        const at=where(scenario,step);
+        const address=(value:string)=>maskQuery(mask(value));
+        const failure:StepFailure={step:clean(label,address),...at,scenario,action:clean(parts.action,address),
+          ...(status!==undefined&&{status}),elapsedMs,
+          ...(parts.subject!==undefined&&{subject:clean(parts.subject,address)}),reason,
+          ...(parts.expected!==undefined&&!sensitive&&{expected:typeof parts.expected==='string'?clean(parts.expected,address):shown(parts.expected,mask)}),count};
+        const hide=(value:unknown)=>sensitive?'[redacted]':shown(value,mask);
+        const expected=detail?.expected??parts.expected;
+        return {failure,...(sensitive&&{sensitive}),
+          ...(detail&&'actual' in detail&&{actual:hide(detail.actual)}),
+          ...(detail?.url!==undefined&&{resolvedAction:clean((detail.method?detail.method+' ':'')+detail.url,address)}),
+          ...(expected!==undefined&&{resolvedExpected:hide(expected)})};
+      });
+    },
+  };
+}
+
+/** Quote one argument of a printed command so that it runs as printed. */
+export const shellQuote=(value:string)=>/^[\w./:@%+=,-]+$/.test(value)?value:"'"+value.replace(/'/g,"'\\''")+"'";
+
+export function formatMeasured(actual:number|null,unit:SummaryCriterion['unit']):string {
+  if(actual===null)return 'no data';
+  const short=(value:number)=>String(Math.round(value*100)/100);
+  if(unit==='s')return actual<1?short(actual*1000)+' ms':short(actual)+' s';
+  if(unit==='%')return short(actual)+' %';
+  return num(Math.round(actual*100)/100)+(unit==='bytes'?' B':'');
+}
+
+/** The value of a row, the same on every surface. */
+export const measuredText=(row:SummaryCriterion):string=>row.monitor||row.status==='not checked'?'—':formatMeasured(row.actual,row.unit);
+
+interface Reported {
+  rule:string; position?:{rule:number;execution?:number}; triggered:boolean; fail?:boolean; policy?:string;
+  unavailable?:boolean; skipped?:boolean; missingLabel?:string; missingFails?:boolean; actual?:number|null; unit?:SummaryCriterion['unit'];
+}
+/** `journey`: a journey rule with no data fails the run. */
+export function criterionLines(rows:readonly Reported[],{journey=false,stopped=false}={}):SummaryCriterion[] {
+  return rows.map((row,index)=>{
+    // Only monitor rows carry a policy. They have no measured value of their own.
+    const monitor=row.policy!==undefined;
+    const fail=row.fail??row.policy!=='warn';
+    const unmeasured=!!row.unavailable&&(row.actual??null)===null;
+    const status:CriterionStatus=stopped?'not checked':row.skipped?'no data':row.triggered?fail?'failed':'notice':
+      row.missingFails||journey&&fail&&unmeasured?'failed':row.missingLabel?'no data':
+      monitor?row.unavailable?'no data':'ok':unmeasured?'no data':'ok';
+    return {rule:redactResultText(row.rule),position:row.position??{rule:index+1},status,
+      actual:row.actual??null,unit:row.unit??'count',...(monitor&&!row.unavailable&&{monitor:true as const})};
+  });
+}
+
+export function criteriaTable(rows:readonly SummaryCriterion[]):string {
+  if(!rows.length)return '';
+  const cells=[['Result','Fails when','Actual'],...rows.map(row=>[row.status==='failed'?'FAILED':row.status,safe(row.rule),
+    measuredText(row)])];
+  const [first,second]=[0,1].map(column=>Math.max(...cells.map(row=>width(row[column]!)))+2);
+  return '\nFailure criteria\n'+cells.map(row=>'  '+pad(row[0]!,first!)+pad(row[1]!,second!)+row[2]!+'\n').join('');
+}
+
+const duration=(ms:number)=>ms<1000?ms+' ms':Math.round(ms/100)/10+' s';
+// These reasons say nothing beyond "expected X, got Y".
+const plain=new Set(['JSON value differs','unexpected status','text differs','expected text not found']);
+
+export function failureBlocks(failures:readonly LocalFailure[],{values,inspect,unicode=true}:{values:boolean;inspect:string;unicode?:boolean}):string {
+  let out='';
+  for(const {failure:f,actual,resolvedAction,resolvedExpected,sensitive} of failures.slice(0,printed)){
+    out+='\n'+(unicode?'✗ ':'x ')+safe(f.step)+'   '+safe(f.file)+(f.line===undefined?'':':'+f.line)+
+      (f.count>1?'   '+num(f.count)+' times':'')+'\n';
+    out+='  '+(values&&resolvedAction||f.action)+
+      (f.status===undefined?' after ':' '+(unicode?'→':'->')+' '+f.status+' in ')+duration(f.elapsedMs)+'\n';
+    const expected=sensitive?resolvedExpected&&'[redacted]':values?resolvedExpected:f.expected;
+    const parts=[
+      expected!==undefined&&'expected '+(values||sensitive?expected:JSON.stringify(expected)),
+      actual!==undefined&&(values?'got '+actual:'value hidden in CI'),
+    ].filter(Boolean).join(', ');
+    const detail=!parts?f.reason:plain.has(f.reason)?parts:f.reason+', '+parts;
+    out+='  '+(f.subject===undefined?'':f.subject+'  ')+detail+'\n';
+  }
+  if(failures.length>printed)out+='\n'+num(failures.length-printed)+' more failed step'+(failures.length===printed+1?'':'s')+': '+inspect+'\n';
+  return out;
+}
+
+/** The lines after the verdict. `compare` only when `miniperf inspect` alone opens this run. */
+export function closingLines({directory,startedAt,inspect,end,samples,compare}:
+  {directory:string;startedAt:string;inspect:string;end:'passed'|'failed'|'stopped';samples:number;compare:boolean}):string {
+  const name=createHash('sha256').update(directory+'\n'+startedAt).digest('hex').slice(0,8);
+  return ['Results: '+directory,
+    end==='failed'&&'Next: '+inspect,
+    samples>0&&'Report: miniperf inspect '+shellQuote(directory)+' --html report-'+name+'.html',
+    end==='failed'&&compare&&'Compare with the run before: miniperf inspect --compare',
+  ].filter(Boolean).join('\n')+'\n';
+}
+
+async function replace(path:string,content:string){
+  const next=path+'.'+randomUUID();
+  try{
+    await writeFile(next,content,{flag:'wx',mode:0o600});
+    await rename(next,path);
+  }finally{await rm(next,{force:true});}
+}
+export async function writeRunSummary(directory:string,summary:RunSummary){
+  await replace(join(directory,'run-summary.json'),JSON.stringify(published('run-summary',summary))+'\n');
+}
+/** `.miniperf/last-run`: this run, then the run before. Undefined when it could not be written. */
+export async function writeLastRun(cwd:string,directory:string):Promise<{previous:boolean}|undefined> {
+  const file=join(cwd,'.miniperf','last-run');
+  try{
+    const earlier=(await readFile(file,'utf8').catch(()=>'')).split('\n').find(line=>line&&line!==directory);
+    await mkdir(join(cwd,'.miniperf'),{recursive:true});
+    await replace(file,directory+'\n'+(earlier?earlier+'\n':''));
+    return {previous:!!earlier};
+  }catch{return;}
+}
