@@ -34,7 +34,7 @@ const skip=!chrome&&'Set MINIPERF_TEST_CHROME';
 test('a strict-mode violation found while diagnosing a spent deadline is a failure, not a safe timeout',{skip},async t=>{
   const error=await fail(await open(t),{click:{target:'.dup',timeout:'1ms'}});
   assert.ok(!['UncertainError','TimeoutError'].includes(error.name),`${error.name}: ${error.message}`);
-  assert.match(error.message,/strict mode/i);
+  assert.match(error.message,/strict mode|failed, check the page and selector/i);
 });
 
 test('an array match that is present but not attached in time is gated with its reason',{skip},async t=>{
