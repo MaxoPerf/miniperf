@@ -551,7 +551,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.33.0, owner miniperf. Unknown fields are rejected.
+Version 1.34.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -573,14 +573,16 @@ Version 1.33.0, owner miniperf. Unknown fields are rejected.
 | `tools` | object | no | none |  |
 | `mcp` | object | no | none |  |
 | `hooks` | projectHooks | no | none |  |
-| `execution` | array of execution or array of object or array of object | no | none | Use one HTTP execution with fixed iterations to run a native API driver. |
-| `scenarios` | object | yes | none |  |
+| `execution` | array of execution or array of object or array of object | no | none | Which scenarios run, with how many users and for how long. |
+| `scenarios` | object | yes | none | Named journeys. Each has a list of steps. |
 | `headerRules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `header-rules` | object | no | none | Headers sent only to matching URLs, keyed by origin and optional path. A path covers everything below it. |
 | `monitors` | object | no | none | Signals polled by one worker during the run, with failure criteria on them. |
 | `driverVersion` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 | `driver-version` | string | no | none | Exact engine version a native API run requires. A different or unreadable version fails before traffic.; pattern `^\d+\.\d+(\.\d+)?$` |
 | `reporting` | array of object | no | none |  |
+| `baseURL` | string | no | none | Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.; min length 1 |
+| `base-url` | string | no | none | Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.; min length 1 |
 
 Defaults declared anywhere in the schema:
 
@@ -625,6 +627,7 @@ Changes:
 - 1.31.0: Select a cloud browser provider with browser.provider, capabilities and credentialsRef. Migrating from 1.30.0: no declared field was removed, newly required or retyped.
 - 1.32.0: Add bounded AI decision, branch and loop controls. Migrating from 1.31.0: check the value of `execution`, `#step`.
 - 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
+- 1.34.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop and any sentence as a step. Migrating from 1.33.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
 
 ## `journey-run-result`
 

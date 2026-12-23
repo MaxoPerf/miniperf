@@ -135,14 +135,9 @@ test('AC4 invalid files agree',{timeout:130000},async t=>{
       assert.ok(result.all.replace(/\s+/g,' ').includes(message),name+'\n'+result.all);
     }
     for(const result of offline)assert.equal(result.status,1,name+'\n'+result.all);
-    if(code==='invalid_request'){assert.equal(running.status,1,name);assert.equal(w.seen.length,0,name);}
-    // A browser step already stopped a run for an unknown key, and still does.
-    if(name==='browser-key.yaml'){assert.notEqual(running.status,0,running.all);assert.equal(w.seen.length,0,name);}
-    if(name==='misindented-method.yaml'){
-      assert.equal(running.status,0,running.all);
-      assert.match(running.all,/will be an error in the next minor release/);
-      assert.deepEqual(w.seen,['GET /']);
-    }
+    // Since wave 2 an unknown key stops a run too.
+    assert.notEqual(running.status,0,name+'\n'+running.all);
+    assert.equal(w.seen.length,0,name);
   }
 });
 

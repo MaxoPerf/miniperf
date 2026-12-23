@@ -10,7 +10,7 @@ The terminal prints each failed step with its file, line and cause, then every f
 
 ## Can a test that passed before fail after this upgrade?
 
-Yes, when a rule used `>=` or `<=` with a label, named a percentile such as `p97`, or names a label that never appears. A wrong `request` field, or `execution`, `scenarios` or `reporting` inside a profile, now stops `run` and `ci` before traffic. Unknown keys only warn until the next minor release, so run `miniperf check` now.
+Yes, when a rule used `>=` or `<=` with a label, named a percentile such as `p97`, or names a label that never appears. A wrong `request` field, or `execution`, `scenarios` or `reporting` inside a profile, now stops `run` and `ci` before traffic. An unknown key stops them too, so run `miniperf check` after an update.
 
 ## Can I use my agent to author tests?
 

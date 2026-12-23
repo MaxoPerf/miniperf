@@ -1,7 +1,7 @@
 import { isNode, isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
 import { browserActions, controlActions } from './declarations.js';
 import { aliasFor } from './yaml-keys.js';
-import { normalizePromptStep } from './prompt-source.js';
+import { certainFlowCall, normalizePromptStep } from './prompt-source.js';
 
 const actionKeys = new Set<string>([
   ...[...controlActions, ...browserActions].flatMap(key => [key, aliasFor(key)]),
@@ -187,7 +187,7 @@ export function checkSourceActions(
       const url=step.items.find(({key})=>isScalar(key)&&key.value==='url');
       if (url&&isScalar(url.key)&&!step.items.some(({key})=>isScalar(key)&&actionKeys.has(String(key.value)))) {
         const {line,col}=lines.linePos(url.key.range?.[0]??0);
-        const message='Unknown key url. Put the address under request.url, or use go to open a page.';
+        const message='Unknown key url. Put the address under request.url, or use go to open a page. See https://miniperf.io/library/docs-journey-syntax.html';
         throw Object.assign(Error(`${file}:${line}:${col} ${message}`),
           {problems:[{line,column:col,severity:'error',code:'unknown_key',message}]});
       }
@@ -232,10 +232,10 @@ export function checkSourceActions(
 
 /** English steps where YAML took the rest of the line as a comment, such as `- Click #submit`. */
 export function checkComments(doc: Document, lines: LineCounter, text: string, file: string, scenario?: string) {
-  const found: (Location & { message: string })[] = [];
+  const found: (Location & { message: string; severity: 'error' | 'warning' })[] = [];
   checkSourceActions(doc, file, lines, scenario, node => {
     // Quoting the step is the fix, so only unquoted text can be cut.
-    if (!isScalar(node) || node.type !== 'PLAIN' || typeof node.value !== 'string' || !node.range || /^\s*use\s/i.test(node.value)) return;
+    if (!isScalar(node) || node.type !== 'PLAIN' || typeof node.value !== 'string' || !node.range || certainFlowCall(node.value)) return;
     const [start, end, after] = node.range;
     if (!/^[ \t]+#/.test(text.slice(end, after))) return;
     const newline = text.indexOf('\n', end);
@@ -249,7 +249,8 @@ export function checkComments(doc: Document, lines: LineCounter, text: string, f
       const bare = plain && /^[ \t]*-[ \t]+$/.test(text.slice(text.lastIndexOf('\n', start) + 1, start));
       message += ` To keep it, write: ${bare ? 'ai: ' : ''}'${authored.replaceAll("'", "''")}'`;
     } catch {}
-    found.push({ line, column: col, message });
+    // One word left is a valid sentence, so the cut step would run as something else.
+    found.push({ line, column: col, message, severity: /\s/.test(node.value.trim()) ? 'warning' : 'error' });
   });
   return found;
 }

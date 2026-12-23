@@ -5,7 +5,7 @@ import {profileValues} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
 import {commentProblems,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {timingKeys} from './timing-keys.js';
 import {checkGuidance,checkSourceActions} from './source-actions.js';
 import {isObject} from '../plan.js';
@@ -20,7 +20,7 @@ import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
-import {childSlots,controlTree,isQuestion,preparedControl,projectedControl,type PlannedControl} from './control.js';
+import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -175,26 +175,36 @@ export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,fil
   return result;
 }
 
-export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
-  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
+/** Users and duration that replace those of the one execution row. */
+export interface LoadOverride {users?:number;durationMs?:number}
+
+export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[],load?:LoadOverride) {
+  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary,false,load);
 }
 
-export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins|((key:string)=>string|undefined)=false) {
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins|((key:string)=>string|undefined)=false,load?:LoadOverride) {
   const lines=new LineCounter();
   const doc=parseDocument(text,{prettyErrors:false,lineCounter:lines});
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
   if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(file+':'+line+':'+col+' '+issue.code);}
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  expandShortForms(project);
   checkGuidance(doc,file,lines,doc.contents,'project','project');
   checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
   const closed=(value:Fields,allowed:string[],where:string,at:(string|number)[])=>{
     if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
   };
-  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting'],'project',[]);
-  const criteria=journeyCriteria(project.reporting);
+  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','baseURL'],'project',[]);
+  let criteria:ReturnType<typeof journeyCriteria>;
+  try{criteria=journeyCriteria(project.reporting);}
+  catch(error){throw Object.assign(error as Error,{message:(error as Error).message+' See https://miniperf.io/library/docs-failure-criteria.html'});}
   if (project.version!==undefined && project.version!==1) throw new InvalidJourney('Unsupported journey version');
   const root=dirname(file);
+  const addressed=<T>(apply:()=>T):T=>{
+    try{return apply();}catch(error){throw new InvalidJourney((error as Error).message);}
+  };
+  const baseURL=addressed(()=>projectBaseURL(project.baseURL));
   const workspace=fields(project.workspace??{},'workspace');
   only(workspace,['ai','directives','instructions'],'workspace');
   function layer(config:Fields){
@@ -208,6 +218,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const cache={files:new Map(),remaining:16*1024*1024};
   const problems:Problem[]=profileProblems(project,key=>locate(doc,lines,key));
   const execution=list(project.execution??Object.keys(scenarios).map(scenario=>({scenario})),'execution');
+  if(load)overrideLoad(execution,scenarios,selected,load);
   try{for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
     closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser'],'execution',['execution',index]);
@@ -242,15 +253,20 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
     const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
-    const {steps,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
+    const {steps:expanded,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,read:typeof upstream==='function'?upstream:undefined,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined,nativeRuntimeRequests:!!driver
     });
+    // Applied to the expanded steps, so every reader of the plan sees the full address.
+    const config=browserConfiguration(project,scenario);
+    const steps=baseURL===undefined?expanded:addressed(()=>withBaseURL(expanded,baseURL,config.options.baseURL));
     const executor=String(row.executor??'journey');
     const evidenceOrigins=new Map<string,string>();
     const controls=controlTree(steps,executor,sources,(path,message)=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
-      throw new InvalidJourney(name+'.'+message+(where?' ('+where+')':''));
+      // The advice stays at the end, behind the position.
+      const hint=message.endsWith(askHint)?askHint:'';
+      throw new InvalidJourney(name+'.'+message.slice(0,message.length-hint.length)+(where?' ('+where+')':'')+hint);
     },evidenceOrigins);
     const invalid=(path:string,reason:string):never=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
@@ -274,8 +290,9 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       for(const {at,...problem} of stepProblems(row,kind))problems.push({...problem,...position(path,at)});
       if(kind==='branch'&&!isQuestion(row.if)||
           kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
-        try {condition(kind==='branch'?row.if:row.assert);}
-        catch(error){invalid(path,(error as Error).message);}
+        const expression=kind==='branch'?row.if:row.assert;
+        try {condition(expression);}
+        catch(error){invalid(path,(error as Error).message+(typeof expression==='string'?'.'+askHint:''));}
       }
       if(pacing.rampWorkers!==undefined && kind!=='ai' && requiresBrowser(row,kind))
         throw new InvalidJourney('rampWorkers requires HTTP steps without browser actions or cookie transfer');
@@ -291,7 +308,6 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(dependencies.has(path)&&dependencies.get(path)!==digest) throw new InvalidJourney('Dependency changed during planning');
       dependencies.set(path,digest);
     }
-    const config=browserConfiguration(project,scenario);
     const browsers=browserOverride??list(scenario.browsers??[row.browser===undefined?config.name:row.browser],name+'.browsers');
     const channels=new Set<string>();
     for(const browser of browsers){
@@ -335,6 +351,23 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   if(criteria.length&&plans.some(plan=>plan.driver)) throw Error('Journey criteria require the native journey executor');
   problems.push(...flowComments(plans));
   return {project,root,plans,file,dependencies,problems:sorted(problems),...(criteria.length?{criteria}:{}),monitors:readMonitors(project.monitors,root)};
+}
+// Refusals that depend on the command line are reported here, before any row is planned.
+function overrideLoad(execution:unknown[],scenarios:Fields,selected:string|undefined,{users,durationMs}:LoadOverride){
+  const rows=execution.map(entry=>fields(entry,'execution entry')).filter(row=>selected===undefined||row.scenario===selected);
+  if(rows.length>1)throw new InvalidJourney('--users and --duration need one execution row.');
+  const [row]=rows;
+  if(!row)return;
+  const scenario=typeof row.scenario==='string'?scenarios[row.scenario]:undefined;
+  if(row.driver!==undefined&&isNativeApiEngine(row.driver)||isObject(scenario)&&scenario.load!==undefined)
+    throw new InvalidJourney('--users and --duration work only with a local journey that uses the built-in engine. Change the file instead.');
+  if(users!==undefined)row.concurrency=users;
+  if(durationMs===undefined)return;
+  const rampMs=parsePacing({rampUp:row.rampUp??row['ramp-up']}).rampMs;
+  if(durationMs<rampMs)throw new InvalidJourney('--duration must not be shorter than the ramp-up of '+rampMs/1000+'s.');
+  // A duration ends the run by time: the iteration count and hold-for of the file no longer apply.
+  delete row.iterations;delete row.holdFor;delete row['hold-for'];
+  row.duration=durationMs+'ms';
 }
 function mixedLoad(value:unknown,where:string){
   if(value===undefined)return undefined;

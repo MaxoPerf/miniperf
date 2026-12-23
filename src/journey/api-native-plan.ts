@@ -1,4 +1,5 @@
 import {runtimeRequestGrant,type RequestGrant} from './api-request-intent.js';
+import {certainFlowCall} from './prompt-source.js';
 import {runtimeNode} from './runtime-step.js';
 import {validatePredicate,type Predicate,type PredicateRequest} from './predicate.js';
 import {apiCorrelationSegment,apiCorrelationPath} from './control-correlation-path.js';
@@ -16,7 +17,7 @@ import {runtimeAction} from './twin.js';
 import {apiAllow} from './api-destinations.js';
 import {runtimeTools} from './runtime-tools.js';
 import {resetNames} from './variables.js';
-import {normalizeProjectKeys} from './yaml-keys.js';
+import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {childSlots,controlTree,type ControlNode} from './control.js';
 import {reviewNativeHooks,type NativeHooks} from './native-hooks.js';
 import {decisionsPerRun} from './decision-budget.js';
@@ -459,7 +460,7 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
 
 function runtimeCheck(step:Fields,where:string,reviewed:Predicate|undefined,...defaults:unknown[]):Omit<ApiNativeCheck,'id'> {
   only(step,['id','mode','ai','save'],where);
-  if(typeof step.ai==='string'&&/^\s*use\s+/i.test(step.ai))
+  if(typeof step.ai==='string'&&certainFlowCall(step.ai))
     throw Error(where+': flow shorthand is unsupported. Use ai.instruction for literal text.');
   const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,where+'.ai');
   only(ai,['mode','action','instruction','allow','input','tools','directives'],where+'.ai');
@@ -627,6 +628,9 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  expandShortForms(project);
+  const baseURL=projectBaseURL(project.baseURL);
+  delete project.baseURL;
   only(project,['version','execution','scenarios','headers','datasets','tools','mcp','hooks','driverVersion','driver-version'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');
@@ -652,7 +656,8 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
   const source=fields(scenarios[scenario],'scenario');
   only(source,['steps','headers','thinkTime','think-time'],'scenario');
   const pause=parseThinkTime(source,'scenario');
-  const actions=list(source.steps,'scenario.steps');
+  const authored=list(source.steps,'scenario.steps');
+  const actions=baseURL===undefined?authored:withBaseURL(authored,baseURL);
   if(!actions.length||actions.length>10000)throw Error('API plan requires 1–10000 steps');
   if(!Number.isSafeInteger(users*iterations*actions.length))
     throw Error('Total step count must be a safe integer');
