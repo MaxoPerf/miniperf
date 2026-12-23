@@ -451,6 +451,19 @@
       438
     ]
   },
+  "example-extensions-engine-plugin-journey-yaml": {
+    "build": "6b334593c00ed06b16cfffa0d4faf548aa753c5a",
+    "caption": "The engine plugin example runs one part of every kind against its local shop, with no failed iteration.",
+    "command": "miniperf run journey.yaml --trust-tools --json | jq '{completed, failed, plugins}'",
+    "exit": 0,
+    "gif": "5fbb22ab662eb0026ce285eeb467e2c8a67b0775893e164622a1ef32bd02f6e5",
+    "output": "{\n  \"completed\": 24,\n  \"failed\": 0,\n  \"plugins\": [\n    \"shop\"\n  ]\n}",
+    "png": "95fb36761793f1120ccf020527a69c3c9988f5d255e5cad053700d8fe45de5e1",
+    "size": [
+      1146,
+      438
+    ]
+  },
   "example-functional-replay-replay-yml": {
     "build": "8414559614d446bb310abaf8ddff8cd800569a91",
     "caption": "Read the final verdict from a local replay",
@@ -2123,9 +2136,5 @@
       1146,
       438
     ]
-  },
-  "example-extensions-engine-plugin-journey-yaml": {
-    "caption": "The engine plugin example runs one part of every kind against its local shop, with no failed iteration.",
-    "command": "miniperf run journey.yaml --trust-tools --json | jq '{completed, failed, plugins}'"
   }
 }
