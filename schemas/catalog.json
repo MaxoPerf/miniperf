@@ -235143,6 +235143,13 @@
         "coresReason": {
           "type": "string",
           "x-since": "1.1.0"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-since": "1.1.0"
         }
       },
       "required": [
@@ -235150,8 +235157,8 @@
       ],
       "additionalProperties": true
     },
-    "digest": "sha256:0a7f1d10832b368ad1473554ddb2446db0ed99611c612be9ddd147cb3eb412a9",
-    "changes": "Add the number of worker threads of a local run, and why it used one."
+    "digest": "sha256:5469933dc6c4b9596d4961cb5eee846f9f4e82a017c7f4c46a6065a27b85fcf2",
+    "changes": "Add the number of worker threads of a local run, why it used one, and the plugins it loaded."
   },
   {
     "id": "cloud-review-file",

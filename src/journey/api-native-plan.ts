@@ -626,6 +626,7 @@ export function bindNativePlan(yaml:string,reviewedAssertions?:ReadonlyMap<strin
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  if(project.plugins!==undefined)throw Error('Cannot export a journey that uses engine plugins.');
   only(project,['version','execution','scenarios','headers','datasets','tools','mcp','hooks','driverVersion','driver-version'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');

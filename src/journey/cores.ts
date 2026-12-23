@@ -12,23 +12,28 @@ import {journeyActor} from './pacing.js';
 import {countSteps,type Project} from './project.js';
 
 export type Cores=number|'auto';
-/** The pacer snapshot of one execution in one thread. */
-export interface Pool {paused:boolean;stopped:boolean;admitted:number;waiting:number;users:number;finished:boolean}
+/** The pacer snapshot of one execution in one thread. A scheduler may add fields of its own. */
+export interface Pool {paused:boolean;stopped:boolean;admitted:number;waiting:number;users:number;finished:boolean;[own:string]:unknown}
 export interface CoreStart {
   bundle:Pick<Project,'project'|'plans'|'root'|'file'>;
   partition:{index:number;count:number};
   runId:string;
   options:{secrets?:Record<string,string>;env?:Record<string,string>;profile?:string;tunnel?:Record<string,string>;
-    trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number};
+    trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
+  /** The plugins the caller named. The journey's own are in the bundle. */
+  plugins:string[];
 }
 export type ToParent=
   |{type:'ready';controls:NativeControlRegistration['capabilities'][]}
   /** Every sample not yet sent is at or after `throughMs`. */
   |{type:'samples';batch:number;rows:SampleObservation[];outcomes:JourneyOutcome[];throughMs:number;pools:Pool[]}
   |{type:'users';active:number;failed:number}
-  |{type:'control';id:number;execution:number;receipt:{status:string;reason?:string};pool:Pool}
-  /** Already masked. */
-  |{type:'failed';execution:number;slot:number;name:string;message:string}
+  |{type:'control';id:number;execution:number;receipt:{status:string;reason?:string;observed?:Record<string,unknown>};pool:Pool}
+  /** A part could not be created. Sent instead of `ready`, before traffic. Already masked. */
+  |{type:'refused';name:string;message:string}
+  |{type:'warning';message:string}
+  /** Already masked. With `drain`, a plugin failed for the whole run. */
+  |{type:'failed';execution:number;slot:number;name:string;message:string;drain?:boolean}
   /** Always the last message. */
   |{type:'done';completed:number;failed:number;cancelled:number;users:number};
 export type ToWorker=
@@ -37,7 +42,7 @@ export type ToWorker=
   |{type:'control';id:number;execution:number;command:NativeControlCommand}
   |{type:'abort'}|{type:'drain'};
 
-type Context={cores:Cores;managed?:boolean;plugins?:boolean;pluginHooks?:boolean;debug?:boolean;capture?:boolean};
+type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean;capture?:boolean};
 
 /** What keeps a run on one core: what the journey uses, and what to remove. */
 function blocker(bundle:Project,context:Context):[string,string]|undefined {
@@ -45,7 +50,6 @@ function blocker(bundle:Project,context:Context):[string,string]|undefined {
   const found=(uses:string,remove='the '+uses):[string,string]=>[uses,remove];
   if(context.managed)return found('a managed run');
   if(plans.some(plan=>plan.driver||plan.browserDriver))return found('a native driver','the native driver');
-  if(context.plugins||(project.plugins as unknown[]|undefined)?.length||pluginRefs(bundle).length)return found('plugins');
   const checked=checkProject(bundle,{trustTools:true,evaluator:true,apiEvaluator:true,controlEvaluator:true,workers:1});
   if(checked.browserUsers.size||plans.some(plan=>plan.mixed||plan.executor==='browser'||plan.scenario.load!==undefined))
     return found('browser scenarios');
@@ -78,6 +82,8 @@ export function chooseCores(bundle:Project,context:Context,available=availablePa
     throw Error('Cannot use '+cores+' cores: '+(context.managed?'this is a managed run. Remove --cores.':
       'this journey uses '+blocked[0]+'. Remove --cores or '+blocked[1]+'.'));
   }
+  // A scheduler that ignores `partition` would multiply its load, so only an explicit number splits it.
+  if(cores==='auto'&&pluginRefs(bundle).some(({kind})=>kind==='schedulers'))return {count:1,reason:'a scheduler plugin'};
   // No thread may be without users of any execution.
   const size=(plan:Project['plans'][number])=>plan.concurrency*plan.browsers.length;
   const smallest=bundle.plans.reduce((a,b)=>size(b)<size(a)?b:a);
@@ -99,6 +105,8 @@ export interface CoreRun {
   bundle:CoreStart['bundle'];
   count:number;
   settings:CoreStart['options'];
+  plugins?:string[];
+  onWarning?:(message:string)=>void;
   controls?:ActiveControlRegistry;
   drainSignal?:AbortSignal;
   sample?:(sample:SampleObservation)=>void;
@@ -109,6 +117,8 @@ export interface CoreHost {
   signal:AbortSignal;
   writer:Pick<LdjsonWriter,'add'|'flushBefore'>;
   record:(event:JourneyOutcome)=>Promise<unknown>;
+  /** Hands a saved sample to the journey outputs. Waits while they are behind. */
+  output?:(sample:SampleObservation)=>Promise<unknown>;
 }
 
 const spawnThread=(start:CoreStart):CoreThread=>new Worker(new URL('./core-worker.js',import.meta.url),{workerData:start,execArgv:[]});
@@ -125,6 +135,8 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   const registered=new Set<number>();
   const totals={users:0,completed:0,failed:0,cancelled:0};
   let failure:(ToParent&{type:'failed'})|undefined,crash:string|undefined,writeError:unknown;
+  let refused:(ToParent&{type:'refused'})|undefined,draining=false;
+  const warned=new Set<string>();
   let started=false,aborting=false,commands=0,flushed=0;
   let finish!:()=>void;
   const finished=new Promise<void>(resolve=>{finish=resolve;});
@@ -152,7 +164,9 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     const pools=threads.map(state=>state.pools[execution]).filter(Boolean);
     const live=threads.filter(state=>!state.gone&&!state.pools[execution]?.finished).map(state=>state.pools[execution]).filter(Boolean);
     const sum=(key:'admitted'|'waiting'|'users')=>pools.reduce((n,pool)=>n+pool[key],0);
-    return {paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
+    // What a scheduler adds comes from the thread with the lowest index.
+    const {finished:_,...own}=pools[0]??{} as Partial<Pool>;
+    return {...own,paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
       admitted:sum('admitted'),waiting:sum('waiting'),users:sum('users')};
   }
   function register(execution:number){
@@ -167,7 +181,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
           state.replies.set(id,reply=>{state.replies.delete(id);resolve(reply);});
           state.thread.postMessage({type:'control',id,execution,command});
         })))).filter(reply=>reply!==undefined);
-        const observed=snapshot(execution);
+        const observed={...replies[0]?.receipt.observed,...snapshot(execution)};
         const refused=replies.find(reply=>reply.receipt.status!=='applied');
         if(replies.length&&!refused)return {status:'applied',observed};
         const rejected=replies.every(reply=>reply.receipt.status==='rejected');
@@ -210,11 +224,12 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     state.silent=0;
     if(message.type==='ready')state.ready=message.controls;
     else if(message.type==='samples'){
-      const saved:Promise<unknown>[]=message.rows.map(row=>{
-        const added=host.writer.add(row);
+      const saved:Promise<unknown>[]=[];
+      for(const row of message.rows){
+        saved.push(host.writer.add(row));
+        if(host.output)saved.push(host.output(row));
         run.sample?.(row);
-        return added;
-      });
+      }
       for(const outcome of message.outcomes)saved.push(host.record(outcome));
       state.pools=message.pools;
       state.throughMs=message.throughMs;
@@ -232,6 +247,16 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     }else if(message.type==='failed'){
       // Report what one core would: the failure of the lowest user slot.
       if(!failure||(message.execution-failure.execution||message.slot-failure.slot)<0)failure=message;
+      if(message.drain)drain();
+    }else if(message.type==='refused'){
+      refused??=message;
+      abort();
+    }else if(message.type==='warning'){
+      // Every thread closes the same parts, so one warning is enough.
+      if(!warned.has(message.message)){
+        warned.add(message.message);
+        (run.onWarning??(text=>process.emitWarning(text)))(message.message);
+      }
     }else {
       totals.users+=message.users;
       totals.completed+=message.completed;
@@ -243,6 +268,8 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
     progress();
   }
   const drain=()=>{
+    if(draining)return;
+    draining=true;
     broadcast({type:'drain'});
     timers.push(setTimeout(()=>{
       if(running().length)fail('A worker stopped responding.');
@@ -251,7 +278,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   };
   try {
     for(let index=0;index<count;index++){
-      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings});
+      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings,plugins:run.plugins??[]});
       const state:State={thread,gone:false,pools:[],throughMs:Date.now(),silent:0,active:0,failed:0,replies:new Map()};
       threads.push(state);
       thread.on('message',message=>{
@@ -284,6 +311,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   host.signal.throwIfAborted();
   if(writeError)throw writeError;
   if(crash)throw Error(crash);
+  if(refused)throw Object.assign(Error(refused.message),{name:refused.name});
   if(failure)throw Object.assign(Error(failure.message),{name:failure.name});
   return totals;
 }

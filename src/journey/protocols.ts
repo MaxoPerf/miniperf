@@ -7,7 +7,11 @@ import protobuf from 'protobufjs';
 import {Agent,buildConnector,Headers,WebSocket} from 'undici';
 import {z} from 'zod';
 import {localFile,protoFiles} from './dependencies.js';
-import {cookieHeader,extracts,inspect,responseChecks,value} from './http.js';
+import {bounded} from './part-limits.js';
+import {cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value} from './http.js';
+import {pluginError,until,type RequestParts,type RunInspector} from './http-transport.js';
+import type {EngineContext,PluginRef,RequestHook,RequestHookFactory,StepType,Transport,TransportFactory} from '@maxoperf/miniperf-sdk';
+import type {EngineParts} from './engine-parts.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
 import {resolvedDuration} from './variables.js';
 
@@ -16,12 +20,14 @@ type Context={
   root:string; headers:Record<string,string|null>; layers?:HeaderLayer[]; headerOverrides?:unknown; signal:AbortSignal;
   cookies:Map<string,string>; timing?:{latencyMs?:number}; maxResponseBytes?:number;
   onSensitive?:(value:unknown,explicit:boolean)=>void;
+  /** Extractor and check plugins of this step. */
+  parts?:{inspect?:RunInspector};
 };
 
 const headerFields=z.record(z.string(),value.nullable());
 const common={
   url:z.string().min(1), headers:headerFields.optional(), timeout:z.union([z.number(),z.string()]).optional(),
-  ...responseChecks, extract:extracts.optional(), 'extract-jsonpath':extracts.optional(),
+  ...responseChecks, extract:pluginExtracts.optional(), 'extract-jsonpath':extracts.optional(),
 };
 const count=z.number().int().min(0).max(10000);
 const schemas={
@@ -46,7 +52,7 @@ function parse<K extends ProtocolKind>(kind:K,input:Record<string,unknown>):Spec
     throw Error('Invalid '+kind+' step at '+issue.path.join('.')+': '+issue.message);
   }
   const selectors=Object.values({...result.data['extract-jsonpath'],...result.data.extract});
-  if(selectors.some(s=>!('jsonpath' in s)&&!(kind==='grpc'&&'header' in s)))
+  if(selectors.some(s=>!('jsonpath' in s)&&!('plugin' in s)&&!(kind==='grpc'&&'header' in s)))
     throw Error(kind+' extraction supports JSONPath'+(kind==='grpc'?' or header':'')+' selectors');
   if(Object.keys(result.data.extract??{}).some(key=>Object.hasOwn(result.data['extract-jsonpath']??{},key)))
     throw Error('Duplicate '+kind+' extraction name');
@@ -88,10 +94,11 @@ const timedOut=()=>new DOMException('Step timed out','TimeoutError');
 const failure=(message:string,responseCode:number)=>Object.assign(Error(message),{responseCode:String(responseCode)});
 
 function finish(spec:Common,status:number,headers:Headers,body:string,kind:ProtocolKind,expected:number|undefined,
-  mark:Context['onSensitive'],shortfall?:string) {
+  ctx:Context,url:string,shortfall?:string) {
   try {
     if(shortfall)throw new AssertionError({message:shortfall});
-    const extracted=inspect({...spec,status:expected},status,headers,body,'',false,{protocol:kind==='grpc'?'gRPC':'WebSocket',mark});
+    const extracted=inspect({...spec,status:expected},status,headers,body,url,false,
+      {protocol:kind==='grpc'?'gRPC':'WebSocket',mark:ctx.onSensitive,plugin:ctx.parts?.inspect});
     return {status,body,headers:Object.fromEntries(headers),extracted};
   } catch(error) {
     if(error instanceof Error)Object.assign(error,{responseCode:String(status)});
@@ -177,7 +184,7 @@ async function websocket(input:Record<string,unknown>,ctx:Context) {
   if(code===1006&&sent&&(missing||!wanted))throw uncertain();
   if(spec.status===undefined&&(missing||!normal))
     throw failure('WebSocket closed with code '+code+(missing?' before '+wanted+' messages':''),code);
-  return finish(spec,code,new Headers(),JSON.stringify(messages),'websocket',spec.status,ctx.onSensitive,
+  return finish(spec,code,new Headers(),JSON.stringify(messages),'websocket',spec.status,ctx,spec.url,
     missing?'WebSocket received '+messages.length+' of '+wanted+' messages':undefined);
 }
 
@@ -325,7 +332,7 @@ async function grpcCall(input:Record<string,unknown>,ctx:Context) {
     }
     if(status===grpc.status.OK&&!method.responseStream&&messages.length!==1)
       throw failure('gRPC unary call returned '+messages.length+' messages',status);
-    return finish(spec,status,headers,method.responseStream?JSON.stringify(messages):JSON.stringify(messages[0]??null),'grpc',expected,ctx.onSensitive);
+    return finish(spec,status,headers,method.responseStream?JSON.stringify(messages):JSON.stringify(messages[0]??null),'grpc',expected,ctx,spec.url);
   } finally {client.close();}
 }
 
@@ -334,4 +341,106 @@ export async function protocolRequest(kind:ProtocolKind,input:Record<string,unkn
   const response=await (kind==='grpc'?grpcCall:websocket)(input,ctx);
   if(step)step.response={status:response.status};
   return response;
+}
+
+// The lifecycle of request parts and plugin steps. The engine calls these.
+
+type Closable={close?():unknown};
+// All at the same time, so one stuck part costs one limit.
+async function closeAll(made:[string,Closable][],ms:number,mask:(text:string)=>string) {
+  const results=await Promise.allSettled(made.map(([name,part])=>bounded(()=>part.close?.(),ms,undefined,name+' close()')));
+  const failed=results.flatMap((result,i)=>result.status==='rejected'
+    ?[mask(made[i][0]+' close failed: '+(result.reason as Error)?.message)]:[]);
+  if(failed.length)throw Error(failed.join('; '));
+}
+
+/** The transport and request hooks of one execution row. Users of the row share them. */
+export async function createRequestParts(parts:EngineParts,scenario:{transport?:unknown;requestHooks?:unknown},
+  context:EngineContext,ms:number,where:(path:string)=>string=path=>path):Promise<Pick<RequestParts,'transport'|'hooks'>&{close():Promise<void>}> {
+  const made:[string,Closable][]=[];
+  let closing:Promise<void>|undefined;
+  const close=()=>closing??=closeAll(made,ms,parts.mask);
+  async function create<T extends Transport|RequestHook>(kind:'transports'|'requestHooks',ref:PluginRef,key:string,valid:(part:any)=>boolean) {
+    const path='scenarios.'+context.scenario+'.'+key;
+    const factory=parts.get(kind,ref,path) as TransportFactory|RequestHookFactory;
+    const options=parts.options(kind,ref,path);
+    const creating=(async()=>{
+      try {
+        const part=await factory.create(options,context) as T;
+        if(!part||typeof part!=='object'||!valid(part))throw Error('it returned no usable '+(kind==='transports'?'transport':'request hook'));
+        return part;
+      } catch(error) {
+        throw Error(parts.mask(ref.plugin+' create failed at '+path+' ('+where(path)+'): '+(error as Error)?.message));
+      }
+    })();
+    try {
+      const part=await bounded(()=>creating,ms,context.signal,ref.plugin+' create()');
+      made.push([ref.plugin,part]);
+      return part;
+    } catch(error) {
+      // One that is ready after the wait ended is closed, not forgotten.
+      creating.then(late=>late.close?.()).catch(()=>{});
+      throw error;
+    }
+  }
+  try {
+    const ref=scenario.transport as PluginRef|undefined;
+    const transport=ref&&{name:ref.plugin,
+      transport:await create<Transport>('transports',ref,'transport',part=>typeof part.send==='function')};
+    const hooks:{name:string;hook:RequestHook}[]=[];
+    for(const [i,row] of ((scenario.requestHooks??[]) as PluginRef[]).entries())
+      hooks.push({name:row.plugin,hook:await create<RequestHook>('requestHooks',row,'requestHooks['+i+']',()=>true)});
+    return {...(transport&&{transport}),...(hooks.length&&{hooks}),close};
+  } catch(error) {
+    await close().catch(()=>{});
+    throw error;
+  }
+}
+
+export type PluginStepCall={
+  scenario:string; path:string; user:number; iteration:number; label:string; signal:AbortSignal;
+  resolve(value:unknown):unknown;
+  vars:{contains(value:unknown):boolean; mark(value:unknown):void; redact(text:string):string};
+};
+
+/** Runs the plugin steps of one run, and closes each step type it used. */
+export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'|'partition'>,ms:number) {
+  const used=new Map<string,StepType>();
+  // Options without templates are resolved and checked once per step.
+  const fixed=new WeakMap<object,Record<string,unknown>>();
+  let closing:Promise<void>|undefined;
+  return {
+    /** `step` is the authored step. The result is what `save` keeps. */
+    async run(step:Record<string,unknown>,call:PluginStepCall):Promise<unknown> {
+      const ref={plugin:step.plugin as string,...(step.with!==undefined&&{with:step.with as Record<string,unknown>})};
+      const type=parts.get('steps',ref,call.path) as StepType;
+      let options=fixed.get(step);
+      if(!options) {
+        options=parts.options('steps',ref,call.path,call.resolve);
+        if(!JSON.stringify(ref.with??{}).includes('${'))fixed.set(step,options);
+      }
+      // A transformed secret no longer contains the original text.
+      const derived=call.vars.contains(options);
+      const limit=Math.ceil(resolvedDuration(call.resolve(step.timeout)??'30s','step timeout'));
+      if(limit<1||limit>2147483647)throw Error('Invalid step timeout');
+      call.signal.throwIfAborted();
+      used.set(ref.plugin,type);
+      const timer=new AbortController();
+      const timeout=setTimeout(()=>timer.abort(timedOut()),limit);
+      const signal=AbortSignal.any([call.signal,timer.signal]);
+      try {
+        const {scenario,user,iteration,label}=call;
+        const result=await until(()=>type.run(options,{...context,signal,scenario,user,iteration,label}),signal);
+        if(derived)call.vars.mark(result);
+        return result;
+      } catch(error) {
+        // A step that was cut off may already have applied its effect.
+        if(call.signal.aborted)throw uncertain();
+        if(timer.signal.aborted)throw Object.assign(
+          new DOMException(ref.plugin+' did not finish within '+limit+' ms','TimeoutError'),{uncertain:true});
+        throw pluginError(error,ref.plugin,text=>parts.mask(call.vars.redact(text)));
+      } finally {clearTimeout(timeout);}
+    },
+    close:()=>closing??=closeAll([...used],ms,parts.mask),
+  };
 }

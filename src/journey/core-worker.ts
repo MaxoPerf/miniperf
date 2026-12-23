@@ -3,31 +3,46 @@ import {parentPort,workerData} from 'node:worker_threads';
 import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import type {SampleObservation} from '../results.js';
+import {dataSources,loadParts} from './api.js';
 import type {CoreStart,Pool,ToParent,ToWorker} from './cores.js';
 import {executeProject,type Core} from './engine.js';
 import type {JourneyOutcome} from './outcomes.js';
+import {defaultPartLimitMs} from './part-limits.js';
 import type {Project} from './project.js';
 import {prepareDatasets} from './variables.js';
 
 const port=parentPort!;
 const post=(message:ToParent)=>port.postMessage(message);
-const {bundle,partition,runId,options}=workerData as CoreStart;
+const {bundle,partition,runId,options,plugins}=workerData as CoreStart;
 const abort=new AbortController(),drain=new AbortController();
+type Counts=Pick<Pool,'paused'|'stopped'|'admitted'|'waiting'|'users'>;
 // One entry per execution, in the order the engine registers them.
-const actors:{id:string;registration?:NativeControlRegistration;last?:Omit<Pool,'finished'>}[]=[];
-let rows:SampleObservation[]=[],outcomes:JourneyOutcome[]=[],batch=0,failureSent=false;
+const actors:{id:string;counts:()=>Counts;registration?:NativeControlRegistration;
+  own?:Record<string,unknown>;asking?:Promise<void>;last?:Omit<Pool,'finished'>}[]=[];
+const counting:(()=>Counts)[]=[];
+let rows:SampleObservation[]=[],outcomes:JourneyOutcome[]=[],batch=0,failureSent=false,ready=false;
 const unacked=new Set<number>();
 let held:Promise<void>|undefined,release:(()=>void)|undefined;
 let begin:(atUnixMs:number)=>void=()=>{};
 let timer:ReturnType<typeof setInterval>|undefined;
 
-const observe=(registration:NativeControlRegistration)=>registration.snapshot!(abort.signal) as Omit<Pool,'finished'>;
+/** A scheduler's snapshot may take its time, so the last one it gave travels with the live counts. */
+function ask(execution:number){
+  const actor=actors[execution];
+  return actor.asking??=Promise.resolve(actor.registration!.snapshot!(abort.signal))
+    .then(value=>{actor.own=value as Record<string,unknown>;},()=>{})
+    .finally(()=>{actor.asking=undefined;});
+}
+const observe=(execution:number):Omit<Pool,'finished'>=>({...actors[execution].own,...actors[execution].counts()});
 function pool(execution:number):Pool {
   const {registration,last}=actors[execution];
-  return registration?{...observe(registration),finished:false}:{...last!,finished:true};
+  return (registration?{...observe(execution),finished:false}:{...last!,finished:true}) as Pool;
 }
 function flush(){
-  const pools=actors.map((_,execution)=>pool(execution));
+  const pools=actors.map((actor,execution)=>{
+    if(actor.registration)void ask(execution);
+    return pool(execution);
+  });
   if(rows.length)unacked.add(batch);
   post({type:'samples',batch:batch++,rows,outcomes,throughMs:Date.now(),pools});
   rows=[];outcomes=[];
@@ -53,7 +68,14 @@ const core:Core={
     failureSent=true;
     post({type:'failed',execution,slot,...error});
   },
+  // Ahead of every user's failure, as on one core.
+  broken(error){
+    failureSent=true;
+    post({type:'failed',execution:-1,slot:partition.index,name:'Error',message:error.message,drain:true});
+  },
+  pacer(execution,snapshot){counting[execution]=snapshot;},
   ready(controls){
+    ready=true;
     post({type:'ready',controls});
     return new Promise(resolve=>{
       begin=resolve;
@@ -66,11 +88,14 @@ const core:Core={
 };
 const controls={
   runId,
-  registerNative(id:string,_scope:unknown,registration:NativeControlRegistration){actors.push({id,registration});},
+  registerNative(id:string,_scope:unknown,registration:NativeControlRegistration){
+    const execution=actors.length;
+    actors.push({id,registration,counts:counting[execution]});
+  },
   unregister(id:string){
-    const actor=actors.find(item=>item.id===id)!;
-    actor.last=observe(actor.registration!);
-    actor.registration=undefined;
+    const execution=actors.findIndex(item=>item.id===id);
+    actors[execution].last=observe(execution);
+    actors[execution].registration=undefined;
   },
 } as unknown as ActiveControlRegistry;
 
@@ -84,8 +109,18 @@ port.on('message',async(message:ToWorker)=>{
   }else if(message.type==='control'){
     const {id,execution,command}=message;
     // A finished execution has nothing left to change.
-    const receipt=await actors[execution].registration?.apply(command,new AbortController().signal)??{status:'applied'};
-    post({type:'control',id,execution,receipt:receipt as {status:string;reason?:string},pool:pool(execution)});
+    let receipt:{status:string;reason?:string;observed?:Record<string,unknown>}={status:'applied'};
+    try {
+      const {registration}=actors[execution];
+      if(registration){
+        receipt=await registration.apply(command,new AbortController().signal);
+        if(actors[execution].registration)await ask(execution);
+      }
+    } catch(error){
+      // Already masked by the engine.
+      receipt={status:'rejected',reason:(error as Error).message};
+    }
+    post({type:'control',id,execution,receipt,pool:pool(execution)});
   }else {
     (message.type==='abort'?abort:drain).abort();
     wake();
@@ -93,19 +128,27 @@ port.on('message',async(message:ToWorker)=>{
   }
 });
 
+const masked=(error:unknown)=>Object.values(options.secrets??{}).filter(Boolean)
+  .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Journey failed');
+const warn=(message:string)=>post({type:'warning',message});
 let totals={users:0,completed:0,failed:0,cancelled:0};
 try {
   const {project,root,plans}=bundle;
+  // The parts are loaded here again, with the same checks, from what the parent loaded.
+  const {parts}=await loadParts(bundle as Project,{plugins,pluginDir:options.pluginDir,pluginTimeoutMs:options.pluginTimeoutMs,
+    trustTools:options.trustTools,secrets:options.secrets,env:options.env});
+  await using data=dataSources(bundle as Project,parts,{signal:abort.signal,runId,partition,warn,
+    limit:options.pluginTimeoutMs??defaultPartLimitMs});
+  await data.create();
   const report=await executeProject(bundle as Project,{...options,directory:'',signal:abort.signal,drainSignal:drain.signal,
-    controls,core,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
-    prepareDatasets(project,root,plans,partition));
+    controls,core,parts,runId,onWarning:warn,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
+    prepareDatasets(project,root,plans,partition,data.sources));
   totals={users:report.users,completed:report.completed,failed:report.failed,cancelled:'cancelled' in report?Number(report.cancelled):0};
 } catch(error) {
-  if(!failureSent){
-    const message=Object.values(options.secrets??{}).filter(Boolean)
-      .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Journey failed');
-    core.failed(bundle.plans.length,0,{name:'Error',message});
-  }
+  // After an abort the parent knows why the run ended.
+  if(!ready){
+    if(!abort.signal.aborted)post({type:'refused',name:error instanceof Error?error.name:'Error',message:masked(error)});
+  }else if(!failureSent)core.failed(bundle.plans.length,0,{name:'Error',message:masked(error)});
 }
 clearInterval(timer);
 flush();

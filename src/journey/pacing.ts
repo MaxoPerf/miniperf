@@ -1,6 +1,7 @@
 import {normalizeTiming} from './timing-keys.js';
 import {setImmediate as yieldTurn, setTimeout as sleep} from 'node:timers/promises';
-import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
+import type {NativeControlRegistration,Scheduler} from '@maxoperf/miniperf-sdk';
+import {bounded} from './part-limits.js';
 import {durationMs as milliseconds} from '../plan.js';
 
 export function parsePacing(input: Record<string,unknown>) {
@@ -50,7 +51,10 @@ export const journeyActor=(plan:{scenarioId?:string},index:number)=>'journey-'+(
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
 export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
   group?:{start:number;first:number;stride:number;total:number;
-    /** Threads of one local run: apply the local catch-up rule to their own slots. */ catchUp?:boolean}) {
+    /** Threads of one local run: apply the local catch-up rule to their own slots. */ catchUp?:boolean;
+    /** The common start time of those threads. */ atUnixMs?:number},
+  /** Decides when users start, instead of ramp and arrival waits. `fail` records the failure and returns it. */
+  scheduler?:{part:Scheduler;fail:(call:string,error:unknown)=>Error}) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
   const start=group?.start??performance.now();
   const deadline=start+(settings.durationMs??Infinity);
@@ -81,7 +85,18 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     else if(Number.isFinite(left)) timer=setTimeout(expire,Math.min(2147483647,Math.ceil(left)));
   }
   const snapshot=()=>({paused,stopped:stopped.aborted,admitted,waiting:pending.size,users});
-  const control:NativeControlRegistration={
+  const startsAtMs=group?.atUnixMs??Date.now()+(start-performance.now());
+  // A scheduler may wait for ever. The deadline then ends its call.
+  const due=scheduler&&new AbortController();
+  const dueSignal=due&&AbortSignal.any([signal,due.signal]);
+  let dueTimer:ReturnType<typeof setTimeout>|undefined;
+  function arm(){
+    const left=deadline-performance.now();
+    if(left<=0)due!.abort();
+    else if(Number.isFinite(left))dueTimer=setTimeout(arm,Math.min(2147483647,Math.ceil(left)));
+  }
+  if(due)arm();
+  const host:NativeControlRegistration={
     capabilities:pacerControls,
     snapshot,
     apply(command,request){
@@ -103,6 +118,8 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       return {status:'applied',observed:snapshot()};
     }
   };
+  const control=scheduler?.part.control?withSchedulerControl(host,scheduler.part.control,snapshot,
+    request=>request.aborted||signal.aborted||performance.now()>=deadline):host;
   let next=start+(group?.first??0)*interval;
   let queue=Promise.resolve();
 
@@ -191,6 +208,28 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();
       if(expired()) return false;
+      if(scheduler){
+        while(gate)await gate;
+        signal.throwIfAborted();
+        if(expired()) return false;
+        const wait=retire?AbortSignal.any([dueSignal!,retire]):dueSignal!;
+        const user=(group?.first??0)+userIndex*stride;
+        let go:unknown;
+        try {go=await bounded(()=>scheduler.part.admit(user,iteration,{startsAtMs,signal:wait}),undefined,wait,'');}
+        catch(error){
+          if(!wait.aborted)throw scheduler.fail('admit',error);
+          if(due!.signal.aborted)return false;
+          throw signal.reason;
+        }
+        if(typeof go!=='boolean')throw scheduler.fail('admit',Error('expected true or false, not '+typeof go));
+        if(!go) return false;
+        // The host decides last: a pause, stop or deadline during the call still holds.
+        while(gate)await gate;
+        signal.throwIfAborted();
+        if(expired()) return false;
+        admitted++;
+        return true;
+      }
       if(!interval){
         while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
         signal.throwIfAborted();
@@ -208,7 +247,23 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       throw error;
     } finally {pending.delete(userIndex);}
   }
-  return {admit,control,snapshot,signal,stopped,deadline,dispose:release};
+  return {admit,control,snapshot,signal,stopped,deadline,dispose(){clearTimeout(dueTimer);release();}};
+}
+
+/** Pause, resume, stop and user count stay with the host. A scheduler adds only the other live commands. */
+function withSchedulerControl(host:NativeControlRegistration,own:NativeControlRegistration,snapshot:()=>Record<string,unknown>,
+  closed:(request:AbortSignal)=>boolean):NativeControlRegistration {
+  const kinds=new Set(own.capabilities.map(capability=>capability.kind));
+  return {
+    capabilities:[...host.capabilities,...own.capabilities],
+    snapshot:own.snapshot?async signal=>({...await own.snapshot!(signal),...snapshot()}):snapshot,
+    async apply(command,request){
+      if(!kinds.has(command.kind))return host.apply(command,request);
+      if(closed(request))return {status:'rejected',reason:'Admission closed',observed:snapshot()};
+      const receipt=await own.apply(command,request);
+      return {...receipt,observed:{...receipt.observed,...snapshot()}};
+    }
+  };
 }
 
 // The request value replaces the scenario default, including an explicit zero.

@@ -633,11 +633,12 @@ Version 1.1.0, owner miniperf. Extra fields are allowed.
 | `completed` | integer | yes | none | minimum 0 |
 | `cores` | integer | no | none | minimum 1; maximum 64 |
 | `coresReason` | string | no | none |  |
+| `plugins` | array of string | no | none |  |
 
 Changes:
 
 - 1.0.0: Initial version of the run --json output.
-- 1.1.0: Add the number of worker threads of a local run, and why it used one. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
+- 1.1.0: Add the number of worker threads of a local run, why it used one, and the plugins it loaded. Migrating from 1.0.0: no declared field was removed, newly required or retyped.
 
 ## `library-add`
 

@@ -791,7 +791,8 @@ export async function journeyCommand(command:string,args:string[]) {
       }
     }
     if(!v.json&&'cores' in result)console.log('Cores: '+result.cores+('coresReason' in result?' ('+result.coresReason+')':''));
-    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
+    const loaded='plugins' in result?'Plugins: '+(result.plugins as string[]).join(', ')+'\n':'';
+    console.log(v.json?JSON.stringify((await import('../schemas/index.js')).published('journey-run-result',result)):loaded+'Completed '+result.completed+' iteration'+(result.completed===1?'':'s')+'. Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
 }
