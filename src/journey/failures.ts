@@ -3,7 +3,7 @@
 // only ever printed to the terminal of a local run. No writer takes the second part.
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {isAbsolute,join,relative} from 'node:path';
 import {redactEvidenceText} from '../evidence.js';
 import {redactResultText} from '../ldjson.js';
 import {published} from '../schemas/index.js';
@@ -266,10 +266,12 @@ export function failureBlocks(failures:readonly LocalFailure[],{values,inspect,u
 /** The lines after the verdict. `compare` only when `miniperf inspect` alone opens this run. */
 export function closingLines({directory,startedAt,inspect,end,samples,compare}:
   {directory:string;startedAt:string;inspect:string;end:'passed'|'failed'|'stopped';samples:number;compare:boolean}):string {
+  // Names this run, also after later ones.
+  const near=relative(process.cwd(),directory);
   const name=createHash('sha256').update(directory+'\n'+startedAt).digest('hex').slice(0,8);
   return ['Results: '+directory,
     end==='failed'&&'Next: '+inspect,
-    samples>0&&'Report: miniperf inspect '+shellQuote(directory)+' --html report-'+name+'.html',
+    samples>0&&'Report: miniperf inspect '+shellQuote(near.startsWith('..')||isAbsolute(near)?directory:near)+' --html report-'+name+'.html',
     end==='failed'&&compare&&'Compare with the run before: miniperf inspect --compare',
   ].filter(Boolean).join('\n')+'\n';
 }

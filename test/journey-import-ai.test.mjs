@@ -1,3 +1,4 @@
+import { readerEnv } from './helpers-reader.mjs';
 import {credentials,ordinary} from './literal-credential-variants.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +72,8 @@ test('rejects broken blocks and unsupported decisions without exposing the input
   }
 });
 
-test('CLI imports without inference, does not overwrite and compiles the example offline', (t) => {
+test('CLI imports without inference, does not overwrite, and the example compiles', async (t) => {
+  const { env } = await readerEnv(t);
   const dir = mkdtempSync(resolve('.import-ai-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cli = (...args) =>
@@ -79,6 +81,7 @@ test('CLI imports without inference, does not overwrite and compiles the example
       cwd: dir,
       encoding: 'utf8',
       timeout: 15000,
+      env,
     });
   writeFileSync(join(dir, 'steps.txt'), example);
   const args = ['project', 'import-ai', 'steps.txt', '--output', 'demo.yaml', '--json'];

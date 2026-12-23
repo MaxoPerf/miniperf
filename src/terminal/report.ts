@@ -11,7 +11,8 @@ export interface ReportOptions {
   meta?: {users?: number; durationMs?: number; target?: string};
 }
 
-const ms = (value: number | null | undefined) => value == null ? '-' : String(value);
+const ms = (value: number | null | undefined) => value == null ? '-' : String(Math.round(value));
+const vus = (users: number) => num(users) + (users === 1 ? ' VU' : ' VUs');
 const span = (rows: number, c: {look: Look; columns: number}, draw: (canvas: Canvas) => void) => {
   const canvas = new Canvas(c.columns, rows, c.look);
   draw(canvas);
@@ -46,7 +47,7 @@ export function runStream(aggregate: ResultAggregator, write: (text: string) => 
     if (headed) return;
     headed = true;
     const meta = options.meta;
-    write(paragraph(options, ['miniperf', options.title, meta?.users && num(meta.users)+' VUs', meta?.durationMs && 'duration '+clock(meta.durationMs/1000),
+    write(paragraph(options, ['miniperf', options.title, meta?.users && vus(meta.users), meta?.durationMs && 'duration '+clock(meta.durationMs/1000),
       meta?.target && 'target '+meta.target].filter(Boolean).join(' · ')));
     write(span(2, options, canvas => {
       tableRow(canvas, 0, 0, columns, column => [column.head, 'b']);
@@ -110,7 +111,7 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
   if (!whole.count) return text + paragraph(options, 'No transactions were measured.') + saved(options, directory);
   const users = options.meta?.users;
   text += paragraph(options, [`${num(whole.count)} transaction${whole.count === 1 ? '' : 's'} in ${clock(lasted/1000)}`,
-    `${num(Math.round(whole.count / (lasted/1000) * 10) / 10)} tx/s avg`, users ? `${num(users)} VUs` : '',
+    `${num(Math.round(whole.count / (lasted/1000) * 10) / 10)} tx/s avg`, users ? vus(users) : '',
     `${num(whole.knownFailures)} failed (${percent(whole.knownFailures, whole.count)})`].filter(Boolean).join(' · '));
 
   // Under 20 samples a percentile or a histogram says nothing.

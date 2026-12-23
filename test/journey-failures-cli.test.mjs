@@ -188,8 +188,8 @@ test('blocks are grouped and limited, the table and closing lines follow, and ru
   const {directory}=await summaryOf(root);
   assert.ok(directory.startsWith(join(root,'load','.miniperf','results')),directory);
   assert.ok(failed.stdout.includes('Results: '+directory+'\n'));
-  const report=failed.stdout.match(/Report: miniperf inspect '([^']+)' --html (report-[0-9a-f]{8}\.html)/);
-  assert.equal(report[1],directory);
+  const report=failed.stdout.match(/Report: miniperf inspect (\S+) --html (report-[0-9a-f]{8}\.html)/);
+  assert.equal(join(root,report[1]),directory);
 
   const below=await run(['run','shop.yaml'],{},join(root,'load'));
   assert.match(below.stdout,/Next: miniperf inspect\n/);

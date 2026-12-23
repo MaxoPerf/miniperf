@@ -43,7 +43,7 @@ const unitNames = {transaction:'tx', step:'steps', request:'req'} as const;
 // viewport boundary can separate a credential from its name.
 const field = (value: string) => redactResultText(redactEvidenceText(safe(value)));
 // Milliseconds are never grouped: 1096, not 1,096, so a value can be searched and compared.
-const ms = (value: number | null) => value === null ? 'unavailable' : `${value} ms`;
+const ms = (value: number | null) => value === null ? 'unavailable' : `${Math.round(value)} ms`;
 const cell = (value: number | null) => value === null ? '-' : String(value);
 const count = (summary: ResultSummary | undefined) => !summary ? '0' : summary.selectionUnavailable ? 'unavailable' : num(summary.count);
 function failures(summary: ResultSummary): {text: string; rate: number; known: string} {
@@ -251,7 +251,7 @@ export function renderScreen(state: TerminalState, index: ReturnType<ResultAggre
   const selection = scenario && aggregate.snapshot(scoped);
   if (selection) {
     if (selection.selectionUnavailable) notices.push('Outcome breakdown is unavailable for this selection.');
-    else if (!selection.count) notices.push(state.filter === 'failed_assertion' ? `No assertion-classified ${tierNames[tier].toLowerCase()}.` : `No ${tierNames[tier].toLowerCase()} match this scope.`);
+    else if (!selection.count) notices.push(state.filter === 'failed_assertion' ? `No assertion-classified ${tierNames[tier].toLowerCase()}.` : `No ${tierNames[tier].toLowerCase()} ${state.status === 'running' ? 'yet' : 'match this scope'}.`);
     else if (!selection.timingAvailable) notices.push('Timing breakdown is unavailable for this selection.');
   }
   // Very short terminals keep the selection and one row of keys.
