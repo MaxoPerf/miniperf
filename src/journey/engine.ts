@@ -38,6 +38,7 @@ import {appendFile,mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
+import {noteFailure} from './failures.js';
 import {isObject} from '../plan.js';
 import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {protocolRequest,type ProtocolKind} from './protocols.js';
@@ -774,7 +775,15 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         async assert(s) {
           const predicate=predicates.get(s);
           if(predicate) {
-            if(!predicate(scope)) throw Object.assign(Error('Assertion failed'),{name:'AssertionError'});
+            if(!predicate(scope)) {
+              const names:string[]=[];
+              condition(s.assert,name=>names.push(name));
+              const values=Object.fromEntries(names.map(name=>[name,
+                // The condition may stop before a name that has no value.
+                (()=>{try{return interpolate('${'+name+'}',scope);}catch{return;}})()]));
+              throw noteFailure(Object.assign(Error('Assertion failed'),{name:'AssertionError'}),
+                {reason:'condition is false',...(names.length&&{actual:values})});
+            }
           } else {
             const {css,text}=fields(resolve(s.assert),'assert');
             await (await session()).execute({assertText:{css,expected:text}});

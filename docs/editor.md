@@ -58,3 +58,7 @@ miniperf run miniperf.yaml --break 3 --break checkout-button
 ```
 
 A breakpoint names a step position or its `id`, including steps nested in `if`, loop and `transaction` blocks (for example `3.then.1`). The `if`, loop and `transaction` steps themselves do not pause. An unknown name or one of those blocks is refused before any request. The run needs one user: one execution row, `concurrency: 1` and one browser. Native HTTP drivers (`execution.driver`) do not support breakpoints. Ctrl-C or SIGTERM ends a paused run. At each pause enter `c` to continue, `s` to step once, `v` to list variable names and types, `n` to list recent requests, or `q` to stop. Values are never printed. The request list keeps the last 50 entries: the label and status of each `request` step, and the method, status and address of each browser response. Query strings are removed, and any path segment that is not a plain word shows as `*`. With `--json` the pause, variable and network events are JSON lines on standard error, and commands are read from standard input. Add `browser: {headless: false}` to inspect the page while paused.
+
+## Errors and warnings
+
+The editor and `miniperf check` report unknown keys, wrong `request` fields and settings that a profile cannot hold as errors, with line and column. A plain English step cut short by a `#` comment is a warning, and `check` still exits 0 when a file has warnings only. It exits 1 for any error, also a lint error in a workload file. Quote such a step to keep the text. See [error codes](errors.md).

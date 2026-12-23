@@ -427,7 +427,8 @@ export function liveDriver(bundle:Project,options:Settings){
     const current=await observe();
     // A move during the read destroys the page context. Say so rather than surface the browser error.
     return read(current).catch(error=>{
-      if(!current.page.isClosed()&&bare(current.page.url())!==bare(current.url))throw moved();
+      if(!current.page.isClosed()&&(bare(current.page.url())!==bare(current.url)||
+        error instanceof Error&&error.message.includes('Execution context was destroyed')))throw moved();
       throw error;
     });
   }

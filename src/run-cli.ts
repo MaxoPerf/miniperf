@@ -22,7 +22,7 @@ import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilte
 import { attachPlainTerminal } from './terminal/plain.js';
 import { detectLook } from './terminal/chart.js';
 import { runSummary, type ReportOutcome } from './terminal/report.js';
-import { closingLines, criteriaTable, criterionLines, shellQuote, writeLastRun, writeRunSummary, type CriterionLine } from './journey/failures.js';
+import { closingLines, criteriaTable, criterionLines, shellQuote, writeLastRun, writeRunSummary, type SummaryCriterion } from './journey/failures.js';
 import {beginSavedVerdict} from './saved-verdict.js';
 import {importedSourceVerdict} from './source-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
@@ -138,12 +138,12 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
   let local:{startedAt:Date; project:string; users?:number; target?:string; criteria?:RunCriteria}|undefined;
   const measured=()=>(['transaction','request','step'] as const).reduce((n,sampleKind)=>
     n+(output?.aggregate.snapshot({outcome:'all',sampleKind}).count??0),0);
-  const criteriaRows=():CriterionLine[]=>criterionLines(local?.criteria?.reports()??[],{stopped:verdict.status==='interrupted'});
+  const criteriaRows=():SummaryCriterion[]=>criterionLines(local?.criteria?.reports()??[],{stopped:verdict.status==='interrupted'});
   // The table goes before the Result section, which stays the only verdict.
   const finishSummary=(ending:{outcome:ReportOutcome;exitCode:number})=>{
     const table=local&&terminal&&verdict.status!=='interrupted'&&measured() ? criteriaTable(criteriaRows()) : '';
-    if(closing) report=table+closing(ending);
-    else if(table) process.stdout.write(table);
+    if(!closing)return table;
+    report=table+closing(ending);
   };
   try {
     logger.write('info', `miniperf ${version}`);
@@ -262,8 +262,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     if (termination.signal.aborted) return exitCode;
     const snapshot=k6Snapshot(config,plan);
     if(snapshot!==config)artifacts.capture('effective',snapshot);
-    finishSummary({outcome:{}, exitCode:0});
-    terminal?.finish('completed',{exitCode:0});
+    const table=finishSummary({outcome:{}, exitCode:0});
+    terminal?.finish('completed',{exitCode:0},table);
     if (checkingTools) {
       artifacts.write('info', 'Tool checks completed');
     } else if (plan.provisioning === 'cloud') {
@@ -288,8 +288,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       if (reportNativeExit && error instanceof K6Exit) await reportK6Exit(error);
       const ending=verdict.status === 'interrupted' ? {label:'STOPPED', notice:'Stopped before the run finished.'} :
         {...(exitCode && {label:'FAILED · exit '+exitCode}), notice:message, failed:exitCode !== 0};
-      finishSummary({outcome:ending, exitCode});
-      terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode});
+      const table=finishSummary({outcome:ending, exitCode});
+      terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode}, table);
       logger.write(exitCode ? 'error' : 'info',message);
     }
     return exitCode;
@@ -314,7 +314,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
           await writeRunSummary(artifacts.directory,{schemaVersion:'1.0.0', project:local.project,
             ...(local.target && {target:local.target}), ...(local.users!==undefined && {users:local.users}),
             startedAt:local.startedAt.toISOString(), durationMs:Date.now()-local.startedAt.getTime(),
-            criteria:criteriaRows().map(({monitor:_,unmeasured:__,...row})=>row),
+            criteria:criteriaRows(),
           }).catch(()=>process.stderr.write('Could not save the run summary.\n'));
           const pointer=samples ? await writeLastRun(process.cwd(),artifacts.directory) : undefined;
           const directory=artifacts.directory;

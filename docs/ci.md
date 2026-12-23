@@ -28,12 +28,18 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 | Code | Meaning |
 | --- | --- |
 | 0 | Every selected test passed (quarantined failures do not block). |
-| 1 | Unexpected error. |
+| 1 | A step or a check (assertion) failed, or an unexpected error. |
 | 2 | Usage or configuration error. |
-| 3 | A failure criterion or assertion was breached. |
+| 3 | A failure criterion was breached. |
 | 4 | `--frozen` drift: a selected project's lock is stale or missing. Only `ci` uses 4; `miniperf run --frozen` still exits 1. |
 
 When several files fail, the worst code wins (4 beats 3).
+
+## What the reports say
+
+`ci.junit.xml`, `sarif.json` and `annotations.json` name each failed step with its reason, the expected value as written and, when known, the file and line. A file that breached a failure criterion names the rule and its measured value. A file that was refused before any traffic carries the reason it was refused. Reports never hold a value found in a response. A journey that uses a driver has no step reasons and keeps the general text of its exit code.
+
+A YAML file matched by `--tests` that has a top-level `execution` list and no journey is a workload file. `ci` does not run it and lists it as `skipped`, with `workload file` as the reason.
 
 ## GitHub Actions
 

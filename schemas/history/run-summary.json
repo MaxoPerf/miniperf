@@ -84,6 +84,9 @@
                   "bytes",
                   "count"
                 ]
+              },
+              "monitor": {
+                "const": true
               }
             },
             "required": [
@@ -166,7 +169,7 @@
       ],
       "additionalProperties": false
     },
-    "digest": "sha256:53ae59f13dc057f6a49417797a926c2cad9c98cd26d2f965ed8e64aa2d1ea37e",
+    "digest": "sha256:665041225cd57664ef8641e263c16ee6ba22a75e0bda145b423d06dcb3dc7234",
     "changes": "Initial summary of a local run: criteria rows and failed steps without values from responses."
   }
 ]

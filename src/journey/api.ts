@@ -44,7 +44,7 @@ import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
 import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
-import {collectFailures,criterionLines,writeRunSummary,type CriterionLine,type LocalFailure,type RunSummary} from './failures.js';
+import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
 
 // A reviewed grant covers only controls that can call a provider. The full
 // control tree still bounds loops and drives evidence checks on every arm.
@@ -678,7 +678,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
 
 /** What a local run tells its caller when it ends, however it ended. */
 export interface JourneyRunSummary {
-  summary:RunSummary; failures:LocalFailure[]; criteria:CriterionLine[];
+  summary:RunSummary; failures:LocalFailure[]; criteria:SummaryCriterion[];
   /** Samples measured. A run without any has nothing to report. */
   samples:number;
 }
@@ -970,7 +970,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       project:String(bundle.project.name??basename(bundle.file).replace(/\.ya?ml$/,'')),
       ...(target&&{target}),users:bundle.plans.reduce((n,plan)=>n+plan.concurrency*plan.browsers.length,0),
       startedAt:startedAt.toISOString(),durationMs:Date.now()-startedAt.getTime(),
-      criteria:criteria.map(({monitor:_,unmeasured:__,...row})=>row),
+      criteria:criteria,
       ...(collected&&{failures:failures.map(item=>item.failure)})};
     await writeRunSummary(options.directory,summary);
     options.onSummary?.({summary,failures,criteria,samples});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {cpSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
+import {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -189,4 +189,100 @@ test('a refused run and compile through the SDK carry every problem with its pos
       return true;
     });
   assert.equal(seen.length,0);
+});
+
+test('no comment can make a project fail, in a project or a flow file, local or managed',async t=>{
+  const {dir,seen,run,origin}=await workspace(t);
+  const comments=['password is hunter2','costs ${','x'.repeat(2100)];
+  const file=join(dir,'commented.yaml'),manifestPath=join(dir,'manifest.json');
+  mkdirSync(join(dir,'flows'),{recursive:true});
+  writeFileSync(manifestPath,JSON.stringify({version:1,scenarios:[{executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}]}));
+  for(const [index,comment] of comments.entries()){
+    writeFileSync(join(dir,'flows','noted.yaml'),`steps:\n  - request: {url: "http://${origin}/flow"}\n`);
+    writeFileSync(file,`version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - use noted
+      - request: {url: "http://${origin}/ok"}
+`);
+    for(const where of ['project','flow']){
+      // A browser sentence cannot run over HTTP, so the runs below use the request comment form.
+      const target=where==='project'?file:join(dir,'flows','noted.yaml'),plain=readFileSync(target,'utf8');
+      const sentence=where==='project'?`      - Click Submit # ${comment}\n`:`  - Click Submit # ${comment}\n`;
+      writeFileSync(target,plain+sentence);
+      const label=where+' '+index;
+      for(const command of ['check','plan']){
+        const result=await run([command,'commented.yaml']);
+        assert.equal(result.code,0,label+' '+command+'\n'+result.out.slice(0,600));
+        assert.match(result.out,/Text after # is a comment/,label);
+        assert.doesNotMatch(result.out,/To keep it/,label);
+      }
+      const warnings=[];
+      seen.length=0;
+      await assert.doesNotReject(async()=>{
+        try{await runJourney(file,{directory:join(dir,'out-'+where+index),signal:t.signal,frozen:true,
+          assignment:{runId:'run',runnerId:'worker',manifestPath},onWarning:message=>warnings.push(message)});}
+        // A browser sentence cannot run over HTTP. Only the comment must not be the reason.
+        catch(error){assert.doesNotMatch(error.message,/prompt text|interpolation/);}
+      },label);
+      writeFileSync(target,plain);
+    }
+  }
+});
+
+test('any workload lint error fails check, warnings alone do not, and a load error is a diagnostic',async t=>{
+  const {dir,run}=await workspace(t);
+  const checked=async(name,content)=>{
+    writeFileSync(join(dir,name),content);
+    const text=await run(['check',name]),json=await run(['check',name,'--json']);
+    const report=JSON.parse(json.out);
+    assert.equal(json.code,text.code,text.out+json.out);
+    assert.equal(report.valid,json.code===0,json.out);
+    assert.deepEqual(validate('editor-check',report.schemaVersion,report),[]);
+    return {code:text.code,out:text.out,report};
+  };
+  const undefinedScenario=await checked('lint.yaml','execution:\n- scenario: nope\n  concurrency: 1\n');
+  assert.equal(undefinedScenario.code,1,undefinedScenario.out);
+  assert.doesNotMatch(undefinedScenario.out,/^OK /m);
+  const stpes=await checked('stpes.yaml','execution:\n- {scenario: a, concurrency: 1}\nscenarios:\n  a: {stpes: [], default-address: http://x}\n  b: {requests: [http://127.0.0.1:9/]}\n');
+  assert.equal(stpes.code,1,stpes.out);
+  const warned=await checked('warn.yaml','execution:\n- {scenario: a, concurrency: 1}\n  \nscenarios:\n  a: {requests: [http://127.0.0.1:9/], scenaro: 1}\n');
+  assert.equal(warned.code,0,warned.out);
+  assert.ok(warned.report.diagnostics.every(d=>d.severity==='warning'),JSON.stringify(warned.report));
+  const missing=await checked('load-error.yaml','included-configs: [missing.yaml]\nexecution:\n- {scenario: a}\nscenarios:\n  a: {requests: [http://127.0.0.1:9/]}\n');
+  assert.equal(missing.code,1,missing.out);
+  assert.match(JSON.stringify(missing.report.diagnostics),/missing\.yaml/);
+});
+
+test('check --json holds the dataset error beside a warning',async t=>{
+  const {dir,run,origin}=await workspace(t);
+  writeFileSync(join(dir,'data.yaml'),`version: 1
+execution: [{scenario: shop, concurrency: 1, iterations: 1}]
+datasets: {users: {path: missing.csv}}
+scenarios:
+  shop:
+    steps:
+      - Click Submit # fine
+`);
+  const result=await run(['check','data.yaml','--json']),report=JSON.parse(result.out);
+  assert.equal(result.code,1,result.out);
+  assert.deepEqual(report.diagnostics.map(d=>d.severity).sort(),['error','warning'],result.out);
+});
+
+test('a problem in a flow file carries that file and position, and does not underline the project',async t=>{
+  const {dir,run}=await workspace(t);
+  const report=JSON.parse((await run(['check','flow-key.yaml','--json'])).out);
+  assert.equal(report.schemaVersion,'1.1.0');
+  assert.deepEqual(validate('editor-check','1.1.0',report),[]);
+  const [only]=report.diagnostics;
+  assert.deepEqual([only.file,only.line,only.column,only.severity],['flows/orders.yaml',3,5,'error'],JSON.stringify(report));
+  assert.doesNotMatch(only.message,/orders\.yaml/);
+  const text=(await run(['check','flow-key.yaml'])).out;
+  assert.match(text,/flows\/orders\.yaml:3:5 Unknown key methd/);
+  assert.doesNotMatch(text,/\^/);
+  assert.match(readFileSync(new URL('../schemas/catalog.d.ts',import.meta.url),'utf8'),
+    /EditorCheckV1_1_0 = \{ "schemaVersion": "1\.0\.0" \| "1\.1\.0"/);
+  assert.ok(dir);
 });

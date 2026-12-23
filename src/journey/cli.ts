@@ -891,9 +891,9 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const explains=!assignment&&!v.json;
     const inspect=()=>pointer&&v.output===undefined?'miniperf inspect':'miniperf inspect '+shellQuote(directory);
     const details=()=>{
-      if(!explains||!outcome?.samples)return;
-      process.stdout.write(failureBlocks(outcome.failures,{values:!process.env.CI,inspect:inspect(),unicode:detectLook(process.stdout).unicode}));
-      if(!stoppedByUser)process.stdout.write(criteriaTable(outcome.criteria));
+      if(!explains||!outcome?.samples)return '';
+      return failureBlocks(outcome.failures,{values:!process.env.CI,inspect:inspect(),unicode:detectLook(process.stdout).unicode})+
+        (stoppedByUser?'':criteriaTable(outcome.criteria));
     };
     const closing=(end:'passed'|'failed'|'stopped')=>closingLines({directory,end,inspect:inspect(),
       startedAt:outcome!.summary.startedAt,samples:outcome!.samples,compare:!!pointer?.previous&&v.output===undefined});
@@ -923,7 +923,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         // The pointer is needed to name the next command, so write it before any line that does.
         if(!assignment&&outcome?.samples)pointer=await writeLastRun(process.cwd(),directory);
         view?.finish('completed',stopped);
-        if(stream){details();stream.finish('completed',stopped);}
+        stream?.finish('completed',stopped,details());
         await view?.hold();
         return report;
       } catch(error) {
@@ -933,7 +933,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         view?.finish(stoppedByUser?'completed':'failed',ending);
         if(!assignment&&outcome?.samples)pointer=await writeLastRun(process.cwd(),directory);
         // A run refused before its first sample has nothing to report.
-        if(stream&&aggregator.transactionIndex('all').latestMs!==undefined){details();stream.finish(stoppedByUser?'completed':'failed',ending);}
+        if(stream&&aggregator.transactionIndex('all').latestMs!==undefined)stream.finish(stoppedByUser?'completed':'failed',ending,details());
         await view?.hold();
         if(!stoppedByUser) throw error;
       } finally {
@@ -942,9 +942,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           view?.dispose();
           // The dashboard is gone: leave the figures in the scrollback.
           if(view&&aggregator.transactionIndex('all').latestMs!==undefined){
-            details();
             attachPlainTerminal(aggregator,process.stdout,'all',{title:meta.title,meta})
-              .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined);
+              .finish(failure?'failed':'completed',stoppedByUser?{label:'STOPPED'}:failure?{failed:true,notice:failure}:undefined,details());
           }
           for(const row of decisions)console.log(row);
           // A stopped run prints its closing lines below.

@@ -6,6 +6,7 @@ Use these commands at the terminal. The value after a flag belongs to that flag.
 
 ```sh
 miniperf inspect books-results --plain --tier=transaction --filter=passed
+miniperf inspect                    # the run that ended last from this folder
 ```
 
 | Flag | Behavior |
@@ -18,6 +19,9 @@ miniperf inspect books-results --plain --tier=transaction --filter=passed
 | `--filter=VALUE` | Choose all (default), passed, failed_error_code or failed_assertion. Use an equals sign. |
 | `--exclude-failed-transactions` | Select passed. Use only one filter. |
 | `--show-evidence` | Include retained exchange details in plain output. Review sensitive content before sharing. |
+| `--compare [DIR]` | Show the change per label from the run before, or from the run in `DIR`. |
+| `--html FILE` | Write one offline report page. |
+| `--force` | With `--html`, replace an existing file. |
 
 ## Serve MCP over stdio
 
