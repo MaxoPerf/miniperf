@@ -2123,5 +2123,9 @@
       1146,
       438
     ]
+  },
+  "example-extensions-engine-plugin-journey-yaml": {
+    "caption": "The engine plugin example runs one part of every kind against its local shop, with no failed iteration.",
+    "command": "miniperf run journey.yaml --trust-tools --json | jq '{completed, failed, plugins}'"
   }
 }

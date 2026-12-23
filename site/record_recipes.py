@@ -141,6 +141,8 @@ CUSTOM = {
     'cmd-project-tools': dict(lab=dict(cwd='examples/journey')),
     'convert-jmx': dict(lab=dict(cwd='examples/engines/load-lab')),
     'sdk-scaffold': dict(lab=dict()),
+    'example-extensions-engine-plugin-journey-yaml': dict(lab=dict(cwd='examples/extensions/engine-plugin',
+                                                                   servers=[['node', 'examples/extensions/engine-plugin/server.mjs']])),
     'sdk-check': dict(lab=dict(cwd='examples/extensions/extension', setup=EXTENSION)),
     'import-formats': dict(lab=dict()),
     'import-results': dict(lab=dict(files={'good.jtl': 'timeStamp,elapsed,label,responseCode,success,failureMessage\n1710000000000,40,Checkout,200,true,\n1710000000100,60,Checkout,200,true,\n',
