@@ -476,8 +476,8 @@ test('check, plan and doctor handle a plugin dataset without loading it',{timeou
   const checked=await node([cli,'check','buy.yaml'],root);
   assert.equal(checked.code,0,checked.stdout+checked.stderr);
   const doctor=await node([cli,'doctor','buy.yaml'],root);
-  // Doctor words every variable problem its own way. It reads a row, which a plugin dataset refuses offline.
-  assert.match(doctor.stdout,/\[error\] variables/);
+  assert.match(doctor.stdout,/\[warning\] variables  A dataset comes from a plugin/);
+  assert.doesNotMatch(doctor.stdout,/\[error\]/);
   assert.equal(hits.length,0);
 });
 

@@ -296,6 +296,10 @@ export function parseDatasetCsv(text:string):Scope[]{
   });
 }
 
+/** Only a run loads plugins, so nothing else can read rows from one. */
+export class PluginDatasetUnavailable extends Error {
+  constructor(name:string){super('Dataset '+name+' comes from a plugin and is available only during a run.');}
+}
 export class DatasetExhausted extends Error {
   readonly diagnostic;
   constructor(name:string,required?:number,available?:number){
@@ -320,9 +324,8 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
     throw new Error('Invalid dataset declaration: '+name);
   const generated=spec.generate===undefined ? undefined : mapping(spec.generate,'Dataset generator');
   const plugin=spec.plugin!==undefined;
-  // Only a run loads plugins. Everything else gets a dataset that cannot be read.
   if (plugin&&!source) return {name,allocation,requireRows(_count:number){},next(_plannedIndex?:number):unknown{
-    throw new Error('Dataset '+name+' comes from a plugin and is available only during a run.');
+    throw new PluginDatasetUnavailable(name);
   }};
   const rows=generated||source ? [] : spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
   if (!Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
