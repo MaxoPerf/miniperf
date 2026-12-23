@@ -8,7 +8,8 @@ import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-f
 import {merge} from './config.js';
 import {workloadReporter,workloadService} from './workload-keys.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
-import {builtinClass,singleInstanceModules} from './builtin-modules.js';
+import {builtinClass,canonicalNames,executorGroups,singleInstanceModules} from './builtin-modules.js';
+import {builtinExecutors,type HostContext} from './builtin-plugin.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
 import { callExtensionWorker } from './extension-worker.js';
 import type { TerminalPanel } from './terminal/index.js';
@@ -21,30 +22,26 @@ import type { ActiveControlRegistry } from './controls/registry.js';
 import { performance } from 'node:perf_hooks';
 import { createSampleConsumers } from './sample-plugins.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import {assertNoPluginContributions,cloudPreflight,createMaxoPerfCloudProvisioner,createMaxoPerfReporter,hasApiKey,hostedSettings,type CloudFinalReport} from './services/maxoperf-provider.js';
+import {assertNoPluginContributions,cloudPreflight,createMaxoPerfReporter,hasApiKey,hostedSettings,type CloudFinalReport} from './services/maxoperf-provider.js';
 import type { createMonitoringService, GapReason, MonitorHealth, MonitoringOptions, MonitoringSample } from './services/monitoring.js';
-import { provisionerFromSettings } from './services/provider-console.js';
 import { withPythonPackageScope } from './prerequisites/python-environment.js';
 import { exposeExistingPythonPackages } from './services/pip-install.js';
-import { createBuiltinReporter, createBuiltinService, ToolCheckComplete } from './services.js';
-import { classicExecutors } from './executors/classic.js';
-import { remoteExecutors } from './executors/remote.js';
-import { replayExecutors } from './executors/replay.js';
+import { ToolCheckComplete } from './services.js';
 import type { ResultSource } from './result-watermarks.js';
 import { CriteriaExit, localScenarioId, RunCriteria } from './run-criteria.js';
 import type {HistoricalKpiRow} from './kpi-rows.js';
 import { liveWindowMs, ResultAggregator, type HistoricalErrorRow, type SampleObservation } from './results.js';
-import { loadExecutors } from './executors/load.js';
-import { functionalExecutors } from './executors/functional.js';
 import { seleniumRunnerSettings, type SeleniumRunner } from './executors/functional/selenium-dispatch.js';
-import { boundPlugin, loadPlugins, runtimePluginCapabilities } from './plugins.js';
+import { boundPlugin, loadPlugins, lookup, runtimePluginCapabilities } from './plugins.js';
 import { durationMs, mapping, type RunPlan } from './plan.js';
 import { inferVersion, validate as validateSchema } from './schemas/index.js';
 import { extractWorkspaceApm } from './workspace-apm.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
 
 const resolvedPlans = new WeakSet<RunPlan>();
-export const builtinExecutors=Object.freeze({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors});
+export {builtinExecutors};
+const loadIds=new Set<string>(executorGroups.load), functionalIds=new Set<string>(executorGroups.functional),
+  classicIds=new Set<string>(executorGroups.classic), remoteIds=new Set<string>(executorGroups.remote);
 
 /** Resolve configured class aliases before every plan consumer. Safe to call again with the same plan. */
 export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,warning?:(message:string)=>void):RunPlan {
@@ -138,10 +135,10 @@ function startDelay(startAt: string | undefined, now: Date): number {
 function resultPolicy(executor: string, settings:Record<string,unknown>): ResultSource['policy'] {
   if (executor==='locust' && settings.master===true) return 'final';
   if (executor==='external-results-loader' && settings.tail===true) return 'reader';
-  if (Object.hasOwn(loadExecutors, executor)) return 'stream';
-  if (Object.hasOwn(remoteExecutors,executor)) return 'event-time';
+  if (loadIds.has(executor)) return 'stream';
+  if (remoteIds.has(executor)) return 'event-time';
   if (executor === 'robot' || usesDotnetLoad(executor,settings)) return 'ordered';
-  if ([functionalExecutors, classicExecutors].some(catalog => Object.hasOwn(catalog, executor))) return 'final';
+  if (functionalIds.has(executor) || classicIds.has(executor)) return 'final';
   return 'unrestricted';
 }
 
@@ -194,6 +191,8 @@ export function runSession(plan: RunPlan, config: Record<string, unknown>, optio
 }
 
 async function executeSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
+  // SDK callers can pass full built-in names without going through the configuration loader.
+  canonicalNames(config);
   if(await cloudPreflight(config,false,text=>(options.warning ?? options.log)?.(text),options.signal)) return {samples:0,plugins:[],monitoring:[]};
   const planErrors=validateSchema('compiled-plan',inferVersion('compiled-plan',plan),plan);
   if(planErrors.length) throw new Error(`Invalid compiled plan: ${planErrors.join('; ')}`);
@@ -214,7 +213,6 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       moduleSettings[id] = settings;
     }
   }
-  for (const [id, adapter] of Object.entries(builtinExecutors)) registry.executors.set(id, adapter);
   const controller = new AbortController();
   // The CLI's output writer feeds request criteria. Standalone sessions also check
   // monitoring even when the caller supplied no writer or sample callbacks.
@@ -278,12 +276,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   // A workload check that outlives a stopped run is reported even when the stop itself was not a failure.
   let workloadTimeout: Error | undefined;
   const bounded = <T extends object>(module:T, id:string, workload=false):T =>
-    id.includes(':') ? boundPlugin(module,id,pluginTimeoutMs,
+    id.includes(':') && !id.startsWith('miniperf:') ? boundPlugin(module,id,pluginTimeoutMs,
       workload ? {onTimeout:error => { workloadTimeout ??= error; }} : undefined) : module;
   for (const [id, reader] of registry.readers) registry.readers.set(id, {...reader,
     create:async (config,ctx) => bounded(await reader.create(config,ctx),id,true)});
   const requireContribution = <T>(catalog: Map<string,T>, id: string, kind: string): T => {
-    const item = catalog.get(id);
+    const item = lookup(catalog,id);
     if (!item) throw new Error(`No ${kind} registered for "${id}"`);
     return item;
   };
@@ -303,14 +301,15 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   criteria.cumulativeStart=()=>sharedResults.cumulativeStartMs;
   const assetRoots = new Set<string>();
   const scenario=plan.executions.length===1 ? plan.executions[0] : undefined;
-  const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!Object.hasOwn(functionalExecutors,id) && !Object.hasOwn(loadExecutors,id)),
+  const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!functionalIds.has(id) && !loadIds.has(id)),
     label:typeof scenario?.settings.scenario==='string' ? scenario.settings.scenario : typeof scenario?.scenario.script==='string' ? basename(scenario.scenario.script) : undefined};
   let startedSecond = Math.floor(Date.now()/1000), endedSecond = startedSecond;
   const aggregator=typeof settings.aggregator==='string' ? settings.aggregator : '';
   const aggregatorClass=mapping(moduleSettings[aggregator],'aggregator').class ?? aggregator;
   const functionalMode=(builtinClass(String(aggregatorClass)) ?? aggregatorClass)==='functional-consolidator';
   let cloudReport:CloudFinalReport|undefined;
-  const monitorSources = {...Object.fromEntries(registry.monitorSources), ...options.monitorSources};
+  // Monitoring reads its own built-in sources; only loaded plugins and the caller add to them.
+  const monitorSources = {...Object.fromEntries([...registry.monitorSources].filter(([id])=>!id.startsWith('miniperf:'))), ...options.monitorSources};
   const criteriaResults = options.runCriteria || criteria.reports().length
     ? ()=>[...(options.criteriaResults?.() ?? []), ...criteria.reports()]
     : options.criteriaResults;
@@ -352,8 +351,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   if (checks.length) {
     for (const {__sourceModule:source, ...spec} of checks) {
       signal.throwIfAborted();
-      const checker = createBuiltinService(spec.module, spec, builtin(String(source ?? spec.module)));
-      if (!checker?.prepare) throw Error('Tool checker is unavailable');
+      const checker = await requireContribution(registry.services,spec.module,'service')
+        .create(spec,{...context,builtin:builtin(String(source ?? spec.module))} as HostContext);
+      if (!checker.prepare) throw Error('Tool checker is unavailable');
       try { await checker.prepare(context); }
       catch (error) { if (!(error instanceof ToolCheckComplete)) throw error; }
     }
@@ -401,9 +401,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
       const name=String(source ?? spec.module);
       if (id==='maxoperf') {uploads.push({name,params});continue;}
-      const plugin = registry.reporters.get(id);
-      let reporter = createBuiltinReporter(id,params,builtin(name));
-      if (!reporter && plugin) {
+      const plugin = lookup(registry.reporters,id);
+      const host = builtin(name);
+      let reporter:Reporter|undefined;
+      // A bare name only ever finds a built-in entry: plugin entries are namespaced.
+      if (plugin && !id.includes(':')) reporter = await plugin.create!(params,{...context,builtin:host} as HostContext);
+      else if (plugin) {
         // A reporter with options gets its own instance per session. Without create() it is a shared
         // singleton, so options it could never receive are refused instead of silently dropped.
         if (plugin.create) reporter = bounded(await plugin.create(params,{...context,provenance:{source:options.projectDir,path:`reporting[${plan.reporting.indexOf(spec)}]`}}),id);
@@ -451,10 +454,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       // Builtin helpers also accept direct calls and compare against the resolved provider.
       const {'run-at':runAt,...settings}=params;
       const builtinParams = runAt == null ? settings : {...settings,'run-at':plan.provisioning};
-      const native = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module),id==='monitoring'?nextMonitor++:-1));
+      const host = builtin(String(source ?? spec.module),id==='monitoring'?nextMonitor++:-1);
+      const entry = requireContribution(registry.services,id,'service');
+      const native = id.includes(':') ? undefined : await entry.create(builtinParams,{...context,builtin:host} as HostContext);
       if (native) builtinServices.add(native);
       if (native && id==='monitoring' && Array.isArray(spec.criteria) && spec.criteria.length) monitors.push(native as ReturnType<typeof createMonitoringService>);
-      const service = native ?? bounded(await requireContribution(registry.services,id,'service').create(params,context),id);
+      const service = native ?? bounded(await entry.create(params,context),id);
       services.push(service);
       if (prepareInOrder) { started.push(service); await service.prepare?.(context); }
     }
@@ -471,15 +476,15 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       if (provisioning === 'maxoperf') {
         if (!options.entrypoint) throw new Error('MaxoPerf provisioning requires a local project entrypoint');
         assertNoPluginContributions({plan,config});
-        const module=await provisionerFromSettings({projectDir:options.projectDir,entrypoint:options.entrypoint,moduleSettings:mapping(moduleSettings.maxoperf,'modules.maxoperf')});
-        if (!module) throw new Error('MaxoPerf provisioner is unavailable');
-        entries.push({module});
+        const settings={projectDir:options.projectDir,entrypoint:options.entrypoint,moduleSettings:mapping(moduleSettings.maxoperf,'modules.maxoperf')};
+        entries.push({module:await requireContribution(registry.provisioners,provisioning,'provisioner').create(settings,context)});
       } else if (provisioning==='cloud') {
         const source=String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning);
         const providerSettings=hostedSettings(moduleSettings,[...plan.reporting.map(item=>String(item.__sourceModule ?? item.module)),source]);
         const workload={plan,config,projectDir:options.projectDir},hasLocalExecutions=plan.executions.length>0;
         const onRemoteResults=options.onRemoteResults && ((reports:{aggregate:unknown;errors:unknown},final:CloudFinalReport)=>{cloudReport=final;return options.onRemoteResults!(reports);});
-        entries.push({module:createMaxoPerfCloudProvisioner(providerSettings,{workload,source,hasLocalExecutions,onRemoteResults,output:options.log})});
+        entries.push({module:await requireContribution(registry.provisioners,provisioning,'provisioner')
+          .create({settings:providerSettings,options:{workload,source,hasLocalExecutions,onRemoteResults,output:options.log}},context)});
       } else {
         const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
         extension = bounded(await provider.create({plan, config}, context),provisioning,true);
@@ -502,40 +507,40 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           return unpackedInputs(optionsForExecutor,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
         };
         const nativeScenario = fileInputs(execution.scenario);
-        const scenarioCatalog = adapter === loadExecutors.jmeter && named !== undefined
+        const scenarioCatalog = execution.executor === 'jmeter' && named !== undefined
           ? {...mapping(config.scenarios,'scenarios'), [named]:nativeScenario}
           : config.scenarios;
         const moduleName = typeof execution.settings.executor === 'string' ? execution.settings.executor : execution.executor;
         const executorSettings = {...mapping(moduleSettings[moduleName],moduleName)};
         // The resolver already consumed the alias. Only JMeter uses its class to select protocol handlers.
-        if (adapter !== loadExecutors.jmeter && typeof executorSettings.class === 'string' &&
+        if (execution.executor !== 'jmeter' && typeof executorSettings.class === 'string' &&
             builtinClass(executorSettings.class) === execution.executor) delete executorSettings.class;
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
-          ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
-          ...(adapter === loadExecutors.jmeter || adapter === replayExecutors['external-results-loader'] ? {functionalMode} : {}),
-          ...(adapter===replayExecutors['external-results-loader'] ? {
+          ...(execution.executor === 'jmeter' || execution.executor === 'gatling' ? {scenarioCatalog} : {}),
+          ...(execution.executor === 'jmeter' || execution.executor === 'external-results-loader' ? {functionalMode} : {}),
+          ...(execution.executor==='external-results-loader' ? {
             warning:options.warning ?? options.log, readers:registry.readers, readerModules:moduleSettings,
             // Report import progress sparsely: every 4,096 samples and at the end of each phase.
             importProgress:(p:{phase:string;events:number;done:boolean})=>{
               if(p.done||p.events%4096===0)(options.log??options.warning)?.(`Import ${p.phase}: ${p.events} samples${p.done?' (complete)':''}`);
             },
           } : {}),
-          ...(adapter===replayExecutors['external-results-loader'] && plan.provisioning==='local' ? {
+          ...(execution.executor==='external-results-loader' && plan.provisioning==='local' ? {
             jtlLabelFilter:orderedJtlLabels(config),
           } : {}),
-          ...(adapter===replayExecutors['external-results-loader'] && execution.settings.tail===true ? {
+          ...(execution.executor==='external-results-loader' && execution.settings.tail===true ? {
             consolidationSettings:moduleSettings[aggregator],
             onJtlWatermark:(before:number)=>options.onSourceWatermark?.(index,before)} : {}),
-          ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
+          ...(remoteIds.has(execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
-          ...(adapter===functionalExecutors.selenium && {
+          ...(execution.executor==='selenium' && {
             publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? [],
             [seleniumRunnerSettings]:(runner:SeleniumRunner)=>mapping(moduleSettings[runner],runner),
           }),
-          ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
+          ...(execution.executor === 'jmeter' || execution.executor === 'gatling' ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
           moduleSettings:executorSettings,
           // Classic process adapters validate the authored options and do not consume live-control scope.
-          ...(adapter === classicExecutors[execution.executor] && !(execution.executor==='vegeta' && execution.settings['cohort-control']!==undefined)
+          ...(classicIds.has(execution.executor) && !(execution.executor==='vegeta' && execution.settings['cohort-control']!==undefined)
             ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
           projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
           captureErrorBodies:options.captureErrorBodies ?? false};

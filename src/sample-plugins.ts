@@ -1,9 +1,7 @@
 import type { LifecycleContext, SampleConsumerInstance } from '@maxoperf/miniperf-sdk';
 import { builtinClass } from './builtin-modules.js';
 import { mapping } from './plan.js';
-import type { PluginRegistry } from './plugins.js';
-
-const builtinAggregators = new Set(['consolidator','functional-consolidator']);
+import { lookup, type PluginRegistry } from './plugins.js';
 
 /** Create the result extensions selected by this project, in declared order. */
 export async function createSampleConsumers(settings:Record<string,unknown>, modules:Record<string,unknown>, registry:PluginRegistry, context:LifecycleContext, project:string,
@@ -13,7 +11,9 @@ export async function createSampleConsumers(settings:Record<string,unknown>, mod
     if (typeof settings.aggregator !== 'string') throw new TypeError('settings.aggregator must name a module');
     const config = mapping(modules[settings.aggregator],settings.aggregator);
     const reference = String(config.class ?? settings.aggregator);
-    if (!builtinAggregators.has(builtinClass(reference) ?? reference)) selected.push({id:settings.aggregator,kind:'aggregators'});
+    // The host consolidates results itself, so a built-in aggregator adds no consumer.
+    const name = builtinClass(reference) ?? reference;
+    if (name.includes(':') || !lookup(registry.aggregators,name)) selected.push({id:settings.aggregator,kind:'aggregators'});
   }
   const listeners = settings['sample-listeners'] ?? [];
   if (!Array.isArray(listeners) || listeners.some(id => typeof id !== 'string' || !id)) throw new TypeError('settings.sample-listeners must list module IDs');
