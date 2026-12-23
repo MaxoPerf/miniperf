@@ -11,9 +11,9 @@ export function isCheckLine(sentence:string){
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
 const negated=/(?<!\p{L})(?:not|never|nicht|pas|non|kein\p{L}*)(?!\p{L})|n['’]t(?!\p{L})/iu;
-const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to) (?:\p{L}+ )?(?:click|press|submit|tap|use|select)`);
-const disabled=words(String.raw`disabled|greyed|grayed|inactive|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
-const enabled=words(String.raw`enabled|clickable|(?:can|able to) (?:click|press|submit|tap)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
+const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
+const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
+const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
 const checked=words(String.raw`checked|ticked|selected|switched on|turned on|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
 const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|décoché|abgewählt|desmarcad|deselezionat`);
 const gone=words(String.raw`hidden|gone|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);

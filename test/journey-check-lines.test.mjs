@@ -15,7 +15,8 @@ test('a sentence in the form of a check, with no action in it, is a check line',
 
 const wait=(condition,css='#x')=>({wait:{timeout:'30s',...stateWait(condition,css)}});
 test('a state proves a sentence about that state and no other',()=>{
-  for(const [condition,sentence] of [['disabled','I cannot press Send'],['disabled','the button is greyed out'],['disabled','Send is not enabled'],
+  for(const [condition,sentence] of [['disabled','I cannot press Send'],['disabled','the button is greyed out'],['disabled','Send is not enabled'],['disabled','verify nobody can press Send yet'],['disabled','9am should be unavailable'],
+      ['enabled','verify I can still pick seat 12C'],
       ['enabled','the button is enabled'],['enabled','Send is not disabled'],['checked','the box is ticked'],['unchecked','the box is not checked'],
       ['hidden','the error is not shown'],['detached','the Milk note is gone']]){
     assert.equal(provesState(wait(condition),sentence),true,condition+': '+sentence);
