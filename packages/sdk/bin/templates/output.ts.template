@@ -1,0 +1,24 @@
+import { writeFile } from 'node:fs/promises';
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Writes one CSV row per sample when `file` is set, and prints the sample count otherwise. */
+export const contributions: PluginContributions = {
+  listeners: {
+    csv: {
+      create(options) {
+        const { file } = options as { file?: string };
+        const rows = ['timestamp,label,outcome,elapsedMs'];
+        return {
+          check: () => true, // Required by the type. Journey runs do not call it.
+          onSample(sample) {
+            rows.push([sample.timestamp, JSON.stringify(sample.label), sample.outcome, sample.elapsedMs].join(','));
+          },
+          async postProcess() {
+            if (file) await writeFile(file, rows.join('\n') + '\n');
+            else console.log(`${rows.length - 1} samples`);
+          },
+        };
+      },
+    },
+  },
+};

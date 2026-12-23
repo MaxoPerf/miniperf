@@ -1,0 +1,21 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** A step that waits and returns its message. Use it as `- plugin: NAME:echo`. */
+export const contributions: PluginContributions = {
+  steps: {
+    echo: {
+      schema: {
+        type: 'object',
+        required: ['message'],
+        properties: { message: { type: 'string' }, delayMs: { type: 'number', minimum: 0 } },
+        examples: [{ message: 'hello' }],
+      },
+      async run({ message, delayMs = 0 }, { signal }) {
+        // Stop when the signal aborts: the user was stopped or the step timed out.
+        await sleep(Number(delayMs), undefined, { signal });
+        return String(message);
+      },
+    },
+  },
+};

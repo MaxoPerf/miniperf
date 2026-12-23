@@ -1,0 +1,22 @@
+import type { PluginContributions } from '@maxoperf/miniperf-sdk';
+
+/** Adds one header to every request. The origin and the method must stay as they are. */
+export const contributions: PluginContributions = {
+  requestHooks: {
+    header: {
+      schema: {
+        type: 'object',
+        properties: { name: { type: 'string' }, value: { type: 'string' } },
+        examples: [{ name: 'x-load-test', value: 'miniperf' }],
+      },
+      create({ name = 'x-load-test', value = 'miniperf' }) {
+        return {
+          // Change the request you receive. A returned value is ignored.
+          beforeRequest(request) {
+            request.headers[String(name)] = String(value);
+          },
+        };
+      },
+    },
+  },
+};

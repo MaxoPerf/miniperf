@@ -11,7 +11,7 @@ import {resolvePluginPackage} from '../plugins.js';
 import {controlNode} from './control.js';
 import {billableControl,estimateRequests,runtimeDemand} from './decision-budget.js';
 import {parseCost,requestCost} from './probe.js';
-import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
+import {createVariables,DatasetExhausted,PluginDatasetUnavailable,prepareDatasets} from './variables.js';
 import {lookupSecret} from './secret-defaults.js';
 
 const agents = [
@@ -160,7 +160,8 @@ export async function doctorCommand(args:string[]):Promise<number> {
       }
       check('variables','ok','Profile, dataset and initial variable checks passed.');
     } catch(error) {
-      check('variables','error',error instanceof DatasetExhausted?error.diagnostic.message:
+      if (error instanceof PluginDatasetUnavailable) check('variables','warning','A dataset comes from a plugin. Its rows and the variables that use them are checked only during a run.');
+      else check('variables','error',error instanceof DatasetExhausted?error.diagnostic.message:
         'Check --profile, bindings, dataset paths and variable definitions.');
     }
     for (const plan of plans) {

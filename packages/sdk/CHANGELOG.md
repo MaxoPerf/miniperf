@@ -6,6 +6,13 @@ Versions follow `SDK_VERSION`. A plugin declares the range it supports in `manif
 
 Changes after the published `@maxoperf/miniperf` 0.1.0.
 
+### Engine plugins (preview)
+
+- New contribution kinds `schedulers`, `transports`, `requestHooks`, `extractors`, `checks`, `steps` and `dataSources`, with their types. Outputs use `listeners`. These contracts are in preview and may change in a minor release. A CLI older than them answers `Invalid contribution kind`.
+- A plugin can be one project file that exports `contributions`, with no package or manifest. A run imports it only with `--trust-tools`. Engine plugins run in local MiniPerf only.
+- `sdk scaffold <file.ts> --kind KIND` writes such a file.
+- `sdk check` accepts project files and tests every engine part and output against its contract. It runs the plugin code. A package whose listeners have no sample options, and that has something else to check, skips them with a message.
+
 ### Capability negotiation
 
 - `ERROR_BODY_CAPTURE_CAPABILITY` (`capture:error-bodies`): an executor plugin lists it in `manifest.optionalCapabilities` when it emits `failed-exchange` events. With `captureErrorBodies` on, the host reports capture as unavailable for plugin executors that do not declare it.
