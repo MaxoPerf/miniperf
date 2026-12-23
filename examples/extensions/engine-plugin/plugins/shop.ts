@@ -27,7 +27,8 @@ export const contributions: PluginContributions = {
     },
   },
 
-  // How a request is sent. The body stays as received, because the host decodes it.
+  // How a request is sent. The header lets the shop log which client sent it.
+  // The body stays as received, because the host decodes it.
   transports: {
     node: {
       create() {
@@ -35,7 +36,8 @@ export const contributions: PluginContributions = {
           send({ url, method, headers, body, signal }) {
             return new Promise<TransportResponse>((resolve, reject) => {
               const open = url.startsWith('https:') ? secure : plain;
-              const outgoing = open(url, { method, headers: { ...headers }, signal }, response => {
+              const sent = { ...headers, 'x-shop-transport': 'node' };
+              const outgoing = open(url, { method, headers: sent, signal }, response => {
                 response.on('error', () => {});
                 resolve({ status: response.statusCode!, headers: response.headers as TransportResponse['headers'],
                   body: response, discard: () => { response.destroy(); } });
@@ -131,11 +133,11 @@ export const contributions: PluginContributions = {
     csv: {
       create(options) {
         const { file } = options as { file?: string };
-        const rows = ['label,outcome'];
+        const rows = ['step,outcome'];
         return {
           check: () => true, // Required by the type. Journey runs do not call it.
           onSample(sample) {
-            rows.push(`${JSON.stringify(sample.label)},${sample.outcome}`);
+            if (sample.sampleKind === 'request') rows.push(`${JSON.stringify(sample.stepLabel)},${sample.outcome}`);
           },
           async postProcess() {
             if (file) await writeFile(file, rows.join('\n') + '\n');

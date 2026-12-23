@@ -1,4 +1,4 @@
-// A shop on loopback that accepts only signed orders and logs each one.
+// A shop on loopback that accepts only signed requests and logs each one. PORT and STOCK are optional.
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -9,7 +9,10 @@ createServer((request, response) => {
     const body = Buffer.concat(chunks);
     const signed = request.headers['x-shop-signature'] === createHmac('sha256', 'demo-key').update(body).digest('hex');
     response.writeHead(signed ? 201 : 401, { 'content-type': 'application/json' });
-    response.end(signed ? JSON.stringify({ id: `order-${++orders}`, stock: 1 }) : '{}');
-    console.log(`${request.method} ${request.url} ${response.statusCode} ${body}`);
+    const order = signed && request.url === '/orders';
+    response.end(order ? JSON.stringify({ id: `order-${++orders}`, stock: Number(process.env.STOCK ?? 1) }) : '{}');
+    console.log(`${request.method} ${request.url} ${response.statusCode} ${request.headers['x-shop-transport']} ${body}`);
   });
-}).listen(4173, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:4173'));
+}).listen(Number(process.env.PORT ?? 4173), '127.0.0.1', function () {
+  console.log(`Listening on http://127.0.0.1:${this.address().port}`);
+});

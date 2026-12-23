@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const cli = fileURLToPath(new URL('../../../dist/cli.js', import.meta.url));
 const sdk = fileURLToPath(new URL('../../../packages/sdk/bin/miniperf-sdk.mjs', import.meta.url));
 
 test('the plugin passes sdk check and provides every part the journey names', { skip: !process.features.typescript }, async () => {
@@ -15,4 +19,52 @@ test('the plugin passes sdk check and provides every part the journey names', { 
   const journey = readFileSync(new URL('journey.yaml', import.meta.url), 'utf8');
   assert.deepEqual([...journey.matchAll(/plugin: "?shop:([a-z-]+)/g)].map(match => match[1]).sort(), provided);
   assert.equal(Object.keys(contributions).length, 8);
+});
+
+/** Run the journey against its own shop, both on a free port, in a copy of this folder. */
+async function runShop(t, env = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'engine-plugin-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  for (const name of ['journey.yaml', 'server.mjs', 'plugins']) cpSync(join(here, name), join(folder, name), { recursive: true });
+  const server = spawn(process.execPath, ['server.mjs'], { cwd: folder, env: { ...process.env, ...env, PORT: '0' } });
+  t.after(() => server.kill());
+  let log = '';
+  server.stdout.on('data', chunk => { log += chunk; });
+  while (!log.includes('\n')) await once(server.stdout, 'data');
+  const origin = /http:\/\/127\.0\.0\.1:\d+/.exec(log)[0];
+  const journey = join(folder, 'journey.yaml');
+  writeFileSync(journey, readFileSync(journey, 'utf8').replaceAll('http://127.0.0.1:4173', origin));
+  const result = await new Promise(done => execFile(process.execPath, [cli, 'run', 'journey.yaml', '--trust-tools', '--plain'],
+    { cwd: folder, timeout: 60_000 }, (error, stdout, stderr) => done({ code: error?.code ?? 0, output: stdout + stderr })));
+  const results = join(folder, '.miniperf', 'results');
+  const saved = readFileSync(join(results, readdirSync(results)[0], 'maxoperf-kpis.ldjson'), 'utf8').trim().split('\n')
+    .map(JSON.parse).filter(row => row.label === 'buy' && row.sample_kind === 'request' && row.outcome === 'all');
+  const count = label => saved.filter(row => row.step_label === label).reduce((sum, row) => sum + row.count, 0);
+  const lines = [...log.matchAll(/^POST (\S+) (\d+) (\S+) (.*)$/gm)].map(([, path, status, client, body]) => ({ path, status, client, body }));
+  return { ...result, count, lines, orders: lines.filter(line => line.path === '/orders'),
+    receipts: lines.filter(line => line.path === '/receipts'), csv: readFileSync(join(folder, 'orders.csv'), 'utf8').trim().split('\n').slice(1) };
+}
+
+test('every part has its effect on the shop, the saved samples and the output file', { skip: !process.features.typescript }, async t => {
+  const run = await runShop(t);
+  assert.equal(run.code, 0, run.output);
+  // Scheduler: two users every half second for 3 s is at most 26 orders. Without it, loopback gives hundreds.
+  assert.ok(run.orders.length >= 4 && run.orders.length <= 26, String(run.orders.length));
+  // Transport and request hook: the shop saw this client, and accepted every signature.
+  assert.deepEqual([...new Set(run.lines.map(line => `${line.client} ${line.status}`))], ['node 201']);
+  // Data source: the names come from the rows.
+  assert.deepEqual([...new Set(run.orders.map(line => line.body))].sort(), [1, 2, 3, 4].map(n => `{"user":"user-${n}"}`));
+  // Extractor and step: each order ID comes back in one receipt.
+  assert.deepEqual(run.receipts.map(line => line.body).sort(), run.orders.map((_, i) => `orders:order-${i + 1}`).sort());
+  // Output and saved samples agree with the shop.
+  assert.equal(run.csv.length, run.lines.length);
+  assert.deepEqual([run.count('Create order'), run.count('Send receipt')], [run.orders.length, run.receipts.length]);
+});
+
+test('the response check fails orders that are out of stock', { skip: !process.features.typescript }, async t => {
+  const run = await runShop(t, { STOCK: '0' });
+  assert.equal(run.code, 1, run.output);
+  assert.match(run.output, /shop:in-stock: out of stock/);
+  assert.equal(run.receipts.length, 0);
+  assert.deepEqual(run.csv, run.orders.map(() => '"Create order",failed_assertion'));
 });
