@@ -1,4 +1,5 @@
 // One core of a local run: runs its share of the users and sends every sample to the parent, which writes.
+import {setImmediate as turn} from 'node:timers/promises';
 import {parentPort,workerData} from 'node:worker_threads';
 import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
 import type {ActiveControlRegistry} from '../controls/registry.js';
@@ -115,6 +116,8 @@ port.on('message',async(message:ToWorker)=>{
     commands.set(id,request);
     // A finished execution has nothing left to change.
     let receipt:{status:string;reason?:string;observed?:Record<string,unknown>}={status:'applied'};
+    // Read a cancellation that arrived while this thread was busy, so a command that timed out changes nothing.
+    await turn();
     try {
       const {registration}=actors[execution];
       if(registration){

@@ -166,6 +166,21 @@ test('a late partition skips missed rate slots instead of catching up',async()=>
   assert.ok(performance.now()-now>=1449);
 });
 
+test('a stalled partition with waiting users skips missed rate slots',async()=>{
+  const {admit}=createPacer(parsePacing({arrivalRate:50,duration:3}),4,new AbortController().signal,
+    undefined,{first:0,stride:2,total:8,start:performance.now()});
+  const admitted=[];
+  await Promise.all([0,1,2,3].map(async user=>{
+    for(let iteration=1;iteration<=4;iteration++){
+      await admit(user,iteration);
+      admitted.push(performance.now());
+      if(admitted.length===1){const end=performance.now()+500;while(performance.now()<end);}
+    }
+  }));
+  const early=admitted.filter(at=>at-admitted[0]<600).length;
+  assert.ok(early<=8,'a backlog of '+early);
+});
+
 test('native camelCase timing keys preserve the existing schedule and reject duplicate aliases',()=>{
   const current={rampUp:'2s',holdFor:'10s',arrivalRate:5};
   assert.deepEqual(parsePacing(current),parsePacing({'ramp-up':'2s','hold-for':'10s',arrivalRate:5}));

@@ -420,6 +420,33 @@ test('a thread holds its users while 16 batches are unacknowledged, and abort fr
   await finished;
 });
 
+test('a busy thread drops a command that timed out before the thread could read it',{timeout:60000},async t=>{
+  target(t);
+  const {project,plans,root,file}=bundle(journey({row:'concurrency: 2\n    duration: 20s',step:'\n        think-time: 1ms'}));
+  const worker=new Worker(new URL('../dist/journey/core-worker.js',import.meta.url),
+    {workerData:{bundle:{project,plans,root,file},partition:{index:0,count:2},runId:'run-1',options:{},plugins:[],slots:new BigInt64Array(2)}});
+  t.after(()=>worker.terminate());
+  const answers=new Map();
+  let running=false;
+  const finished=new Promise(resolve=>worker.on('message',message=>{
+    if(message.type==='ready')worker.postMessage({type:'start',atUnixMs:Date.now()});
+    else if(message.type==='samples'){running=true;worker.postMessage({type:'ack',batch:message.batch});}
+    else if(message.type==='control')answers.set(message.id,message);
+    else if(message.type==='done')resolve(message);
+  }));
+  await until(()=>running,finished);
+  // Both messages wait in the queue of a busy thread.
+  worker.postMessage({type:'control',id:1,execution:0,command:{kind:'pause'}});
+  worker.postMessage({type:'cancel',id:1});
+  await until(()=>answers.has(1),finished);
+  assert.equal(answers.get(1).pool.paused,false);
+  worker.postMessage({type:'control',id:2,execution:0,command:{kind:'pause'}});
+  await until(()=>answers.has(2),finished);
+  assert.equal(answers.get(2).pool.paused,true);
+  worker.postMessage({type:'abort'});
+  await finished;
+});
+
 test('1, 2 and 4 cores give equal iterations, user ids, dataset rows and saved totals',async t=>{
   const rows=Array.from({length:40},(_,i)=>'{name: n'+i+'}').join(', ');
   const yaml=journey({top:`datasets:
