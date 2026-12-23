@@ -453,7 +453,7 @@ test('installed compiler uses only explicitly bound keys in split mode',{skip:pr
   await writeFile(join(cwd,'codex'),`#!/usr/bin/env node
     process.stdin.resume();
     const key=process.env.CODEX_API_KEY;
-    console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}]}));
+    console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}],left:[]}));
   `,{mode:0o700});
   const env={...base_env,PATH:cwd+':'+base_env.PATH,HOME:cwd,CODEX_API_KEY:'ambient',COMPILER_KEY:'bound'};
   for(const [args,target] of [
@@ -707,7 +707,7 @@ test('a --live compile warns on stderr and keeps --json stdout one document',{ti
   await put('shop.yaml',{scenarios:{shop:{browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'4s'},
     steps:[{go:base+'/product'},{ai:'Does the shop look right?'}]}}});
   const {stdout,stderr}=await cli('compile','shop.yaml','--live','--trust-tools','--allow-generated','--share-page','--json','--progress',
-    ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true}]}));
+    ...await emptyProvider(t,{steps:[{runtime:'assert'},{done:true,left:[]}]}));
   assert.equal(JSON.parse(stdout).schemaVersion,'1.2.0');
   // With --json --progress stderr is one JSON object per line, warnings included.
   const lines=stderr.split('\n').filter(Boolean).map(line=>JSON.parse(line));
