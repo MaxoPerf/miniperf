@@ -736,7 +736,7 @@ scenarios:
 test('an output with a schema refuses a wrong option before any request',async t=>{
   const listener=`{listeners:{csv:{schema:{type:'object',required:['file'],additionalProperties:false,properties:{file:{type:'string'}}},
     create:()=>{seen.events.push('created');return {onSample(){}}}}}};
-export default {manifest:{configSchema:{type:'object',required:['dir']}},contributions}`;
+export const manifest={configSchema:{type:'object',required:['dir']}}`;
   const wrong=project(t,output('iterations: 1',', with: {fiel: x.csv}'),listener);
   await assert.rejects(run(wrong),{message:/^Invalid options for burst:csv at outputs\[0\] \(buy\.yaml:\d+\): /});
   assert.equal(hits.length,0);
