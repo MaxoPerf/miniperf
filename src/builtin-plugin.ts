@@ -3,6 +3,7 @@ import { SDK_VERSION, type LifecycleContext, type LifecycleModule, type MonitorP
 import { builtinIds, executorGroups } from './builtin-modules.js';
 import { monitorFactories } from './services/monitor-signals.js';
 import type { BuiltinOptions } from './services.js';
+import { journeyContributions } from './journey/builtin-parts.js';
 
 /** What the session hands a built-in part. External plugins receive a plain `LifecycleContext`. */
 export type HostContext = LifecycleContext & {builtin: BuiltinOptions};
@@ -20,6 +21,8 @@ const hostServices = new Set(['passfail']), hostReporters = new Set(['console', 
 export const builtinPlugin: {manifest: PluginManifest; contributions: PluginContributions} = {
   manifest: {id:'miniperf', packageVersion:'0.0.0', sdkVersion:SDK_VERSION, configSchema:{}, hooks:[], sampleKinds:[], controls:[], capabilities:[]},
   contributions: {
+    // Schedulers, transports, steps, extractors, checks and data sources of journeys.
+    ...journeyContributions as unknown as PluginContributions,
     executors: Object.fromEntries([
       ...executors(executorGroups.load, async () => (await import('./executors/load.js')).loadExecutors),
       ...executors(executorGroups.functional, async () => (await import('./executors/functional.js')).functionalExecutors),

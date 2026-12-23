@@ -15,13 +15,14 @@ import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 import {composeHeaders,type HeaderLayer} from './header-rules.js';
-import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest,
+import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,receivedHeaders,wireHeaders,type HeaderList,type TransportRequest,type Transport,
   afterResponse,beforeRequest,pluginError,pluginSend,type PluginRow,type RequestParts,type RunInspector} from './http-transport.js';
 
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts};
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts;
+  /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const queryFields = z.union([fields,z.array(z.tuple([z.string().min(1),value])).min(1)]);
@@ -238,9 +239,81 @@ export function cookieHeader(jar:Map<string,string>,url:URL) {
   return values.sort((a,b)=>b.path.length-a.path.length).map(x=>x.pair).join('; ');
 }
 
+/** One response, as the built-in checks and extractors read it. */
+type Read={status:number; headers:Headers; body:string; url:string; cookies?:Map<string,string>;
+  fail(reason:string):never; lookup(expr:z.infer<typeof path>):unknown; fields?:Map<string,string>; redirect?:Map<string,string>};
+const contained=(text:string,row:z.infer<typeof check>,read:Read,subject:string)=>{
+  for (const part of typeof row.contains === 'string' ? [row.contains] : row.contains ?? [])
+    if (text.includes(part) === !!row.not) read.fail('unexpected '+subject);
+};
+const missing=(name:string,selector:object,read:Read):[string,unknown][]=>
+  'default' in selector?[[name,selector.default]]:read.fail('missing extraction for '+name);
+function found(name:string,selector:Selector,result:unknown,mark:Context['onSensitive']):[string,unknown][] {
+  markSensitive(name,selector,result,mark);
+  return [[name,result]];
+}
+function markup(name:string,selector:MarkupSelector,read:Read,mark:Context['onSensitive']):[string,unknown][] {
+  let matched:string[];
+  try {matched=matches(selector.find,{body:read.body,headers:read.headers,status:read.status,url:read.url},selector.lenient);}
+  catch(error) {return read.fail((error as Error).message+' for '+name);}
+  const values=pick(name,selector,matched);
+  if(!values)return read.fail('missing extraction for '+name);
+  // A default is authored text, not a value taken from the response.
+  for(const [,value] of values)if(matched.includes(value))markSensitive(name,selector,value,mark);
+  return values;
+}
+type Field<K extends string>=Extract<z.infer<typeof extraction>,Record<K,unknown>>;
+function bodyField(name:string,selector:Selector,format:'form'|'text',key:string,read:Read,mark:Context['onSensitive']) {
+  if(bodyFormat(read.headers.get('content-type')??'')!==format) return read.fail('unexpected content type for '+name);
+  read.fields ??= bodyFields(read.body,format);
+  const result=read.fields?.get(key);
+  if(result===undefined)return read.fail('missing or invalid '+format+' field for '+name);
+  return found(name,selector,result,mark);
+}
+/** `miniperf:` checks and extractors. The request keys select them, so none of them has a `plugin` form. */
+export const builtinResponseParts={
+  checks:{
+    status:(expected:number,read:Read,not?:boolean)=>{if((expected===read.status)===!!not) read.fail('status '+read.status);},
+    'http-code':(row:z.infer<typeof check>,read:Read)=>contained(String(read.status),row,read,'http-code'),
+    headers:(row:z.infer<typeof check>,read:Read)=>
+      contained(Array.from(read.headers,([key,v])=>key+': '+v).join('\n'),row,read,'headers'),
+    body:(row:z.infer<typeof check>,read:Read)=>contained(read.body,row,read,'body'),
+    jsonpath:(row:z.infer<typeof jsonCheck>,index:number,read:Read)=>{
+      const value = read.lookup(row.jsonpath), expected = row['expected-value'];
+      const matched = value !== undefined && (expected === undefined ||
+        (typeof expected === 'string' && !row.jsonpath.project ? String(value) === expected : isDeepStrictEqual(value,expected)));
+      if (matched !== (row.validate ?? true)) read.fail('JSONPath did not match (assert-jsonpath['+index+'])');
+    },
+  },
+  extractors:{
+    regex:markup, xpath:markup, css:markup,
+    form:(name:string,selector:Field<'form'>,read:Read,mark:Context['onSensitive'])=>bodyField(name,selector,'form',selector.form,read,mark),
+    text:(name:string,selector:Field<'text'>,read:Read,mark:Context['onSensitive'])=>bodyField(name,selector,'text',selector.text,read,mark),
+    location:(name:string,selector:Field<'location'>,read:Read,mark:Context['onSensitive'])=>{
+      read.redirect ??= locationValues(read.headers.get('location') ?? '',read.url);
+      const result=read.redirect?.get(selector.location);
+      return result===undefined?read.fail('missing or invalid Location for '+name):found(name,selector,result,mark);
+    },
+    cookie:(name:string,selector:Field<'cookie'>,read:Read,mark:Context['onSensitive'])=>{
+      const result=read.cookies?.get(selector.cookie);
+      return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
+    },
+    header:(name:string,selector:Field<'header'>,read:Read,mark:Context['onSensitive'])=>{
+      const result=read.headers.get(selector.header) ?? undefined;
+      return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
+    },
+    jsonpath:(name:string,selector:Field<'jsonpath'>,read:Read,mark:Context['onSensitive'])=>{
+      const result=read.lookup(selector.jsonpath);
+      return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
+    },
+  },
+};
+type ResponseParts=typeof builtinResponseParts;
+const fieldSelectors=['form','text','location','cookie','header','jsonpath'] as const;
+
 export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(typeof extractionKeys)[number]>, status:number, headers:Headers,
   body:string, producerUrl:string, projecting:boolean,
-  {protocol='HTTP',cookies,mark,plugin}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']; plugin?:RunInspector}={}) {
+  {protocol='HTTP',cookies,mark,plugin,builtin=builtinResponseParts}:{protocol?:string; cookies?:Map<string,string>; mark?:Context['onSensitive']; plugin?:RunInspector; builtin?:ResponseParts}={}) {
   function fail(reason:string):never {
     throw Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status});
   }
@@ -277,7 +350,9 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     if(!plugin)throw Error('Plugin '+(kind==='checks'?'check ':'extractor ')+row.plugin+' is not available here');
     return plugin(kind,row,key,{status,headers:Object.fromEntries(headers),body,url:producerUrl});
   }
-  if (spec.status !== undefined && spec.status !== status) fail('status '+status);
+  const read:Read={status,headers,body,url:producerUrl,cookies,fail,lookup};
+  const {checks,extractors}=builtin;
+  if (spec.status !== undefined) checks.status(spec.status,read);
   for (const [index,check] of (Array.isArray(spec.assert) ? spec.assert : spec.assert ? [spec.assert] : []).entries()) {
     if ('plugin' in check) {
       const result=plugged('checks',check,'assert'+(Array.isArray(spec.assert)?'['+index+']':''));
@@ -285,18 +360,10 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
       if(result!==true)throw Error(check.plugin+' must return true or a reason.');
       continue;
     }
-    if (check.status !== undefined && (check.status === status) === !!check.not) fail('status '+status);
-    const text = check.subject === 'http-code' ? String(status) : check.subject === 'headers'
-      ? Array.from(headers,([key,v])=>key+': '+v).join('\n') : body;
-    for (const part of typeof check.contains === 'string' ? [check.contains] : check.contains ?? [])
-      if (text.includes(part) === !!check.not) fail('unexpected '+(check.subject ?? 'body'));
+    if (check.status !== undefined) checks.status(check.status,read,check.not);
+    checks[check.subject ?? 'body'](check,read);
   }
-  for (const [index,check] of (spec['assert-jsonpath'] ?? []).entries()) {
-    const found = lookup(check.jsonpath), expected = check['expected-value'];
-    const matched = found !== undefined && (expected === undefined ||
-      (typeof expected === 'string' && !check.jsonpath.project ? String(found) === expected : isDeepStrictEqual(found,expected)));
-    if (matched !== (check.validate ?? true)) fail('JSONPath did not match (assert-jsonpath['+index+'])');
-  }
+  for (const [index,check] of (spec['assert-jsonpath'] ?? []).entries()) checks.jsonpath(check,index,read);
   function extracted(name:string,selector:Selector):[string,unknown][] {
     if ('plugin' in selector) {
       const result=plugged('extractors',selector,'extract.'+name);
@@ -304,39 +371,10 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
       markSensitive(name,selector,result,mark);
       return [[name,result]];
     }
-    if ('find' in selector) {
-      let found:string[];
-      try {found=matches(selector.find,{body,headers,status,url:producerUrl},selector.lenient);}
-      catch(error) {return fail((error as Error).message+' for '+name);}
-      const values=pick(name,selector,found);
-      if(!values)return fail('missing extraction for '+name);
-      // A default is authored text, not a value taken from the response.
-      for(const [,value] of values)if(found.includes(value))markSensitive(name,selector,value,mark);
-      return values;
-    }
-    let result:unknown;
-    if ('form' in selector || 'text' in selector) {
-      const format='form' in selector?'form':'text';
-      if(bodyFormat(headers.get('content-type')??'')!==format) return fail('unexpected content type for '+name);
-      fields ??= bodyFields(body,format);
-      result=fields?.get('form' in selector?selector.form:selector.text);
-      if(result===undefined)return fail('missing or invalid '+format+' field for '+name);
-    } else if ('location' in selector) {
-      redirect ??= locationValues(headers.get('location') ?? '',producerUrl);
-      result=redirect?.get(selector.location);
-      if (result===undefined) return fail('missing or invalid Location for '+name);
-    } else {
-      result = 'cookie' in selector ? cookies?.get(selector.cookie) :
-        'header' in selector ? headers.get(selector.header) ?? undefined : lookup(selector.jsonpath);
-      if (result === undefined) {
-        if ('default' in selector) return [[name,selector.default]];
-        return fail('missing extraction for '+name);
-      }
-    }
-    markSensitive(name,selector,result,mark);
-    return [[name,result]];
+    if ('find' in selector) return extractors[selector.find.kind](name,selector,read,mark);
+    const kind=fieldSelectors.find(key=>key in selector)!;
+    return (extractors[kind] as (name:string,selector:Selector,read:Read,mark:Context['onSensitive'])=>[string,unknown][])(name,selector,read,mark);
   }
-  let redirect:Map<string,string>|undefined, fields:Map<string,string>|undefined;
   return Object.fromEntries(selectorEntries(spec).flatMap(([name,selector])=>extracted(name,selector))) as Record<string,unknown>;
 }
 
@@ -448,7 +486,7 @@ const unsupported=new Set(['CONNECT','TRACE','TRACK']);
 const failed=(cause:unknown)=>new TypeError('fetch failed',{cause});
 
 /** One exchange, with the refusals and error shapes of `fetch`, which journeys and saved results rely on. */
-async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
+async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fallback:Transport=defaultTransport){
   const {method,body,signal}=request;
   if(unsupported.has(method))throw new TypeError("'"+method+"' HTTP method is unsupported.");
   if(body!==undefined&&(method==='GET'||method==='HEAD'))throw new TypeError('Request with GET/HEAD method cannot have body.');
@@ -457,7 +495,7 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts){
   try{
     if(badPorts.has(url.port))throw Error('bad port');
     handed=true;
-    const response=plugin?await pluginSend(plugin,request):await defaultTransport.send(request);
+    const response=plugin?await pluginSend(plugin,request):await fallback.send(request);
     const {status}=response,discard=async()=>{await response.discard?.();};
     try{
       const headers=receivedHeaders(response.headers);
@@ -635,7 +673,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
     try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,
-      headers:wireHeaders(outgoing,target.protocol==='https:',method,payload,type)},ctx.parts);}
+      headers:wireHeaders(outgoing,target.protocol==='https:',method,payload,type)},ctx.parts,ctx.builtin?.transport);}
     catch(error){
       // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
       if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
@@ -716,7 +754,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       let extracted;
       try {
         extracted=inspect(spec,status,shown,text,target.href,projections>0,
-          {cookies:received,mark:ctx.onSensitive,plugin:ctx.parts?.inspect});
+          {cookies:received,mark:ctx.onSensitive,plugin:ctx.parts?.inspect,builtin:ctx.builtin?.response});
       } catch(error) {
         if(error instanceof AssertionError){Object.assign(error,details);preview();}
         throw error;

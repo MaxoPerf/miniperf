@@ -1,5 +1,6 @@
 import {describeOwners} from './owner-review.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
+import {isDefaultPart,journeyParts} from './builtin-parts.js';
 import {readFileSync} from 'node:fs';
 import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
@@ -652,7 +653,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if((options.correlation?.force===true||options.correlation?.recordings!==undefined)&&options.correlation?.off!==true&&!options.live&&!options.preview&&!options.frozen){
     for(const [name,{plans:[plan],authoredSteps}] of session.targets){
       if(plan.executor!=='http')continue;
-      if(plan.scenario.transport!==undefined||(plan.scenario.requestHooks as unknown[]|undefined)?.length){
+      if(plan.scenario.transport!==undefined&&!isDefaultPart('transports',plan.scenario.transport)||(plan.scenario.requestHooks as unknown[]|undefined)?.length){
         linked.warnings.push('Skipped correlation for '+plan.name+': it uses engine plugins.');
         continue;
       }
@@ -875,7 +876,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     limit:options.pluginTimeoutMs??defaultPartLimitMs,warn:options.onWarning??(message=>process.emitWarning(message))});
   // On several cores each thread creates its own, and a plugin dataset stays a placeholder here.
   if(!several)await data.create();
-  const datasets=await hooked('Resolve',()=>prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition,data.sources));
+  const builtin=await journeyParts();
+  const datasets=await hooked('Resolve',()=>
+    prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition,data.sources,builtin.dataSources));
   if(revision!==undefined){
     if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
     const directory=resolve(options.directory);

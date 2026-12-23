@@ -6,9 +6,10 @@ import * as grpc from '@grpc/grpc-js';
 import protobuf from 'protobufjs';
 import {Agent,buildConnector,Headers,WebSocket} from 'undici';
 import {z} from 'zod';
+import {isDefaultPart} from './builtin-parts.js';
 import {localFile,protoFiles} from './dependencies.js';
 import {bounded} from './part-limits.js';
-import {cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value} from './http.js';
+import {builtinResponseParts,cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value} from './http.js';
 import {pluginError,until,type RequestParts,type RunInspector} from './http-transport.js';
 import type {EngineContext,PluginRef,RequestHook,RequestHookFactory,StepType,Transport,TransportFactory} from '@maxoperf/miniperf-sdk';
 import type {EngineParts} from './engine-parts.js';
@@ -17,6 +18,7 @@ import {resolvedDuration} from './variables.js';
 
 export type ProtocolKind='websocket'|'grpc';
 type Context={
+  /** The default checks and extractors, as the engine took them from the registry. */ builtin?:{response:typeof builtinResponseParts};
   root:string; headers:Record<string,string|null>; layers?:HeaderLayer[]; headerOverrides?:unknown; signal:AbortSignal;
   cookies:Map<string,string>; timing?:{latencyMs?:number}; maxResponseBytes?:number;
   onSensitive?:(value:unknown,explicit:boolean)=>void;
@@ -98,7 +100,7 @@ function finish(spec:Common,status:number,headers:Headers,body:string,kind:Proto
   try {
     if(shortfall)throw new AssertionError({message:shortfall});
     const extracted=inspect({...spec,status:expected},status,headers,body,url,false,
-      {protocol:kind==='grpc'?'gRPC':'WebSocket',mark:ctx.onSensitive,plugin:ctx.parts?.inspect});
+      {protocol:kind==='grpc'?'gRPC':'WebSocket',mark:ctx.onSensitive,plugin:ctx.parts?.inspect,builtin:ctx.builtin?.response});
     return {status,body,headers:Object.fromEntries(headers),extracted};
   } catch(error) {
     if(error instanceof Error)Object.assign(error,{responseCode:String(status)});
@@ -384,7 +386,8 @@ export async function createRequestParts(parts:EngineParts,scenario:{transport?:
     }
   }
   try {
-    const ref=scenario.transport as PluginRef|undefined;
+    // The default transport is the one the engine already has.
+    const ref=isDefaultPart('transports',scenario.transport)?undefined:scenario.transport as PluginRef|undefined;
     const transport=ref&&{name:ref.plugin,
       transport:await create<Transport>('transports',ref,'transport',part=>typeof part.send==='function')};
     const hooks:{name:string;hook:RequestHook}[]=[];
