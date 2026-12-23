@@ -16,6 +16,7 @@ Lists normally append to inherited lists. Prefix a key with `~` to replace it. T
 
 For a local example, save this as `reports.yaml`. The commands below create one JMeter CSV sample. The `external-results-loader` executor replays it without contacting a server.
 
+<!-- file: reports.yaml -->
 ```yaml
 settings:
   artifactsDir: results

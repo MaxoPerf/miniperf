@@ -59,6 +59,27 @@ Use either `gatlingGroups` or `gatling-groups`. For an authored Gatling simulati
 
 Use the [checkout replay example](../examples/performance/functional-replay/replay.yml) with its [saved cases](../examples/performance/functional-replay/cases.ldjson). From the repository root, run the following after building MiniPerf.
 
+<!-- file: examples/performance/functional-replay/replay.yml -->
+```yaml
+# Turn saved functional cases into a JUnit report
+# The functional consolidator reads cases.ldjson using the functional-ldjson
+# format. Error body capture is off. The JUnit reporter writes checkout.xml.
+settings:
+  aggregator: functional-consolidator
+  artifactsDir: replay-output
+  captureErrorBodies: false
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    dataFile: cases.ldjson
+    dataFormat: functional-ldjson
+scenarios:
+  checkout: {}
+reporting:
+  - module: junit-xml
+    filename: checkout.xml
+```
+
 ```sh
 cd examples/performance/functional-replay
 miniperf -n replay.yml
@@ -139,6 +160,19 @@ settings:
 ```
 
 To disable capture for one local run and check a new result directory, use the following commands with a generated k6 request list.
+
+<!-- file: load.yaml -->
+```yaml
+execution:
+  - executor: k6
+    scenario: checkout
+    concurrency: 2
+    iterations: 5
+scenarios:
+  checkout:
+    requests:
+      - http://127.0.0.1:8787/?item=atlas  # Your own test server.
+```
 
 ```sh
 miniperf -o settings.capture-error-bodies=false -o settings.artifactsDir=results-private load.yaml

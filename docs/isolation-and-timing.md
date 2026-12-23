@@ -6,6 +6,18 @@ Set `modules.playwright.caseIsolation: true` only for independent tests, with a 
 
 Use it to measure one case per attempt and to scale cases live. Leave it off when tests deliberately share state, because every isolated case pays the process and browser start-up cost. See [live control](live-control.md#isolated-playwright-cases) and [executors](executors.md).
 
+<!-- file: checkout.yml -->
+```yaml
+execution:
+  - executor: playwright
+    scenario: checkout
+    concurrency: 2
+    holdFor: 1m
+scenarios:
+  checkout:
+    script: checkout.spec.js  # Your Playwright test.
+```
+
 ```sh
 miniperf checkout.yml -o modules.playwright.caseIsolation=true
 ```

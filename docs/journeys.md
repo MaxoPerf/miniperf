@@ -23,7 +23,7 @@ Use [Journey YAML](https://miniperf.io/library/ref-journey.html) for actions in 
 
 ## Run a native journey
 
-Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/api/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its explicit instruction compiles without a model, API key or account.
+Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/api/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its one English step needs an AI provider the first time you compile it. Set one with `miniperf ai use`.
 
 Install once with npm. The same package includes the SDK.
 
@@ -32,7 +32,7 @@ npm install -g @maxoperf/miniperf
 miniperf --version
 ```
 
-For one command, use `npx @maxoperf/miniperf plan miniperf.yaml`. For JavaScript imports install `@maxoperf/miniperf` locally. The `miniperf sdk` commands and `@maxoperf/miniperf/sdk` import require version 0.1.1 or later.
+For one command, use `npx @maxoperf/miniperf plan miniperf.yaml`. For JavaScript imports install `@maxoperf/miniperf` locally. 
 
 The examples below use paths relative to the repository root unless a section specifies another directory. Start the library fixture in one terminal.
 
@@ -41,6 +41,44 @@ node examples/api/journey/server.mjs
 ```
 
 Open another terminal at the repository root. Read [the local tool](../examples/api/journey/catalog.mjs) before allowing it to run with `--trust-tools`.
+
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```sh
 miniperf plan examples/api/journey/miniperf.yaml
@@ -322,6 +360,24 @@ In an interactive terminal, `run` opens the live dashboard. Use the arrow keys t
 The [library browser project](../examples/api/journey/browsers.yaml) selects Firefox at the project level and a 720 × 800 viewport in the scenario. The scenario inherits Firefox. Use `browser.name` to switch one scenario to another browser or `browsers: [chromium, firefox]` on a scenario to run both. A command-line selection overrides the list for that run.
 
 From the repository root, check the selected browsers before starting the fixture.
+
+<!-- file: examples/api/journey/browsers.yaml -->
+```yaml
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
+version: 1
+browser: firefox
+scenarios:
+  library:
+    browser:
+      viewport: {width: 720, height: 800}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
 
 ```sh
 miniperf plan examples/api/journey/browsers.yaml --json
@@ -848,7 +904,7 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 
 ## Transaction budgets
 
-See [the runnable Books budget](https://miniperf.io/library/ref-journey.html#check-a-latency-budget-after-warm-up). Check the local and managed engine revisions before using journey `reporting`. Schema 1.24.0 adds `condition: "!="` for exact counts. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.
+See [the runnable Books budget](https://miniperf.io/library/ref-journey.html#check-a-latency-budget-after-warm-up). Write each rule as text. `hits!=5` checks an exact count. An empty label selection counts as zero for this check. A failed criterion returns exit 3. An individual request can still end the run with exit 1.
 
 ## Monitors
 

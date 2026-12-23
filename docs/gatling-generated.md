@@ -96,6 +96,7 @@ The pinned Python Gatling generator accepts `body-file` and uses only the inline
 To use file contents as the request payload, enable the miniperf extension in the Gatling module.
 
 ```yaml
+# part of a file
 modules:
   gatling:
     miniperf-read-body-files: true

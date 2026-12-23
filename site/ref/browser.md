@@ -61,6 +61,7 @@ Durations are positive numbers in **seconds** or strings using `ms`, `s`, `m`, `
 
 Use one execution row per browser when the counts differ. Save this as `books.yaml`. The library fixture at port 41417 must be running.
 
+<!-- file: books.yaml -->
 ```yaml
 execution:
   # Three users total. Both rows use the same steps.

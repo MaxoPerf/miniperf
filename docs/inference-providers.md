@@ -44,7 +44,7 @@ The [example provider package](../examples/ai/inference-provider/index.mjs) is t
 
 ## Compile and run journeys
 
-Declare the `compile` operation, the `runtime` operation or both. In development builds with [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. MiniPerf checks these capabilities before calling `stream()`. Trust the selected package with the observation before running the journey. Its module loads in the worker, and the capability check alone cannot isolate worker data from that module. A missing operation or vision capability returns `unsupported_operation`.
+Declare the `compile` operation, the `runtime` operation or both. With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. MiniPerf checks these capabilities before calling `stream()`. Trust the selected package with the observation before running the journey. Its module loads in the worker, and the capability check alone cannot isolate worker data from that module. A missing operation or vision capability returns `unsupported_operation`.
 
 For both HTTP and browser decisions, yield a text event containing this JSON. Copy the current observation ID from the evidence in `request.context`. If the question declares choices, set `value` to an exact label. A control reply cannot request tools.
 

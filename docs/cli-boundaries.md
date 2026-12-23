@@ -4,7 +4,7 @@
 
 Both CLIs can work with saved tests and request cloud runs. That overlap is intentional and can grow. Shared operations use the same platform APIs and rules for permissions, test identity and run state. Keep execution semantics in MiniPerf and platform decisions in MaxoPerf when adding an integration. Command defaults and approval flags vary by workflow.
 
-These examples target development builds. Check the installed commands before scripting them. Project exchange and managed runs require a matching MaxoPerf API, and execution requires compatible workers. See [building MiniPerf from source](distribution.md#build-and-install-an-offline-bundle).
+Check the installed commands before scripting them. Project exchange and managed runs require a matching MaxoPerf API, and execution requires compatible workers. See [building MiniPerf from source](distribution.md#build-and-install-an-offline-bundle).
 
 | Goal | Start here | Effect |
 | --- | --- | --- |
@@ -30,6 +30,17 @@ Check the destination and changes. To apply an approved plan, set `FINGERPRINT` 
 ## Take a saved test through a local edit
 
 Use the HTTP export preview in the table. Check the test and binding counts, set `EXPORT_REV` to its `revision`, and choose a new private directory.
+
+<!-- file: catalog/project/miniperf.yaml -->
+```yaml
+# Example of an exported project. Yours holds the requests of your saved test.
+version: 1
+execution: [{executor: http, scenario: catalog}]
+scenarios:
+  catalog:
+    steps:
+      - request: http://127.0.0.1:8787/?item=atlas
+```
 
 ```sh
 maxoperf export-miniperf "$TEST_ID" --http --directory catalog --revision "$EXPORT_REV"

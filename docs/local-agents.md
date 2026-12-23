@@ -42,6 +42,24 @@ node examples/api/journey/server.mjs
 
 Open [the visual test](../examples/api/journey/forest.yaml). It asks “Ensure page shows a picture of a book with a forest cover”. Run the check with the agent you just probed. To skip the flag next time, save it once with `miniperf ai use codex --runtime-only`.
 
+<!-- file: examples/api/journey/forest.yaml -->
+```yaml
+# Check the artwork on a book cover
+# Chrome opens the local /forest page. The folded YAML text forms a single runtime
+# instruction. With no action specified, the evaluator checks the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover
+```
+
 ```sh
 miniperf run examples/api/journey/forest.yaml --runtime-provider codex --json
 ```
@@ -49,6 +67,26 @@ miniperf run examples/api/journey/forest.yaml --runtime-provider codex --json
 ## 3. Compile once and review the lock
 
 [The combined example](../examples/api/journey/forest-agent.yaml) adds a reservation before the visual assertion. The compiler chooses how to press the button. A native text assertion checks the status. The evaluator inspects the cover on each run.
+
+<!-- file: examples/api/journey/forest-agent.yaml -->
+```yaml
+# Combine a generated click with a visual check
+# The reserve instruction identifies the button by name. An ordinary assertion
+# checks Reserved. The last instruction asks for a book with a forest cover and
+# leaves routing on auto.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - id: reserve
+        ai: Find and press the button named "Reserve book"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: output}]
+          expected: Reserved
+      - ai: Ensure page shows a picture of a book with a forest cover
+```
 
 ```sh
 miniperf compile examples/api/journey/forest-agent.yaml --compile-provider codex
