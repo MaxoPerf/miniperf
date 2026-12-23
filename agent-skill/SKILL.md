@@ -122,7 +122,8 @@ Start here for a new test. Replace the address with your own target, and test on
    ```
 
 2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`.
-   The first check expects a JSON reply. Remove `assertJsonpath` for another kind of reply.
+   Its one step is a `GET` that expects status 200 and a JSON reply, and it has no failure criteria.
+   Below is that file edited: the step is in the short form without those checks, and two criteria are added.
 
    <!-- file: miniperf.yaml -->
    ```yaml
