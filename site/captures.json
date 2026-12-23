@@ -2109,16 +2109,16 @@
     "view": "dashboard"
   },
   "run-cores": {
-    "build": "26edca714f3a0b0e84b220458d0d5c1d5633bb56",
+    "build": "cfdaa1b7b15bc3d75f9e7223b299346c9a5acdd7",
     "caption": "Three readers make six visits on two cores, with one set of results.",
     "command": "miniperf run examples/api/journey/datasets.yaml --cores 2",
     "exit": 0,
-    "gif": "a59a4f57ac4a81ddcbf6890c66449408d50f2a5fc191d6adb68747f1b5425542",
-    "output": "{\n  \"users\": 3,\n  \"completed\": 6,\n  \"failed\": 0,\n  \"cores\": 2\n}",
-    "png": "5bfe9abef7dbe93d62c38a36d1d296cd93fb7ef0f722e6d1cb8ffc40500b9c1c",
+    "gif": "dae0662c4ccddebae85f1b0644e00b0ccf1a52838e2d64b16ed7b6ff0949c886",
+    "output": "miniperf · datasets.yaml · 3 VUs\n   time   VUs    tx/s       tx   p50 ms   p95 ms   p99 ms   failed  fail % tx/s         p95\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  00:01     -       6        6        5       36       36        0      0% █            █\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n6 transactions in 00:01 · 6 tx/s avg · 3 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    max  failed  fail %\ncatalog         6     19     36       0      0%\nCores: 2\nCompleted 6 iterations.\nResults: /tmp/mp/lab/examples/api/journey/.miniperf/results/e4980943-c6f5-4de7-a5e0-b04ce0fba498\nReport: miniperf inspect examples/api/journey/.miniperf/results/e4980943-c6f5-4de7-a5e0-b04ce0fba498\n --html report-06bc25e1.html",
+    "png": "76d92ab32ced87f1d6450f14a0165553723a266d7970143156d74aecb01cc875",
     "size": [
-      1146,
-      438
+      1010,
+      468
     ],
     "view": "dashboard"
   },

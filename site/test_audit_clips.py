@@ -1,3 +1,4 @@
+import os
 import json, subprocess, tempfile, unittest, hashlib
 from pathlib import Path
 from PIL import Image
@@ -5,15 +6,15 @@ import audit_clips as A
 from unittest.mock import patch
 
 
-def git(repo, *a):
-    return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()
+def git(repo, *a, **env):
+    return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True, env={**os.environ, **env}).stdout.strip()
 
 
 class Audit(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp(dir=None))
         git(self.t, 'init', '-q')
-        (self.t / 'a').write_text('1'); git(self.t, 'add', 'a'); git(self.t, 'commit', '-qm', 'redesign')
+        (self.t / 'a').write_text('1'); git(self.t, 'add', 'a'); git(self.t, 'commit', '-qm', 'redesign', GIT_COMMITTER_DATE='2026-01-01T00:00:00Z')
         self.base = git(self.t, 'rev-parse', 'HEAD')
         (self.t / 'a').write_text('2'); git(self.t, 'commit', '-qam', 'later')
         self.later = git(self.t, 'rev-parse', 'HEAD')
@@ -55,11 +56,15 @@ class Audit(unittest.TestCase):
         for command in ('miniperf doctor a.yaml --json', 'miniperf init --output a.yaml', 'miniperf ai use codex'):
             self.assertEqual(self.run_audit({'k': dict(self.clip('k'), command=command)}), {}, command)
 
-    def test_clip_from_another_build_is_refused(self):
+    def test_clip_from_an_older_build_is_refused(self):
         other = dict(self.clip('c'), build=self.old)
         found = self.run_audit({'a': self.clip('a'), 'b': self.clip('b'), 'c': other}, self.old)
         self.assertEqual(list(found), ['c'])
-        self.assertIn('differs from the build of the other clips', found['c'][0])
+        self.assertIn('is older than the build of the other clips', found['c'][0])
+
+    def test_a_new_clip_beside_older_ones_is_accepted(self):
+        a, b = (dict(self.clip(k), build=self.old) for k in 'ab')
+        self.assertEqual(self.run_audit({'a': a, 'b': b, 'c': self.clip('c')}, self.old), {})
 
     def test_clip_with_another_command_than_its_page_is_refused(self):
         found = self.run_audit({'k': self.ran('k')}, pages={'k': {'p.html': 'miniperf run a.yaml --json', 'q.md': 'miniperf run a.yaml'}})

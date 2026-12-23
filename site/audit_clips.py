@@ -45,6 +45,13 @@ def contains(build: str, base: str, repo: Path = ROOT) -> bool:
 
 
 @functools.cache
+def committed(commit: str, repo: Path) -> int:
+    """Commit time. A squash merge removes the ancestry between the builds of two pull requests, not their dates."""
+    result = subprocess.run(['git', '-C', str(repo), 'show', '-s', '--format=%ct', commit + '^{commit}'], capture_output=True, text=True)
+    return int(result.stdout) if result.returncode == 0 else 0
+
+
+@functools.cache
 def capture_manifest(repo: Path, commit: str) -> dict:
     result = subprocess.run(['git', '-C', str(repo), 'show', commit + ':site/captures.json'], capture_output=True)
     return json.loads(result.stdout) if result.returncode == 0 else {}
@@ -197,8 +204,8 @@ def audit(captures: dict, require_build: str = REDESIGN, folder=folder_of, repo:
         command = command_of(key, captures)
         if not text and runs_a_test(key, command) and not (row.get('view') == 'dashboard' and RESULTS.search(row.get('output', ''))):
             f.append('no finished run in the live dashboard for a command with a test file')
-        if b and b != common:
-            f.append(f'build {b[:9]} differs from the build of the other clips ({common[:9]})')
+        if b and b != common and not committed(b, repo) >= committed(common, repo):
+            f.append(f'build {b[:9]} is older than the build of the other clips ({common[:9]})')
         missing = [page for page, code in sorted((pages or {}).get(key, {}).items())
                    if not set(logical(command)) <= set(code.split('\n'))]
         if missing:

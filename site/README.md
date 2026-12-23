@@ -111,7 +111,7 @@ To try a recording without touching the site, write the media and the manifest t
 python3 site/record.py --out ../clip-trial --rows ../rows.json example-api-first-run-books-yaml
 ```
 
-Check all clips with `python3 site/audit_clips.py`. It builds the site, or reads one with `--site BUILT_SITE`, and fails a clip that lacks a finished run for its test file, comes from another build than the rest, shows a command its page does not, or shows an agent on the recording machine being checked.
+Check all clips with `python3 site/audit_clips.py`. It builds the site, or reads one with `--site BUILT_SITE`, and fails a clip that lacks a finished run for its test file, comes from an older build than most others, shows a command its page does not, or shows an agent on the recording machine being checked.
 
 Clips that drive third-party programs (ApacheBench, Siege, Tsung, Maven and Gatling, Python and npm test runners, .NET, a headed Chrome) read them from a folder you prepare outside the repository and name with `CLIP_TOOLS`; `site/record_tools.py` lists what each clip expects there, and the `MINIPERF_*_PATH` variables, `RECORD_EXTRA_PATH` (tool directories for `PATH`) and `CLIP_DISPLAY` (a private virtual display) locate the rest. Nothing is installed system-wide. The `remote-*` clips run against `site/record-bridge.mjs`, a loopback worker that serves one folder through the documented bridge contract. `cmd-record` opens Chrome on the virtual display and `site/record-click.py` plays the person: one real X click on **Reserve book**, then Enter in the terminal.
 
