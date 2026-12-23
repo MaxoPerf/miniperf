@@ -42,10 +42,10 @@ async function run(t,steps,answers,options={}) {
     if(req.url.startsWith('/event/')){effects.push(req.url.slice(7));return res.end();}
     res.setHeader('content-type','text/html');
     res.end((options.html?.(req.url)??'')+'<h1>'+req.url+'</h1><input value="private">'+
-      ['yes','no','more','stop'].map(id=>'<button id="'+id+'" onclick="fetch(\'/event/'+id+'\',{keepalive:true})">'+id+'</button>').join(''));
+      ['yes','no','more','stop'].map(id=>'<button id="'+id+'" onclick="const x=new XMLHttpRequest();x.open(\'GET\',\'/event/'+id+'\',false);x.send()">'+id+'</button>').join(''));
   });
-  // A click's keepalive fetch can still sit unread in a socket when the child exits. Browser sockets
-  // close once Chrome is gone, so after exit wait for them to close before reading the effects.
+  // A click sends its event with a blocking request, so the event arrives before the click ends and
+  // before the browser can close. Browser sockets close once Chrome is gone: wait for that as well.
   const sockets=new Set();
   page.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
   await new Promise(resolve=>page.listen(0,'127.0.0.1',resolve));
