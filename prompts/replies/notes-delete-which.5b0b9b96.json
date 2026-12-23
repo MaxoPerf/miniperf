@@ -1,0 +1,22 @@
+{
+ "id": "notes-delete-which",
+ "prompt": "delete the note",
+ "result": "asked",
+ "rounds": [
+  {
+   "ask": "compile",
+   "view": "2bbd7f4d754d",
+   "value": [
+    {
+     "ask": {
+      "question": "Which note should be deleted?",
+      "choices": [
+       "Milk",
+       "Bread"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

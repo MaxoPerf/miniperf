@@ -1,0 +1,54 @@
+{
+ "id": "api-get-order",
+ "prompt": "Get order 7 and check that it is confirmed",
+ "result": "right",
+ "rounds": [
+  {
+   "ask": "compile",
+   "read": "7e9967fea1ab",
+   "value": [
+    {
+     "look": {
+      "get": "/api/orders/7"
+     }
+    }
+   ]
+  },
+  {
+   "ask": "compile",
+   "read": "a6b4f61ef4e6",
+   "value": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "{SITE}/api/orders/7",
+      "headers": {
+       "authorization": "Bearer ${token}"
+      }
+     }
+    },
+    {
+     "httpAssert": {
+      "version": 1,
+      "domain": "http",
+      "cases": [
+       {
+        "test": {
+         "kind": "json",
+         "path": "$.status",
+         "equals": "confirmed"
+        },
+        "value": true
+       }
+      ]
+     }
+    },
+    {
+     "done": true,
+     "left": [],
+     "line": "check"
+    }
+   ]
+  }
+ ]
+}

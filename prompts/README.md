@@ -59,7 +59,25 @@ node scripts/prompts.mjs run [AREA|--only ID] [--sample N] [--seed S] [--jobs N]
 node scripts/prompts.mjs summary DIR
 ```
 
-`run` without `--send` only prints the number of prompts and expected provider calls. It writes one line per prompt to `DIR/results.jsonl`, and a second `run` into the same folder does the rest (and retries `error`). `--save-replies` keeps the provider's answers in `DIR/replies`. `--replies DIR/replies --out DIR2` runs them again without AI. Both use the SDK compiler with the same page evidence, a plain run uses the CLI.
+`run` without `--send` only prints the number of prompts and expected provider calls. It writes one line per prompt to `DIR/results.jsonl`, and a second `run` into the same folder does the rest (and retries `error`). A plain run uses the CLI.
+
+## Stored replies
+
+`--save-replies` keeps the provider's answers in `DIR/replies`, one file for each prompt, and uses the SDK compiler with the settings of the plain run. `run --replies DIR` compiles them again without AI. The committed answers are in `replies/`, and CI replays them on pull requests that change the compiler:
+
+```sh
+npm run build && npm run check:prompts
+```
+
+It fails and names the prompt when an answer stored as `right` or `asked` no longer gets that far, also when it is stale, or when a file has no record any more. An answer is stale when what it was given for changed: the elements of the view or what was read over HTTP, or the compiler asks more often than before. Ports and element numbers may differ. A prompt that became a check asking the AI on every run cannot be replayed and is not stored.
+
+Store a sample from a real provider, before a release or after stale answers, with one command (`--seed` picks another sample):
+
+```sh
+out=$(mktemp -d) && node scripts/prompts.mjs run --sample 40 --provider NAME --model MODEL --send --out "$out" --save-replies && cp "$out"/replies/*.json prompts/replies/
+```
+
+Read the files before you commit them. They hold demo values only.
 
 Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while fixing.
 
