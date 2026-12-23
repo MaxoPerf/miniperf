@@ -533,6 +533,16 @@ function quoted(text:string,phrase:string){
   return false;
 }
 
+/** Whether an action that worked takes the place of one that failed. A failed check needs a check of the same words,
+ *  and a failed click needs an action, not a check that passes without it. */
+function replaces(action:object,failed:Record<string,unknown>,checking:boolean){
+  const before=(failed.assertText as {expected?:unknown}|undefined)?.expected;
+  if(!('assertText' in failed))return 'wait' in failed||!('wait' in action)&&(checking||!('assertText' in action));
+  const now=(action as {assertText?:{expected:string}}).assertText?.expected.toLowerCase();
+  const was=String(before??'').toLowerCase();
+  return now!==undefined&&(was.includes(now)||now.includes(was));
+}
+
 // A selector counts as written only as a whole backtick span or token, or as the token after "css".
 function writtenSelectors(text:string){
   const found=new Set<string>();
@@ -1642,10 +1652,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // The word list or the AI can make this a check. Neither can take that back.
               let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               let failures=0,looks=0;
-              const failed=(error:unknown)=>{
+              // What failed last. The line is not done before something else took its place.
+              let unmet:{raw:Record<string,unknown>;text:string}|undefined;
+              const failed=(error:unknown,raw:Record<string,unknown>)=>{
                 signal.throwIfAborted();
-                const text=clean(String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
+                const looked=(raw.assertText as {expected?:unknown}|undefined)?.expected;
+                const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
+                  String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
                 if(++failures>2)throw (error as Error).message?.startsWith(where)?error:Error(where+': '+text);
+                unmet={raw,text};
                 note='The last action was not done, nothing was sent to the page: '+text;
               };
               for(let round=1;;){
@@ -1701,12 +1716,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{
                     if(checking&&!('assertText' in raw)&&!('wait' in raw))throw Error('a check line may only assert or wait');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
-                    const [bound]=bindLocalInputs([await looking.looks.target(raw)],form,input);
+                    const [bound]=bindLocalInputs([await looking.looks.target(raw,guidance,checking)],form,input);
                     action=validate([...done,bound],instruction,where,form,input,true).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
                     if('assertText' in action&&!quoted(guidance.toLowerCase(),action.assertText.expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+action.assertText.expected);
-                  }catch(error){failed(error);broken=true;break;}
+                  }catch(error){failed(error,raw);broken=true;break;}
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1717,8 +1732,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   catch(error){
                     // Reading sends nothing, and the browser says when it gave up before sending.
                     if(!('assertText' in action)&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
-                    failed(error);broken=true;break;
+                    failed(error,raw);broken=true;break;
                   }
+                  if(unmet&&replaces(action,unmet.raw,checking))unmet=undefined;
                   if(more)explored.push(done.length);
                   done.push(action);
                   executed=true;
@@ -1726,6 +1742,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(broken)continue;
                 if(!more){
                   if(left!.length)throw notDone(left!);
+                  if(unmet&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet.text);
                   break;
                 }
                 if(++round>10)throw Error(where+': the line is not finished after 10 rounds');

@@ -528,7 +528,7 @@ export function liveDriver(bundle:Project,options:Settings){
     async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
     // and requires exactly one element on the live page, so nothing is sent otherwise.
-    async target(action:Fields):Promise<Fields>{
+    async target(action:Fields,sentence:string,checking:boolean):Promise<Fields>{
       const [kind,value]=Object.entries(action)[0]??[];
       if(Object.keys(action).length!==1||!value||typeof value!=='object'||Array.isArray(value))return action;
       const {ref,css,role,name,...rest}=value as Fields;
@@ -538,13 +538,23 @@ export function liveDriver(bundle:Project,options:Settings){
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
         const count=await locator.count().catch(()=>-1);
         if(count<0)throw Error('invalid selector '+what);
-        if(count!==1&&!(absent&&!count))throw Error(what+' matches '+count+' elements, not one');
+        // A selector that never matched anything would always report something as gone.
+        if(absent&&!count){
+          if(!checking)return;
+          const texts=[...what.matchAll(/:(?:has-text|text|text-is)\(\s*(["'])(.+?)\1/g)].map(row=>row[2].toLowerCase());
+          if(texts.some(text=>sentence.toLowerCase().includes(text)))return;
+          throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
+        }
+        if(count!==1)throw Error(what+' matches '+count+' elements, not one');
       };
       let found:Fields;
       // Alternatives written in the instruction: one of them must name exactly one element.
       const {locators}=value as {locators?:{by:string;value:string}[]};
       if(Array.isArray(locators)){
-        for(const item of locators)noValueSelector(item.value);
+        for(const item of locators){
+          noValueSelector(item.value);
+          if(!['id','css'].includes(item.by)&&!sentence.includes(item.value))throw Error('a locator by '+item.by+' has to be written in the sentence');
+        }
         const named=locators.filter(item=>item.by==='id'||item.by==='css').map(item=>item.by==='id'?'[id="'+item.value+'"]':item.value);
         const counts=await Promise.all(named.map(css=>page.locator('css='+css).count().catch(()=>0)));
         if(named.length&&!counts.includes(1))throw Error('no locator matches exactly one element');

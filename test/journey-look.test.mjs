@@ -245,7 +245,7 @@ live('a check line runs no action, and a wait alone proves nothing',async t=>{
       assert.match(data.note,/a check line may only assert or wait/);
       return steps({wait:{css:'#state',condition:'visible'}});
     }]});
-  await assert.rejects(s.compile(),/invalid_response/);
+  await assert.rejects(s.compile(),/may only assert or wait|invalid_response/);
   assert.deepEqual(s.hits.filter(path=>path==='/clicked'),[]);
 });
 
@@ -471,7 +471,7 @@ for(const [name,sentence,line] of [['the word list','Make sure it says Signed ou
       data=>({...steps({click:{ref:ref(data,/button "Go"/)}}),line}),
       {...steps({wait:{css:'#state',condition:'visible'}}),line:'do'},
     ]});
-    await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
+    await assert.rejects(s.compile(),/may only assert or wait|invalid_response|invalid or unsafe/);
     assert.deepEqual(s.asked[1].note.includes('a check line may only assert or wait'),true);
     assert.deepEqual(s.hits.filter(path=>path==='/clicked'),[]);
   });
@@ -480,4 +480,40 @@ live('a wait for a state proves only a sentence about that state',async t=>{
   const s=await setup(t,{html:board,steps:()=>[{ai:'Check that the total is 5'}],
     replies:[steps({wait:{css:'#off',condition:'disabled'}})]});
   await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
+});
+
+const failing=`<!doctype html><title>Edit</title><button id="save" onclick="document.getElementById('state').textContent='Error: not saved'">Save</button>
+<button id="other">Other</button><p id="state">Draft</p>`;
+
+live('a check that failed is not forgotten: the line fails with its text',async t=>{
+  const line='Click Save and check that it says "Saved"';
+  const click=data=>({steps:[{click:{ref:ref(data,/button "Save"/)}},{continue:true}]});
+  const saved={assertText:{css:'#state',expected:'Saved'}};
+  const s=await setup(t,{html:failing,steps:()=>[{ai:line}],replies:[click,steps(saved),steps()]});
+  await assert.rejects(s.compile(),/Saved/);
+  assert.match(s.asked[2].note,/Saved/);
+  // Another check that passes does not stand in for it.
+  const other=await setup(t,{html:failing,steps:()=>[{ai:line+' and "Save"'}],replies:[click,steps(saved),steps({assertText:{css:'#save',expected:'Save'}})]});
+  await assert.rejects(other.compile(),/Saved/);
+});
+
+live('a click that failed needs another action, not a check that passes without it',async t=>{
+  const line='Click Send and check that it says "Draft"';
+  const missing=steps({click:{css:'#send'}}),draft={assertText:{css:'#state',expected:'Draft'}};
+  const s=await setup(t,{html:failing,steps:()=>[{ai:line}],replies:[missing,steps(draft)]});
+  await assert.rejects(s.compile(),/#send matches 0 elements/);
+  const found=await setup(t,{html:failing,steps:()=>[{ai:line}],replies:[missing,data=>steps({click:{ref:ref(data,/button "Other"/)}},draft)]});
+  await found.compile();
+  assert.deepEqual((await found.actions())[0],[{click:{css:'#other'}},{assertText:{css:'#state',expected:'Draft'}}]);
+});
+
+live('a check that something is gone needs a selector that names it, and a chosen locator may not read values',async t=>{
+  const gone=css=>steps({wait:{css,condition:'detached'}});
+  const s=await setup(t,{html:failing,steps:()=>[{ai:'Check that the Milk note is gone'}],replies:[gone('.no-such-thing'),gone('p:has-text("Milk")')]});
+  await s.compile();
+  assert.match(s.asked[1].note,/nothing matches \.no-such-thing now/);
+  assert.equal((await s.actions())[0][0].wait.css,'p:has-text("Milk")');
+  const xpath={click:{locators:[{by:'xpath',value:'//input[starts-with(@value,"a")]/..'}]}};
+  const guess=await setup(t,{html:failing,steps:()=>[{ai:'Open the other thing'}],replies:[steps(xpath),steps(xpath),steps(xpath)]});
+  await assert.rejects(guess.compile(),/has to be written in the sentence/);
 });
