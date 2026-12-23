@@ -796,7 +796,8 @@ export async function journeyCommand(command:string,args:string[]) {
       }
     })();
     if(!result) {
-      if(explains&&outcome)process.stdout.write(closing('stopped'));
+      // Without a sample no result was printed above, so say here that the run stopped.
+      if(explains&&outcome?.samples)process.stdout.write(closing('stopped'));
       else console.log('Run stopped before it finished. Results: '+directory);
       return 1;
     }
