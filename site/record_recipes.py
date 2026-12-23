@@ -28,8 +28,9 @@ def recipe(key, row):
         lock = LOCKS / (re.sub(r'\.ya?ml$', '', os.path.normpath(os.path.join(cwd, name))).replace('/', '__') + '.lock.yaml')
         if lock.is_file() and 'miniperf compile' not in row['command']:
             setup.append(f'cp "$MINIPERF_ROOT/site/locks/{lock.name}" {re.sub(r".ya?ml$", ".lock.yaml", name)}')
-    if not lab.get('servers'):
-        lab['servers'] = [server for port, server in ((41417, JOURNEY), (8787, LOAD_LAB), (8080, DEBUG), (41421, SHOP)) if f':{port}/' in text]
+    lab['servers'] = list(lab.get('servers') or ())
+    lab['servers'] += [server for port, server in ((41417, JOURNEY), (8787, LOAD_LAB), (8080, DEBUG), (41421, SHOP))
+                       if f':{port}/' in text and server not in lab['servers']]
     # A command that names the loopback runtime provider gets the fixture that answers it; it serves the library too.
     command = row.get('command', '')
     if (port := re.search(r'--runtime-endpoint http://127\.0\.0\.1:(\d+)', command)):

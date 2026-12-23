@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import {parse, stringify} from 'yaml';
 import {startShop} from './examples/ai/flow-control/shop.mjs';
 
-const cli = process.env.MINIPERF_RECORD_CLI;
-assert(cli && cli.startsWith('/'), 'Set MINIPERF_RECORD_CLI to the absolute installed binary path');
+const cli = process.env.MINIPERF_RECORD_CLI ?? 'miniperf';
 const exec = promisify(execFile);
 const dir = 'examples/ai/flow-control';
 const shop = await startShop(41421);
